@@ -439,15 +439,9 @@ fn annotation_wrap(pal: &Pal, st: &DiffDocState, f: usize, gutter: f32, line: El
                     .child(el().key("buffer").w(gutter))
                     .child(crate::notes::annotation_slots(items))
             };
-            row()
-                .key("annotation")
-                .w_full()
-                .items_stretch()
-                .fill(crate::notes::comment_bg(pal))
-                .child(half("old", old))
-                .child(half("new", new))
+            crate::notes::annotation_frame(pal, view_w(st), row().key("content").items_stretch().child(half("old", old)).child(half("new", new)))
         }
-        _ => crate::notes::annotation_row(pal, gutter, old.into_iter().chain(new).collect()),
+        _ => crate::notes::annotation_row(pal, gutter, view_w(st), old.into_iter().chain(new).collect()),
     };
     col().w_full().child(line.key("line")).child(annotation)
 }
@@ -552,6 +546,7 @@ impl<S: 'static> Inner<S> {
                     st.selection().map(|sel| sel.start.side),
                     notes,
                     quiet,
+                    view_w(st).map(f32::to_bits),
                 );
                 let commented = notes.map_or([false; 2], |(_, c)| c);
                 let get_mut = self.d.get_mut.clone();

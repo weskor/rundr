@@ -33,6 +33,7 @@ pub mod pop;
 pub mod refresh;
 pub mod review;
 pub mod send;
+pub mod sends;
 pub mod sendview;
 pub mod since;
 pub mod source;
@@ -53,6 +54,7 @@ use rundr_change::host::ChangeHost;
 use rundr_kernel::command::{Arg, cmd, internal, opt, req, unkeyed};
 use rundr_kernel::registry::Area;
 use rundr_ui::story::Registry;
+pub use sends::ReviewSends;
 pub use host::{OpenSpot, ReviewAgents, ReviewDialogs, ReviewHost, ReviewModes, ReviewRequests, ReviewScenes, ReviewViews, WalkRead};
 pub use state::State;
 
@@ -89,6 +91,7 @@ pub mod traits {
     pub use crate::refresh::{RefreshActs};
     pub use crate::review::{ReviewActs};
     pub use crate::send::{SendActs};
+    pub use crate::sends::{SendsActs, SendsExt};
     pub use crate::since::{SinceActs, SinceExt};
     pub use crate::splitview::{SplitviewActs};
     pub use crate::summary::{SummaryActs};
@@ -138,6 +141,7 @@ const MAYBE_TO: &[Arg] = &[opt("to")];
 const NAME_VALUE: &[Arg] = &[req("name"), opt("value")];
 const SCOPE: &[Arg] = &[req("scope")];
 const NONE: &[Arg] = &[];
+const MAYBE_RECORD: &[Arg] = &[opt("record")];
 
 /// Lists the feature: its commands (the window keeps `change.open`, `change.close` and `change.mode`, which open, close and switch the view), its scenes and its `look.sh` area.
 pub fn register<H: ReviewScenes + rundr_kernel::host::SceneHost>(r: &mut Registry<H>) {
@@ -158,6 +162,9 @@ pub fn register<H: ReviewScenes + rundr_kernel::host::SceneHost>(r: &mut Registr
     r.command(cmd("change.commits", NONE, "In the Change view: choose what to read, All changes, the uncommitted changes or one commit of the change, from a list (the uncommitted changes with +N \u{2212}M and their file count while the working tree is dirty, \"Working tree clean\" while it is not; each commit with its short id, subject, age, +N \u{2212}M, a tick once every line of a commit that counts is seen), filtered by subject or id. A commit's view is against its first parent, with its own coverage and notes; reading adds up between a commit and All changes by the added lines (removed lines count in All changes only). The uncommitted changes have a session of their own and count toward nothing else."));
     r.command(cmd("change.commit", TO, "In the Change view: show \"next\" (newer) or \"prev\" (older) source, going round through All changes, the commits (from the oldest to the newest) and the uncommitted changes while the working tree is dirty, \"all\", \"worktree\" (what is on disk and not committed: HEAD against the working tree), \"since-stopped\" (the working tree against a snapshot taken when an agent of the space last stopped working) or \"since-look\" (against the snapshot taken when you last closed or left the Changes tab), or one commit by at least 4 characters of its id. The snapshots are copies under rundr's own folder, never anything inside the repository."));
     r.command(cmd("change.tell_notes", NONE, "In the Change view: open the preview of one message made of the notes not yet sent to an agent (each as `<path>:<lines>`, the hunk's signature and the note's words) and, from its button, type it into the space's agent terminal, or copy it where the space has none. Several agents: you pick one. It types nothing itself: only the preview's button does, never presses Enter unless \"Press Enter after it\" is on, needs no \"Tell the agent\" switch and calls no forge. Stamps the notes it typed as sent to an agent."));
+    r.command(cmd("sends.show_changes", MAYBE_RECORD, "Show what changed in the working tree since a note or a question was sent to an agent (the record's id; none: the newest of the selected space that was answered or is going): opens the Changes panel on the source \"Since your note 14:02\", read against the snapshot taken just before the send, at the first changed hunk nearest where the note is. It reads files and git and types nothing."));
+    r.command(cmd("sends.show_terminal", MAYBE_RECORD, "Show the terminal of the agent a note or a question was sent to (the record's id; none: the newest of the selected space): the keyboard goes to it. It types nothing."));
+    r.command(cmd("sends.queue", NONE, "Show the messages you queued for the agent that has the keyboard (else the first agent of the selected space that has some), in the order they go: Edit, Send now, Remove, and Alt+Up and Alt+Down to move one. They are typed one at a time, each when the agent is idle; opening the list types nothing."));
     r.command(cmd("change.reload", NONE, "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk\" chip, whose popover has Refresh, is this)."));
     r.command(cmd("change.grep", NONE, "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."));
     r.command(cmd("change.summary", NONE, "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."));

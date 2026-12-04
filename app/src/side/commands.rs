@@ -1,0 +1,66 @@
+//! The region's commands (`side.toggle`, `side.focus`, `side.maximize`, `side.close`) and the verbs the rest of the window uses to move the keyboard to or from it.
+
+use crate::state::Rundr;
+use rundr_feature_side::machine::{Event, Owner, State};
+use rundr_ui::window::Panel;
+use rune::Tx;
+use serde_json::Value;
+
+impl Rundr {
+    /// The maximise button, its key, a double press on the strip: maximised if it is beside the terminals, restored if it is maximised.
+    pub fn side_maximise_toggle(&mut self, tx: &mut Tx) {
+        let event = if self.side_state().is_maximised() { Event::Restore { fits: self.side_fits() } } else { Event::Maximise };
+        self.side_event(event, tx);
+    }
+
+    /// Escape at the top level of the panel: the keyboard goes back to the terminals and the panel stays.
+    pub fn side_leave(&mut self, tx: &mut Tx) {
+        let fits = self.side_fits();
+        self.side_event(Event::LeavePanel { fits }, tx);
+    }
+
+    /// A terminal is asked for (a tab, a pane or an agent chosen, a press in a pane): the keyboard goes to it, and a maximised panel gives the room back.
+    pub fn side_reveal(&mut self, tx: &mut Tx) {
+        let fits = self.side_fits();
+        self.side_event(Event::Reveal { fits }, tx);
+    }
+
+    /// `side.toggle`, `side.focus`, `side.maximize` and `side.close`.
+    pub fn side_command(&mut self, name: &str, a: &Value, tx: &mut Tx) -> Result<(), String> {
+        let state = self.side_state();
+        if name != "side.toggle" && state == State::Closed {
+            return Err("no side panel is open: open one with change.open or files.open".to_owned());
+        }
+        match name {
+            "side.toggle" => {
+                let panel = a.get("panel").and_then(Value::as_str).and_then(Panel::parse).ok_or("side.toggle: panel is \"changes\" or \"files\"")?;
+                if state.has(panel) {
+                    let fits = self.side_fits();
+                    self.side_event(Event::Toggle { panel, fits }, tx);
+                    Ok(())
+                } else {
+                    match panel {
+                        Panel::Changes => self.open_change(None, tx),
+                        Panel::Files => rundr_feature_files::open_files(self, None, tx),
+                    }
+                }
+            }
+            "side.focus" => {
+                if state.owner() == Owner::Panel {
+                    self.side_leave(tx);
+                } else {
+                    self.side_event(Event::FocusPanel, tx);
+                }
+                Ok(())
+            }
+            "side.maximize" => {
+                self.side_maximise_toggle(tx);
+                Ok(())
+            }
+            _ => {
+                self.side_event(Event::Close, tx);
+                Ok(())
+            }
+        }
+    }
+}

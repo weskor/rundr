@@ -124,6 +124,8 @@ struct World {
     out: Arc<Mutex<Box<dyn Write + Send>>>,
     /// The time reports are stamped with, when the test pinned its own ([`Fake::set_clock`]); else the system clock.
     clock: Option<i64>,
+    /// The layout document (`doc.get` name `herdr-app`) and its version: none until a test sets one ([`Fake::set_document`]).
+    document: Option<(u64, Value)>,
 }
 
 /// The test's side of the fake core: what it was asked, and the levers (a machine that goes down, an agent that reports). The programs the fake core started are ended when the last copy of
@@ -189,6 +191,7 @@ pub fn start(options: Options) -> Result<(Arc<Core>, Fake)> {
         painted_pending: Default::default(),
         out: out.clone(),
         clock: None,
+        document: None,
     }));
     let served = world.clone();
     std::thread::Builder::new().name("fake-core".into()).spawn(move || serve(served, server_in, out))?;
@@ -256,6 +259,14 @@ impl World {
         self.seq += 1;
         let Some(channel) = self.events else { return };
         let line = json!({ "method": "event", "params": { "seq": self.seq, "type": kind, "terminal": terminal, "data": data } });
+        self.send(channel, DATA, format!("{line}\n").as_bytes());
+    }
+
+    /// A `doc` event: the layout document changed, read it again.
+    fn emit_doc(&mut self) {
+        self.seq += 1;
+        let Some(channel) = self.events else { return };
+        let line = json!({ "method": "event", "params": { "seq": self.seq, "type": "doc" } });
         self.send(channel, DATA, format!("{line}\n").as_bytes());
     }
 
@@ -449,7 +460,7 @@ fn call_now(w: &mut MutexGuard<'_, World>, _shared: &Arc<Mutex<World>>, method: 
             Ok(json!({ "ok": true }))
         }
         "terminal.keep" => Ok(json!({ "ok": true })),
-        "doc.get" => Ok(json!({ "version": 0, "value": Value::Null })),
+        "doc.get" => Ok(w.document.as_ref().map_or_else(|| json!({ "version": 0, "value": Value::Null }), |(version, value)| json!({ "version": version, "value": value }))),
         "doc.set" => Ok(json!({ "version": 1 })),
         other => Err(error("not_found", &format!("the fake core has no {other}"))),
     }
@@ -669,6 +680,14 @@ impl Fake {
             t.record.insert("reported".into(), json!(true));
         }
         w.emit("status", address, json!({ "status": status, "records": {}, "reported": true }));
+    }
+
+    /// The layout document `doc.get` answers with (the spaces a window would have made), and its version goes up; a `doc` event tells the subscriber.
+    pub fn set_document(&self, value: Value) {
+        let mut w = self.world();
+        let version = w.document.as_ref().map_or(0, |(v, _)| *v) + 1;
+        w.document = Some((version, value));
+        w.emit_doc();
     }
 
     /// The live terminals as `terminal.list` answers.

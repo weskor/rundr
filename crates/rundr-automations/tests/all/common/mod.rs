@@ -114,6 +114,9 @@ pub struct Harness {
     pub type_fails: Option<String>,
     /// A held message that is sent is not answered (the core is still waiting for the person's draft).
     pub send_unanswered: bool,
+    /// An unattended send is made and its answer never comes (the engine stopped between the call and its commit): the calls made, for the test to read.
+    pub lose_sends: Vec<Typed>,
+    pub lose_next_send: bool,
     /// How the turn a message started ends, when an automation waits for it.
     pub turn_end: TurnEnd,
     /// What the core said of a fresh agent's first message (none: the program was started alone).
@@ -142,7 +145,7 @@ impl Harness {
     pub fn new() -> Harness {
         let dir = tempfile::tempdir_in(std::env::var_os("TMPDIR").unwrap_or_else(|| "/var/tmp".into())).expect("a temp dir");
         let engine = Engine::open(Store::at_home(dir.path()), T0, Some("UTC".into()));
-        Harness { engine, now: T0, dir, fake: Rc::new(Fake::default()), typed: Vec::new(), held_sent: Vec::new(), waited: Vec::new(), notified: Vec::new(), spawned: Vec::new(), spawned_as: Vec::new(), shells: Vec::new(), acted: Vec::new(), views: BTreeMap::new(), type_fails: None, send_unanswered: false, turn_end: TurnEnd { ended: true, reason: "status".into(), status: Some("idle".into()), turn: 1 }, first: First::None, terms: BTreeMap::new(), wakes: Vec::new(), looking: false, spawn_fails: None, shell_exit: 0, prepared: 0 }
+        Harness { engine, now: T0, dir, fake: Rc::new(Fake::default()), typed: Vec::new(), held_sent: Vec::new(), waited: Vec::new(), notified: Vec::new(), spawned: Vec::new(), spawned_as: Vec::new(), shells: Vec::new(), acted: Vec::new(), views: BTreeMap::new(), type_fails: None, send_unanswered: false, lose_sends: Vec::new(), lose_next_send: false, turn_end: TurnEnd { ended: true, reason: "status".into(), status: Some("idle".into()), turn: 1 }, first: First::None, terms: BTreeMap::new(), wakes: Vec::new(), looking: false, spawn_fails: None, shell_exit: 0, prepared: 0 }
     }
 
     /// A new engine over the same files, as after a restart.
@@ -212,6 +215,10 @@ impl Harness {
                 };
                 self.engine.handle(Input::Screen { workspace, now, terminal, result })
             }
+            Output::Send { workspace, terminal, text, caller, at, .. } if self.lose_next_send => {
+                self.lose_sends.push(Typed { workspace, terminal, text, caller, at });
+                Vec::new()
+            }
             Output::Send { workspace, terminal, text, caller, at, .. } => {
                 // The core's own answer: a blocked program is refused first, then (with `if: "idle"`) a status that is not idle, whatever else.
                 assert!(!text.chars().any(char::is_control), "a control character was sent: {text:?}");
@@ -221,21 +228,30 @@ impl Harness {
                     (None, "blocked") => Err(Why::new(Cause::Asks(Ask::Permission), "Claude Code is blocked")),
                     (None, _) if at == Rest::Done || word == "idle" => {
                         self.typed.push(Typed { workspace: workspace.clone(), terminal, text, caller, at });
-                        Ok(Delivered { status: Some(word), started: Some(true), turn: self.typed.len() as u64, changed: false })
+                        Ok(Delivered { status: Some(word), started: Some(true), turn: self.typed.len() as u64, changed: false, uncertain: false })
                     }
                     (None, other) => Err(Why::new(Cause::Working, format!("Claude Code is {other}, not idle"))),
                 };
                 self.engine.handle(Input::Sent { workspace, now, result })
             }
             Output::SendHeld { .. } if self.send_unanswered => Vec::new(),
-            Output::SendHeld { workspace, terminal, text } => {
+            Output::ReadHeld { workspace, terminal } => {
+                let term = self.terms.entry(format!("{workspace}|{terminal}")).or_default().clone();
+                let result = match term.unreadable {
+                    Some(why) => Err(why),
+                    None => Ok(term.screen()),
+                };
+                self.engine.handle(Input::HeldScreen { workspace, terminal, now, result })
+            }
+            Output::DropRecord { .. } => Vec::new(),
+            Output::SendHeld { workspace, terminal, text, .. } => {
                 assert!(!text.chars().any(char::is_control), "a control character was sent: {text:?}");
                 let word = self.terms.entry(format!("{workspace}|{terminal}")).or_default().word.clone();
                 let result = match word.as_str() {
                     "blocked" => Err(Why::new(Cause::Asks(Ask::Permission), "Claude Code is blocked")),
                     _ => {
                         self.held_sent.push((workspace.clone(), terminal.clone(), text));
-                        Ok(Delivered { status: Some(word), started: Some(true), turn: 1, changed: false })
+                        Ok(Delivered { status: Some(word), started: Some(true), turn: 1, changed: false, uncertain: false })
                     }
                 };
                 self.engine.handle(Input::HeldSent { workspace, terminal, now, result })

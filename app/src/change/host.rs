@@ -27,6 +27,8 @@ pub enum ToastAct {
     Show(String),
     /// "Open request": open this `https://` address.
     Open(String),
+    /// "Show changes": the Review source read since the send of this record (of this space).
+    Changes { space: String, id: String },
     /// "Show agent": select this agent's terminal.
     Agent(String),
     /// "Copy details": put this text (the toast's words) on the clipboard.
@@ -86,12 +88,13 @@ impl ToastHost for Rundr {
     }
 
     fn reduced_motion(&self) -> bool {
-        crate::views::force_reduced_motion()
+        rundr_ui::motion::reduced()
     }
 
     fn custom_action_meta(&self, action: &ToastAct) -> ActionMeta {
         match action {
             ToastAct::Show(address) => ActionMeta { key: "toast-show", label: "Show terminal".to_owned(), dedup: address.clone() },
+            ToastAct::Changes { id, .. } => ActionMeta { key: "toast-changes", label: "Show changes".to_owned(), dedup: id.clone() },
             ToastAct::Open(address) => ActionMeta { key: "toast-open", label: "Open request".to_owned(), dedup: address.clone() },
             ToastAct::Agent(address) => ActionMeta { key: "toast-agent", label: "Show agent".to_owned(), dedup: address.clone() },
             ToastAct::Copy(text) => ActionMeta { key: "toast-copy-details", label: "Copy details".to_owned(), dedup: text.clone() },
@@ -114,6 +117,7 @@ impl ToastHost for Rundr {
         toast::dismiss_id(self, id);
         match action {
             ToastAct::Show(address) | ToastAct::Agent(address) => self.run("agent.focus", json!({ "terminal": address }), tx),
+            ToastAct::Changes { space, id } => self.record_show_changes(&space, &id, tx),
             ToastAct::Open(address) => crate::hosts::overview::open_url(&address),
             ToastAct::Copy(text) => tx.copy_rich(rune::ClipboardContent::new(text)),
             ToastAct::TipDo { action, .. } => self.run_action(&action, tx),
@@ -128,7 +132,7 @@ impl Rundr {
     pub(crate) fn show_queued_toasts(&mut self) {
         for view in self.toasts.take_queue() {
             let mut entry = Entry::new(view.title.clone(), (!view.body.is_empty()).then(|| view.body.clone()), false);
-            let own = view.show.map(ToastAct::Show).or(view.open.map(ToastAct::Open)).or(view.agent.map(ToastAct::Agent));
+            let own = view.show.map(ToastAct::Show).or(view.open.map(ToastAct::Open)).or(view.agent.map(ToastAct::Agent)).or(view.changes.map(|(space, id)| ToastAct::Changes { space, id }));
             if view.error {
                 entry.icon = Some(&ic::CIRCLE_EXCLAMATION);
                 let details = if view.body.is_empty() { view.title.clone() } else { format!("{}\n{}", view.title, view.body) };
@@ -149,7 +153,12 @@ impl Rundr {
         popup::poll(self, tx);
         let now = tx.clock();
         let ran = toast::poll(self, now, tx);
-        ran || before != self.oc.toast.stack.entries().iter().map(|e| e.id).collect::<Vec<_>>()
+        let moved = before != self.oc.toast.stack.entries().iter().map(|e| e.id).collect::<Vec<_>>();
+        // A toast arriving or leaving is one of the few things that move (`rundr_ui::motion::Reason::Toast`).
+        if moved {
+            rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Toast);
+        }
+        ran || moved
     }
 
     /// The window was hidden or minimised, or shown again: no toast's time runs while it is hidden.
@@ -171,6 +180,8 @@ impl Rundr {
             // What the pick opened goes back to where the menu left the keyboard (`overlay::machine`).
             s.overlays_opened_from(crate::overlay::machine::Back::Root);
         });
+        // The menu grows out of its trigger (`motion::Reason::Popover`): a command that opened it landed at once, this commit does not.
+        rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Popover);
     }
 
     /// Opens `menu` at a right-click, drawn in the window on every platform. `pick` gets the id of the row chosen, or none when the menu closed some other
@@ -184,6 +195,7 @@ impl Rundr {
             pick(s, id, tx);
             s.overlays_opened_from(was);
         });
+        rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Popover);
     }
 
     /// Whether a menu of the view is open: the view has no keys then.
@@ -254,6 +266,7 @@ impl Rundr {
                         agent: target(|a| if let ToastAct::Agent(x) = a { Some(x) } else { None }),
                         show: target(|a| if let ToastAct::Show(x) = a { Some(x) } else { None }),
                         open: target(|a| if let ToastAct::Open(x) = a { Some(x) } else { None }),
+                        changes: target(|a| if let ToastAct::Changes { id, .. } = a { Some(id) } else { None }).map(|id| (String::new(), id)),
                     })
                 }
                 toast::Shown::Uploads => None,

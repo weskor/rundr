@@ -4,13 +4,15 @@
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
 use opencode_ui::widgets::{BODY, BODY_MED, button};
+use rundr_automations::listening::Listens;
 use rundr_automations::model::{Action, Mode, Outcome, Source, Status, Target, Trigger};
 use rune::{Direction, El, Tx, col, el, row, text};
 use rune_kit::{ButtonVariant, ControlSize};
+use rundr_ui::tokens::border::Borders as _;
 
 use super::mode;
 use super::model::{Dot, Row};
-use super::parts::{CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, dot, field, more_button, section, warn};
+use super::parts::{CODE, META, META_MED, Reach as _, TITLE, Tone, banner, chip, code_card, field, row_dot, more_button, section, warn};
 use super::{history, model, words};
 use crate::*;
 
@@ -45,7 +47,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         Dot::Waiting => p.warning,
         _ => p.muted,
     };
-    let status = row().gap(6.0).center_y().child(dot(p, r.dot)).child(text(r.status.clone()).font(BODY).color(status_ink));
+    let status = row().gap(6.0).center_y().child(row_dot(p, r.dot, &r.listens)).child(text(r.status.clone()).font(BODY).color(status_ink));
     let trigger = text(words::capital(&r.trigger)).key("auto-detail-trigger").font(BODY).color(p.muted).dir(Direction::Auto);
     let sub = row()
         .key("auto-detail-status")
@@ -141,11 +143,18 @@ fn when_section(p: &Pal, r: &Row, now: i64) -> El {
             lines = lines.child(text(r.def.tz.clone()).font(META).color(p.muted));
         }
     }
-    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active) {
+    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
         lines = lines.child(text(format!("Next run {} \u{b7} {}", words::relative(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
     }
-    if r.live {
-        lines = lines.child(row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.success)));
+    // Only the one answer says "listening" ([`rundr_automations::listening`]): an engine that is down, older, handing over or without its source says why it does not.
+    match (&r.listens, r.listens.words()) {
+        (Listens::Yes, _) if matches!(r.def.trigger, Trigger::Event { .. }) => {
+            lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.success)));
+        }
+        (_, Some(why)) => {
+            lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).ring(p.warning).a11y_hidden()).child(text(why).font(META).color(warn(p)).wrap()));
+        }
+        _ => {}
     }
     section("auto-section-when", p, "When", None, lines)
 }
@@ -236,7 +245,7 @@ fn workspaces_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
 fn history_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let lines = match autos_engine(s) {
         Some(engine) => model::history(engine, &autos_workspaces(s), Some(&r.id)),
-        None => Vec::new(),
+        None => Default::default(),
     };
     section("auto-section-history", p, "History", Some(text("What it did, newest first: the exact text sent, or why nothing was.").font(BODY).color(p.muted).wrap()), history::list(s, p, "auto-history", &lines, false, s.autos().history_shown))
 }

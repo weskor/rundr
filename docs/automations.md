@@ -4,7 +4,45 @@ An automation is a trigger and an action: **when** something happens (or at a ti
 the old per-space "Tell the agent" switches, and follow OpenCode's automations (`opencode-rune:packages/schema/src/automation.ts`, `opencode-rune:packages/core/src/automation.ts`; MIT, see `THIRD_PARTY_NOTICES.md`): the same
 field names, tags and words, so what an agent knows of OpenCode's automations works here.
 
-The code is the crate `crates/rundr-automations` (no dependency on the app, rune or any UI crate), `crates/rundr-core/src/calls.rs` (the typed calls to herdr-core) and `app/src/automations.rs` (the window's side: it feeds the engine and carries out what it asks).
+The code is the crate `crates/rundr-automations` (no dependency on the app, rune or any UI crate), `crates/rundr-core/src/calls.rs` (the typed calls to herdr-core) `crates/rundr-service` (the engine as a process with no window: `rundr automation serve`) and `app/src/automations.rs` (the window's side: a client of that engine).
+
+## Runs without the window
+
+Automations run in their own process, **the engine**: `rundr automation serve`, the same binary with no window, no GPU and no rune runtime. It owns the timers, the `forge` poller (`gh` and `glab`, read-only: the same
+back-off and the same handling of a missing CLI or sign-in as the sidebar's watcher), the `git` and `agent` sources (the agents' own events come from herdr-core's `events.subscribe`), the cursors, the runs and the history, and it
+sends through herdr-core's `terminal.send` and `terminal.run`. The window is a client of it: it reads what the engine wrote, watches it, and sends it your commands.
+
+| Where | What runs |
+|---|---|
+| the engine (`rundr automation serve`) | timers (`at`, `every`, `cron`), `forge` polls for each workspace an **active** automation listens to, `git` facts every 30 s where an automation listens, the agents' events, every run, every send, held messages and their expiry, the history, the desktop notification |
+| the window | the Automations page, the sidebar's request line (its own watcher, for the line under a space: while the window is open both look at the forge), toasts for what the engine did while you looked on, your own sends (the Ask picker, Send review, Rewind), the "Edit" dialog of a held message, the keyboard's presence (`Present`: so `awayFor` knows you were at the keyboard) |
+
+**How it starts.** The window ensures an engine at launch once herdr-core is connected: none running, one is started as a terminal in the core (`terminal.run`, name `rundr-automations`, label `rundr.role=engine`, no parent,
+not kept); an older build is asked to hand over (it takes no new run, finishes the one in flight, releases the lease) and a new one starts. **It never starts herdr-core**: the engine waits for a core (2 s, growing to 30 s) and
+reconnects when the core goes and comes back; without agents it has nothing to do. `rundr automation serve --ensure` does the launch's step from a shell (exit 1 with "herdr-core is not running" when there is no core);
+`rundr automation engine status` says whether one runs (exit 0 or 1), `engine stop` and `engine restart` do what they say. The page says first whether it runs ("The automation engine is not running" with **Start the
+engine**, or "running since 3 hours ago · version · pid · herdr-core 0.1.22") and the sidebar's Automations row carries a warning dot while automations are on and no engine runs. The palette has "Start the automation engine".
+You can watch it: `hc attach rundr-automations` (or `hc read rundr-automations`) shows its log, one plain line per run, send and refusal.
+
+**One engine.** A **lease** (`lease.json` in the store's `engine` folder: owner, process, version, heartbeat; 60 s, renewed every 20 s, taken again before each run) makes sure of it; a second `serve` finds it held and exits with
+status 3. A process that is gone, or silent past the 60 s, loses it at once. If the lease passes to another engine mid-run, nothing more is sent.
+
+**What waits for you.** A message in wait mode stays held (24 h by default) with no window open; the engine posts a system notification (Settings › Notifications are read; `notify-send` on Linux, a banner through
+`osascript` on macOS) and the marks wait in the store: the pane's strip, the sidebar, and on the page **"Since you were last here: N runs, M waiting for you"**. A shell action still needs the approval only the page can
+give; an agent's automation still arrives paused and only the window resumes it; the command line may create (an agent's), pause, resume (not what waits for your review), delete and refresh, and nothing else.
+
+**No window, no double send.** A send is written down before the call and cleared when its answer is committed. An engine that stops between the call and its commit leaves that entry; the next one records it as **"may
+have been sent"** (the history marks it) and never sends it again, because `terminal.send` has no message id to de-duplicate on. The same for a call that did not come back (the core went away mid-call): it is not
+retried.
+
+**Keep running when rundr is closed** (Settings › Automations, on by default). On: quitting the window leaves the engine, the first time with a notice that says so. Off: quitting stops the engine, and opening rundr
+starts it. The window's close button cannot hold a dialog, so the notice a close skipped is shown at the next launch.
+
+**Without the window at all.** To have the engine at login: start the core and run `rundr automation serve --ensure` from your shell profile, or run `rundr automation serve` itself under your service manager:
+`docs/engine/rundr-automations.service` (systemd user unit) and `docs/engine/dev.rundr.automations.plist` (a launchd agent) are examples; rundr installs neither. The engine waits for the core, so the order does not matter.
+
+**Not covered.** A workspace on another machine is the window's: the engine reads this computer's core only, and a message for an agent there waits with "not available on <machine>". A real agent CLI, a real forge, a
+reboot and macOS's launchd were not tried here (the lab used a stand-in agent, a fake `gh` and a core of its own).
 
 ## Triggers
 
@@ -40,7 +78,7 @@ A timer that was due while rundr was closed runs **once**, late, and keeps its p
 
 ## What is sent, and when
 
-rundr no longer types into terminals. Everything that puts text in an agent's terminal is **one call to herdr-core's own `terminal.send`** (`crates/rundr-core/src/calls.rs`; the window's side is `app/src/automations/reach.rs`),
+rundr no longer types into terminals. Everything that puts text in an agent's terminal is **one call to herdr-core's own `terminal.send`** (`crates/rundr-core/src/calls.rs`; the engine's side is `crates/rundr-service/src/reach.rs`, a person's own send is `app/src/automations/reach.rs`),
 whether it is an automation's, a replayed event's, a question you ask the agent, notes, Rewind's "Send" or "Deliver now". What the core guarantees and what rundr adds is the next section.
 
 The rules of "Tell the agent", now the delivery machine (`deliver.rs`): at most **one message a minute** to a workspace; messages that wait **join** into one (`[rundr] !565: check failed: "lint"; ... See Overview.`
@@ -53,6 +91,22 @@ or escape can reach the terminal inside the text, and it is one plain paste: run
 You, in the window. An agent with `rundr automation create` (from its terminal; `rundr automation help --for-agents` is what it reads): its automation arrives **paused**, with a banner
 (`created by Claude Code (t7) in alpha: review and resume`), and only the window resumes it. A shell action is approved only in the window. Comment bodies reach an agent only from logins on the
 **allowlist**; for any other it is "comment from <login> on <file>:<line>".
+
+## The person's queue (shared with the held messages)
+
+A message **you** send "when the agent is idle" (a note, a question or a message from the Changes view or the Files pane) is a **held message** of the same store and machine as an automation's wait-mode message (`held.rs`, `engine/holds.rs`, `held_table.rs`): one queue per terminal, ordered, saved in the workspace's state file (so it survives a restart), expiring like the others.
+The difference is who decides: an automation's message waits **for you** (Send, Edit, Discard) and nothing is typed until you say so; **yours waits for the agent**. The engine delivers it with the unattended rules of this page: the core's record says the agent is at rest (`idle` goes with `if: idle`, `done` with none, answer checked), the screen guard looks at the terminal, **never `force`**; a blocked agent, a question on screen or a status rundr
+does not know types nothing and the message stays queued ("waiting: the agent needs you"). **One message per rest:** each is sent alone, after the previous turn ended (the turn a queued message went in on is kept with the send journal in the workspace's state file, so an engine that restarts between two messages does not send both on the same rest); messages do not join (an automation's still do, and **Send** on them never sends yours); there is no minute between them (it is your message, not an automation's). The machine's new states and events (`Checking`, `Rest`, `Screen`, `SendOne`, `Remove`, `Move`, an `Edit` of one message) are in `held_table.rs`
+(every state against every event) and `held_tests.rs`; the engine's side (a refusal puts the message back, nothing typed; a restart keeps the order and sends nothing) is `tests/all/engine_queue.rs`. A queued note's send record (`docs/window-features.md`, "What came of a note") moves `queued → working` when the engine delivers, from the core's answer, with the snapshot taken just before.
+
+## Trust: what a process of yours can do
+
+**rundr protects you from an agent's ordinary tool use, not from a hostile process running as you.** Every file under `$RUNDR_HOME` and the engine's socket belong to your user; an agent's terminal runs as you, so a process that wants to can edit `automations.json`, a state file or a send record, or talk to the socket. What rundr does so that **an agent cannot activate, approve or send by accident**:
+
+* **A session token for what only the window may do.** Everything the command line cannot do (create for yourself, edit, approve a shell command, run now, change settings, **send or queue a message**, the held messages' Send/Edit/Discard, replay) is refused by the engine unless the command carries the **session token** its window made (`ipc.rs`: `Ask::Session` opens one; the engine keeps at most 16, a new window's replaces the oldest). The token is a random 128-bit value written to a **file readable only by you**
+  (`engine/session/<id>`, mode 0600 in a 0700 folder; swept when the engine starts) and handed to the window on the socket; it is **never in an environment variable**, so an agent that runs `env` does not see it, and the terminals' environment is an allowlist (`rundr_service::ensure::ENVIRONMENT`). A command that arrives without one, or with a token the engine does not know, is answered "no session" / "session stale" and does nothing.
+* **The command line (`rundr automation …`) can do what an agent is expected to:** create (it arrives **paused**, with a banner naming the agent and its terminal), pause, delete, ask what is going on, and **resume** — and resume **shows what the automation will do** (its trigger, its action, its target) and needs `--yes` (or a typed "yes" at a terminal) before it activates anything; an automation an **agent** made cannot be resumed from the command line at all, only in the window. Approving a shell action, running one, and everything that types is the window's.
+* **"Agent-created arrive paused" is a guard against ordinary tool use, not a boundary:** a process that edits `automations.json` by hand is caught on the next read (a definition that arrives active from outside is loaded **paused**, with the reason), but one that also edits the state files is as able as you are. Tests: `crates/rundr-service/tests/all/closed_window.rs` (`a_command_that_activates_approves_or_sends_needs_the_windows_session`, `a_session_token_lives_in_a_file_only_the_user_reads_and_in_no_environment`) and `crates/rundr-automations/tests/all/store_cli.rs`.
 
 ## Files
 
@@ -67,11 +121,10 @@ A script that fails 3 runs in a row pauses its automation. 64 handled event ids 
 
 ## Where it differs from OpenCode
 
-OpenCode wakes a session; rundr sends into a terminal (through herdr-core), so there is no session, project or leader-lease layer and no MCP event stream. Added: `scope` (a global automation with its own memory in
+OpenCode wakes a session; rundr sends into a terminal (through herdr-core), so there is no session or project layer and no MCP event stream. The leader lease is ported (see "Runs without the window"); at most 4 runs prepare at once, as there; delivery is **not** idempotent by message id as OpenCode's is, because `terminal.send` takes none: a journal written before each send stands in for it. Added: `scope` (a global automation with its own memory in
 each workspace), `mode`, `catchUp`, `maxRuns`, `to: { notify }`, `to` on a script, the `*` event, `agent` and `git` servers, per-workspace overrides, the approval banner, the cap on agent tabs. Changed: a script that fails
 three times in a row pauses the automation (OpenCode never does); only `forge` events are replayed (see "Replay" below: OpenCode has a durable event stream, rundr compares the request's current state with a
-cursor). Script `Date` is fixed to the run's time and `Math.random` is seeded from the event, so a run is repeatable. Not ported, as there is nothing for them to act on: MCP stream reconnects, the leader
-lease, plugin hooks, and the permission-denied subagent case (rundr has no per-tool permission layer: what the agent does is its own).
+cursor), and an event older than 6 hours is recorded, not sent. Script `Date` is fixed to the run's time and `Math.random` is seeded from the event, so a run is repeatable. Not ported, as there is nothing for them to act on: MCP stream reconnects, plugin hooks, and the permission-denied subagent case (rundr has no per-tool permission layer: what the agent does is its own).
 
 ## Sending to a workspace that is not in front
 
@@ -196,7 +249,7 @@ On start and on resume rundr compares the merge request's **current** state with
 "replayed" in the history (and `replayed: true` in the event data). Only `forge` is replayed: `agent` and `git` events are edge-triggered (a stop, a commit count crossing a line), so what happened while
 nobody listened is not a state that can be read back. A new automation only takes a baseline: it never replays what was already so. The cursor moves only when the engine is idle and goes back when a
 run is let go without being accepted (as OpenCode's does for its checkpoint); handled event ids stop a second delivery. Comments are dropped when the request has no unresolved thread. Timers follow
-OpenCode's rules (a slot missed while closed runs once, late; `catchUp: false` skips it).
+OpenCode's rules (a slot missed while nothing ran, which is no longer the same as the window being closed, runs once, late; `catchUp: false` skips it). A replayed event whose request has been quiet for more than 6 hours (its last update, or the comment's own time) is written to the history as "Recorded, not sent: it is N hours old" and sends nothing: after a long stop an automation does not wake an agent for news that old.
 
 ## The page, the master switch and the marks (the window's side)
 

@@ -33,7 +33,6 @@ pub enum Scene {
     ChangeRequest,
     ChangeDiscussion,
     ChangeDiscussionSplit,
-    ChangeTabBehind,
     ChangeGit,
     ChangeAsk,
     ChangeAskAgents,
@@ -86,7 +85,6 @@ pub fn register<H: ReviewScenes + SceneHost>(r: &mut Registry<H>) {
     r.scene("change-request", |s: &mut H| s.scene(Scene::ChangeRequest));
     r.scene("change-discussion", |s: &mut H| s.scene(Scene::ChangeDiscussion));
     r.scene("change-discussion-split", |s: &mut H| s.scene(Scene::ChangeDiscussionSplit));
-    r.scene("change-tab-behind", |s: &mut H| s.scene(Scene::ChangeTabBehind));
     r.scene("change-git", |s: &mut H| s.scene(Scene::ChangeGit));
     r.scene("change-ask", |s: &mut H| s.scene(Scene::ChangeAsk));
     r.scene("change-ask-agents", |s: &mut H| s.scene(Scene::ChangeAskAgents));

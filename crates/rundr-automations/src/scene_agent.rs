@@ -141,3 +141,30 @@ impl SceneAgent {
         format!("\x1b[?2004h\x1b[H\x1b[2J{}", rows.join("\r\n"))
     }
 }
+
+/// A workspace's history file as an engine that had run for months would leave it, for the stress scenes: `count` runs, a minute apart, newest at `at`, of the automations `ids` in turn (`names[i]` is the name of `ids[i]`), their outcomes cycling.
+pub fn stress_history(workspace: &str, ids: &[String], names: &[String], count: usize, at: crate::model::Ms) -> crate::model::History {
+    use crate::model::{History, Outcome, Run, VERSION};
+    const OUTCOMES: [Outcome; 6] = [Outcome::Fired, Outcome::Late, Outcome::Skipped, Outcome::Failed, Outcome::Expired, Outcome::Disabled];
+    let runs = (0..count)
+        .map(|i| Run {
+            at: at - i as crate::model::Ms * 60_000,
+            automation: ids[i % ids.len()].clone(),
+            name: names[i % ids.len()].clone(),
+            outcome: OUTCOMES[i % OUTCOMES.len()],
+            event: Some("checks.failed".to_owned()),
+            output: format!("run {i}"),
+            sent: None,
+            exit: None,
+            kind: None,
+            data: None,
+            to: None,
+            replayed: false,
+            delivered: None,
+            turn_end: None,
+            held: false,
+            previous: false,
+        })
+        .collect();
+    History { version: VERSION, workspace: workspace.to_owned(), name: String::new(), runs }
+}

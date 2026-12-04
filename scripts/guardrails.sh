@@ -8,6 +8,8 @@
 #   theme-tokens    no colour literal in app/src, crates/rundr-ui and crates/features outside the token modules (rundr-ui's theme.rs, app/src/look.rs) and test code
 #   tokens          no border, radius, shadow, duration or hex literal chosen at the call site in app/src, crates/rundr-ui and crates/features outside the tokens module
 #                   (rundr-ui's tokens/, theme.rs, app/src/look.rs) and test code; `border_weak` is gone: every kind is a ratchet that only shrinks
+#   motion          the window is instant unless a place is listed: no commit is made animated by hand and no curve, spring or easing is written at a call site (zero); the elements that
+#                   animate (a transition, a motion, a flight, a track, a loop) and the commits that ask for it are a ratchet per file with the reason each moves, and only shrink
 #   no-direct-spawn a process is started only in the files that are a seam
 #   forbidden       todo!, unimplemented!, dbg!, #[ignore] without a reason, println! outside CLI code, personal paths, *.ts.net hostnames
 #   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
@@ -34,7 +36,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens tokens no-direct-spawn forbidden no-desk machines arch contrast)
+all=(file-size dialog-size tables-check theme-tokens tokens motion no-direct-spawn forbidden no-desk machines arch contrast)
 
 flags=()
 chosen=()

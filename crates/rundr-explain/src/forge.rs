@@ -220,7 +220,7 @@ pub fn cli(forge: Forge) -> &'static str {
 // ---- the answer ------------------------------------------------------------------------------------------------------------------
 
 /// Whether the request's checks (GitHub's status checks, GitLab's pipeline) pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Checks {
     Passing,
     Failing,
@@ -232,7 +232,7 @@ pub enum Checks {
 }
 
 /// What reviewers have said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Review {
     Approved,
     ChangesRequested,
@@ -241,7 +241,7 @@ pub enum Review {
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RequestInfo {
     pub number: u64,
     pub forge: Forge,
@@ -540,7 +540,7 @@ fn origin_from(root: &Path, url: &str, timeout: Duration) -> Option<Origin> {
 
 /// Where a request was found: the project it is in (the checkout's own, or the upstream's for a fork's checkout) and its number. What the
 /// watcher asks about it afterwards.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Known {
     pub origin: Origin,
     pub number: u64,

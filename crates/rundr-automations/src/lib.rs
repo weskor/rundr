@@ -10,6 +10,7 @@
 
 pub mod ask;
 pub mod cli;
+pub mod client;
 pub mod conditions;
 pub mod defaults;
 pub mod definition;
@@ -21,14 +22,23 @@ pub mod gate;
 pub mod held;
 pub mod helpers;
 pub mod integration;
+pub mod ipc;
+pub mod lease;
+pub mod ledger;
 pub mod legacy;
+pub mod listening;
 pub mod model;
+pub mod phase;
+pub mod poll;
 pub mod preview;
 pub mod prompt;
 pub mod report;
+pub mod requests;
 pub mod run;
 pub mod scene_agent;
 pub mod screen;
+pub mod sendrec;
+pub mod sendstore;
 pub mod script;
 pub mod shell;
 pub mod sources;
@@ -57,11 +67,19 @@ mod held_table;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]
+mod lease_tests;
+#[cfg(test)]
+mod phase_tests;
+#[cfg(test)]
 mod report_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod sendrec_table;
+#[cfg(test)]
+mod sendrec_tests;
 #[cfg(test)]
 mod timer_tests;
 #[cfg(test)]

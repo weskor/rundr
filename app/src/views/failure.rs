@@ -20,6 +20,15 @@ pub fn connecting(k: &Kit) -> El {
 
 /// A clear error: what's wrong, the details, what to do, and a way to try again.
 pub fn failed(f: &Failure, k: &Kit) -> El {
+    col().key("failed").w_full().h_full().center().fill(k.c.bg_deep).window_drag().child(card_of(f, k))
+}
+
+/// The same card over the saved window, which it dims: the window was there, and the core could not be used (`boot`).
+pub fn over(f: &Failure, k: &Kit, layer: &mut Vec<El>) {
+    layer.extend(opencode_ui::widgets::modal("boot-failed", theme::pal(k.dark), card_of(f, k), None));
+}
+
+fn card_of(f: &Failure, k: &Kit) -> El {
     let c = &k.c;
     // The failure is a card in the window: raised, as every surface that sits in it is.
     let body = card::clipped(col().padding(24.0).gap(10.0))
@@ -29,10 +38,9 @@ pub fn failed(f: &Failure, k: &Kit) -> El {
         .child(
             Button::new("Try again")
                 .variant(ButtonVariant::Contrast)
-                .on_press(|s: &mut Rundr| s.connect())
+                .on_press_tx(|s: &mut Rundr, tx: &mut rune::Tx| s.connect(tx.clock()))
                 .build(k)
                 .key("retry"),
         );
-    let card = card::raised(theme::pal(k.dark)).key("failure").w(460.0).child(body);
-    col().key("failed").w_full().h_full().center().fill(k.c.bg_deep).window_drag().child(card)
+    card::raised(theme::pal(k.dark)).key("failure").w(460.0).child(body)
 }

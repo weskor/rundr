@@ -1,4 +1,4 @@
-//! The Files pane's window: a card (OpenCode's pane: `bg_base`, 10 pt corners, raised, 8 pt in from the window's edge, no border) holding
+//! The Files pane's window: the panel's content (the side region's card, `rundr_feature_side::view`, holds it under its strip) holding
 //!
 //! ```text
 //! ┌ strip 48 ─ the tree toggle · the open files as tabs · "Go to file" ──────────────────────────────┐
@@ -23,7 +23,6 @@ use opencode_ui::style::{INSTANT, UI, UI_MED, UI_SMALL};
 use rune::{Color, Cx, Drag, El, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 use rune_theme_opencode::icons as ic;
-use rundr_ui::card;
 use rundr_ui::tokens::border::Borders as _;
 
 /// The file head's height.
@@ -66,8 +65,13 @@ pub fn tool(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str,
     rundr_ui::buttons::leaves_keys(b)
 }
 
-/// The pane for the selected space, in place of the panes. `layer` takes what floats over it.
-pub fn build<H: FilesView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -> El {
+/// Whether a panel `width` points wide (0 before its first layout) is too narrow for the tree beside the file: the Changes view's breakpoint for its tree sheet, measured on the panel.
+pub fn panel_narrow(width: f32) -> bool {
+    width > 0.0 && width < rundr_ui::dialog::BREAKPOINT
+}
+
+/// What the side panel holds under its strip for the selected space. `layer` takes what floats over it.
+pub fn content<H: FilesView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -> El {
     let _ = (cx, k);
     let p = rundr_ui::theme::pal(s.dark());
     let space = files_front(s).unwrap_or_default().to_owned();
@@ -75,9 +79,8 @@ pub fn build<H: FilesView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
         Some(pane) => pane_body(s, pane, p, &space, layer),
         None => rundr_ui::empty::state(p, "files-gone", "Files are not open", "Open the Files pane from the palette.", false, None),
     };
-    // The card's own width decides the layout on the next frame (the first has none: wide).
-    let card = card::raised(p).key(CARD).w_full().grow(1.0).min_h(0.0).child(card::clipped(col()).child(body));
-    card::area("files", p).child(card)
+    // The panel's own width decides the layout on the next frame (the first has none: wide).
+    col().key(CARD).w_full().grow(1.0).min_h(0.0).child(body)
 }
 
 /// The tree column's width: what the person dragged it to (or the default), held to its limits and to 60 % of the pane.
@@ -88,8 +91,8 @@ pub fn tree_width<H: FilesView>(s: &H, space: &str, card_w: f32) -> f32 {
 
 fn pane_body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, layer: &mut Vec<El>) -> El {
     let card_w = rune::memo::layout_size(CARD).map_or(f32::MAX, |z| z[0]);
-    // Narrow when the window is (`narrow`): the card has the window less the sidebar and the margin, which is the breakpoint the Changes view's tree sheet uses.
-    let narrow = s.is_narrow();
+    // Narrow when the panel is: the breakpoint the Changes view's tree sheet uses, measured on the panel (beside the terminals the panel is far narrower than the window).
+    let narrow = panel_narrow(s.panel_width());
     let hidden = s.ui_files().get(space).is_some_and(|u| u.tree_hidden);
     let show_tree = if narrow { pane.narrow_tree || pane.tabs.list.is_empty() } else { !hidden };
     let show_file = !(narrow && show_tree);
@@ -351,8 +354,11 @@ fn body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab
     let said = |key: &'static str, words: String| {
         col().key(key).w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(80.0).child(text(words).font(UI.lh(20.0)).color(p.muted).key("files-state-text"))
     };
+    let reading = rundr_ui::loading::held(&format!("files-body-{}", tab.id), matches!(tab.body, Body::Loading));
     let content = match &tab.body {
-        Body::Loading => said("files-loading", "Reading the file\u{2026}".to_owned()),
+        Body::Loading => rundr_ui::motion::loading(said("files-loading", "Reading the file\u{2026}".to_owned())),
+        // The file that was read a moment after "Reading the file…" showed waits out its hold (`rundr_ui::loading`).
+        _ if reading => rundr_ui::motion::loading(said("files-loading", "Reading the file\u{2026}".to_owned())),
         Body::Missing => said("files-missing", format!("Deleted on disk \u{b7} {}", tab.name())),
         Body::Binary(n) => said("files-binary", format!("Binary file \u{b7} {}", bytes(*n))),
         Body::TooLarge(n) => said("files-too-large", format!("Too large to show \u{b7} {:.1} MiB (the limit is {} MiB)", *n as f64 / 1_048_576.0, tab.kind.cap() / 1_048_576)),
@@ -388,8 +394,8 @@ fn notice<H: FilesView>(p: &'static Pal, space: &str, tab: &Tab) -> Option<El> {
 }
 
 /// The tree toggle: the tree column shows or hides (in a narrow pane, the tree and the file take turns).
-pub fn files_toggle_tree(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
-    let narrow = s.is_narrow();
+pub fn files_toggle_tree(s: &mut dyn FilesHost, space: &str, _tx: &mut Tx) {
+    let narrow = panel_narrow(s.panel_width());
     if narrow {
         if let Some(p) = s.files_mut().panes.get_mut(space) {
             p.narrow_tree = !p.narrow_tree;
@@ -397,6 +403,6 @@ pub fn files_toggle_tree(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     } else if let Some(ui) = s.ui_files_mut().get_mut(space) {
         ui.tree_hidden = !ui.tree_hidden;
     }
-    files_state_changed(s, tx);
+    s.save_ui();
 }
 

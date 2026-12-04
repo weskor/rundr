@@ -51,9 +51,13 @@
 //! isolated `HC_SESSION`) exercises connect, subscribe, run, attach and the
 //! document round-trip against a real core.
 
+pub mod agents;
+pub mod boot;
 pub mod core_bin;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+#[cfg(test)]
+mod boot_tests;
 #[cfg(test)]
 mod fake_tests;
 pub mod git;
@@ -64,5 +68,10 @@ pub mod layout;
 pub mod layout_sync;
 pub mod mirror;
 pub mod mirror_sync;
+pub mod narrow;
+pub mod nav;
 pub mod model;
+pub mod process_cwd;
+pub mod programs;
 pub mod spawn;
+pub mod titles;

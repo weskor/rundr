@@ -33,13 +33,13 @@ const COMMANDS: &[Command] = &[
     cmd("pane.to_tab", &[opt("pane"), opt("index")], "Make a pane (default: the focused one) a tab of its own at a position of its space (1 = first; default: after its tab), keeping its terminal. What dropping a pane's header on the tab strip does. The only pane of a tab is one already."),
     cmd("pane.dock", &[req("direction"), opt("pane")], "Move a pane (default: the focused one) to the \"left\", \"right\", \"up\" or \"down\" edge of the other panes of its tab."),
     // Where you have been.
-    cmd("nav.back", &[], "Go back to the place before this one: a space, a tab and, in the Changes and Files tabs, the file or step. The last 50 places are kept; a tab that was closed is skipped."),
+    cmd("nav.back", &[], "Go back to the place before this one: a space, a tab, where the keyboard is (a terminal, or the Changes or Files panel) and, in a panel, the file or step. The last 50 places are kept; a tab that was closed is skipped."),
     cmd("nav.forward", &[], "Go forward again, after going back."),
     // What you see.
     internal("space.select", &[opt("index"), opt("id")], "Show a space (by position or id)."),
     cmd("space.next", &[], "Show the next space."),
     cmd("space.prev", &[], "Show the previous space."),
-    internal("tab.select", &[opt("index"), opt("id")], "Show a tab (by position in the space, or id). The Changes tab, while the Change view is open, is the position after the last tab (id `rundr:changes`)."),
+    internal("tab.select", &[opt("index"), opt("id")], "Show a tab (by position in the space, or id). The terminals have the keyboard; a side panel stays open beside them."),
     cmd("tab.settle", &[opt("id")], "Put a tab away on this screen (default: the shown one): out of the lists, still running. It comes back when shown or when an agent in it needs you."),
     cmd("tab.unsettle", &[opt("id")], "Bring a settled tab back to the lists."),
     cmd("tab.next", &[], "Show the next tab."),
@@ -61,20 +61,27 @@ const COMMANDS: &[Command] = &[
     cmd("agent.prev", &[], "Show the previous agent."),
     cmd("sidebar.toggle", &[], "Collapse the sidebar to its rail, or open it again."),
     // The Change view: what a space's branch has done, read in the window.
-    cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one): its commits not yet in the branch it merges into, read in place of its panes."),
-    cmd("change.close", &[], "Close the Change view of the selected space: its Changes tab leaves the strip and the tab that was shown before it is back."),
+    cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one) in its side panel, beside the terminals: its commits not yet in the branch it merges into. The keyboard goes to it."),
+    cmd("change.close", &[], "Close the Change view of the selected space: its tab leaves the side panel, which shows the Files pane or closes."),
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
+    // The side panel (`side`): the Changes view and the Files pane beside the terminals.
+    cmd("side.toggle", &[req("panel")], "Toggle a panel of the side region, \"changes\" or \"files\": off, it opens beside the terminals with the keyboard; on and in front, the region closes; on behind the other, it comes forward."),
+    cmd("side.focus", &[], "Move the keyboard between the terminals and the side panel: to the panel while a terminal has it, back to the terminal while the panel has it (Escape at the top level of the panel does the same). The panel stays open."),
+    cmd("side.maximize", &[], "Maximize the side panel over the terminals (they stay alive, hidden), or restore it beside them at the width the person gave them."),
+    cmd("side.close", &[], "Close the side region: every panel in it."),
     // The window's tools (`toolbox`): search in files, the frame rewind of the developer, dictation.
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
+    cmd("app.frame_times", &[], "Developer: show or hide the frame-time overlay (what the last second of frames cost on the CPU, how many built the view, what animated). In a debug build, or with RUNDR_DEVELOPER=1."),
     internal("app.palette", &[], "Open the command palette: every command by name, with its key."),
     cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
     cmd("automations.open", &[opt("space")], "Open the Automations page: the list of what reacts to events and timers, its editor, and the history. With a space it opens on that workspace's own layer; pressed again with no space it goes back."),
     cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones sending are stopped. Resume all undoes it."),
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
+    cmd("automations.start_engine", &[], "Start the automation engine, the process that runs the automations whether or not this window is open (a terminal in herdr-core), or hand over to this build if an older one runs. It never starts herdr-core."),
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
     cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (wait mode: nothing was typed). Everything held for it goes together as one message; a blocked agent refuses it."),
     cmd("automations.held_edit", &[], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send."),
@@ -87,7 +94,7 @@ const COMMANDS: &[Command] = &[
     cmd("app.zoom_in", &[], "Draw the whole window bigger, terminals included."),
     cmd("app.zoom_out", &[], "Draw the whole window smaller."),
     cmd("app.zoom_reset", &[], "Back to the normal size."),
-    cmd("app.quit", &[], "Quit (the terminals keep running in the core)."),
+    cmd("app.quit", &[], "Quit (the terminals keep running in the core, and so do the automations unless Settings › Automations › Keep automations running when rundr is closed is off)."),
     cmd("window.close", &[], "Close the window (the app keeps running on macOS)."),
     cmd("window.minimize", &[], "Minimize the window."),
     cmd("window.maximize", &[], "Maximize the window, or back."),
@@ -206,6 +213,11 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Previous agent", "agent.prev");
     add("Open changes", "change.open");
     add("Close changes", "change.close");
+    add("Focus terminal / focus side panel", "side.focus");
+    add("Maximize or restore the side panel", "side.maximize");
+    add("Close the side panel", "side.close");
+    add("Toggle the changes panel", "side.toggle:changes");
+    add("Toggle the files panel", "side.toggle:files");
     add("Summary", "change.summary");
     add("Send review\u{2026}", "change.send");
     add("Show the request and commits", "change.mode:overview");
@@ -228,6 +240,9 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Show changes since the agent stopped", "change.commit:since-stopped");
     add("Show changes since my last look", "change.commit:since-look");
     add("Send notes to the agent\u{2026}", "change.tell_notes");
+    add("Show changes since my last note", "sends.show_changes");
+    add("Show the agent my last note went to", "sends.show_terminal");
+    add("Show the messages queued for the agent", "sends.queue");
     add("Refresh uncommitted changes", "change.reload");
     add("Take the newer commits", "change.refresh");
     add("Search the repository", "change.grep");
@@ -235,10 +250,12 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
+    add("Developer: frame times", "app.frame_times");
     add("Settings", "app.settings");
     add("Automations", "automations.open");
     add("Pause all automations", "automations.pause_all");
     add("Resume all automations", "automations.resume_all");
+    add("Start the automation engine", "automations.start_engine");
     add("Automations: what rundr sees in this terminal", "automations.why");
     add("Automations: send the held message", "automations.held_send");
     add("Automations: edit the held message", "automations.held_edit");

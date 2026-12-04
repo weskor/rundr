@@ -63,6 +63,8 @@ pub struct Change<V> {
     pub parked: Option<Box<Change<V>>>,
     /// The request's existing discussion on this view's diff: its threads, where they sit among the rows and which are unfolded (see `discuss`).
     pub discuss: crate::discuss::Threads,
+    /// What came of the notes and questions sent to an agent from this space: its send records, copied here by the window ([`crate::sends`]).
+    pub sends: crate::sends::View,
     /// What the window keeps beside this view's model (see [`Views`]).
     pub views: V,
 }
@@ -83,6 +85,7 @@ impl<V: Views> Change<V> {
             ask: None,
             parked: None,
             discuss: crate::discuss::Threads::default(),
+            sends: crate::sends::View::default(),
             views: V::default(),
         }
     }

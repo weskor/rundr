@@ -1,9 +1,10 @@
 //! A workspace ("space" in the window): the folder an automation runs in, for the engine. The state and the history of an automation are kept per workspace, under its key.
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// What the engine knows of one workspace, given by the app each time something about the workspaces changes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
     /// Where its automations' state is filed: `local:<folder>` or `<machine>:<folder>`. The same folder is the same workspace after a restart, whatever the space's id.
     pub key: String,

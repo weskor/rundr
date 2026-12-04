@@ -1,7 +1,7 @@
 //! Settings › Automations: the master switch ("Run automations", on by default), what an automation may do and what it is told (the comment-author allowlist, "Allow shell actions in
 //! automations", "Let agents activate their own automations"), what a new one starts with (the default mode), whether a missed timer is caught up at the start, how long the history is, and the
 //! limits a script runs under (read-only). These are the engine's own settings (`automations/settings.json`, `rundr_automations::model::Settings`), not `settings.json`'s, so the rows name no
-//! field of the app's settings; every one is applied at once.
+//! field of the app's settings, except "Keep automations running when rundr is closed" (`keep_automations`: it is the window's own); every one is applied at once.
 
 use rundr_settings::rows::{CONTROL_W, line, note, stacked};
 use rundr_feature_settings::{Entry, Section, always};
@@ -34,6 +34,17 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         find: "automation timer missed catch up start",
         shown: always,
         build: catch_up,
+    },
+    Entry {
+        key: "automations-keep",
+        section: Section::Automations,
+        group: "Automations",
+        title: "Keep automations running when rundr is closed",
+        detail: "The automation engine runs in herdr-core, apart from the window: your automations keep watching your agents and sending to them after you quit. Off: quitting stops it, and opening rundr starts it again",
+        fields: &["keep_automations"],
+        find: "automation engine background keep running quit close window service",
+        shown: always,
+        build: keep,
     },
     Entry {
         key: "automations-mode",
@@ -137,6 +148,18 @@ fn run(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 
 fn catch_up(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     switch(s, k, "automations-catch-up", "Catch up missed timers on start", "A timer that came due while rundr was closed runs once at the start, if its automation allows it; off: it is skipped", |a| a.catch_up, |a| a.catch_up = !a.catch_up)
+}
+
+fn keep(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    let control = Switch::new(s.settings.keep_automations)
+        .label("Keep automations running when rundr is closed".to_owned())
+        .hide_label()
+        .on_toggle(|s: &mut Rundr| {
+            s.settings.keep_automations = !s.settings.keep_automations;
+            s.write_settings();
+        })
+        .build(k);
+    vec![line(k, "automations-keep", "Keep automations running when rundr is closed", "The automation engine runs in herdr-core, apart from the window: your automations keep watching your agents and sending to them after you quit. Off: quitting stops it, and opening rundr starts it again", control)]
 }
 
 fn shell(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

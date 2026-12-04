@@ -69,7 +69,7 @@ fn titles(s: &mut Rundr) -> Vec<String> {
 const TEXT: &str = "[rundr] src/a.rs:1-2 (new side, all changes): why?";
 
 fn send(s: &mut Rundr, agent: &Agent, text: &str) {
-    s.ask_deliver_as("sp1", agent, text.to_owned(), Vec::new(), "question copied", &mut Tx::default());
+    s.ask_deliver_as("sp1", agent, text.to_owned(), Default::default(), "question copied", &mut Tx::default());
 }
 
 fn dialog(s: &Rundr) -> bool {
@@ -86,7 +86,7 @@ fn line(s: &Rundr) -> String {
 }
 
 fn agent_of(name: &str) -> Agent {
-    Agent { key: "p1".into(), address: "t1".into(), name: name.into(), icon: None, tint: false, tab: "tab1".into(), tab_title: "main".into(), main: false }
+    Agent { key: "p1".into(), address: "t1".into(), name: name.into(), icon: None, tint: false, tab: "tab1".into(), tab_title: "main".into(), main: false, queueable: false }
 }
 
 // ---- sent ---------------------------------------------------------------------------------------------------------------------------------
@@ -102,6 +102,31 @@ fn an_idle_agent_gets_the_text_at_once_as_one_message_and_the_person_is_not_held
     assert!(!dialog(&s) && s.sends.asked.is_none());
     send(&mut s, &a, "[rundr] and this?");
     assert_eq!(s.autos.scene_agents["t1"].submitted.len(), 2, "the person's own press is not held to the automations' minute");
+}
+
+#[test]
+fn a_send_from_the_panel_beside_the_terminal_marks_its_pane_and_leaves_the_panel_and_the_keyboard_and_one_in_another_tab_is_said_with_the_button_that_shows_it() {
+    use rundr_feature_side::{Focus, State, Tabs};
+    let (mut s, _home) = window("beside");
+    let beside = State::Open { tabs: Tabs::one(rundr_ui::window::Panel::Changes), focus: Focus::Panel };
+    s.side_put("sp1", beside);
+    let a = idle(&mut s, SceneAgent::idle());
+    send(&mut s, &a, TEXT);
+    assert!(s.sends.marked("t1"), "the pane the text went to says so for a moment");
+    assert_eq!(s.side_state(), beside, "the panel stays open and keeps the keyboard");
+    assert_eq!(titles(&mut s), ["Sent to Claude Code"]);
+    assert!(s.shown_toasts().iter().all(|t| t.show.is_none()), "it is in view: nothing to show");
+    // An agent in the space's other tab: the toast says so and offers Show; nothing is switched, nothing is marked.
+    let (mut s, _home) = window("other-tab");
+    s.side_put("sp1", beside);
+    terminal(&mut s, "p2", "t2", record(Some("idle"), None, true, "claude"), SceneAgent::idle());
+    let b = s.ask_agents("sp1").into_iter().find(|a| a.address == "t2").expect("listed");
+    let shown = s.model.active_tab().map(|t| t.id.clone());
+    s.ask_deliver_as("sp1", &b, TEXT.to_owned(), Default::default(), "question copied", &mut Tx::default());
+    assert_eq!(titles(&mut s), ["Sent to Claude Code in another tab"]);
+    assert_eq!(s.shown_toasts().iter().filter_map(|t| t.show.clone()).collect::<Vec<_>>(), ["t2"]);
+    assert!(!s.sends.marked("t2"));
+    assert_eq!((s.model.active_tab().map(|t| t.id.clone()), s.side_state()), (shown, beside), "no tab was switched and the panel did not move");
 }
 
 #[test]

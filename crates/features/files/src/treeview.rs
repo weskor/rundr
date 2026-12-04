@@ -158,13 +158,19 @@ pub fn open_in_scene(s: &mut dyn FilesHost, space: &str) {
 /// The tree, or what stands in for it while there is none to show.
 fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit) -> El {
     let said = |words: String| col().key("files-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().px(10.0).pt(8.0).child(text(words).font(UI_SMALL).color(p.muted).wrap().key("files-tree-said"));
+    let reading = matches!(pane.tree.dirs.get(""), None | Some(Dir::Loading(_)));
+    // The folder that was read a moment after its skeleton showed waits out the skeleton's hold (`rundr_ui::loading`).
+    let held = rundr_ui::loading::held(&format!("files-tree-{}", pane.root.display()), reading);
     match pane.tree.dirs.get("") {
         None | Some(Dir::Loading(_)) => return rundr_ui::skeleton::list(p, "files-tree-loading", 7, ROW_H, 10.0, true),
+        Some(Dir::Ready(_)) if held => return rundr_ui::skeleton::list(p, "files-tree-loading", 7, ROW_H, 10.0, true),
         Some(Dir::Failed(why)) => return said(format!("Can\u{2019}t read this folder: {why}")),
         Some(Dir::Ready(_)) => {}
     }
     if pane.tree.model.visible_len() == 0 {
-        return said(if pane.tree.filtering() { if matches!(pane.tree.index, Index::Loading(_)) { "Reading the files\u{2026}" } else { "No file matches" } } else { "This folder is empty" }.to_owned());
+        let loading = pane.tree.filtering() && matches!(pane.tree.index, Index::Loading(_));
+        let words = said(if pane.tree.filtering() { if loading { "Reading the files\u{2026}" } else { "No file matches" } } else { "This folder is empty" }.to_owned());
+        return if loading { rundr_ui::motion::loading(words) } else { words };
     }
     let decor = Rc::new(Decor { status: pane.status.clone(), dark: p.dark, faint: p.faint, muted: p.muted, text: p.text, success: p.success, danger: p.danger, icon_muted: p.icon_muted });
     let mut style = tree_icons::style(nk);

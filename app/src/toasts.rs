@@ -18,6 +18,8 @@ pub struct ToastView {
     pub show: Option<String>,
     /// A request's address the toast's "Open request" button opens (`https://` on the request's own host: the caller checked).
     pub open: Option<String>,
+    /// A send's record (its space and id) the toast's "Show changes" button shows the changes since.
+    pub changes: Option<(String, String)>,
 }
 
 /// How long a toast stays: failures longer, so they can be read.
@@ -43,18 +45,18 @@ impl Toasts {
 
 impl Rundr {
     pub fn toast(&mut self, title: impl Into<String>, body: impl Into<String>, error: bool, agent: Option<String>) {
-        self.toasts.show(ToastView { title: title.into(), body: body.into(), error, agent, show: None, open: None });
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error, agent, show: None, open: None, changes: None });
     }
 
     /// A toast with one button, "Show terminal", that shows the terminal at `address`: its tab is selected (the space, if it is another), and the
     /// Change view, if it was in front, goes behind it.
     pub fn toast_show(&mut self, title: impl Into<String>, address: &str) {
-        self.toasts.show(ToastView { title: title.into(), body: String::new(), error: false, agent: None, show: Some(address.to_owned()), open: None });
+        self.toasts.show(ToastView { title: title.into(), body: String::new(), error: false, agent: None, show: Some(address.to_owned()), open: None, changes: None });
     }
 
     /// A toast with one button, "Open request", that opens the request's page where it has an address.
     pub fn toast_open(&mut self, title: impl Into<String>, body: impl Into<String>, address: Option<String>) {
-        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: None, show: None, open: address });
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: None, show: None, open: address, changes: None });
     }
 
     /// The poll's turn for toasts: queued ones show, timed ones close. True when they changed.

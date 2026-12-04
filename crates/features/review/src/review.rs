@@ -7,6 +7,7 @@
 //! below OpenCode's breakpoint (768 pt, `features/narrow`) the tree is not beside the diff but a sheet over it, which the toggle opens.
 
 use crate::prelude::*;
+use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::caveat;
 use rundr_change::options::SPLIT_CRAMPED;
 use rundr_change::tree::{Pref, followed};
@@ -14,7 +15,6 @@ use rundr_ui::layout::bar::{BAR_H, BAR_PAD};
 use rundr_change::layout::TREE_W;
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use rundr_settings::ChangeLayout;
-use rundr_ui::tokens::space;
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::style::INSTANT;
 use rune::{Color, Cx, El, Tx, col, el, icon, row, text};
@@ -23,8 +23,8 @@ use rune_theme_opencode::icons as ic;
 use rundr_explain::coverage::Tick;
 use serde_json::json;
 
-/// OpenCode's narrow breakpoint (`features/narrow`, `machine.rs`): a window under this many points is narrow. The app's narrow layout (`crate::narrow`) and the
-/// Files pane use the same constant.
+/// OpenCode's narrow breakpoint (`features/narrow`, `machine.rs`): under this many points the layout is narrow. The app's narrow layout (`crate::narrow`) measures the window
+/// by it; the Changes view and the Files pane measure the *panel* (the side region's card, which beside the terminals is far narrower than the window).
 pub const NARROW: f32 = rundr_ui::dialog::BREAKPOINT;
 
 /// The width of the tree column, if it is drawn beside the diff.
@@ -38,10 +38,9 @@ pub fn tree_width<H: ReviewHost>(s: &H, v: &CV<H>, space: &str) -> Option<f32> {
 /// The weight of the source menu's words ("All changes ▾"): OpenCode's medium, 530 (`plugins/review/panel.luau`: 13/16, `weight = "medium"`).
 const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
 
-/// Whether the window is under the breakpoint: the view's window is its card, the sidebar and the card's margins either side; before the first layout it is not known,
-/// so wide.
-pub fn narrow<H: ReviewHost>(s: &H, v: &CV<H>) -> bool {
-    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w + 2.0 * space::INSET + s.around().sidebar_taken < NARROW
+/// Whether the panel is under the breakpoint (the tree is a sheet over the diff): the panel's own width, that of the view's card; before the first layout it is not known, so wide.
+pub fn narrow<H: ReviewHost>(_s: &H, v: &CV<H>) -> bool {
+    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w < NARROW
 }
 
 /// Whether the tree is open as a sheet over the diff: the window is narrow and the person opened it (the toggle, `space t`, `space o`).
@@ -65,7 +64,9 @@ pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, k: &Kit, v: &CV<H>, space: &
     if sheet_open(s, v, space) {
         body = body.children(sheet(s, v, p, space));
     }
-    col().key("chg-review").w_full().grow(1.0).min_h(0.0).child(toolbar).child(body)
+    // What became of the question just asked about lines (the notes carry their own status): one quiet line under the toolbar while it is going or unseen.
+    let asked = v.sends.ask_news().map(|r| row().key("change-ask-result").w_full().px(BAR_PAD).py(4.0).rule_bottom(p.border_muted).child(crate::sends::line::<H>(v, p, "ask-result", r)));
+    col().key("chg-review").w_full().grow(1.0).min_h(0.0).child(toolbar).children(asked).child(body)
 }
 
 /// The tree as a sheet over the diff's left edge, on a scrim that a press on closes it: the tree is the same column, 240 wide at most and never more
@@ -204,14 +205,15 @@ impl Bits {
 
 /// What the diff's half of the toolbar has given up for the `⋯` menu at the width it has, in the order controls go when there is not enough: first the
 /// expand-all and collapse-all pair, then the layout pair (the menu's Diff options has it all along), then the faint counts ("5 open", "2 notes"), and
-/// last the viewed toggle. The arrows, the index and the marks stay at any width. A control that has gone is an item of the menu (`menu`), so
-/// nothing is out of reach.
+/// then the viewed toggle, and, in a panel only a few hundred points wide (beside the terminals), the arrows and the index. The marks stay at any width. A control that has gone is an item
+/// of the menu (`menu`), so nothing is out of reach.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Folded {
     pub fold: bool,
     pub layout: bool,
     pub counts: bool,
     pub viewed: bool,
+    pub nav: bool,
 }
 
 /// The width a control takes in the diff's half, with the 8 pt before it.
@@ -232,7 +234,8 @@ impl Folded {
         if let Some(n) = &bits.notes {
             counts += GAP + 12.0 + said(n);
         }
-        let mut need = 2.0 * BAR_PAD + 36.0 + GAP + 36.0 + GAP + said(&bits.index) + GAP + bits.figures;
+        let nav = 36.0 + GAP + 36.0 + GAP + said(&bits.index);
+        let mut need = 2.0 * BAR_PAD + nav + GAP + bits.figures;
         need += bits.marks.len() as f32 * (GAP + rundr_ui::caveat::SIZE);
         if bits.unlisted > 0 {
             need += GAP + 12.0 + 4.0 + rundr_ui::caveat::SIZE + said(&bits.hidden_words());
@@ -252,6 +255,10 @@ impl Folded {
             need -= counts;
         }
         f.viewed = need > avail && has_viewed;
+        if f.viewed {
+            need -= viewed;
+        }
+        f.nav = need > avail;
         f
     }
 }
@@ -302,8 +309,10 @@ fn toolbar<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, tree_
     let gone = folded(s, v, space);
     let mut right = row().key("chg-toolbar-diff").grow(1.0).min_w(0.0).h(BAR_H).px(BAR_PAD).gap(GAP).center_y();
     let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
-    right = right.child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
-    right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
+    if !gone.nav {
+        right = right.child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
+        right = right.child(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
+    }
     // The snapshot's long source ("Since agent stopped") needs the width of the tree's column, so the totals stand here, after the index, instead of beside it.
     if figures_right {
         right = right.child(totals(v, p));

@@ -4,6 +4,8 @@
 //! A scene never reads the automations of `$RUNDR_HOME`: its engine is opened over a folder of its own inside it (`scene-automations/`, which the caller's scratch home or a test's guard removes) and filled by
 //! the engine's own commands (create, run now, pause) at a pinned clock, so what the page shows (last fired, next due, history, a pause and its reason) is what a real run leaves, not a drawing of it.
 
+use rundr_automations::client::Client;
+use rundr_automations::engine::live::{CoreFact, EngineState, NotRunning};
 use rundr_automations::engine::{Engine, Input};
 use rundr_automations::events;
 use rundr_automations::model::{Action, Event, Mode, Ms, Request, Scope, Source, Target, Trigger, parse_iso};
@@ -30,7 +32,7 @@ fn pin(s: &mut Rundr, ms: Ms) {
 }
 
 /// What the core says of the agent at `address`: `word` (and `kind` for a block), reported three minutes before the scenes' instant.
-fn report_as(s: &mut Rundr, address: &str, word: &str, kind: Option<&str>) {
+pub(super) fn report_as(s: &mut Rundr, address: &str, word: &str, kind: Option<&str>) {
     s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
     if let Some(record) = s.live.get_mut(address) {
         record["status"] = serde_json::json!(word);
@@ -58,18 +60,42 @@ fn open(s: &mut Rundr, name: &str, defaults: bool) {
         super::agent::install(s, address, SceneAgent::idle());
     }
     pin(s, now());
+    attach_engine(s, name, defaults);
+}
+
+/// An engine of the scene's own, in this process, adopted by the window as the one that runs (the Changes scenes of the queue have no Automations page).
+pub(super) fn attach_engine(s: &mut Rundr, name: &str, defaults: bool) {
     // Every scene (and every test that draws one) has a folder of its own: they run side by side. It is under the scene's own `RUNDR_HOME` (the caller's scratch folder, or a test's
     // guard), so nothing is left in the system temp folder.
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = rundr_settings::home_dir().join("scene-automations").join(format!("{}-{n}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut engine = Engine::open(Store::open(dir), now(), Some("UTC".to_owned()));
+    let store = Store::open(dir);
+    let mut engine = Engine::open(store.clone(), now(), Some("UTC".to_owned()));
     if defaults {
         engine.seed_defaults(now()).expect("the defaults are seeded");
     }
-    s.automations_adopt(engine);
+    // The scene's engine is in this process (`automations_pump`); the page is told it runs, since three hours.
+    let mut client = Client::open(store, now(), Some("UTC".to_owned()), crate::automations::cli::this_build());
+    client.attach_local(engine, running());
+    s.automations_adopt(client);
     s.poll_automations();
+}
+
+/// What the person queued for `terminal` of the workspace `key`, as the engine holds it: `(text, where it came from, its send record)`, in the order they go.
+pub(super) fn queue_for(s: &mut Rundr, key: &str, terminal: &str, items: &[(&str, rundr_automations::held::Origin, Option<String>)]) {
+    let at = rundr_feature_automations_ui::autos_now(s);
+    for (text, origin, record) in items {
+        let told = s.automations.as_mut().map(|a| a.client.queue(key, terminal, text, origin.clone(), record.clone(), at));
+        assert!(matches!(told, Some(Ok(()))), "the engine takes the queue: {told:?}");
+    }
+    s.poll_automations();
+}
+
+/// What a running engine says of itself in a scene.
+fn running() -> EngineState {
+    EngineState::Running { pid: 4242, since: now() - 3 * HOUR, version: crate::automations::cli::this_build(), core: Some(CoreFact::Connected { id: "scene".to_owned(), version: "0.1.22".to_owned() }), draining: false, socket: None, older: false }
 }
 
 fn event_trigger(server: &str, event: &str) -> Trigger {
@@ -105,7 +131,7 @@ fn make(s: &mut Rundr, mut r: Request, ws: usize) -> String {
     }
     let at = rundr_feature_automations_ui::autos_now(s);
     let created = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").create(r, Source::User, Some(&directory), &name, false, at).expect("a valid scene automation");
-    s.auto_apply(created.outputs);
+    s.poll_automations();
     created.definition.id
 }
 
@@ -117,14 +143,14 @@ fn sample(server: &str, name: &str) -> Event {
 fn fire(s: &mut Rundr, id: &str, ws: usize, event: Option<Event>, when: Ms) {
     pin(s, when);
     let (key, ..) = workspace(s, ws);
-    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").run_now(id, &key, event, when).expect("a run");
-    s.auto_apply(outs);
+    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").run_now(id, &key, event, when).expect("a run");
+    s.poll_automations();
 }
 
 fn pause(s: &mut Rundr, id: &str) {
     let at = rundr_feature_automations_ui::autos_now(s);
-    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pause(id, None, at).expect("a pause");
-    s.auto_apply(outs);
+    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pause(id, None, at).expect("a pause");
+    s.poll_automations();
 }
 
 /// The page, open on every workspace.
@@ -152,6 +178,7 @@ fn mixed(s: &mut Rundr, name: &str) {
     let held = rundr_feature_automations_ui::autos_engine(s).and_then(|e| e.held_for("t2")).map(|h| (h.workspace, h.terminal));
     if let Some((workspace, terminal)) = held {
         rundr_feature_automations_ui::autos_held_send(s, &workspace, &terminal);
+        s.poll_automations();
     }
     fire(s, &standup, 0, None, now() - HOUR);
     // Three scripts that fail in a row pause the automation, with the reason.
@@ -207,8 +234,8 @@ pub fn edited_outside(s: &mut Rundr) {
     let text = std::fs::read_to_string(&path).expect("the definitions file");
     std::fs::write(&path, text.replace("Fix the failing job.", "Fix the failing job, then merge it.")).expect("a hand edit");
     let at = rundr_feature_automations_ui::autos_now(s);
-    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").refresh(at);
-    s.auto_apply(outs);
+    let _ = at;
+    s.poll_automations();
     page(s);
     s.autos.selected = Some(id);
 }
@@ -218,6 +245,39 @@ pub fn history(s: &mut Rundr) {
     mixed(s, "history");
     s.autos.open_folds.insert(format!("auto-history/0/{}", now() - 26 * MIN));
     s.autos.scroll_to = Some("auto-section-history".to_owned());
+}
+
+// ---- the engine ---------------------------------------------------------------------------------------------------------------------------
+
+/// The engine is not running: the first fact on the page, and the button that starts it.
+pub fn engine_off(s: &mut Rundr) {
+    mixed(s, "engine-off");
+    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pretend(EngineState::NotRunning(NotRunning::Gone { pid: 4242, last_seen: now() - 2 * HOUR }));
+    // The toast that says it stopped is not what the scene is about.
+    s.poll_automations();
+    let _ = s.toasts.take_queue();
+}
+
+/// An engine of an older build runs: the page says so, with the button that hands over to this one.
+pub fn engine_old(s: &mut Rundr) {
+    mixed(s, "engine-old");
+    let version = rundr_automations::lease::Version { semver: "0.0.9".to_owned(), built: now() - 9 * 24 * HOUR };
+    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pretend(EngineState::Running { pid: 4242, since: now() - 9 * HOUR, version, core: Some(CoreFact::Connected { id: "scene".to_owned(), version: "0.1.22".to_owned() }), draining: false, socket: None, older: true });
+}
+
+/// The page opened after a while away: what happened since the person was last here, and a message that waits for them.
+pub fn since_last(s: &mut Rundr) {
+    held_row(s);
+    rundr_feature_automations_ui::close_autos(s);
+    s.autos.last_here = now() - 5 * HOUR;
+    page(s);
+}
+
+/// The one-time notice, shown when the window is quit with automations active: they keep running without it.
+pub fn keep_notice(s: &mut Rundr) {
+    mixed(s, "keep-notice");
+    rundr_feature_automations_ui::close_autos(s);
+    s.keep_show(true);
 }
 
 // ---- a workspace's layer ----------------------------------------------------------------------------------------------------------------
@@ -490,6 +550,7 @@ pub fn held_failed(s: &mut Rundr) {
     report_as(s, "t2", "blocked", Some("permission"));
     let (key, ..) = workspace(s, 0);
     rundr_feature_automations_ui::autos_held_send(s, &key, "t2");
+    s.poll_automations();
 }
 
 /// The agent is working on something (its report says `working`, its screen shows it): the message waits for it to finish, and "Deliver now" is a way to ask again at once, as it may have finished.
@@ -595,7 +656,7 @@ pub fn replayed(s: &mut Rundr) {
     let (key, ..) = workspace(s, 0);
     let read = |s: &mut Rundr, at: Ms, head: &str, failing: &[&str]| {
         pin(s, at);
-        s.auto_run(vec![Input::Read { workspace: key.clone(), now: at, read: Box::new(read_of(head, failing)), viewer: Some("me".to_owned()) }]);
+        s.local_feed(vec![Input::Read { workspace: key.clone(), now: at, read: Box::new(read_of(head, failing)), viewer: Some("me".to_owned()) }]);
     };
     read(s, now() - 4 * HOUR, "a1b2c3d4e5f6", &[]);
     let (pause_at, resume_at) = (now() - 3 * HOUR, now() - 2 * HOUR);
@@ -603,8 +664,8 @@ pub fn replayed(s: &mut Rundr) {
     pause(s, &id);
     read(s, now() - 150 * MIN, "a1b2c3d4e5f6", &["lint"]);
     pin(s, resume_at);
-    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, resume_at).expect("a resume");
-    s.auto_apply(outs);
+    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, resume_at).expect("a resume");
+    s.poll_automations();
     settle(s);
     super::agent::install(s, "t2", SceneAgent::idle());
     // A live one: the watcher's own event, a push later.
@@ -616,8 +677,8 @@ pub fn replayed(s: &mut Rundr) {
     read(s, now() - 70 * MIN, "a1b2c3d4e5f6", &["lint", "e2e"]);
     let again = now() - 30 * MIN;
     pin(s, again);
-    let outs = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, again).expect("a resume");
-    s.auto_apply(outs);
+    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, again).expect("a resume");
+    s.poll_automations();
     settle(s);
     pin(s, now());
     s.poll_automations();
@@ -633,4 +694,85 @@ pub fn settings(s: &mut Rundr) {
     rundr_feature_automations_ui::autos_set_settings(s, |a| a.allowlist = vec!["alice".to_owned(), "bob".to_owned()]);
     s.page.open = true;
     s.page.section = rundr_feature_settings::Section::Automations;
+}
+
+// ---- the person's queue --------------------------------------------------------------------------------------------------------------------
+
+/// The agent of herdr-core is `word`, and the person queued two messages for it (a note and a question): nothing is typed; the pane's header says "2 queued for Claude Code" and why they wait.
+fn queued(s: &mut Rundr, name: &str, word: &str) {
+    use rundr_automations::held::Origin;
+    open(s, name, false);
+    report_as(s, "t2", word, if word == "blocked" { Some("permission") } else { None });
+    super::agent::install(s, "t2", if word == "blocked" { SceneAgent::asking() } else { SceneAgent { working: Some("Remove the old toast code".to_owned()), ..SceneAgent::idle() } });
+    let (key, ..) = workspace(s, 0);
+    queue_for(s, &key, "t2", &[("[rundr] 1 review note on all changes", Origin::Note { place: "src/review/parse.rs:10".into() }, None), ("[rundr] src/fold.rs:40-44 (new side, all changes): why a tilde?", Origin::Ask { place: "src/fold.rs:40-44".into() }, None)]);
+    let _ = s.toasts.take_queue();
+    rundr_feature_automations_ui::close_autos(s);
+}
+
+/// The agent is working: the pane's header says "2 queued for Claude Code \u{b7} waiting for it to finish", with Show.
+pub fn queue_strip(s: &mut Rundr) {
+    queued(s, "queue-strip", "working");
+}
+
+/// The agent asks for permission: the queue waits, and says so ("waiting: the agent needs you"); nothing is typed.
+pub fn queue_blocked(s: &mut Rundr) {
+    queued(s, "queue-blocked", "blocked");
+}
+
+/// "Show" on the strip: the messages in the order they go, each with where it came from and when it expires, Edit, Send now and Remove.
+pub fn queue_dialog(s: &mut Rundr) {
+    queued(s, "queue-dialog", "working");
+    let (key, ..) = workspace(s, 0);
+    s.queue_open(&key, "t2", &mut Tx::default());
+}
+
+/// "Edit" on the second message: the small dialog on that one message, Save keeps it queued in its place.
+pub fn queue_edit(s: &mut Rundr) {
+    queue_dialog(s);
+    s.queue_edit(1, &mut Tx::default());
+}
+
+const STRESS_AUTOMATIONS: usize = 300;
+const STRESS_RUNS: usize = 2_000;
+
+/// A page of 300 automations (four kinds of trigger, a third paused) and 2,000 runs of history, for `perf-automations` (`scenes::perf`): written once, in one file, as an engine that had run for months would leave it.
+pub fn stress(s: &mut Rundr) {
+    use rundr_automations::store::write_atomic;
+    open(s, "automations-stress", false);
+    let mut ids = Vec::with_capacity(STRESS_AUTOMATIONS);
+    for i in 0..STRESS_AUTOMATIONS {
+        let tz = Some("UTC".to_owned());
+        let trigger = match i % 4 {
+            0 => Trigger::Every { every: format!("{} minutes", 5 + i % 55), tz },
+            1 => Trigger::Cron { cron: format!("{} {} * * 1-5", i % 60, 6 + i % 12), tz },
+            2 => Trigger::At { at: format!("2030-01-{:02}T09:00", 1 + i % 28), tz },
+            _ => Trigger::Event { server: "forge".to_owned(), event: "checks.failed".to_owned(), args: None },
+        };
+        let r = request(&format!("Auto {i:03}"), trigger, prompt(&format!("Stress prompt {i:03}")), Scope::Workspace, Mode::Wait);
+        let id = make(s, r, i % 2);
+        if i % 3 == 0 {
+            pause(s, &id);
+        }
+        ids.push(id);
+    }
+    let key = workspace(s, 0).0;
+    // The runs of workspace 0's automations (the even ones).
+    let mine: Vec<usize> = (0..STRESS_AUTOMATIONS).step_by(2).collect();
+    let history = rundr_automations::scene_agent::stress_history(&key, &mine.iter().map(|i| ids[*i].clone()).collect::<Vec<_>>(), &mine.iter().map(|i| format!("Auto {i:03}")).collect::<Vec<_>>(), STRESS_RUNS, now());
+    let path = rundr_feature_automations_ui::autos_engine(s).expect("the scene's engine").store().history_path(&key);
+    write_atomic(&path, &(serde_json::to_string_pretty(&history).expect("history json") + "\n")).expect("the stress history is written");
+    s.poll_automations();
+    s.toasts.take_queue();
+    page(s);
+    // Something changes at every frame (an agent's word, a toast, a poll's answer): the page is built again each time, as it is while a person works beside it.
+    super::perf::set_drive(|_, _, _| true);
+}
+
+/// The History tab of the first workspace of [`stress`]: 1,000 runs of its own automations.
+pub fn stress_history(s: &mut Rundr) {
+    stress(s);
+    let (key, ..) = workspace(s, 0);
+    rundr_feature_automations_ui::open_autos(s, Some(key));
+    s.autos.tab = Tab::History;
 }

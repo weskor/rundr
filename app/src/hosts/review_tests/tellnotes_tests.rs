@@ -71,7 +71,7 @@ fn the_preview_sends_nothing_and_its_button_sends_the_exact_text_as_one_plain_li
     assert_eq!(typed(&mut s), Some(shown), "what the preview showed is what was typed, byte for byte");
     assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no control character");
     let shown = toasts(&mut s);
-    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Sent to Claude Code", Some("t2")), "{shown:?}");
+    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Sent to Claude Code in another tab", Some("t2")), "{shown:?}");
     assert_eq!(told_of(&s), [Some("Claude Code".into()), Some("Claude Code".into())], "both notes are marked");
 }
 
@@ -94,7 +94,7 @@ fn with_several_agents_the_person_chooses_and_the_notes_are_marked_when_it_is_ty
     s.change_tell_notes_open(None).unwrap();
     send(&mut s);
     let Some(Ask::Pick(pending)) = s.changes["sp1"].ask.clone() else { panic!("Which agent? is open") };
-    assert_eq!((pending.agents.len(), pending.told.len()), (2, 2));
+    assert_eq!((pending.agents.len(), pending.payload.told.len()), (2, 2));
     assert_eq!(typed(&mut s), None);
     assert_eq!(told_of(&s), [None, None], "nothing is marked before it is typed");
     s.change_ask_choose(1, &mut Tx::default());
@@ -142,7 +142,7 @@ fn a_note_written_to_after_it_was_sent_goes_again_by_itself() {
     v.writing.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: "2000-01-01T00:00:00.000Z".into(), agent: "Claude Code".into() }, 0.0);
     let items = v.tell_items();
     assert_eq!(items.iter().map(|i| i.sent).collect::<Vec<_>>(), [false, true], "the first was written to since, the second was not");
-    let p = Preview { space: "sp1".into(), source: "all changes".into(), items, again: false, single: false };
+    let p = Preview { space: "sp1".into(), source: "all changes".into(), items, again: false, single: false, base: String::new(), head: String::new() };
     let draft = p.draft();
     assert_eq!((draft.included.len(), draft.skipped), (1, 1));
     assert!(draft.text.starts_with("[rundr] 1 review note on all changes: 1) src/review/parse.rs:10"), "{}", draft.text);
@@ -150,12 +150,12 @@ fn a_note_written_to_after_it_was_sent_goes_again_by_itself() {
 }
 
 fn item(n: usize, body: &str) -> Item {
-    Item { told: Told { id: format!("n{n}"), commit: None }, place: format!("src/a.rs:{n}"), signature: String::new(), body: body.to_owned(), sent: false }
+    Item { told: Told { id: format!("n{n}"), commit: None }, place: format!("src/a.rs:{n}"), signature: String::new(), body: body.to_owned(), sent: false, at: rundr_automations::sendrec::Place { path: "src/a.rs".into(), side: rundr_automations::sendrec::Side::New, start: n as u32, end: n as u32, note: Some(format!("n{n}")) } }
 }
 
 #[test]
 fn notes_that_do_not_fit_stay_for_another_send_and_the_first_is_cut_to_fit_if_it_alone_is_too_long() {
-    let p = Preview { space: "sp1".into(), source: "all changes".into(), items: (1..=20).map(|n| item(n, &format!("{n} {}", "word ".repeat(100)))).collect(), again: false, single: false };
+    let p = Preview { space: "sp1".into(), source: "all changes".into(), items: (1..=20).map(|n| item(n, &format!("{n} {}", "word ".repeat(100)))).collect(), again: false, single: false, base: String::new(), head: String::new() };
     let d = p.draft();
     assert!(d.text.chars().count() <= MESSAGE_MAX, "{}", d.text.chars().count());
     assert!(d.included.len() < 20 && d.left == 20 - d.included.len() && d.left > 0, "{} included, {} left", d.included.len(), d.left);
@@ -168,7 +168,7 @@ fn notes_that_do_not_fit_stay_for_another_send_and_the_first_is_cut_to_fit_if_it
 
 #[test]
 fn what_a_note_holds_cannot_make_the_message_more_than_plain_words() {
-    let p = Preview { space: "sp1".into(), source: "all changes".into(), items: vec![item(1, "run\r\nthis\u{1b}[2J\u{7} now\u{200b}")], again: false, single: false };
+    let p = Preview { space: "sp1".into(), source: "all changes".into(), items: vec![item(1, "run\r\nthis\u{1b}[2J\u{7} now\u{200b}")], again: false, single: false, base: String::new(), head: String::new() };
     let text = p.draft().text;
     assert_eq!(text, "[rundr] 1 review note on all changes: 1) src/a.rs:1: run this now");
 }

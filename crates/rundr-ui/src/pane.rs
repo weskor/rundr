@@ -42,6 +42,22 @@ pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
 }
 
+/// The strip of the person's own queue for the agent ("2 queued for Claude Code", and why it waits): a quiet hollow dot, the words, and `actions` ([`held_action`]: Show). Nothing here needs a decision.
+pub fn queued(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
+    let c = &k.c;
+    let dot = el().key(format!("header-queue-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).ring(c.text_faint).a11y_hidden();
+    let words = text(words.to_owned()).key(format!("header-queue-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
+    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
+}
+
+/// The brief mark of a send that reached this agent while its pane was in view ("Sent from the Changes view"): a success dot and its words, which go by themselves.
+pub fn sent(k: &Kit, id: &str, words: &str) -> El {
+    let c = &k.c;
+    let dot = el().key(format!("header-sent-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).fill(c.success.fg).a11y_hidden();
+    let words = text(words.to_owned()).key(format!("header-sent-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
+    row().key(format!("header-sent-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words)
+}
+
 /// One of the strip's actions, a small text button keyed `held-<what>-<id>`; the caller gives it its press.
 pub fn held_action(k: &Kit, id: &str, label: &'static str) -> El {
     let c = &k.c;
@@ -76,7 +92,7 @@ pub fn seam(p: &Pal, key: String, horizontal: bool, dragging: bool, resizable: b
     }
     let line = el().fill(if dragging { opencode_ui::focus::color(p) } else { Color::TRANSPARENT }).a11y_hidden();
     let line = if horizontal { line.w(space::S1).h_full() } else { line.h(space::S1).w_full() };
-    hit.cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).hover_group_pointer().hover_motion(motion::PILL_IN, motion::PILL_OUT).child(line).child(pill(p, horizontal, dragging))
+    hit.cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).hover_group_pointer().hover_motion(crate::motion::curve(motion::PILL_IN), crate::motion::curve(motion::PILL_OUT)).child(line).child(pill(p, horizontal, dragging))
 }
 
 /// OpenCode's `resize_pill`: 4 by 40 across the seam's length, `icon_muted` after the pointer has rested on the seam, `icon` while it drags.

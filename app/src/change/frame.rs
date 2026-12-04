@@ -12,16 +12,21 @@ use opencode_ui::palette::Pal;
 use rune::{Cx, El, Tx, col, el, row};
 use rune_kit::Kit;
 use rundr_ui::buttons::{ghost_button, text_button};
-use rundr_ui::card;
 use rundr_ui::empty::state;
 use rundr_ui::tokens::border;
 
-/// The view for the selected space, in place of the panes. `layer` takes what floats over it. `k` is the app's kit, for what the kit still draws.
-pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
+/// The view for the selected space: what the side panel holds under its strip (`side::view`). `layer` takes what floats over it. `k` is the app's kit, for what the kit still draws.
+pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
     let p = rundr_feature_review::pal(s);
     let space = s.change_front().unwrap_or_default().to_owned();
     let v = s.changes.get(&space);
+    let working = match v {
+        None => !s.change_is_remote(&space),
+        Some(v) => v.mode != Mode::Overview && matches!(v.subject.load, Load::Loading),
+    };
     let body = match v {
+        // The change landed a moment after its skeleton showed: the skeleton stays out its hold (`rundr_ui::loading`).
+        _ if rundr_ui::loading::held(&format!("change-load-{space}"), working) => loading(p),
         None if s.change_is_remote(&space) => state(p, "change-remote", "Changes are read on this computer only", "This space lives on another machine, where rundr cannot read its repository.", false, None),
         None => loading(p),
         Some(v) if v.mode == Mode::Overview => rundr_feature_overview::view::build(s, v, p, &space),
@@ -54,15 +59,17 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
             Load::Ready => rundr_feature_review::review::build(s, cx, k, v, &space, layer),
         },
     };
+    // Its width is the panel's: the breakpoints of the three modes are measured against it.
     let card_space = space.clone();
-    let mut card = card::raised(p)
+    let content = col()
         .key("change-card")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx));
-    let inner = card::clipped(col()).child(super::header::build(s, v, &space, layer)).child(border::rule_h(p.border).key("change-rule")).child(body);
-    card = card.child(inner);
+        .on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx))
+        .child(super::header::build(s, v, &space, layer))
+        .child(border::rule_h(p.border).key("change-rule"))
+        .child(body);
     if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
         rundr_feature_review::pop::panels(s, v, k, layer);
     }
@@ -79,7 +86,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
             rundr_feature_review::filejump::palette(s, v, p, crate::views::dialogs::window(s), layer);
         }
     }
-    card::area("change", p).child(card)
+    content
 }
 
 /// The change is being read: the header stays (its ring turns), the tree's column says `Loading…` in 12 muted at 10 in and 8 down, and the diff's is the empty

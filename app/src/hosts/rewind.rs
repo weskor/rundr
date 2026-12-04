@@ -18,10 +18,10 @@ impl RewindHost for Rundr {
     fn send_to_agent(&mut self, text: String, tx: &mut Tx) {
         match self.model.active.clone() {
             Some(space) => match choose(self.ask_agents(&space)) {
-                Choice::One(agent) => self.ask_deliver(&space, &agent, text, true, tx),
+                Choice::One(agent) => self.ask_deliver(&space, &agent, text, Default::default(), tx),
                 Choice::Many(mut agents) => {
                     let agent = agents.remove(0);
-                    self.ask_deliver(&space, &agent, text, true, tx);
+                    self.ask_deliver(&space, &agent, text, Default::default(), tx);
                 }
                 other => self.ask_unreachable(&other, text, tx),
             },

@@ -4,10 +4,8 @@
 
 use rundr_feature_review::traits::*;
 use rundr_feature_walkthrough::traits::*;
-use crate::change::{CHANGES_TAB, Place};
 use rundr_change::Mode;
 use rundr_settings::seq::Act;
-use rundr_feature_files::FILES_TAB;
 use crate::state::{Overlay, Rundr};
 use crate::{agents, commands, launch, titles};
 use rundr_core::layout::Axis;
@@ -38,13 +36,6 @@ pub enum TerminalChange {
 impl Rundr {
     // ---- running commands ---------------------------------------------------
 
-    /// `El::motion` sets a subtree's colour spring along with its layout's, so the containers that
-    /// move on the folding spring (the sidebar, the pane frames) would fade a focus ring or a
-    /// selection on it too. Commits that change them say colours land on the control spring.
-    pub fn colours_on_control(&self, tx: &mut Tx) {
-        tx.color_motion(rundr_ui::theme::kit(self.dark()).motion.control);
-    }
-
     /// Runs an action string (`pane.split:right`) for the person.
     pub fn run_action(&mut self, action: &str, tx: &mut Tx) {
         match commands::parse_action(action) {
@@ -64,15 +55,22 @@ impl Rundr {
     /// Runs a command and says what it made or why not. A script (`person: false`) never gets
     /// a dialog: a missing argument is an error.
     pub fn run_as(&mut self, name: &str, args: Value, person: bool, tx: &mut Tx) -> Value {
-        self.colours_on_control(tx);
+        // A command lands at once, whoever ran it; the ones that mean a motion ask for it afterwards (`rundr_ui::motion`).
+        rundr_ui::motion::at_once(tx);
+        rundr_ui::motion::colours_at_once(tx);
         // What takes a person to a space, a tab, a pane, an agent or the Changes view leaves Settings first: the page is a place, and they are going somewhere else.
-        if ["tab.", "space.", "pane.", "agent.", "terminal.", "change."].iter().any(|prefix| name.starts_with(prefix)) {
+        if ["tab.", "space.", "pane.", "agent.", "terminal.", "change.", "side."].iter().any(|prefix| name.starts_with(prefix)) {
             rundr_feature_settings::close_settings(self);
             rundr_feature_automations_ui::close_autos(self);
         }
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
         };
+        // A saved copy of the window has no core behind it: only the window's own commands run until the layout is in.
+        if !self.boot_live() && !rundr_core::boot::allowed(name) {
+            self.boot_key_dropped();
+            return json!({ "error": "Still connecting to herdr-core" });
+        }
         if let Err(error) = commands::validate_args(command, &args) {
             return json!({ "error": error });
         }
@@ -93,10 +91,7 @@ impl Rundr {
         if let Some(arg) = missing {
             return json!({ "error": format!("{name} needs {arg}") });
         }
-        // Closing the Changes tab ends nothing and is rundr's own state, so it needs no document.
-        let closes_view = name == "tab.close" && (self.closes_changes_tab(&args) || self.closes_files_tab(&args));
-        if !closes_view
-            && matches!(
+        if matches!(
                 name,
                 "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park" | "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock"
             )
@@ -116,12 +111,10 @@ impl Rundr {
         }
         self.reply = None;
         self.dispatch(name, &args, person, tx);
-        // A real tab (or an agent, which is in a tab) shown instead of the Change view puts it behind, its tab still in the strip.
-        // `tab.select`, `tab.next` and `tab.prev` do it themselves (they may land on the Changes tab).
+        // A terminal asked for (a tab shown, a pane or an agent chosen) has the keyboard, and the region's panel stays beside it; a maximised panel gives the room back.
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
-        if !failed && matches!(name, "tab.new" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.to_tab" | "tab.merge") {
-            self.leave_change(tx);
-            rundr_feature_files::leave_files(self, tx);
+        if !failed && matches!(name, "tab.new" | "tab.select" | "tab.next" | "tab.prev" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.go" | "pane.to_tab" | "tab.merge") {
+            self.side_reveal(tx);
         }
         // Where the window is now is a place of the history (`nav`).
         self.nav_observe(tx.clock());
@@ -133,6 +126,7 @@ impl Rundr {
             self.change_flush(true);
             let model = &self.model;
             self.ui.change.retain(|id, _| model.space(id).is_some());
+            self.ui.side.retain(|id, _| model.space(id).is_some());
             self.changes.retain(|id, _| model.space(id).is_some());
             self.save_ui();
         }
@@ -140,41 +134,14 @@ impl Rundr {
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
     }
 
-    /// Whether `tab.close` with these arguments closes the Changes tab: it is named, or nothing is and the tab is in front.
-    fn closes_changes_tab(&self, a: &Value) -> bool {
-        match arg(a, "id") {
-            Some(id) => id == CHANGES_TAB,
-            None => self.change_front().is_some(),
-        }
-    }
-
-    /// Whether `tab.close` with these arguments closes the Files tab: it is named, or nothing is and the tab is in front.
-    fn closes_files_tab(&self, a: &Value) -> bool {
-        match arg(a, "id") {
-            Some(id) => id == FILES_TAB,
-            None => rundr_feature_files::files_front(self).is_some(),
-        }
-    }
-
-    /// Why a command is refused while the Changes tab is shown. The tab is rundr's own and not a tab of the layout, so it cannot be renamed,
-    /// moved or put away; and a command that acts on "the shown tab" or "the focused pane" would act on the real tab hidden behind the view
-    /// (its pane, its terminal) without the person seeing it, so it needs the target said (a script's `id`, `pane` or `terminal`) or the
-    /// real tab shown first. `terminal.copy`, `terminal.paste` and `terminal.paste_image` need no rule: no terminal has the keyboard while
-    /// the view is in front (`keyboard_key`), so they do nothing.
+    /// Why a command is refused while the side panel is maximised. The terminals are hidden then (alive, but not drawn), so a command that acts on "the shown tab" or "the focused pane" would act on
+    /// a pane the person cannot see: it needs the target said (a script's `id`, `pane` or `terminal`), or the terminals shown first (`side.maximize` restores them). Beside the terminals the focused
+    /// pane is in view and these commands act on it as they always did. `terminal.copy`, `terminal.paste` and `terminal.paste_image` need no rule: no terminal has the keyboard while the panel
+    /// does (`keyboard_key`), so they do nothing.
     fn needs_a_shown_tab(&self, name: &str, a: &Value) -> Option<String> {
-        if matches!(arg(a, "id"), Some(FILES_TAB)) && matches!(name, "tab.rename" | "tab.move" | "tab.settle" | "tab.unsettle") {
-            return Some("the Files tab is not a tab of the layout: it cannot be renamed, moved or put away (tab.close closes it)".into());
-        }
-        if arg(a, "id") == Some(CHANGES_TAB) && matches!(name, "tab.rename" | "tab.move" | "tab.settle" | "tab.unsettle") {
-            return Some("the Changes tab is not a tab of the layout: it cannot be renamed, moved or put away (tab.close closes it)".into());
-        }
-        let shown = if self.change_front().is_some() {
-            "Changes"
-        } else if rundr_feature_files::files_front(self).is_some() {
-            "Files"
-        } else {
+        if !self.side_state().is_maximised() {
             return None;
-        };
+        }
         let named = match name {
             "tab.rename" | "tab.settle" | "tab.unsettle" | "tab.shift" | "tab.to_space" | "tab.merge" => arg(a, "id"),
             "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" | "pane.move" | "pane.to_tab" | "pane.dock" => arg(a, "pane"),
@@ -183,7 +150,7 @@ impl Rundr {
             "terminal.open" | "terminal.keep" if matches!(arg(a, "place"), Some("right" | "down")) => None,
             _ => return None,
         };
-        named.is_none().then(|| format!("{name} acts on a tab or pane, and the {shown} tab is shown: show a tab first"))
+        named.is_none().then(|| format!("{name} acts on a tab or pane, and the side panel is maximised over them: restore it first (side.maximize) or name the target"))
     }
 
     fn answer(&mut self, r: Result<Value, String>) {
@@ -430,8 +397,8 @@ impl Rundr {
                 }
                 if let Some(pane) = self.model.pane_of(&address) {
                     self.model.focus_pane(&pane);
-                    // The kept terminal is shown: the Changes tab, if it was in front, goes behind it.
-                    self.leave_change(tx);
+                    // The kept terminal is shown, and has the keyboard.
+                    self.side_reveal(tx);
                 }
             }
             TerminalChange::Park => {
@@ -610,15 +577,6 @@ impl Rundr {
                 self.answer(r);
             }
             "tab.close" => {
-                // The Changes tab is the view's: closing it closes the view and the real tab that was shown before it is back.
-                if self.closes_changes_tab(a) {
-                    self.close_change(tx);
-                    return;
-                }
-                if self.closes_files_tab(a) {
-                    rundr_feature_files::close_files(self, tx);
-                    return;
-                }
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
                 let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
                 // The last tab takes its space with it: ask like closing the space.
@@ -660,33 +618,28 @@ impl Rundr {
                 }
             }
             "tab.select" => {
-                // By position among the tabs the lists show (settled ones are put away), the Changes tab (while the view is open) the one after them.
-                let place = match owned(a, "id") {
-                    Some(id) if id == CHANGES_TAB => self.change_open().then_some(Place::Changes),
-                    Some(id) if id == FILES_TAB => rundr_feature_files::files_open(self).then_some(Place::Files),
-                    Some(id) => Some(Place::Tab(id)),
+                // By position among the tabs the lists show (settled ones are put away).
+                let id = match owned(a, "id") {
+                    Some(id) => Some(id),
                     None => a.get("index").and_then(Value::as_u64).and_then(|i| {
                         let k = (i as usize).checked_sub(1)?;
-                        let tabs: Vec<&Tab> = self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).collect();
-                        match tabs.get(k) {
-                            Some(tab) => Some(Place::Tab(tab.id.clone())),
-                            None => [(self.change_open(), Place::Changes), (rundr_feature_files::files_open(self), Place::Files)].into_iter().filter(|(open, _)| *open).map(|(_, p)| p).nth(k - tabs.len()),
-                        }
+                        self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).nth(k).map(|tab| tab.id.clone())
                     }),
                 };
-                if !place.is_some_and(|p| self.show_place(&p, tx)) {
+                if !id.is_some_and(|id| self.model.select_tab(&id)) {
                     return self.fail("no such tab");
                 }
             }
             "tab.next" | "tab.prev" => {
-                // The strip's order: the real tabs it draws, then the Changes tab; it wraps.
-                let places = self.strip_places();
-                let here = self.strip_selected().and_then(|now| places.iter().position(|p| *p == now));
-                if let Some(i) = here {
-                    let n = places.len();
+                // The strip's order: the real tabs it draws; it wraps.
+                let Some(space) = self.model.active_space() else { return };
+                let shown = space.active_tab().map(|t| t.id.clone());
+                let tabs: Vec<String> = space.tabs.iter().filter(|t| t.settled.is_none() || Some(&t.id) == shown.as_ref()).map(|t| t.id.clone()).collect();
+                if let Some(i) = tabs.iter().position(|t| Some(t) == shown.as_ref()) {
+                    let n = tabs.len();
                     let j = if name == "tab.next" { (i + 1) % n } else { (i + n - 1) % n };
                     if j != i {
-                        self.show_place(&places[j], tx);
+                        self.model.select_tab(&tabs[j]);
                     }
                 }
             }
@@ -900,6 +853,12 @@ impl Rundr {
                 self.close_change(tx);
                 return;
             }
+            "side.toggle" | "side.focus" | "side.maximize" | "side.close" => {
+                if let Err(e) = self.side_command(name, a, tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "change.instructions" => {
                 if let Err(e) = self.open_instructions(owned(a, "space"), tx) {
                     return self.fail(e);
@@ -931,18 +890,23 @@ impl Rundr {
                 }
                 return;
             }
+            // `q` takes off what Escape would and, with none of it left, closes the panel; Escape with none of it left gives the keyboard back to the terminals and keeps the panel.
             "change.back" | "change.peel" => {
-                if rundr_feature_files::files_front(self).is_some() {
-                    rundr_feature_files::files_back(self, name == "change.back", tx);
-                    return;
-                }
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                if name == "change.back" {
-                    self.change_back(tx);
+                let close = name == "change.back";
+                let peeled = if rundr_feature_files::files_front(self).is_some() {
+                    rundr_feature_files::files_back(self, close, tx)
+                } else if self.change_front().is_some() {
+                    if close {
+                        self.change_back(tx);
+                        true
+                    } else {
+                        self.change_peel(tx)
+                    }
                 } else {
-                    self.change_peel(tx);
+                    return self.fail("no Change view is shown");
+                };
+                if !peeled {
+                    self.side_leave(tx);
                 }
                 return;
             }
@@ -999,6 +963,24 @@ impl Rundr {
             "change.reload" => {
                 if let Err(e) = self.change_reload_uncommitted() {
                     return self.fail(e);
+                }
+                return;
+            }
+            "sends.show_changes" | "sends.show_terminal" => {
+                if let Err(e) = self.record_command(name, arg(a, "record"), tx) {
+                    return self.fail(e);
+                }
+                return;
+            }
+            "sends.queue" => {
+                let held = self.focused_address().and_then(|address| self.automations.as_ref()?.client.queued_for(&address)).or_else(|| {
+                    let space = self.model.active_space()?;
+                    let key = self.auto_workspace(space).key;
+                    self.automations.as_ref()?.client.queued_in(&key).into_iter().next()
+                });
+                match held {
+                    Some(held) => self.queue_open(&held.workspace, &held.terminal, tx),
+                    None => self.toast("Nothing is queued", "Send a note or a question to an agent that is working and choose Send when it\u{2019}s idle", false, None),
                 }
                 return;
             }
@@ -1075,6 +1057,11 @@ impl Rundr {
                 self.narrow_effects(tx);
             }
             "app.help" => self.open_overlay(Overlay::Help),
+            "app.frame_times" => {
+                if let Err(why) = rundr_perf::frames::toggle() {
+                    return self.fail(why);
+                }
+            }
             "app.machines" => self.open_overlay(Overlay::Machines),
             "app.open_in" => {
                 if let Err(e) = self.open_in_command(arg(a, "with")) {
@@ -1123,12 +1110,16 @@ impl Rundr {
                 rundr_feature_automations_ui::autos_run_all(self, true);
                 return;
             }
+            "automations.start_engine" => {
+                self.engine_ask();
+                return;
+            }
             "automations.why" => {
                 self.why_focused(tx);
                 return;
             }
             "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
-                let held = self.focused_address().and_then(|address| self.automations.as_ref()?.engine.held_for(&address));
+                let held = self.focused_address().and_then(|address| self.automations.as_ref()?.client.held_for(&address));
                 let Some(held) = held else { return self.toast("Nothing is held for this terminal", "An automation in wait mode holds its message for the agent; none has one for the terminal that has the keyboard", false, None) };
                 match name {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &held.workspace, &held.terminal),
@@ -1166,6 +1157,10 @@ impl Rundr {
                 self.write_settings();
             }
             "app.quit" => {
+                // The first time the window is quit with automations running on without it, the person is told so: the quit waits for the dialog's own "Quit".
+                if !self.keep_quit(arg(a, "notice").is_some()) {
+                    return;
+                }
                 self.drain_documents();
                 self.change_flush(true);
                 tx.quit();
@@ -1258,7 +1253,9 @@ mod tests {
         rundr_settings::set_test_home(home.to_path_buf());
         // The handle is only for posting to a window that never opens in a test.
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
-        (Rundr::new(crate::state::Host { handle: app.handle() }), home)
+        let mut s = Rundr::new(crate::state::Host { handle: app.handle() });
+        s.boot.state = rundr_core::boot::State::Live;
+        (s, home)
     }
 
     #[test]

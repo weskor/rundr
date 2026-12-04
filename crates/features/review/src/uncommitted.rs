@@ -123,6 +123,7 @@ pub trait UncommittedActs: ReviewHost {
             self.toast("Coverage will not be saved", &message, true);
         }
         self.change_load_files(space);
+        self.send_reveal(space, tx);
         self.change_remember(tx);
     }
 

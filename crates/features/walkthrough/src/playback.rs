@@ -135,6 +135,10 @@ pub trait PlaybackActs: WalkHost {
     /// Runs `act` on the player of view `id` at `now`, and brings the voice to where it leaves the player.
     fn walk_act(&mut self, id: &str, act: WalkAct, now: f64, tx: &mut Tx) {
         self.walk_act_run(id, act, now, tx);
+        // The player's own choreography (its figure's nodes and framing) plays; a command landed at once.
+        if !self.walk_is_read() {
+            rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Player);
+        }
         self.speech_sync(tx);
     }
 
@@ -394,6 +398,10 @@ impl<V: WalkViews> PlaybackExt for Change<V> {
         }
         let drawing = !read && self.frame().is_some_and(|f| f.is_drawing());
         changed |= self.lesson.walk.changed(drawing);
+        // The player moving on by itself is its own choreography too: the figure's nodes arrive and the framing moves.
+        if changed && !read {
+            rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Player);
+        }
         // The narration scrolls to keep the word being spoken in sight, by whole lines (`Rundr::walk_follow`, which has the kit to measure with).
         if self.lesson.walk.word() != before && self.lesson.walk.playing && !read {
             self.views.walk_mut().follow = true;

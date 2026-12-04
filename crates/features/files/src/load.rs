@@ -118,10 +118,7 @@ pub fn files_check(s: &mut dyn FilesHost, name: &'static str, tx: &mut Tx, work:
             name,
             Box::new(move |post| {
                 let land = work();
-                post(Box::new(move |s, tx| {
-                    tx.animated();
-                    land(s, tx)
-                }));
+                post(Box::new(move |s, tx| land(s, tx)));
             }),
         );
         false

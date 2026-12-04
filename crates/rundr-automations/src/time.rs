@@ -230,3 +230,14 @@ pub fn civil_text(ms: Ms, tz: &TimeZone) -> String {
         None => ms.to_string(),
     }
 }
+
+/// `14:03:09`, the time of day of `ms` in the zone `tz`: the stamp of a line of the engine's log.
+pub fn clock_text(ms: Ms, tz: &TimeZone) -> String {
+    match local(ms, tz) {
+        Some(z) => {
+            let d: civil::DateTime = z.datetime();
+            format!("{:02}:{:02}:{:02}", d.hour(), d.minute(), d.second())
+        }
+        None => ms.to_string(),
+    }
+}

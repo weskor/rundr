@@ -5,11 +5,12 @@
 //! - [`card`]: the raised card on the deep ground every surface of the window is, and the header rule under its bar.
 //! - [`scrolls`]: the scroller (gutter, pill, cue) every scrolling surface is built with.
 //! - [`progress_row`]: the one row a fraction is shown with.
-//! - [`widgets`]: keycaps, elevation, the modal and presence transitions, centring, tooltips and the busy ring.
+//! - [`widgets`]: keycaps, elevation, the modal, centring, tooltips and the busy ring.
+//! - [`motion`]: the window's motion policy: instant unless a place is listed (`animated`, `animate`, a `Reason`), keys instant, Reduce motion resolved once.
 //! - [`buttons`]: the 28 pt text, ghost and icon buttons of the bars and dialogs.
 //! - [`dialog`]: the dialog presets (`Spec`, `layer`, `cancel`, `primary`) and the keys of a dialog's body, generic over the window's state ([`dialog::DialogHost`]).
 //! - [`fuzzy`]: the match every list filtered by typing ranks with.
-//! - [`rows`]: the one 28 pt row of every sidebar list (a lead, a name that fades, one trailing mark) and its section heads; the selected wash that glides.
+//! - [`rows`]: the one 28 pt row of every sidebar list (a lead, a name that fades, one trailing mark) and its section heads.
 //! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
 //! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
 //! - [`skeleton`]: the placeholder rows of a list that is loading.
@@ -27,13 +28,16 @@ pub mod caveat;
 pub mod card;
 pub mod dialog;
 pub mod empty;
+pub mod frame_times;
 pub mod fuzzy;
 pub mod icons;
 pub mod layout;
 pub mod list;
+pub mod loading;
 pub mod menu;
 pub mod mermaid;
 pub mod mermaid_view;
+pub mod motion;
 #[cfg(test)]
 mod mermaid_tests;
 pub mod pane;
@@ -45,7 +49,9 @@ pub mod richview;
 pub mod ring;
 pub mod rows;
 pub mod scrolls;
+pub mod send_line;
 pub mod skeleton;
+pub mod stale;
 pub mod story;
 pub mod tab_preview;
 pub mod theme;
@@ -53,5 +59,7 @@ pub mod tokens;
 pub mod widgets;
 pub mod window;
 
+#[cfg(test)]
+mod loading_tests;
 #[cfg(test)]
 mod tab_preview_tests;

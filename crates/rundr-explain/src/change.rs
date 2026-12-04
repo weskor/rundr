@@ -127,7 +127,7 @@ pub fn validate_pr(pr: &str) -> Result<u32, String> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Origin {
     pub forge: Forge,
     /// The value for `-R`: `owner/name`, with the host when it is not the forge's public one.

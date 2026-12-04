@@ -30,7 +30,7 @@ pub struct Job {
     pub stage: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     /// These jobs are failing and were not before.
     ChecksFailed { jobs: Vec<Job> },

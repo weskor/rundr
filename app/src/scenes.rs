@@ -18,6 +18,8 @@ use serde_json::json;
 
 pub mod activity_scenes;
 pub mod areas;
+pub mod boot;
+pub mod perf;
 
 mod term;
 
@@ -32,7 +34,11 @@ mod rich;
 mod spaces;
 use spaces::{avatars, names, rail, sidebar, sidebar_local, trees};
 mod shell;
+mod side;
+use rundr_feature_side::{By, Focus, State, Tabs};
+use rundr_ui::window::Panel::{Changes, Files};
 mod automations;
+mod automations_pump;
 mod send;
 mod settings;
 mod basics;
@@ -100,6 +106,12 @@ const SCENES: &[Scene] = &[
     ("automations-forget", automations::forget),
     ("automations-discard", automations::discard),
     ("automations-mark", automations::mark),
+    ("queue-strip", automations::queue_strip),
+    ("queue-blocked", automations::queue_blocked),
+    ("queue-dialog", automations::queue_dialog),
+    ("queue-edit", automations::queue_edit),
+    ("since-send-queued", since::send_queued),
+    ("since-send-queued-list", since::send_queued_list),
     ("automations-toast", automations::toast),
     ("automations-waiting", automations::waiting_row),
     ("automations-unavailable", automations::unavailable_row),
@@ -113,7 +125,22 @@ const SCENES: &[Scene] = &[
     ("automations-sent", automations::sent_row),
     ("automations-fresh-tab", automations::fresh_tab),
     ("automations-replayed", automations::replayed),
+    ("automations-engine-off", automations::engine_off),
+    ("automations-engine-old", automations::engine_old),
+    ("automations-since", automations::since_last),
+    ("automations-keep-notice", automations::keep_notice),
     ("settings-automations", automations::settings),
+    ("side-closed", |s| side::put(s, "change-review", State::Closed)),
+    ("side-changes", |s| side::put(s, "change-review", side::beside(Changes, None, Focus::Panel))),
+    ("side-changes-terminal", |s| side::put(s, "change-review", side::beside(Changes, None, Focus::Terminal))),
+    ("side-changes-split", side::split),
+    ("side-files", |s| side::put(s, "files-tree", side::beside(Files, None, Focus::Panel))),
+    ("side-both-changes", |s| side::put(s, "change-review", side::beside(Changes, Some(Files), Focus::Panel))),
+    ("side-both-files", |s| side::put(s, "files-tree", side::beside(Files, Some(Changes), Focus::Panel))),
+    ("side-maximised", |s| side::put(s, "change-review", State::Maximised { tabs: Tabs::one(Changes), by: By::Person })),
+    // At 700x500 the window cannot give the terminals their columns and the panel its minimum: the region maximises itself.
+    ("side-narrow", |s| side::put(s, "change-review", side::beside(Changes, None, Focus::Panel))),
+    ("side-dragging", side::dragging),
     ("files-remote-menu", files::remote_menu),
     ("files-help", files::help),
     ("files-link", files::link),
@@ -127,6 +154,20 @@ const SCENES: &[Scene] = &[
     ("tell-notes-sent", since::sent),
     ("tell-notes-again", since::tell_again),
     ("tell-notes-card", since::sent_card),
+    ("since-send-working", since::send_working),
+    ("since-send-answered", since::send_answered),
+    ("since-send-touched", since::send_touched),
+    ("since-send-list", since::send_list),
+    ("since-send-needs-you", since::send_needs_you),
+    ("since-send-not-started", since::send_not_started),
+    ("since-send-gone", since::send_gone),
+    ("since-send-unknown", since::send_unknown),
+    ("since-send-ask", since::send_ask),
+    ("since-send-overview", since::send_overview),
+    ("since-send-source", since::send_source),
+    ("since-send-menu", since::send_menu),
+    ("side-sends-352", since::side_352),
+    ("side-sends-480", since::side_480),
     ("openin-sidebar", openin::sidebar),
     ("openin-remote", openin::remote),
     ("openin-terminal", openin::terminal),
@@ -162,7 +203,7 @@ const SCENES: &[Scene] = &[
 
 /// Lists the window's own scenes (the features list theirs in their `register`).
 pub fn register(r: &mut crate::hosts::Registry) {
-    for (name, build) in SCENES {
+    for (name, build) in SCENES.iter().chain(perf::SCENES).chain(boot::SCENES) {
         r.scene(name, *build);
     }
 }
@@ -201,7 +242,7 @@ pub fn walkthrough(s: &mut Rundr, scene: rundr_feature_walkthrough::scenes::Scen
         Scene::ChangeReadMap => change_read_map(s),
         Scene::ChangeWalkRegenerating => change_walk_regenerating(s),
         Scene::ChangeWalkInstructions => change_walk_instructions(s),
-        Scene::ChangeInstructionsDialog => change_instructions_dialog(s),
+        Scene::ChangeInstructionsDialog => send::change_instructions_dialog(s),
         Scene::ReadRichCard => rich::card(s),
         Scene::ReadRichFacts => rich::facts(s),
         Scene::ReadRichBad => rich::bad(s),
@@ -239,7 +280,6 @@ pub fn review(s: &mut Rundr, scene: rundr_feature_review::scenes::Scene) {
         Scene::ChangeRequest => change_request(s),
         Scene::ChangeDiscussion => change_discussion(s),
         Scene::ChangeDiscussionSplit => change_discussion_split(s),
-        Scene::ChangeTabBehind => change_tab_behind(s),
         Scene::ChangeGit => change_git(s),
         Scene::ChangeAsk => send::change_ask(s),
         Scene::ChangeAskAgents => send::change_ask_agents(s),
@@ -251,7 +291,7 @@ pub fn review(s: &mut Rundr, scene: rundr_feature_review::scenes::Scene) {
         Scene::ChangeBuffer => change_buffer(s),
         Scene::ChangeGrep => change_grep(s),
         Scene::ChangeConfirm => change_confirm(s),
-        Scene::ChangeAgents => change_agents(s),
+        Scene::ChangeAgents => send::change_agents(s),
         Scene::ChangeKindsReview => change_kinds_review(s),
         Scene::ChangeTreeMenu => change_tree_menu(s),
         Scene::ChangeFailed => change_failed(s),
@@ -274,6 +314,25 @@ pub fn table() -> &'static [Scene] {
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
 pub fn requested() -> bool {
     std::env::args().any(|a| a == "--scene" || a == "--story")
+}
+
+thread_local! {
+    /// The smoke test draws every scene in process, as `look.sh` does in a process of its own: the panels of the scenes from before the side region are maximised in both.
+    static MAXIMISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// This thread draws scenes as a run of `--scene` does (the smoke test): see [`panels_maximised`].
+#[cfg(test)]
+pub fn draw_scenes_as_a_run() {
+    MAXIMISED.set(true);
+}
+
+/// Whether a panel that a scene opens is drawn maximised, the whole main area, as the tab was: in every scene but the ones about the side region (`side-*`), whose panel is beside the terminals
+/// (`side::hosts`).
+pub fn panels_maximised() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    let beside = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).is_some_and(|name| name.starts_with("side-"));
+    (requested() && !beside) || MAXIMISED.get()
 }
 
 /// Whether the test seams are honoured: only for a scene (the headless run the tests and the proof scripts drive) and in this crate's own
@@ -370,7 +429,7 @@ fn help(s: &mut Rundr) {
 }
 
 /// Two machines besides this computer: one connected, one not.
-fn with_machines(s: &mut Rundr) {
+pub(crate) fn with_machines(s: &mut Rundr) {
     two_panes(s);
     s.machines = vec![serde_json::json!({ "name": "vps", "state": "connected" }), serde_json::json!({ "name": "mini", "state": "unreachable" })];
 }
@@ -466,17 +525,6 @@ fn requests_native(s: &mut Rundr) {
     sidebar_local(s);
     found(s, "sp3", request(Forge::Gitlab, 561, "Make the refund tables joinable", "acme/payments-api", Checks::Failing, Review::Pending, "main"));
     found(s, "sp5", request(Forge::Github, 212, "Emit the order task events", "acme/storefront-app", Checks::Passing, Review::Approved, "main"));
-}
-
-/// `change-review` with a real tab in front: the Change view is still open, so its tab is in the strip after the two real tabs, not selected, and
-/// the space shows the panes of its first tab.
-fn change_tab_behind(s: &mut Rundr) {
-    change_review(s);
-    if let Some(ui) = s.ui.change.get_mut("sp1") {
-        ui.front = false;
-    }
-    screen(s, "p1", "t1", TESTS);
-    focus(s, "p1");
 }
 
 /// `change-review` for a worktree whose merge request is aimed at `develop`, not `origin/main` (what the view compares with): the request's
@@ -638,7 +686,9 @@ fn change_space(s: &mut Rundr, ahead: u32) {
     }
     repo(s, "t3", "/work/herdr-core", "/work/herdr-core", "main");
     s.model.active = Some("sp1".into());
-    s.ui.change.insert("sp1".into(), rundr_change::ChangeUi { open: true, front: true, ..Default::default() });
+    // The Changes view alone over the main area, as it was when it was a tab: what these scenes are about is its content (the `side-*` scenes show it beside the terminals).
+    s.ui.change.insert("sp1".into(), rundr_change::ChangeUi::default());
+    s.ui.side.insert("sp1".into(), rundr_feature_side::SideUi { state: rundr_feature_side::State::Maximised { tabs: rundr_feature_side::Tabs::one(rundr_ui::window::Panel::Changes), by: rundr_feature_side::By::Person }, terminal_width: None });
 }
 
 /// Where a scene's sessions live: under the scene's own `RUNDR_HOME`, as the app's do.
@@ -1443,23 +1493,6 @@ fn change_walk_instructions(s: &mut Rundr) {
 fn change_confirm(s: &mut Rundr) {
     change_walk(s);
     let _ = s.change_generate(false);
-}
-
-/// "Which agent?": the question was asked in a space that has two agents in the tab in front (Claude Code and omp), the one used last first.
-fn change_agents(s: &mut Rundr) {
-    use rundr_automations::ask::Ask;
-    use rundr_automations::ask::{Agent, Pending};
-    send::change_ask(s);
-    let agent = |n: usize, name: &str, icon: &str, tab: &str| Agent { key: format!("pane{n}"), address: format!("t{n}"), name: name.to_owned(), icon: Some(icon.to_owned()), tint: false, tab: format!("tab{n}"), tab_title: tab.to_owned(), main: false };
-    if let Some(v) = s.changes.get_mut("sp1") {
-        v.ask = Some(Ask::Pick(Pending { text: "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), question: true, agents: vec![agent(2, "Claude Code", "claude", "herdr-core"), agent(3, "omp", "omp", "docs")], active: 0, told: Vec::new(), always: false }));
-    }
-}
-
-/// The walkthrough instructions dialog, open on the repository's own text.
-fn change_instructions_dialog(s: &mut Rundr) {
-    change_instructions(s);
-    let _ = s.open_instructions(Some("sp1".to_owned()), &mut rune::Tx::default());
 }
 
 #[cfg(test)]

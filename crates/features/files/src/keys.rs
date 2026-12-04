@@ -321,35 +321,37 @@ pub fn files_step_tab(s: &mut dyn FilesHost, space: &str, by: isize, tx: &mut Tx
     }
 }
 
-/// `q` and Escape: step back, one thing at a time: the filter, the find bar, the go-to-line bar, the selection, and, for `q` only, the tab itself.
-pub fn files_back(s: &mut dyn FilesHost, close: bool, tx: &mut Tx) {
-    let Some(space) = files_front(s).map(str::to_owned) else { return };
-    let Some(pane) = s.files_mut().panes.get_mut(&space) else { return };
+/// `q` and Escape: step back, one thing at a time: the filter, the find bar, the go-to-line bar, the selection, and, for `q` only, the panel itself. Whether anything was taken off (a `q`
+/// always does: with nothing left it closes the panel): Escape that took off nothing is the panel giving the keyboard back to the terminals.
+pub fn files_back(s: &mut dyn FilesHost, close: bool, tx: &mut Tx) -> bool {
+    let Some(space) = files_front(s).map(str::to_owned) else { return false };
+    let Some(pane) = s.files_mut().panes.get_mut(&space) else { return false };
     if pane.goto_open {
         files_goto_close(s, &space, tx);
-        return;
+        return true;
     }
     if pane.jump.is_some() {
         files_jump_close(s, &space);
-        return;
+        return true;
     }
     if let Some(tab) = pane.tabs.shown_mut() {
         if tab.doc.find_open() {
             tab.doc.set_find_open(false);
-            return;
+            return true;
         }
         if tab.doc.selection().is_some() {
             tab.doc.set_selection(None);
-            return;
+            return true;
         }
     }
     if pane.tree.filtering() {
         files_filter_clear(s, &space, tx);
-        return;
+        return true;
     }
     if close {
         close_files(s, tx);
     }
+    close
 }
 
 /// The head's Source | Preview.

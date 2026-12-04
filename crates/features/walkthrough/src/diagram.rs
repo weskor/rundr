@@ -1129,7 +1129,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
     for chip in chips {
         stage = stage.child(chip);
     }
-    let enter = Transition::offset(0.0, 8.0).combined(Transition::opacity()).springs(SpringPair::new(k.motion.overlay, k.motion.overlay));
+    let enter = rundr_ui::motion::transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()).springs(SpringPair::new(k.motion.overlay, k.motion.overlay)));
     for n in &p.nodes {
         let state = f.plan.node(step, f.step, &n.id);
         if state == NodeState::Hidden {
@@ -1164,7 +1164,8 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         let spring = k.motion.disclosure;
         stage = stage.scale(framing.zoom).scale_motion(spring).offset(framing.shift[0], framing.shift[1]).offset_motion(spring);
     }
-    stage
+    // The figure is the player's own choreography: its nodes rise in and its framing moves while what is around it lands at once.
+    rundr_ui::motion::animated(stage, rundr_ui::motion::Reason::Player)
 }
 
 /// Whether every one of `rects` lies whole in a window `view` points big when the drawing is moved by `pan` (half a point of give).

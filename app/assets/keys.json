@@ -58,6 +58,8 @@
     "ctrl-shift-x": "pane.close",
     "ctrl-shift-z": "pane.zoom",
     "ctrl-shift-d": "change.open",
+    "ctrl-shift-l": "side.focus",
+    "ctrl-shift-enter": "side.maximize",
     "f2": "tab.rename",
     "shift-f2": "space.rename",
     "ctrl-shift-g": "files.search",

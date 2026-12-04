@@ -152,12 +152,20 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool, menu_
     if let Some(origin) = v.note_origin(n) {
         head = head.child(text(origin).font(SMALL).color(p.muted).single_line().key("commit"));
     }
+    // What the agent did with it: the answer changed the lines this note was on (the outdated treatment of every caveat).
+    let record = v.sends.for_note(&note.id);
+    if record.is_some_and(|r| r.note_touched(&note.id)) {
+        head = head.child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, "The code under this note changed"));
+    }
     head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(more::<H>(p, at, n, here || menu_open));
     c = c.child(head).child(text(note.body.clone()).font(BODY).color(p.text).wrap().key("body"));
     if let Some(words) = crate::sendview::sent_words(&note, rundr_core::model::now_ms()) {
         c = c.child(text(words).font(SMALL).color(p.muted).key("sent"));
     }
-    if let Some(words) = rundr_change::tellnotes::told_words(&note, rundr_core::model::now_ms()) {
+    // "Sent to Claude Code 2h ago" says only that it went; with a record the line says what became of it. A note sent before records existed keeps the old words.
+    if let Some(r) = record {
+        c = c.child(crate::sends::line::<H>(v, p, "send", r));
+    } else if let Some(words) = rundr_change::tellnotes::told_words(&note, rundr_core::model::now_ms()) {
         c = c.child(text(words).font(SMALL).color(p.muted).key("told"));
     }
     c

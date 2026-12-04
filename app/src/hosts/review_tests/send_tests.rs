@@ -525,13 +525,14 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
     // The palette: the one entry that is about sending a review opens the preview; no other entry sends one. The other is "Send notes to the agent…", which
     // opens its own preview and types into an agent's terminal (never a forge call: see tellnotes_tests).
     let entries = crate::commands::palette_entries();
-    let sending: Vec<&(String, String)> = entries.iter().filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).collect();
+    // `sends.*` are the commands that show what came of a send (the changes since a note, the agent's terminal, the queue's list): they type nothing and send nothing; the queue's own Send now is a press in its dialog.
+    let sending: Vec<&(String, String)> = entries.iter().filter(|(_, action)| !action.starts_with("sends.")).filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).collect();
     assert_eq!(sending.len(), 3, "{sending:?}");
     assert_eq!((sending[0].0.as_str(), sending[0].1.as_str()), ("Send review\u{2026}", "change.send"));
     assert_eq!((sending[1].0.as_str(), sending[1].1.as_str()), ("Send notes to the agent\u{2026}", "change.tell_notes"));
     // The third sends what an automation holds for the agent in front (an agent's terminal, never a forge): `automations.held_send`.
     assert_eq!((sending[2].0.as_str(), sending[2].1.as_str()), ("Automations: send the held message", "automations.held_send"));
-    let mut commands: Vec<&str> = crate::commands::all().map(|c| c.name).filter(|n| n.contains("send") || n.contains("post") || n.contains("publish")).collect();
+    let mut commands: Vec<&str> = crate::commands::all().map(|c| c.name).filter(|n| !n.starts_with("sends.") && (n.contains("send") || n.contains("post") || n.contains("publish"))).collect();
     commands.sort_unstable();
     assert_eq!(commands, ["automations.held_send", "change.send"]);
     open_in_front(&mut s);
@@ -556,10 +557,7 @@ fn sending_phase(s: &Rundr) -> Option<&Phase> {
 
 /// The Change view of `sp1` is open and in front (a key such as `q` closes it, and the next press must find it again).
 fn open_in_front(s: &mut Rundr) {
-    if let Some(ui) = s.ui.change.get_mut("sp1") {
-        ui.open = true;
-        ui.front = true;
-    }
+    s.side_put("sp1", rundr_feature_side::State::Open { tabs: rundr_feature_side::Tabs::one(rundr_ui::window::Panel::Changes), focus: rundr_feature_side::Focus::Panel });
 }
 
 /// A send of the person's own that was not sent (`scenes/send.rs`): nothing was sent, the dialog says what rundr sees, its Cancel has the keyboard (so

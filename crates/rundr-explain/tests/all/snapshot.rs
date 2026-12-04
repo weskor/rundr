@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use common::{commit_all, git, lines, make_repo, temp_dir, write};
 use rundr_explain::model::FileStatus;
-use rundr_explain::snapshot::{self, Form, Kind, KEEP_FILE_MAX, KEPT};
+use rundr_explain::snapshot::{self, Form, Kind, KEEP_FILE_MAX, KEPT, KEPT_SEND};
 use sha1::{Digest, Sha1};
 
 /// Every file under `dir` with its length, modified time and a hash of its bytes (the repository's whole state when `dir` is `.git`).
@@ -86,6 +86,8 @@ fn taking_and_reading_snapshots_writes_nothing_to_the_repository_or_its_working_
     for n in 0..2 {
         let m = snapshot::take(r, &dir, Kind::Stopped, 1_000 + n).expect("take");
         snapshot::take(r, &dir, Kind::Look, 2_000 + n).expect("take");
+        let sent = snapshot::take_for_send(r, &dir, 3_000 + n).expect("take for a send");
+        snapshot::load(r, &dir, &sent).expect("load a send's");
         snapshot::load(r, &dir, &m).expect("load");
         snapshot::briefs(&dir);
     }
@@ -240,6 +242,32 @@ fn only_the_last_five_of_each_kind_are_kept_and_a_copy_no_snapshot_names_is_dele
     let latest = snapshot::latest(&dir, Kind::Stopped).expect("latest");
     assert_eq!(latest.taken_at, 1_000 + KEPT as u64 + 2, "the newest is the one that was taken last");
     assert!(latest.entries.iter().filter_map(|e| e.blob.as_ref()).all(|b| kept.contains(b)));
+}
+
+/// A send takes the tree as it is, once: two sends with no edit between them point at one snapshot (nothing new is written), an edit makes another, and no more than `KEPT_SEND` are kept with the copies only
+/// they used.
+#[test]
+fn a_send_takes_one_snapshot_for_a_tree_that_did_not_change_and_keeps_the_last_twelve() {
+    let w = work();
+    let r = &w.repo.path;
+    let dir = dir_of(&w);
+    let a = snapshot::take_for_send(r, &dir, 5_000).expect("take");
+    let again = snapshot::take_for_send(r, &dir, 6_000).expect("take");
+    assert_eq!((again.id.as_str(), again.taken_at), (a.id.as_str(), 5_000), "the same tree is the same snapshot");
+    let named = || fs::read_dir(&dir).expect("dir").flatten().filter(|e| e.file_name().to_string_lossy().starts_with("send-")).count();
+    assert_eq!(named(), 1, "nothing new was written");
+    write(r, "a.txt", "edited between the sends\n");
+    let b = snapshot::take_for_send(r, &dir, 7_000).expect("take");
+    assert_ne!(b.id, a.id);
+    assert_eq!(named(), 2);
+    let first_blob = snapshot::find(&dir, &b.id).expect("found").entries.iter().find(|e| e.path == "a.txt").and_then(|e| e.blob.clone()).expect("blob");
+    for n in 0..KEPT_SEND as u64 + 3 {
+        write(r, "a.txt", format!("version {n}\n"));
+        snapshot::take_for_send(r, &dir, 8_000 + n).expect("take");
+    }
+    assert_eq!(named(), KEPT_SEND, "the bound");
+    assert!(snapshot::find(&dir, &a.id).is_none(), "the oldest is gone");
+    assert!(!dir.join("blobs").join(&first_blob).exists(), "and a copy only it named");
 }
 
 #[test]

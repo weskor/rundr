@@ -6,7 +6,7 @@
 
 use rundr_feature_review::traits::*;
 use crate::folders::Job;
-use crate::state::{Failure, Phase, Rundr};
+use crate::state::{Failure, Rundr};
 use crate::{programs, titles};
 use rundr_core::hc::{self, Core, EventLines, Mismatch, Stream};
 use rundr_core::layout::Axis;
@@ -82,7 +82,7 @@ pub fn connect_failure(error: &anyhow::Error) -> Failure {
 }
 
 /// The word of a core terminal record's `status` (it is either a string or a report object).
-fn status_report(obj: &mut serde_json::Map<String, Value>) {
+pub fn shape_record(obj: &mut serde_json::Map<String, Value>) {
     let report = obj.remove("status").unwrap_or(Value::Null);
     let word = report.get("state").cloned().unwrap_or_else(|| if report.is_string() { report.clone() } else { Value::Null });
     obj.insert("status".into(), word);
@@ -101,7 +101,7 @@ pub fn shape_listing(list: &Value) -> HashMap<String, Value> {
     let mut live = HashMap::new();
     for t in list.get("terminals").and_then(Value::as_array).into_iter().flatten() {
         let Some(mut obj) = t.as_object().cloned() else { continue };
-        status_report(&mut obj);
+        shape_record(&mut obj);
         // As the panes show it: a spinning title would change every listing.
         if let Some(title) = obj.get("title").and_then(Value::as_str).map(|t| titles::shown_title(t).to_owned()) {
             obj.insert("title".into(), title.into());
@@ -126,21 +126,22 @@ impl Rundr {
     // ---- connecting ---------------------------------------------------------
 
     /// Connects to the user's core (starting it if needed) off the UI thread.
-    pub fn connect(&mut self) {
-        self.phase = Phase::Connecting;
+    pub fn connect(&mut self, now: f64) {
+        self.boot_begin(now);
         self.host.spawn("rundr-connect", |host| {
-            let result = Core::connect().map_err(|e| connect_failure(&e)).and_then(|core| match hc::check(&core.hello) {
+            let result = rundr_perf::startup::connect().map_err(|e| connect_failure(&e)).and_then(|core| match hc::check(&core.hello) {
                 Ok(()) => Ok(core),
                 Err(m) => Err(mismatch_failure(&m)),
             });
             host.post(move |s, tx| match result {
                 Ok(core) => s.connected(core, tx),
-                Err(failure) => s.phase = Phase::Failed(failure),
+                Err(failure) => s.boot_refused(failure),
             });
         });
     }
 
     fn connected(&mut self, core: Arc<Core>, tx: &mut Tx) {
+        rundr_perf::startup::mark("connected");
         let first = self.core.is_none();
         self.generation += 1;
         self.documents_watching = false;
@@ -152,13 +153,6 @@ impl Rundr {
             slot.blocked = false;
         }
         self.core = Some(core.clone());
-        self.phase = Phase::Running;
-        // The core's templates, read once: a fresh agent whose program has one is started from it (`automations::reach`). A core without them has none.
-        let for_templates = core.clone();
-        self.host.spawn("rundr-templates", move |host| {
-            let templates = for_templates.templates().unwrap_or_default();
-            host.post(move |s: &mut Rundr, _tx| s.delivery.templates = templates);
-        });
         if !first {
             tracing::info!("reconnected to the core");
             let keys: Vec<String> = self.terms.keys().cloned().collect();
@@ -199,6 +193,12 @@ impl Rundr {
         let generation = self.generation;
         self.host.spawn("rundr-events", move |host| {
             let Ok((channel, rx, snapshot)) = core.subscribe().inspect_err(|e| tracing::warn!("cannot subscribe to the core: {e:#}")) else {
+                // No layout will come: what was drawn of the saved window is not the core's, and the window is the empty one it always was.
+                host.post(move |s, _| {
+                    if s.generation == generation {
+                        s.boot_landed(false);
+                    }
+                });
                 return;
             };
             let mut lines = EventLines::new(&snapshot);
@@ -210,7 +210,9 @@ impl Rundr {
                 }
                 s.documents_watching = true;
                 s.documents.entry(String::new()).or_default().connection(true, None, None);
-                s.documents_updated(None, vec![first], tx);
+                let replaced = s.documents_updated(None, vec![first], tx);
+                // The layout of the core is in (or there is none): the window is live, in this frame, in the place the saved one drew.
+                s.boot_landed(replaced);
                 s.terminals_listed(listed, tx);
                 s.sync(tx);
                 s.flush_documents(false);
@@ -283,7 +285,7 @@ impl Rundr {
             return;
         }
         let generation = self.generation;
-        let dragging = self.divider_drag.is_some();
+        let dragging = self.drag.divider.is_some();
         for (machine, slot) in &mut self.documents {
             slot.dirty |= refresh;
             if !slot.ready() {
@@ -321,6 +323,11 @@ impl Rundr {
     /// Writes what's unsaved before the app goes: the layout, then the view.
     pub fn drain_documents(&mut self) {
         if self.quitting {
+            return;
+        }
+        // The window of a saved copy is not the core's layout: nothing is written back from it.
+        if !self.boot_live() {
+            self.quitting = true;
             return;
         }
         self.save_view();
@@ -413,6 +420,7 @@ impl Rundr {
             if replace {
                 let on = (!machine.is_empty()).then_some(machine.as_str());
                 document.replace(&mut self.model, on);
+                rundr_perf::startup::mark("layout_applied");
                 if first && let Some(view) = &self.initial_view {
                     view.apply_machine(&mut self.model, on);
                 }
@@ -551,6 +559,7 @@ impl Rundr {
     /// place one now), what they mean now (a finished agent you're looking at is no longer
     /// news), their folders and streams.
     pub fn terminals_listed(&mut self, v: Value, tx: &mut Tx) {
+        rundr_perf::startup::mark("terminals_listed");
         self.live = shape_listing(&v);
         *self.live_addresses.borrow_mut() = self.live.keys().cloned().collect();
         self.tend_terminals(true, tx);
@@ -595,6 +604,8 @@ impl Rundr {
             self.tell_term(&key);
         }
         self.listed_once = true;
+        // What an agent's turn did to a send's record: the core's record of each terminal is what answers.
+        self.records_follow(tx);
         if changed || listed {
             self.sync(tx);
         }

@@ -5,7 +5,7 @@
 //! system's opener (`rundr_kernel::host::Opener`).
 
 use crate::{CV, State};
-use rundr_automations::ask::{Agent, Choice, Told};
+use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_change::host::ChangeHost;
 use rundr_change::request::RequestFacts;
 use rundr_change::tellnotes::Preview;
@@ -37,7 +37,7 @@ pub trait ReviewViews: rundr_change::Views {
 
 /// What the window is to Review. Each method is there for a call site of this crate.
 pub trait ReviewHost:
-    ChangeHost<Views: ReviewViews> + RequestFacts + ReviewRequests + ReviewAgents + ReviewDialogs + ReviewModes + Effects + Opener + SettingsHost + DialogHost + PopupHost
+    ChangeHost<Views: ReviewViews> + RequestFacts + ReviewRequests + ReviewAgents + crate::sends::ReviewSends + ReviewDialogs + ReviewModes + Effects + Opener + SettingsHost + DialogHost + PopupHost
 {
     /// The window-level state of Review.
     fn review(&self) -> &State;
@@ -75,8 +75,8 @@ pub trait ReviewRequests {
 /// The agents of a space and how a text reaches one (typed into its terminal, copied where it has none): Ask and telling the agent about the notes share them with the Files pane.
 pub trait ReviewAgents {
     fn ask_agents(&self, space: &str) -> Vec<Agent>;
-    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx);
-    fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, told: Vec<Told>, copied: &str, tx: &mut Tx);
+    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx);
+    fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, copied: &str, tx: &mut Tx);
     fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx);
     fn ask_unreachable_as(&mut self, choice: &Choice, text: String, copied: &str, tx: &mut Tx);
     fn set_main_agent(&mut self, space: &str, agent: &Agent);

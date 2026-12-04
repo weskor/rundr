@@ -64,6 +64,11 @@ pub fn set_fixture(on: bool) {
     FIXTURE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether this run is a fixture (a scene): it writes no file of a person's.
+pub fn is_fixture() -> bool {
+    FIXTURE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// How the code font is named in `settings.json`: OpenMono, the monospace face the app carries beside IBM Plex Mono, or none (IBM Plex Mono).
 pub mod code_font {
     /// The family of the code font option, as it is written in `Settings::code_font`.
@@ -182,6 +187,39 @@ impl TextSmoothing {
             "on" => Some(TextSmoothing::On),
             "off" => Some(TextSmoothing::Off),
             _ => None,
+        }
+    }
+}
+
+/// Settings › Appearance › Reduce motion (OpenCode's `ReduceMotion`): `system` follows the system's own preference (the XDG portal on Linux, the accessibility setting on macOS), `on` and `off` decide
+/// for this window whatever the system says. With it on every animation the window keeps lands at once (`rundr_ui::motion`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReduceMotion {
+    #[default]
+    System,
+    On,
+    Off,
+}
+
+impl ReduceMotion {
+    pub const ALL: [ReduceMotion; 3] = [ReduceMotion::System, ReduceMotion::On, ReduceMotion::Off];
+
+    pub fn parse(s: &str) -> Option<ReduceMotion> {
+        match s {
+            "system" => Some(ReduceMotion::System),
+            "on" => Some(ReduceMotion::On),
+            "off" => Some(ReduceMotion::Off),
+            _ => None,
+        }
+    }
+
+    /// Whether this window reduces motion, given what the system says: the one answer every animation asks (`views::view` hands it to rune, the walkthrough player reads it).
+    pub fn resolve(self, system: bool) -> bool {
+        match self {
+            ReduceMotion::System => system,
+            ReduceMotion::On => true,
+            ReduceMotion::Off => false,
         }
     }
 }
@@ -358,6 +396,8 @@ pub struct Settings {
     pub minimum_contrast: f32,
     /// Stem thickening of the terminals' text: `auto`, `on` or `off`.
     pub terminal_smoothing: TextSmoothing,
+    /// Reduce motion: `system` (default), `on` or `off`. Appearance › Reduce motion.
+    pub reduce_motion: ReduceMotion,
     /// How tall the terminals' rows are: `comfortable`, `compact` or `tight`.
     pub terminal_line_height: LineHeight,
     /// Ask before text that would run commands is pasted into a terminal (several lines, or control characters, into a program that did not ask for
@@ -421,6 +461,9 @@ pub struct Settings {
     pub open_in_custom: String,
     /// Look for the open pull or merge request of each space's branch in the background (`gh`, `glab`) and show it under the space.
     pub watch_requests: bool,
+    /// Keep the automation engine running when rundr's window is closed (`rundr automation serve`, a terminal in herdr-core): the agents keep working without the window, and what
+    /// watches them and sends to them should too. On by default. Off: quitting the window stops the engine, and launching it starts the engine again.
+    pub keep_automations: bool,
     /// Allow "Send review" in the Change view: with it on, the person can send their own notes to the space's open GitLab merge request as one review,
     /// under their account, after a preview and its confirm button (`rundr_explain::forge::post`). Off by default: until it is turned on, rundr only reads
     /// from forges. Never approves, merges, replies or resolves, with this on or off.
@@ -431,7 +474,7 @@ pub struct Settings {
     /// The system voice that speaks it, by its identifier (`com.apple.voice.compact.en-US.Samantha`); empty: the system's default voice for the
     /// narration's language. A voice that is not installed (any more) is the default one too.
     pub narration_voice: String,
-    /// The Changes view keeps a snapshot of the working tree when an agent of the space stops and when the Changes tab is closed or left (a copy of the
+    /// The Changes view keeps a snapshot of the working tree when an agent of the space stops and when the Changes panel is closed or hidden (a copy of the
     /// changed files under rundr's own folder, never inside the repository), which "Since the agent last stopped" and "Since my last look" read against
     /// (`change::since`). On by default; off, no copy is made and the two sources say nothing is recorded.
     pub change_snapshots: bool,
@@ -476,6 +519,7 @@ impl Default for Settings {
             terminal_opacity: 1.0,
             minimum_contrast: 1.0,
             terminal_smoothing: TextSmoothing::Auto,
+            reduce_motion: ReduceMotion::System,
             terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
             code_font: String::new(),
@@ -495,6 +539,7 @@ impl Default for Settings {
             open_in: OPEN_IN_AUTO.to_owned(),
             open_in_custom: String::new(),
             watch_requests: true,
+            keep_automations: true,
             allow_posting: false,
             speak_narration: true,
             narration_voice: String::new(),
@@ -613,6 +658,25 @@ mod tests {
     }
 
     use super::*;
+
+    /// Reduce motion: the setting and the system's preference make the one answer. System follows it, On and Off do not.
+    #[test]
+    fn reduce_motion_resolves_from_the_setting_and_the_system() {
+        for (setting, system, want) in [
+            (ReduceMotion::System, false, false),
+            (ReduceMotion::System, true, true),
+            (ReduceMotion::On, false, true),
+            (ReduceMotion::On, true, true),
+            (ReduceMotion::Off, false, false),
+            (ReduceMotion::Off, true, false),
+        ] {
+            assert_eq!(setting.resolve(system), want, "{setting:?} with the system {system}");
+        }
+        assert_eq!(Settings::default().reduce_motion, ReduceMotion::System);
+        for (text, want) in [("system", ReduceMotion::System), ("on", ReduceMotion::On), ("off", ReduceMotion::Off)] {
+            assert_eq!(Settings::parse(&format!(r#"{{"reduce_motion": "{text}"}}"#)).unwrap().reduce_motion, want);
+        }
+    }
 
     #[test]
     fn missing_fields_take_defaults_and_wild_values_are_clamped() {
@@ -764,6 +828,15 @@ mod tests {
         assert!(off.text().contains(r#""watch_requests": false"#), "written where a person looks for it");
         assert_eq!(Settings::parse(&off.text()).unwrap(), off);
         assert!(Settings::parse(r#"{"watch_requests": "no"}"#).is_err());
+    }
+
+    #[test]
+    fn the_automation_engine_is_kept_running_when_the_window_closes_unless_a_file_says_false() {
+        assert!(Settings::default().keep_automations);
+        assert!(Settings::parse(r#"{"font_size": 15}"#).unwrap().keep_automations, "a file from before the setting existed");
+        let off = Settings::parse(r#"{"keep_automations": false}"#).unwrap();
+        assert!(!off.keep_automations);
+        assert_eq!(Settings::parse(&off.text()).unwrap(), off);
     }
 
     #[test]

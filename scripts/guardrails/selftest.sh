@@ -767,6 +767,118 @@ EOF
 run tokens
 fails "tokens: a feature crate holding a radius literal fails" "radius:crates/features/open-in/src/lib.rs"
 
+# ---- motion -----------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/view.rs <<'EOT'
+// a comment with tx.animated(), Curve::tween(0.2, Easing::EASE) and .transition(Transition::opacity()) in it
+pub fn draw(k: &Kit) -> El {
+    el().transition(Transition::none()).motion(Spring::NONE).hover_motion(INSTANT, INSTANT).opacity_motion(Anim::INSTANT).label("tx.animated()")
+}
+pub fn go(tx: &mut Tx) {
+    tx.instant();
+}
+EOT
+run motion
+passes "motion: instant elements, Transition::none, Spring::NONE, INSTANT tracks, a comment and a string pass"
+
+put app/src/view.rs <<'EOT'
+pub fn go(tx: &mut Tx) {
+    tx.animated();
+}
+EOT
+run motion
+fails "motion: a commit made animated by hand fails (it goes through motion::animate with a reason)" "a commit made animated by hand"
+
+put app/src/view.rs <<'EOT'
+pub fn draw() -> El {
+    el().motion(Spring::new(0.2, 0.0)).opacity_motion(Anim::new(Curve::tween(0.15, Easing::EASE)))
+}
+EOT
+run motion
+fails "motion: a curve, a spring or an easing written at a call site fails" "a curve, spring or easing written at a call site"
+
+put app/src/view.rs <<'EOT'
+pub fn draw(k: &Kit) -> El {
+    el().transition(Transition::opacity())
+}
+EOT
+run motion
+fails "motion: an element with a transition that is not listed fails" "transition:app/src/view.rs"
+
+put app/src/view.rs <<'EOT'
+pub fn draw(k: &Kit) -> El {
+    el().motion(k.motion.disclosure)
+}
+EOT
+run motion
+fails "motion: an element that moves on a spring that is not listed fails" "motion:app/src/view.rs"
+
+put app/src/view.rs <<'EOT'
+pub fn draw(k: &Kit) -> El {
+    el().hover_motion(motion::HOVER_FADE, motion::HOVER_FADE).matched("a")
+}
+EOT
+run motion
+fails "motion: a hover curve that is not INSTANT and a matched flight are counted" "track:app/src/view.rs"
+
+put app/src/view.rs <<'EOT'
+pub fn go(tx: &mut Tx) {
+    motion::animate(tx, Reason::Toast);
+}
+EOT
+run motion
+fails "motion: a commit that asks for motion must be listed" "animate:app/src/view.rs"
+
+printf 'animate:app/src/view.rs | 1 | a toast arrives\n' >"$T/scripts/guardrails/motion-exceptions.txt"
+run motion
+passes "motion: listed with its reason, it passes"
+
+printf 'animate:app/src/view.rs | 1\n' >"$T/scripts/guardrails/motion-exceptions.txt"
+run motion
+fails "motion: a listed line with no reason fails" "no reason"
+
+printf 'animate:app/src/view.rs | 3 | a toast arrives\n' >"$T/scripts/guardrails/motion-exceptions.txt"
+run motion
+fails "motion: fewer than the ratchet fails with 'ratchet can be lowered'" "ratchet can be lowered"
+
+put app/src/view.rs <<'EOT'
+pub fn go(tx: &mut Tx) {
+    motion::animate(tx, Reason::Toast);
+    motion::animate(tx, Reason::Drag);
+}
+EOT
+printf 'animate:app/src/view.rs | 1 | a toast arrives\n' >"$T/scripts/guardrails/motion-exceptions.txt"
+run motion
+fails "motion: more than the ratchet fails" "WORSE"
+
+clean_tree
+put crates/rundr-ui/src/tokens/motion.rs <<'EOT'
+pub const FADE: Anim = Anim::new(Curve::tween(0.15, Easing::EASE));
+EOT
+put crates/rundr-ui/src/motion.rs <<'EOT'
+pub fn animate(tx: &mut Tx, _why: Reason) { tx.animated(); }
+pub fn animated(e: El, _why: Reason) -> El { e.animated_changes().transition(Transition::opacity()) }
+EOT
+put app/src/view.rs <<'EOT'
+pub fn draw() {}
+#[cfg(test)]
+mod tests {
+    fn fixture(tx: &mut Tx) { tx.animated(); el().transition(Transition::opacity()); }
+}
+EOT
+put app/src/view_tests.rs <<'EOT'
+fn fixture(tx: &mut Tx) { tx.animated(); Curve::tween(1.0, Easing::EASE); }
+EOT
+run motion
+passes "motion: the tokens module, the motion module and test code may hold curves, transitions and the raw switch"
+
+put crates/features/open-in/src/lib.rs <<'EOT'
+pub fn go(tx: &mut Tx) { tx.animated(); }
+EOT
+run motion
+fails "motion: a feature crate that animates a commit by hand fails" "crates/features/open-in/src/lib.rs"
+
 # ---- no-direct-spawn --------------------------------------------------------------------------------------------------------------------
 
 clean_tree
@@ -1442,15 +1554,15 @@ arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 11 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (11)" "$ok" "not ten ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 12 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (12)" "$ok" "not twelve ok lines"
 
 put crates/demo/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 11 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 12 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

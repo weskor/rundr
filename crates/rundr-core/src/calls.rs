@@ -201,6 +201,11 @@ pub struct Start {
     pub parent: Option<String>,
     /// Do not type notes about it into its parent.
     pub no_notify: bool,
+    /// Replace a lost program with a shell in place (`keep`), never re-running the command. A terminal of the person's own work is kept; the automation engine's is not (a crash is a finished terminal, started again by
+    /// the next `--ensure`, never a shell that looks like a running engine).
+    pub keep: bool,
+    /// More environment for the program (on top of the terminal identity every terminal gets).
+    pub env: BTreeMap<String, String>,
     /// Wait until it is not working and return how.
     pub wait: bool,
     pub timeout: Option<f64>,
@@ -304,8 +309,11 @@ impl Core {
     /// message once the agent is ready (up to a minute) and says whether it did ([`Started::first_message`]). Blocks for as long as that takes.
     pub fn start(&self, start: &Start) -> Result<Started, CoreError> {
         self.require("terminal.run")?;
-        let env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"});
-        let mut params = json!({ "argv": start.argv, "cwd": start.cwd, "env": env, "labels": start.labels, "on": start.on, "keep": true, "no_notify": start.no_notify, "wait": start.wait });
+        let mut env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"});
+        for (key, value) in &start.env {
+            env[key] = json!(value);
+        }
+        let mut params = json!({ "argv": start.argv, "cwd": start.cwd, "env": env, "labels": start.labels, "on": start.on, "keep": start.keep, "no_notify": start.no_notify, "wait": start.wait });
         match &start.parent {
             Some(parent) => params["parent"] = json!(parent),
             None => params["no_parent"] = json!(true),

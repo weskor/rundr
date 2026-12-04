@@ -2,12 +2,13 @@
 
 use super::{seam, theme_arg};
 use rundr_settings::Settings;
-use crate::state::{Phase, Rundr, Ui};
+use crate::state::{Rundr, Ui};
 
 /// What every scene starts from: running, with the shipped keys and settings and an empty
 /// layout the core has delivered.
 pub(crate) fn base(s: &mut Rundr) {
-    s.phase = Phase::Running;
+    s.boot.state = rundr_core::boot::State::Live;
+    rundr_perf::frames::off();
     // The mono font the app ships, so a render never depends on the machine's fonts.
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
     // this is the one way to draw it both ways headless.

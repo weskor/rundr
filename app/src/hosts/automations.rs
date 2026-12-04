@@ -1,10 +1,10 @@
 //! The Automations page, in the window: the feature's host (`rundr_feature_automations_ui::AutosHost`) on the state. The page, its form, its machines and its views are the feature's
-//! (`crates/features/automations-ui`); the engine's driver (`automations`), what reaches the terminals (`automations::reach`), the toast, the drawn menus and the other pages are the
+//! (`crates/features/automations-ui`); the engine's client (`automations`), a person's own send (`automations::reach`), the toast, the drawn menus and the other pages are the
 //! window's.
 
 use crate::state::Rundr;
 use opencode_ui::popup::Menu;
-use rundr_automations::engine::{Engine, Output};
+use rundr_automations::client::Client;
 use rundr_automations::model::Ms;
 use rundr_feature_automations_ui::{AutosHost, Later, Page, Pick};
 use rune::Tx;
@@ -19,12 +19,16 @@ impl AutosHost for Rundr {
         &mut self.autos
     }
 
-    fn engine(&self) -> Option<&Engine> {
-        self.automations.as_ref().map(|a| &a.engine)
+    fn engine(&self) -> Option<&Client> {
+        self.automations.as_ref().map(|a| &a.client)
     }
 
-    fn engine_mut(&mut self) -> Option<&mut Engine> {
-        self.automations.as_mut().map(|a| &mut a.engine)
+    fn engine_mut(&mut self) -> Option<&mut Client> {
+        self.automations.as_mut().map(|a| &mut a.client)
+    }
+
+    fn engine_start(&mut self, _tx: &mut Tx) {
+        self.engine_ask();
     }
 
     fn now_ms(&self) -> Ms {
@@ -55,16 +59,8 @@ impl AutosHost for Rundr {
         Rundr::auto_waiting_terminal(self, workspace)
     }
 
-    fn auto_input(&mut self, input: rundr_automations::engine::Input) -> bool {
-        self.auto_run(vec![input])
-    }
-
     fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx) {
         self.held_edit_open(workspace, address, tx);
-    }
-
-    fn auto_apply(&mut self, outs: Vec<Output>) -> bool {
-        Rundr::auto_apply(self, outs)
     }
 
     fn why_open(&mut self, address: &str, tx: &mut Tx) {

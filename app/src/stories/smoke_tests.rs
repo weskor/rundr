@@ -38,6 +38,7 @@ fn items() -> Vec<Item> {
 
 /// The window of `item` with rundr's folder at `<scratch>/<again>`: a second render of one scene has a folder of another name, as every `scripts/look.sh` render does.
 fn window_in(item: Item, dark: bool, again: &str) -> Runtime<Rundr> {
+    crate::scenes::draw_scenes_as_a_run();
     let scratch = HOME.with(|h| h.to_path_buf());
     let _ = std::fs::remove_dir_all(&scratch);
     let home = scratch.join(again);

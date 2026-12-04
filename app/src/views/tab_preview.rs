@@ -29,7 +29,7 @@ impl Rundr {
         }
     }
 
-    /// The pointer came onto or left a tab of the strip. The Changes and Files tabs are no tab of the space: they have their tooltips.
+    /// The pointer came onto or left a tab of the strip.
     pub fn preview_hover(&mut self, id: &str, inside: bool, tx: &mut Tx) {
         if self.model.space_of(id).is_none() {
             return;

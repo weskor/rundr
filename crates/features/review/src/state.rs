@@ -27,6 +27,8 @@ pub struct State {
     pub code_none: DiffDocState,
     /// What the Changes view's "Since…" sources know outside a view: which snapshots are being taken for which space (see [`crate::since`]).
     pub since: rundr_change::since::Hub,
+    /// Where the cursor goes once the source a note's status asked for has loaded: the space and the place the note is at ([`crate::sends`]).
+    pub reveal: Option<(String, rundr_automations::sendrec::Place)>,
     /// The spaces that were told this run that files now count as viewed only when they are ticked: once each.
     pub told_viewed: std::collections::HashSet<String>,
     /// The review being sent, while its dialog is open (see [`send`]).
@@ -49,6 +51,7 @@ impl Default for State {
             commits_pick: Default::default(),
             code_none: Default::default(),
             since: Default::default(),
+            reveal: None,
             told_viewed: Default::default(),
             send: None,
             poster: send::default_poster(),

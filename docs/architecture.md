@@ -38,11 +38,15 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 
 | Module | Behaviour | Driver |
 |---|---|---|
-| `app/src/nav.rs` | back and forward history (`Nav`) | `nav.rs` |
+| `crates/rundr-core/src/nav.rs` | back and forward history (`Nav`) | `app/src/nav.rs` |
+| `crates/rundr-core/src/boot.rs` | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (`Connecting…` in the titlebar after 300 ms), live, failed (its card over the dimmed preview) | `app/src/boot/mod.rs` |
+| `crates/rundr-ui/src/loading.rs` | a loading indicator's minimum time: hidden, waiting (0.25 s before it shows), holding (0.3 s once shown, after its work has ended) | `app/src/views/mod.rs` (`take_wake`), `app/src/main.rs` (`poll`) |
 | `app/src/drag/machine.rs` | dragging a tab or a pane | `drag/mod.rs` |
 | `crates/features/tips/src/lib.rs` | the tips' pacing (`Phase`, `History`) | `lib.rs` |
 | `crates/features/dictation/src/machine.rs` | dictation (`Phase`) | `lib.rs` |
-| `app/src/narrow/machine.rs` | the narrow window and its sidebar drawer | `narrow.rs`, `dispatch.rs` |
+| `crates/rundr-core/src/narrow.rs` | the narrow window and its sidebar drawer | `app/src/narrow.rs`, `dispatch.rs` |
+| `crates/features/side/src/machine.rs` | a space's side region beside its terminals: closed, open (the keyboard in the terminals or in the panel), maximised (by the person or by a narrow window); which panels are open and which is in front; who has the keyboard is its one answer (`owner`) | `app/src/side/mod.rs` |
+| `crates/features/side/src/resize.rs` | the divider between the terminals and the side panel: idle, dragging (a double press resets the width) | `app/src/side/mod.rs` (`side_drag`) |
 | `crates/features/settings/src/recorder.rs` | the shortcut recorder and the line under its row | `shortcuts.rs` |
 | `crates/features/settings/src/lit.rs` | the wash behind a revealed Settings row | `reveal.rs` |
 | `crates/features/settings/src/scroll.rs` | the scroll the Settings page owes a row | `reveal.rs` |
@@ -50,7 +54,12 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | `crates/rundr-change/src/refresh/drift.rs` | a view's pinned range against the repository's: a look, a refresh | `crates/features/review/src/refresh.rs` |
 | `app/src/machine_add/target.rs` | one machine being added (one instance per target) | `machine_add.rs` |
 | `crates/features/files/src/pass.rs` | when the Files pane looks at the disk again | `fresh.rs` |
-| `app/src/requests/phase.rs` | how a space's request polls are going: back-off, given up after 8 hard failures | `requests.rs` |
+| `crates/rundr-automations/src/{ledger,sendstore,listening,requests}.rs` | the send records (`sends.json` beside the working tree's snapshots: kept, followed by the core's turns, resolved when a window opens again), **whether an automation is listening** (one function every surface asks: the engine runs, is not older, is not handing over, the source works, no trouble), and the request facts the engine's one forge poller writes for the windows to read (the `requests.json` file of the engine's folder) | `app/src/requests/records.rs`, `app/src/requests.rs`, `crates/rundr-service/src/{run,forge}.rs` |
+| `crates/rundr-automations/src/phase.rs` | how a space's request polls are going: back-off, given up after 8 hard failures (the window's sidebar watcher and the engine's poller both run it) | `crates/rundr-change/src/watcher.rs`, `crates/rundr-service/src/forge.rs` |
+| `crates/rundr-service/src/link.rs` | the engine's connection to herdr-core: away (waiting, 2 s growing to 30 s, never starting a core), connecting, up; the loss of a connection is away again | `run.rs` |
+| `crates/rundr-service/src/life.rs` | the engine's own life: running, draining (no new run; a handover waits up to 2 minutes for the runs in flight, a stop 3 s), done (stopped, handed over, lease lost) | `run.rs` |
+| `crates/features/automations-ui/src/start.rs` | starting the engine from the window: idle, starting (a worker asks herdr-core for one), failed and why; one ask at a time | `app/src/automations.rs` |
+| `crates/features/automations-ui/src/notice.rs` | the first-quit notice that automations keep running without the window: pending, owed (a close that could not hold it), showing, done | `app/src/automations/keep.rs` |
 | `app/src/overlay/machine.rs` | the window's overlays: what is open, in what order, where the keyboard goes when each closes (the opener, the view's root when it is gone, nothing for a close that did the work) | `overlay/mod.rs` |
 | `crates/rundr-change/src/generate/machine.rs` | making a walkthrough (one per view): idle, starting, running (and stopping), and what a run left: a summary, a kept walkthrough, a failed model CLI; a second run is refused, a kept walkthrough needs one to keep | `crates/features/walkthrough/src/generate.rs` |
 | `crates/rundr-change/src/plan/machine.rs` | which model a walkthrough run will use, found before the run: idle, loading, redo, found, stale, looking again (one look at a time per settings; an answer for an older look is dropped) | `crates/features/walkthrough/src/plan.rs` |
@@ -59,7 +68,8 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | `crates/rundr-automations/src/timer.rs` | an automation's timer: due, late, retry, expired | `engine/route.rs` |
 | `crates/rundr-automations/src/run.rs` | one run of an automation: prepare, deliver or shell, commit | `engine/route.rs` |
 | `crates/rundr-automations/src/deliver.rs` | an automation's delivery (one a minute, join, wait, check the core's record and the screen guard, one `terminal.send` (`if: idle` for an agent that says `idle`, none for one that says `done`, whose answer is checked), start a fresh agent from a template or its command, follow it) (`gate.rs`: the reasons a message waits, as data, and the words of each; `screen.rs`: the one screen guard; `report.rs`: when a status is good enough (`idle` or `done`); `why.rs`: the same judgement printed, `rundr automation why`; all pure) | `engine/route.rs` |
-| `crates/rundr-automations/src/held.rs` | a message held for the person (wait mode): held, editing, sending, sent, discarded, expired, failed | `engine/holds.rs`, `app/src/automations/held.rs` |
+| `crates/rundr-automations/src/held.rs` | a message held for a terminal, one queue per terminal: held, checking (the screen of an agent found at rest is read), editing (all, or one message), sending, sent, discarded, expired, failed. An automation's wait-mode message waits for the person (Send, Edit, Discard); **the person's own queue** ("Send when it's idle") waits for the agent: the core's record puts it at rest (`Rest`), the screen asks nothing (`Screen`), one message goes (`if: idle`, never forced), the next waits for the next rest; Edit, Send now, Remove and Move work on one message | `engine/holds.rs`, `app/src/automations/{held,queue}.rs` |
+| `crates/rundr-automations/src/sendrec.rs` | what came of a note or question sent to an agent (the send record): queued, sent, working, answered, needs you, not started, gone, superseded, unknown; `answered` only from the core's turn ending in its own record of the terminal | `ledger.rs`, `app/src/requests/records.rs` |
 | `crates/rundr-automations/src/explicit.rs` | a person's own send (ask, notes, Rewind, Deliver now): one `terminal.send` without `if` or `force`, confirmed first where the core has no status, refused where the program asks something | `app/src/requests/send.rs` |
 | `crates/rundr-automations/src/sources/agent.rs` | an agent's events: stopped, needs input, idle for minutes | `engine/route.rs` |
 | `crates/rundr-automations/src/sources/git.rs` | a checkout's git events: target moved, behind, tree dirty or clean | `engine/route.rs` |
@@ -90,26 +100,35 @@ it reads, with `cargo metadata`).
 |---|---|---|---|
 | vendor | `opencode-ui`, `opencode-code-view`, `opencode-kit` (`vendor/opencode/`) | OpenCode (Rune)'s design system, viewer and two kit modules, vendored with patches | rune |
 | domain | `rundr-core`, `rundr-term`, `rundr-explain` | the herdr-core client, the layout model, pane geometry (`rundr_core::geometry`: the neighbour in a direction, where a drag would land, how a seam resizes two siblings) and the git runner (`rundr_core::git`: the one place `git` is started, with a deadline); the terminal grid and renderer; the walkthrough model, generator, store and coverage. No window | std, rune (term only) |
-| engine | `rundr-automations` | the automation engine | domain |
+| engine | `rundr-automations` | the automation engine (pure machines, the store, the lease, the socket's protocol, the window's `Client`) | domain |
+| service | `rundr-service` | the automation engine as a process with no window (`rundr automation serve`): the host loop over the engine, the link to herdr-core, the forge and git polls, delivery through the core, the command socket, the log, the notifications; no GPU, no rune | domain, engine |
 | kernel | `rundr-kernel` | what a feature may count on from the window with no UI: `Command` descriptors, the `Registry<H, S>` a feature lists its commands, palette entries, scenes, stories and `look.sh` area in, `Area`, the host traits every feature host extends (`Background`, `ShellHost`, `SceneHost`, `Opener`) and the clock (`clock`). No UI | rundr-core, serde_json |
-| ui | `rundr-ui` | what every feature draws with: the theme (`theme`: the kit and `Pal` of the theme in force), the tokens (`tokens`: the colours, borders, elevation, radii, spacing, type and motion every value of a design is, named as OpenCode names them; a guardrail keeps a literal out of the views), the card every surface is (`card`), a pane's 24 pt header and the seam between cards with its resize pill (`pane`), skeleton rows for a list that loads (`skeleton`), the scroller (`scrolls`), the progress row (`progress_row`), keycaps, elevation, modal and presence transitions, tooltips and the busy ring (`widgets`), what a feature asks the window to start or keep (`window`: `Commands`, `Effects`), the 28 pt buttons (`buttons`), the one 28 pt row of the sidebars and its marks (`rows`: `Row`, `Mark`, `Head`, the sliding selection), the tab hover card (`tab_preview` the machine, `preview` the card), the empty-window card (`empty`), the dialog presets generic over the window's state (`dialog`: `Spec`, `layer`, `cancel`, `primary`, `field_box`, `DialogHost`), the fuzzy match (`fuzzy`), the stories (`story`: `Story<H>`, `Ctx<H>`, the registry a feature lists them in), the posts a thread hands back (`post`), the icons (`icons`), the quick-open list (`quick_open`), the pane layout (`layout`), the menu rows (`menu`), the empty states (`empty`) and the diagram views (`mermaid`, `mermaid_view`). No window state, no settings, no terminal | rune, rune-kit, rune-theme-opencode, opencode-ui |
+| kernel | `rundr-perf` | what a frame costs and how long the window takes to be there: the headless measurement (`rundr --scene NAME --measure`, `--measure-startup`) and the ring of frame times the developer overlay draws; it holds no window state, the app gives it what it measures ("Performance") | domain (the fake core of the tests, for the start's measurement) |
+| ui | `rundr-ui` | what every feature draws with: the theme (`theme`: the kit and `Pal` of the theme in force), the tokens (`tokens`: the colours, borders, elevation, radii, spacing, type and motion every value of a design is, named as OpenCode names them; a guardrail keeps a literal out of the views), the card every surface is (`card`), a pane's 24 pt header and the seam between cards with its resize pill (`pane`), skeleton rows for a list that loads (`skeleton`), the scroller (`scrolls`), the progress row (`progress_row`), keycaps, elevation, the modal, tooltips and the busy ring (`widgets`), the motion policy (`motion`: the window is instant unless a place is listed, keys and commands land at once, Reduce motion resolved once), what a feature asks the window to start or keep (`window`: `Commands`, `Effects`), the 28 pt buttons (`buttons`), the one 28 pt row of the sidebars and its marks (`rows`: `Row`, `Mark`, `Head`, the sliding selection), the tab hover card (`tab_preview` the machine, `preview` the card), the empty-window card (`empty`), the dialog presets generic over the window's state (`dialog`: `Spec`, `layer`, `cancel`, `primary`, `field_box`, `DialogHost`), the fuzzy match (`fuzzy`), the stories (`story`: `Story<H>`, `Ctx<H>`, the registry a feature lists them in), the posts a thread hands back (`post`), the icons (`icons`), the quick-open list (`quick_open`), the pane layout (`layout`), the menu rows (`menu`), the empty states (`empty`) and the diagram views (`mermaid`, `mermaid_view`). No window state, no settings, no terminal | rune, rune-kit, rune-theme-opencode, opencode-ui |
 | settings | `rundr-settings` | what every feature may read of the person's choices: the typed `settings.json` (`Settings`), rundr's own folder and the files in it (`file`, `home_dir`, `write_atomic`), the keymap (`keys`) with its sequences (`seq`) and the Changes grammar (`grammar`), the notification kinds (`alerts`), the rows a settings-like page is made of (`rows`) and `SettingsHost`, the host trait that gives a feature its settings | kernel, ui, domain |
 | model | `rundr-change` | the Changes view's model, headless (it draws and starts nothing; the one item of `rune` it names is `Tx`, in the signatures of `host::ChangeHost`): `Change` (what a change is: the diff index and the rows over it, the sources (the range, a commit, the uncommitted changes, a snapshot), coverage and the dwell that counts lines as seen, the notes, the threads, the walkthrough and its player, the file tree and the repository read from the view), split into per-concern structs (`parts`), the machines of its loads (`refresh::drift`, `uncommitted::{fresh, look}`, `generate::machine`, `plan::machine`, `notices::popover`), what the features that draw the view share of the window (`host`: `ChangeHost` with `Around` and `Place` as data; `request`: `RequestFacts` with `Facts` as data), the pure rules (`rows`, `split`, `cover`, `notes`, `walk`, `reveal`, `steps`, `caveat`'s words, `safe`: what may be done with text and addresses from a forge) and the fixtures the `change-*` scenes and the model's tests are made of. No `rune` item in its code (the one thing it takes from the kit is the parsed diff, `rune_kit::diff`, the file tree's model and a combobox option, all plain data); what the window keeps beside each view is its `Views` parameter, which the model asks two things of | explain, settings, automations (the ask state), kernel, rune-kit |
-| feature | `crates/features/<id>` (`rundr-feature-<id>`): `open-in`, `worktree`, `tips`, `dictation`, `rewind`, `find-files`, `files`, `automations-ui`, `settings`, `terminal-safety`, `overview`, `walkthrough`, `review` | one feature each: its state, its views, its host trait, its `register` | kernel, settings, ui, model, domain, vendor |
+| feature | `crates/features/<id>` (`rundr-feature-<id>`): `open-in`, `worktree`, `tips`, `dictation`, `rewind`, `find-files`, `files`, `automations-ui`, `settings`, `terminal-safety`, `overview`, `walkthrough`, `review`, `side` | one feature each: its state, its views, its host trait, its `register` | kernel, settings, ui, model, domain, vendor |
 | app | `rundr` (`app/`) | the window (`main.rs`, `views/`), the state root (`state.rs`, `Rundr`), the command table's `match` (`dispatch.rs`), the Changes view's composition (`change/`: the three modes in one card, opening and closing it, the one `match` over its keys, the sub-bar's notices, the poll), the scenes that need the window, and the host impls (`hosts.rs`, `hosts/<feature>.rs`) | everything |
 | testkit | `rundr-testkit` | test helpers (the scratch-folder guard `tmp::Tmp`): a dev-dependency only | tempfile, libc |
 
 ```mermaid
 graph TD
-  app[rundr: window, state root, command table, Changes view's composition, hosts] --> features[features: open-in, worktree, tips, dictation, rewind, find-files, files, automations-ui, settings, terminal-safety, overview, walkthrough, review]
-  app --> settings[rundr-settings] & model[rundr-change] & ui[rundr-ui] & kernel[rundr-kernel] & engine[rundr-automations] & domain[rundr-core, rundr-term, rundr-explain]
+  app[rundr: window, state root, command table, Changes view's composition, side region's driver, hosts] --> features[features: open-in, worktree, tips, dictation, rewind, find-files, files, automations-ui, settings, terminal-safety, overview, walkthrough, review, side]
+  app --> settings[rundr-settings] & model[rundr-change] & ui[rundr-ui] & kernel[rundr-kernel] & engine[rundr-automations] & service[rundr-service] & domain[rundr-core, rundr-term, rundr-explain]
   features --> settings & ui & kernel & model & domain
   model --> settings & engine & kernel & domain
   settings --> ui & kernel & domain
   ui --> vendor[opencode-ui, opencode-kit, opencode-code-view]
   ui --> kernel
   engine --> domain
+  service --> engine & domain
 ```
+
+### The automation engine is a process
+
+Automations run **without the window**: `rundr automation serve` (the same binary; no window, no GPU, no rune runtime) is a terminal in herdr-core (`terminal.run`, name `rundr-automations`, label `rundr.role=engine`, no parent, not kept), so the core is its process manager and `hc attach rundr-automations` is its screen. It owns the timers, the `forge` poller (`gh` and `glab`, read-only; the same back-off and sign-in handling as the sidebar's watcher), the `git` and `agent` sources (`events.subscribe` on the core), the cursors, the runs and the history, and it sends through `terminal.send` / `terminal.run`. It never starts a core. One engine per user holds a **lease** (the `lease.json` file in the store's `engine` folder: owner, version, heartbeat, a 60 s TTL renewed every 20 s, taken again before each run); a second `serve` exits with status 3. A send is written down (`inflight` in the workspace's state file) before the call, so an engine that stops between the call and its commit settles it at the next start as "may have been sent" and never sends it again: `terminal.send` has no message id to de-duplicate on.
+
+The window is a client: the store is the truth, `live.json` in the same folder carries the volatile facts (why a message waits, the engine's build and core) with a revision, and the window's poll is two `stat`s; commands go over `engine.sock` there (a Unix socket, 0600, JSON lines), and with no engine running the commands that need none (a pause, a new automation) are done over the store itself. The window ensures an engine at launch (`rundr automation serve --ensure` does the same from a shell), hands over from an older build, and says on the Automations page first whether one runs. `docs/automations.md`, "Runs without the window", has the person's side.
 
 ### Rules (all checked by `scripts/guardrails.sh arch`, with a self-test for each)
 
@@ -118,7 +137,7 @@ graph TD
 3. No crate but `rundr` depends on `rundr`; a feature never does.
 4. `#![forbid(unsafe_code)]` at the root of every kernel, ui and feature crate (a crate that cannot says why in `arch-exceptions.txt`, `unsafe:<crate> | 1 | reason`). The testkit is the only crate with `unsafe` (a signal handler).
 5. Three numbers only shrink (`arch-exceptions.txt`): `.rs` files directly in `app/src` (the root), the lines of `app/src`, and the fields of `struct Rundr`. A move into a crate lowers them.
-6. `theme-tokens` (no colour literal outside `crates/rundr-ui/src/theme.rs` and `app/src/look.rs`), `tokens` (no border, radius, shadow, duration or hex literal chosen at a call site outside `crates/rundr-ui/src/tokens/`: the one module every value of a design is), `no-direct-spawn`, `dialog-size` and `file-size` look at `crates/features/` as they do at `app/src/`; `tables-check` reads each feature's `register`.
+6. `theme-tokens` (no colour literal outside `crates/rundr-ui/src/theme.rs` and `app/src/look.rs`), `tokens` (no border, radius, shadow, duration or hex literal chosen at a call site outside `crates/rundr-ui/src/tokens/`: the one module every value of a design is), `motion` (the window is instant unless a place is listed: no hand-made `tx.animated()` and no curve or spring at a call site, and every element or commit that moves is a listed line with its reason), `no-direct-spawn`, `dialog-size` and `file-size` look at `crates/features/` as they do at `app/src/`; `tables-check` reads each feature's `register`.
 7. The size of every host trait (`pub trait` with a required method, under `crates/`) is a ratchet in `scripts/guardrails/arch-hosts.txt` that only shrinks; a new trait has at most 20 methods. Every path a `docs/*.md` file names in backticks exists (`repo:path` for another repository's).
 
 ### How a feature is built
@@ -130,7 +149,7 @@ graph TD
 - **Registration**: `pub fn register<H: …Host + SceneHost + 'static>(r: &mut Registry<H>)` lists the feature's commands (`r.command(cmd("name", ARGS, "about"))`), palette entries (`r.palette("Title", "action", Some("the action it follows"))`, which keep the palette's order), scenes (`r.scene("name", scenes::x::<H>)`), stories and the `look.sh` area (`r.area(Area { … })`).
   The app calls them in one order (`hosts::registry`); `commands::all()`, `scenes::table()`, `stories::all()` and `scenes::areas` read the result; `tables-check` reads the `r.scene(…)` lines of every feature.
 - **Tests** move with the crate: the table, safety and pure-logic tests (`rundr_testkit::machine_table`, the paste rule, the Files pane's "never writes" scan). A window test, one that draws a scene or starts `Rundr`, stays in the app as `app/src/hosts/<feature>_tests.rs` and says so.
-- **Where the window needs more than the feature knows** (the overlay stack, the model of spaces, `space.new`, the engine's driver, the narration voices) it is a method of the host, written once in `app/src/hosts/<feature>.rs`.
+- **Where the window needs more than the feature knows** (the overlay stack, the model of spaces, `space.new`, the engine's client, the narration voices) it is a method of the host, written once in `app/src/hosts/<feature>.rs`.
 - **The app contributes rows to a feature's page** where the rows need what only the window has: the Settings page lists its entries through `PageView::registry()` (the feature's sections, and among them the window's: Open in, Walkthrough, the tools, Automations, `app/src/settings_page/`).
 
 ### Which crate do I touch
@@ -143,14 +162,15 @@ graph TD
 | the Files pane (tree, tabs, previews, file jump, "ask the agent" about lines) | `crates/features/files` |
 | Search in files, Rewind, Tips, Dictation | `crates/features/{find-files,rewind,tips,dictation}` |
 | Open in (editors, the menu rows), the New worktree dialog | `crates/features/{open-in,worktree}` |
-| the Automations page (list, inspector, editor, Test panel, marks) | `crates/features/automations-ui`; the engine is `crates/rundr-automations`; its driver in the window is `app/src/automations.rs` |
+| the Automations page (list, inspector, editor, Test panel, marks) | `crates/features/automations-ui`; the engine is `crates/rundr-automations` and runs as its own process (`crates/rundr-service`, `rundr automation serve`); the window is its client (`app/src/automations.rs`: it reads the store, watches it and sends commands over one channel) |
 | the Settings page, its search, the shortcut editor, `keys.json` | `crates/features/settings`; the rows of Open in, Walkthrough, tools and Automations are `app/src/settings_page/` |
 | the paste rule and its question, the link question, find in a terminal | `crates/features/terminal-safety` |
 | what a change is: the rows, the sources, coverage, notes, threads, the walkthrough's state and player, what is safe to draw of a forge's text, the machines of a load | `crates/rundr-change` |
 | the Overview of the Changes view (the request, its checks, the discussion, the description, the commits) | `crates/features/overview` |
 | Review (the diff, the file tree and filter, notes, threads and the composer, the sources: commits, "Since…", the uncommitted changes, sending a review, telling the agent) | `crates/features/review` |
 | the Walkthrough (Read, Play, the steps and the rest, the figures, making a walkthrough, the person's instructions for it) | `crates/features/walkthrough` |
-| how the three modes make one view (opening and closing it, the card and its header, the keys' one `match`, the notices, the poll), the sidebar, the command table | `app/src/` (`change/`, `views/`, `commands.rs`, `dispatch.rs`) |
+| the side region (the Changes and Files panels beside the terminals: its machine, the divider, the widths, the held resizes, what `ui.json` keeps of it, its strip and card) | `crates/features/side`; its driver in the window is `app/src/side/` |
+| how the three modes make one view (the card's content and its header, the keys' one `match`, the notices, the poll), the sidebar, the command table | `app/src/` (`change/`, `views/`, `commands.rs`, `dispatch.rs`) |
 
 ### What is a crate and what is not (yet)
 
@@ -160,12 +180,13 @@ graph TD
 | `rundr-feature-worktree` | `WorktreeHost: ShellHost + DialogHost`: the state, the overlay stack, the model of spaces, `space.new`, the work off the UI thread |
 | `rundr-feature-tips`, `-rewind`, `-dictation`, `-find-files` | `TipsHost`, `RewindHost` (`send_to_agent`), `DictationHost` (`input_field`, `paste_into_terminal`, `spawn`), `FindFilesHost` (`hit_menu`, `open_file`, `space_folder`, the overlay) |
 | `rundr-feature-files` | `FilesHost: SettingsHost + DialogHost + DiagramHost`: the pane's state and what `ui.json` keeps, where a space's folder is, the drawn menus, the open-in rows (`open_in_rows`, `open_in_pick`, `open_in_editor`), the agent prompt's shared field, the threads (`spawn`, `spawn_check`) |
-| `rundr-feature-automations-ui` | `AutosHost: SettingsHost + DialogHost + Commands`: the page's state, the engine, the clock, the engine's answers (`auto_apply`), the terminals that are live, the menus |
+| `rundr-feature-automations-ui` | `AutosHost: SettingsHost + DialogHost + Commands`: the page's state, the engine, the clock, the engine as a `Client` (a read-only copy of the store and the one way to ask for a change), starting it, the terminals that are live, the menus |
 | `rundr-feature-settings` | `PageHost: SettingsHost + DialogHost` and `PageView` (the page's entries): the page's state (`Page<A>`), what happens when it opens, the machines, the keys the editor made the window's (`set_keys`); the keys' commands are `rundr_settings::keys::Catalog`, installed by the window |
 | `rundr-feature-overview` | `OverviewHost: ChangeHost + RequestFacts + Commands + Opener + SettingsHost + DiagramHost` (3 methods): what a row opens in Review (`goto_thread`, `pick_commit`, `open_worktree`). The Change view of a space, the request watcher's facts (`request(space)`: one value), "Try again" and the request in the browser (`run`) and the system's opener are the shared traits; the page's own state and the diagrams' zoom are data of the view (`OverviewViews`); the scenes' state is `OverviewScenes` |
 | `rundr-feature-walkthrough` | `WalkHost: ChangeHost + Effects + WalkReview + WalkSpeech + WalkDialogs + SettingsHost + DialogHost + DiagramHost + PopupHost` (6 methods): the window-level state (`walk`), the keyboard's rule (`view_is_free`), the Play divider (`set_walk_split`), the note field it shares with Review (`note_edit`). `WalkReview` (10): what Review shows for it (`show_step`, `open_in_review` and its kin, `change_step`, `open_summary`, `ask_the_agent`, `line_card`); `WalkSpeech` (2): the narration's voice (`speech_sync`, `voice`: AVSpeech stays in the window); `WalkDialogs` (4): the dialogs on the overlay stack; `WalkScenes` (1): the scenes' state |
 | `rundr-feature-review` | `ReviewHost: ChangeHost + RequestFacts + ReviewRequests + ReviewAgents + ReviewDialogs + ReviewModes + Effects + Opener + SettingsHost + DialogHost + PopupHost` (12 methods): the window-level state and the map of Change views (`review`, `views_map`, `change_fresh_view`, `next_load`, `forget_chips`), the folders of spaces (`folder_for`), what floats over the view (`window_floats`), Open in (`open_in_menu`), the view's keys (`close_change`, `change_key`, `change_sequence`). `ReviewRequests` (3): reading and refreshing the request, the account's login; `ReviewAgents` (8): the agents a question reaches; `ReviewDialogs` (8): the preview of telling the agent, the review being sent; `ReviewModes` (5): what Review asks of the Walkthrough and the Overview; `ReviewScenes` (1): the scenes' state |
 | `rundr-feature-terminal-safety` | `SafetyHost: SettingsHost + DialogHost`: the state, the terminal of a slot, the keyboard, the two questions on the overlay stack (`Gate`) |
+| `rundr-feature-side` | `SideHost` (8 methods: the region's own controls, each a verb the window turns into events of the machine) and, below it, `rundr_ui::window::Panels` (5: which panel is in front, whether the keyboard is in the region, how wide it is laid out, open and close a panel), which `FilesHost` extends and the Changes features reach through `ChangeHost::change_front`. The state is `Ui.side` (what `ui.json` keeps, per space) and `Rundr.side` (the divider's gesture, the held resizes); the hooks of a panel that comes in front or goes (`panel_shown`, `panel_hidden`, `panel_closed`) are the window's, in `app/src/side/mod.rs` |
 
 What the three features that draw the Changes view share is declared once, below them, and implemented once in `app/src/hosts/change.rs`:
 
@@ -190,7 +211,7 @@ Still in `app/src`, and why:
 
 - **The Changes view's composition** (`change/`, about 2.2 k lines of code and the window's own tests: opening, closing and leaving the view and its strip places, the load of a view and the sidebar's chips, `change_act` (the one `match` over the keys' acts, which asks the feature whose mode is shown), the mode switch, the card with its header and menu, the sub-bar's notices, the poll that calls each feature's, and the menus and toasts the model's views ask the window for (`host.rs`)). The window's own confirmation, prompt and keys-help dialogs are `views/dialogs.rs`, next to the overlay layer (`views/overlays.rs`) that draws them. The three modes are feature crates on the model (`crates/rundr-change`, `Change<V: Views>`; `ChangeView` in the app is `Change<change::views::Views>`, with one piece of view state for each feature): `crates/features/overview`, `walkthrough` and `review`, each with its host trait (`hosts/{overview,walkthrough,review}.rs`). A feature's methods on the window and on a view are blanket-implemented extension traits over its host (`rundr_feature_review::traits`), so a call site still reads `s.change_send_open(..)`; the host traits themselves are imported only where they are implemented, since two hosts share method names (`view`, `change_front`).
 - **The scenes** of the Automations page, the Settings page and the Files pane's `files-remote-menu`, `files-help` and `files-link` need the window around them (the engine's store, the agents behind the terminals, the Settings page's models and voices); they are registered in `app/src/scenes.rs`.
-- **The engine's driver** (`automations.rs`, `automations/reach.rs`: the request watcher's events, the agents' tracker, typing, the spawn path), **the clipboard and drop plumbing** (`paste.rs`: the clipboard's image, the drop's files, the remote put) and **the window's own sections of Settings** (`settings_page/`: Open in, Walkthrough models and voices, the tools, Automations) are the window's, behind the hosts above.
+- **The engine's client** (`automations.rs`: the store it watches, the toasts of what the engine did, the keyboard's presence, starting the engine; `automations/reach.rs`: a person's own send; `automations/cli.rs`: `rundr automation serve` and `engine …`; `automations/keep.rs`: the first-quit notice) — the engine itself is not the window's (`rundr-service`), **the clipboard and drop plumbing** (`paste.rs`: the clipboard's image, the drop's files, the remote put) and **the window's own sections of Settings** (`settings_page/`: Open in, Walkthrough models and voices, the tools, Automations) are the window's, behind the hosts above.
 
 `node scripts/arch-facts.mjs` and `--state` measure what each reaches into.
 
@@ -221,15 +242,80 @@ looking are the ones the removed tests used to catch: a dialog that stops giving
 sizes. Those pinned incidental numbers (every design pass re-pinned them), cost most of a 13-minute suite and caught nothing a person looking would not. A new design rule goes
 into a token, a guardrail or a story, not into a test of the window.
 
-**How the suite runs.** `scripts/test.sh fast|full|gate`:
+**How the suite runs.** `scripts/test.sh fast|full|gate` (and `perf`, below):
 
 | Tier | What | Costs |
 |---|---|---|
 | `fast` | every unit test and every integration test that starts no `rundr` process and waits no second (`-- --skip slow::`) | under a minute on a warm tree |
 | `full` | everything, `slow` included | a couple of minutes |
 | `gate` | `full` once with a fresh `TMPDIR` and the leak check on the same run, the guardrails, their self-test and clippy (on its own target folder, at the same time) | before a push |
+| `perf` | the frame, startup and engine budgets (`scripts/perf.sh`): not a part of the gate (a release build, then about two minutes of measuring) | before a push that touches a view, a list or the start |
 
 A test is `slow` when a module called `slow` is in its path: put a test that starts the real binary, a fake `claude` in a loop, or waits a second or more in a `slow` module (`app/tests/all/slow/`,
 `stories::smoke_tests::slow`). Each crate has one integration-test binary (`tests/all/main.rs`, one module a file, so `cargo test <file>` still filters); a file of tests that changes the process's environment
 while it runs is its own binary (`rundr-explain/tests/forge.rs` and three more, which hold a lock every test of theirs takes). A lib crate has `doctest = false`: documentation examples are text, not tests.
 A model that ignores SIGTERM is killed after a grace of 3 s; tests set it to 200 ms (`generator::llm::set_kill_grace`, `RUNDR_EXPLAIN_KILL_GRACE_MS`).
+
+## Performance
+
+The window is held to a frame budget the way it is held to a layer rule: it is measured, the number is in a file, and a change that makes it worse fails. What is measured is the **CPU work of a frame**, not the GPU's.
+
+**What is measured** (`crates/rundr-perf`; `scripts/perf.sh`):
+
+- *A frame*: `rundr --scene NAME --measure` is rune's headless run with a hook after each frame (`App::on_frame_encoded`). For a stress scene (`perf-…`, `app/src/scenes/perf.rs`: 10 of them, from a 10,000-line diff to a
+  200 by 60 terminal grid, 300 automations and 2,000 commands) the script gives input at every frame, or a drive changes the state at every frame, so every frame measured did work. The figures are the
+  thread's CPU time (poll, view, commit, layout, text, paint, and the encode into an offscreen target) per frame, the first frame (cold) apart from the rest (warm: p50, p95, max), the phase each frame
+  spent it in (rune's `frame-profile` clocks) and the allocations (a counting allocator). Not measured: the GPU, presenting, a real 120 Hz display, macOS.
+- *The start*: `rundr --measure-startup` (headless, in real time, a fake core in the process, `RUNDR_HOME` required): the marks `state_read`, `first_view_built`, `first_frame_drawn`, `first_content_frame`,
+  `connected`, `layout_applied`, `complete_ready`, `first_complete_frame`; the binary's size and the resident memory. `--connect-delay MS` makes the fake core slow, which is how a slow core is stood in for.
+- *The engine*: `crates/rundr-service/examples/measure.rs` starts the engine (`rundr automation serve`'s host loop) on a fake core of the tests in its process with its production timings: the time to be up on
+  the core with its workspaces, then its CPU and wakeups by thread over 10 s of nothing.
+
+**Budgets** (`scripts/perf/budgets.json`). A frame: p95 under 4 ms and max under 8.3 ms of CPU (half of a 120 Hz frame, the rest being the GPU's and the compositor's). The start: the first frame in 150 ms, the
+first complete frame in 400 ms. The engine: ready in 300 ms, idle under 0.2 % of a core and 1 wakeup a second. **A budget is a ratio** to a calibration loop the same process runs (a fixed piece of
+frame-like work: allocations, strings, a tree walk, a sort), so a slower or busier machine moves the figure and the loop together; the milliseconds are the report. Each figure is the lowest of the runs (`--runs`,
+2 by default), so a run that was preempted is not the code's. A scene that cannot meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is
+dropped when the scene meets the target. The ceilings now are `perf-palette`, `perf-overview-threads` and `perf-review-unified`, each with why.
+
+**How to run it.** `scripts/test.sh perf` (the same as `scripts/perf.sh`; `--no-build`, `--runs N`, `--out DIR`, one scene by name, `--startup-only`; `--update` lowers a budget, never raises one). It builds
+`--release` (about 30 s warm, 3 minutes cold), measures every stress scene in its own process with a temporary `RUNDR_HOME`, no sound, no notification and no window, and prints a table. It takes about two
+minutes, which is too long for the gate: it is its own command, run before a push that touches a view, a list or the start. To look at one frame's cost in a debug build or a real window, **Developer: frame times**
+(the palette; `RUNDR_DEVELOPER=1` in a release build) draws the last second of frames as a graph with p50, p95 and max against the budget, how many built the view again and what animated. It asks for
+no frame of its own.
+
+**What not to do in view code** (each of these was found by the numbers):
+
+- *Do not build what is not on the screen.* A list that can grow past a screenful is a `virtual_rows` list (the palette, the Automations list; a keyed row each, an estimated height), not a column of everything.
+  The palette's 2,000 rows cost 46 ms a frame before; 3.5 ms now.
+- *Do not rank, sort, parse or format what has not changed.* Cache it where it is made, by a key of what it came from (the palette's rows and fuzzysort targets, the Automations history). A view may run on
+  every frame the window draws; a cache keyed by the data makes that cheap.
+- *No disk, process or network on the UI thread, and none in a view.* The Automations history was read and parsed from its files at every frame of its page (`model::history`, now cached by the files'
+  signatures). What the UI thread still reads is listed under "Timers" below, each with its reason.
+- *Do not clone the model to draw it.* A view takes `&Rundr` and borrows; a structure built for many rows is an `Rc` made once (`Rc<Vec<Group>>`), not a `Vec` copied for each.
+- *A timer is a cost.* An idle window draws no frames and wakes once a second. A new timer names its period and its reason in the table under "Timers", and a `wake_after` that repeats while nothing happens is a bug.
+- *A loading indicator is a machine* (`rundr_ui::loading`: hidden, waiting, holding), not a boolean: it shows only after 0.25 s and, once it shows, stays for 0.3 s, so a result that lands just after it appeared
+  does not make it flash. Use `loading::held(key, working)` where a spinner or skeleton is drawn.
+
+**Timers** (what wakes an idle window or its helpers):
+
+| Period | What | Why |
+|---|---|---|
+| 1 s | `sync.rs` `POLL`, on the UI thread | settings.json and keys.json (a stat each), space colours, requests, the automations client's poll, the agents' ages (every 30 s), the activity feed; the one timer of an idle window |
+| 2.5 s | the machine poll's worker, posting to the UI | what other machines' layouts say; a failed one is retried |
+| 1 s | the reconnect loop, only after the core is lost | the core coming back |
+| 1 s | `folders.rs` repository stamp, on a worker | the branch and state of a folder a terminal is in |
+| 20 s | the automations `PRESENT_EVERY`, on a worker | the engine's lease |
+| 90 s, 300 s, 30 min | the forge watcher of `rundr-change` | the merge request of a space (back-off) |
+| 2 s | the Files pane's `POLL`, only while a Files pane is open | an open file changed on disk |
+| 100 ms | a Walkthrough being generated, only then | its progress |
+| 30 s | dictation, only while dictating | the Hex app's answer |
+| 0.3 s once | `boot::MARK_AFTER` and `LOADING_HOLD`, one wake each, only when due | the `Connecting…` mark, a held loading indicator |
+
+The core's event stream wakes the window on change only. The engine, idle, has no timer under 20 s: 0 CPU and 0 wakeups in 10 s measured.
+
+**The window is there at once** (`rundr_core::boot`, `app/src/boot/mod.rs`; `docs/design-system.md`, "Boot"). The window saves a small snapshot of what it showed (`boot.json` in rundr's own folder, mode 0600, versioned,
+local machine's spaces, tabs, panes' titles and each terminal's title, status word, program and folder; **no terminal contents**) when it changes (at most every 5 s) and when it closes, and draws it in the first frame of
+the next launch, not yet live, until the core's layout arrives and replaces it in one frame. A snapshot of another version or one that does not read is ignored, and the first launch shows the card that says it is
+connecting. While it is not live the window attaches no terminal and writes nothing to the core or the disk, a key is dropped (never held and typed into whichever terminal has the keyboard when the core
+answers) and says so in the titlebar, and only the window's own commands (`app.*`, the sidebar toggle) run. The measurements are in the table of `scripts/perf.sh`: the first content frame is the preview's, in
+the 30s of ms, whatever the core's time to connect.

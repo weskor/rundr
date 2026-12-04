@@ -7,8 +7,6 @@ use rundr_feature_walkthrough::stepsview;
 use rundr_settings::WalkLayout;
 use rune::{El, col, el, row};
 use rundr_ui::tokens::border::Borders as _;
-use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabStrip};
-use rune_theme_opencode::icons as ic;
 
 pub const STORIES: &[Story] = &[
     Story::new("file-header", "Review", "A file\u{2019}s header: badge, name and folder, its status and counts", file_header).from("change-review"),
@@ -19,7 +17,6 @@ pub const STORIES: &[Story] = &[
     Story::new("tile", "Review", "The summary\u{2019}s tiles: Viewed, Seen not viewed, Not seen", summary).from("change-summary"),
     Story::new("tree-row", "Review", "The Files tree: a filter row, folders, files with git\u{2019}s letters, a selected row", tree).from("files-tree"),
     Story::new("find-bar", "Review", "The find bar over a terminal: field, count, steps, case, close", find_bar).from("term-find-matches"),
-    Story::new("tab-strip", "Review", "The tab strip: real tabs with their marks, the Changes and Files tabs after them", tab_strip),
 ];
 
 /// The front view of the scene, and its space.
@@ -65,17 +62,4 @@ fn find_bar(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some(key) = ctx.s.safety.find.key.clone() else { missing("story-find-bar", "a terminal find") };
     let stage = el().key("story-find-stage").w_full().h_full().fill(ctx.p.bg_base);
     el().key("story-find-bar").w(640.0).h(120.0).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).edge(ctx.p.border_muted).child(rundr_feature_terminal_safety::with_bar(ctx.s, &key, stage))
-}
-
-fn tab_strip(ctx: &Ctx, layer: &mut Vec<El>) -> El {
-    let k = ctx.k;
-    let tabs = vec![
-        TabItem::<crate::state::Rundr>::new("a", "claude").status(Some(TabItemStatus::Busy)),
-        TabItem::new("b", "cargo test").status(Some(TabItemStatus::Attention)),
-        TabItem::new("c", "shell").status(Some(TabItemStatus::Unread)),
-        TabItem::new("d", "Changes").icon(&rundr_ui::icons::CHANGES),
-        TabItem::new("e", "Files").icon(&ic::FILETREE),
-    ];
-    let strip = TabStrip::new("story-tabs", TabOrientation::Horizontal).tabs(tabs).active(Some("a")).viewport_width(Some(640.0)).close_icon(&ic::XMARK_SMALL).build_layered(k, layer);
-    row().key("story-tab-strip").w(640.0).h(40.0).child(strip)
 }

@@ -14,7 +14,13 @@ use rune::{El, col};
 /// The area a card lies in, under the titlebar: the `deep` ground, `INSET` from the sidebar, the right edge and the bottom (the top is the titlebar's own 44 pt, whose
 /// controls sit 8 pt in). It grows to fill the column it is in.
 pub fn area(key: &str, p: &Pal) -> El {
-    col().key(key.to_owned()).grow(1.0).w_full().min_w(0.0).min_h(0.0).pl(space::INSET).pr(space::INSET).pb(space::INSET).fill(p.bg_deep)
+    area_beside(key, p, space::INSET)
+}
+
+/// [`area`] with `right` points on its right instead of `INSET`: the terminals' area while the side region is beside them (the divider between the two cards is the gap, so nothing is left on the
+/// terminals' side of it).
+pub fn area_beside(key: &str, p: &Pal, right: f32) -> El {
+    col().key(key.to_owned()).grow(1.0).w_full().min_w(0.0).min_h(0.0).pl(space::INSET).pr(right).pb(space::INSET).fill(p.bg_deep)
 }
 
 /// A card: `base`, `radius::CARD`, lit by `raised` (a ring, a lit top edge and two soft drops in dark; the same ring and drops at a few percent in light). Its size and key

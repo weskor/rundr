@@ -16,11 +16,15 @@ pub const STOPPED_ID: &str = "since-stopped";
 
 pub const LOOK_ID: &str = "since-look";
 
+/// "Since your note 14:02": the tree as it was just before a note or a question was sent to an agent, against the tree now. The snapshot is the one a send record points at.
+pub const SEND_ID: &str = "since-send";
+
 /// The kind a picker row's id names.
 pub fn kind_of_id(id: &str) -> Option<Kind> {
     match id {
         STOPPED_ID => Some(Kind::Stopped),
         LOOK_ID => Some(Kind::Look),
+        SEND_ID => Some(Kind::Send),
         _ => None,
     }
 }
@@ -29,6 +33,7 @@ pub fn id_of(kind: Kind) -> &'static str {
     match kind {
         Kind::Stopped => STOPPED_ID,
         Kind::Look => LOOK_ID,
+        Kind::Send => SEND_ID,
     }
 }
 
@@ -37,6 +42,7 @@ pub fn title(kind: Kind) -> &'static str {
     match kind {
         Kind::Stopped => "Since the agent last stopped",
         Kind::Look => "Since my last look",
+        Kind::Send => "Since your note",
     }
 }
 
@@ -45,6 +51,7 @@ pub fn short_title(kind: Kind) -> &'static str {
     match kind {
         Kind::Stopped => "Since agent stopped",
         Kind::Look => "Since my last look",
+        Kind::Send => "Since your note",
     }
 }
 
@@ -53,6 +60,7 @@ pub fn words(kind: Kind) -> &'static str {
     match kind {
         Kind::Stopped => "since the agent last stopped",
         Kind::Look => "since my last look",
+        Kind::Send => "since your note",
     }
 }
 
@@ -66,6 +74,7 @@ pub fn when_text(kind: Kind, at: &str) -> String {
     match kind {
         Kind::Stopped => format!("since {at}, when the agent stopped"),
         Kind::Look => format!("since {at}, when you last looked"),
+        Kind::Send => format!("since {at}, when you sent your note"),
     }
 }
 
@@ -92,6 +101,8 @@ pub fn capped_text(c: Capped) -> Option<String> {
 pub struct State {
     pub stopped: Option<Brief>,
     pub look: Option<Brief>,
+    /// The send snapshot the person last asked to see changes since ("Show changes" on a note's status): its `taken_at` is the time of the send, not of a snapshot another send shares.
+    pub send: Option<Brief>,
     /// The scene's loader: the changes are not read from a snapshot on a disk.
     pub fixed: Option<Fixed>,
 }
@@ -104,6 +115,7 @@ impl State {
         match kind {
             Kind::Stopped => self.stopped.as_ref(),
             Kind::Look => self.look.as_ref(),
+            Kind::Send => self.send.as_ref(),
         }
     }
 
@@ -111,6 +123,7 @@ impl State {
         match brief.kind {
             Kind::Stopped => self.stopped = Some(brief),
             Kind::Look => self.look = Some(brief),
+            Kind::Send => self.send = Some(brief),
         }
     }
 }
@@ -125,7 +138,8 @@ pub struct Want {
 pub fn missing(kind: Kind) -> String {
     format!("No snapshot is recorded for \u{201c}{}\u{201d} yet. It is taken {}.", title(kind), match kind {
         Kind::Stopped => "when an agent of this space stops working",
-        Kind::Look => "when you close or leave the Changes tab",
+        Kind::Look => "when you close or hide the Changes panel",
+        Kind::Send => "when you send a note or a question to an agent",
     })
 }
 

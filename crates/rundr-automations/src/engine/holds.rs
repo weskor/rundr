@@ -4,12 +4,14 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use super::{Engine, Output};
 use crate::held::{self, Item, Outcome as Ended};
-use crate::model::{Delivered, Hold, Ms, Outcome, Run, WorkspaceState};
+use crate::model::{Delivered, Gate, Hold, Ms, Outcome, Run, WorkspaceState};
 
 /// What the person did with the messages held for a terminal.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum HeldAction {
     /// Send them (together, as one message): `terminal.send`, never forced.
     Send,
@@ -21,10 +23,18 @@ pub enum HeldAction {
     EditCancel,
     /// Drop them (recorded).
     Discard,
+    /// Open one queued message (named by its `uid`) in the dialog: what comes back replaces it, and it stays queued.
+    EditOne(String),
+    /// Send one queued message now (never forced; no `if`).
+    SendOne(String),
+    /// Remove one queued message.
+    Remove(String),
+    /// Move one queued message a place up (`true`) or down.
+    Move(String, bool),
 }
 
 /// Where the messages held for a terminal are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HeldPhase {
     /// Waiting for the person.
     Waiting,
@@ -57,13 +67,48 @@ impl HeldView {
     }
 }
 
+/// How long the queue waits after a message the core did not see the agent start on, with no sign that the turn went by ([`crate::model::Gate`]).
+const UNSTARTED_WAIT: Ms = 120_000;
+
 /// The text of a send that was being made when rundr closed is not known to have gone in: it is kept as a failure that says so.
 const CLOSED_WHILE_SENDING: &str = "rundr was closed while it was being sent: look at the terminal before sending it again";
 
 impl Engine {
-    /// Every workspace's held messages, oldest first.
+    /// Every workspace's messages held for the person by automations (wait mode), oldest first.
     pub fn held(&self) -> Vec<HeldView> {
-        let mut out: Vec<HeldView> = self.slots.values().flat_map(|slot| slot.holds.iter().filter_map(|(terminal, state)| Self::held_view(&slot.ws.key, &slot.ws.name, terminal, state))).collect();
+        self.holds_of(false)
+    }
+
+    /// Every workspace's messages the person queued for an agent (they go by themselves when it is idle), oldest first.
+    pub fn queued(&self) -> Vec<HeldView> {
+        self.holds_of(true)
+    }
+
+    /// The person's queue in one workspace.
+    pub fn queued_in(&self, workspace: &str) -> Vec<HeldView> {
+        self.queued().into_iter().filter(|v| v.workspace == workspace).collect()
+    }
+
+    /// The person's queue for one terminal, if it has anything in it.
+    pub fn queued_for(&self, terminal: &str) -> Option<HeldView> {
+        self.queued().into_iter().find(|v| v.terminal == terminal)
+    }
+
+    fn holds_of(&self, mine: bool) -> Vec<HeldView> {
+        let mut out: Vec<HeldView> = self
+            .slots
+            .values()
+            .flat_map(|slot| {
+                slot.holds.iter().filter_map(|(terminal, state)| {
+                    let mut view = Self::held_view(&slot.ws.key, &slot.ws.name, terminal, state, mine)?;
+                    // A read-only copy has no machine in flight: what the engine said the hold is doing stands in.
+                    if self.reader && let Some(phase) = slot.phases.get(terminal) {
+                        view.phase = *phase;
+                    }
+                    Some(view)
+                })
+            })
+            .collect();
         out.sort_by_key(|v| v.items.first().map(|i| i.at));
         out
     }
@@ -78,17 +123,24 @@ impl Engine {
         self.held().into_iter().find(|v| v.terminal == terminal)
     }
 
-    fn held_view(workspace: &str, name: &str, terminal: &str, state: &held::State) -> Option<HeldView> {
-        let items = state.items();
-        if items.is_empty() {
-            return None;
-        }
-        let phase = match state {
+    /// What a hold is doing.
+    pub(crate) fn phase_of(state: &held::State) -> Option<HeldPhase> {
+        Some(match state {
             held::State::Editing { .. } => HeldPhase::Editing,
             held::State::Sending { .. } => HeldPhase::Sending,
             held::State::Failed { .. } => HeldPhase::Failed,
             _ => HeldPhase::Waiting,
-        };
+        })
+    }
+
+    fn held_view(workspace: &str, name: &str, terminal: &str, state: &held::State, mine: bool) -> Option<HeldView> {
+        let all = state.items();
+        let items: Vec<Item> = all.iter().filter(|i| i.origin.queues() == mine).cloned().collect();
+        if items.is_empty() {
+            return None;
+        }
+        let items = &items[..];
+        let phase = Self::phase_of(state).unwrap_or(HeldPhase::Waiting);
         Some(HeldView { workspace: workspace.to_owned(), workspace_name: name.to_owned(), terminal: terminal.to_owned(), items: items.to_vec(), phase, failure: state.failure().map(str::to_owned), text: held::text_of(items) })
     }
 
@@ -144,7 +196,7 @@ impl Engine {
         let Some(t) = self.tickets.get(&ticket) else { return };
         let (automation, name) = (t.automation.clone(), self.definition(&t.automation).map(|d| d.name.clone()).unwrap_or_default());
         let hours = self.file.settings.held_hours.max(1);
-        let item = Item { automation, name, text: crate::deliver::typed_text(text), clause, at: now, expires: now + (hours * 3_600_000) as Ms, id: ticket };
+        let item = Item { automation, name, text: crate::deliver::typed_text(text), clause, at: now, expires: now + (hours * 3_600_000) as Ms, id: ticket, origin: held::Origin::Automation, uid: format!("{now:x}-{ticket:x}"), record: None };
         let Some(slot) = self.slots.get_mut(workspace) else { return };
         match slot.holds.get_mut(terminal) {
             Some(state) => {
@@ -161,19 +213,33 @@ impl Engine {
     /// What the person did with the messages held for `terminal`, or what came of the send that did it.
     pub(crate) fn held_step(&mut self, workspace: &str, terminal: &str, event: held::Event, now: Ms, out: &mut Vec<Output>) {
         let Some(state) = self.slots.get_mut(workspace).and_then(|s| s.holds.get_mut(terminal)) else { return };
+        let mine = state.items().iter().any(|i| i.origin.queues());
+        let sent_event = matches!(event, held::Event::Delivered { .. }).then(|| (mine, event.clone()));
         let effects = held::step(state, event);
         let over = state.is_over();
         let queued: Vec<Item> = if over { state.queued().to_vec() } else { Vec::new() };
+        let sending: Vec<Item> = if matches!(state, held::State::Sending { .. }) { state.items().to_vec() } else { Vec::new() };
         for effect in effects {
             match effect {
-                held::Effect::Deliver { text } => out.push(Output::SendHeld { workspace: workspace.to_owned(), terminal: terminal.to_owned(), text }),
+                held::Effect::Deliver { text, at } => {
+                    let records = sending.iter().filter_map(|i| i.record.clone()).collect();
+                    out.push(Output::SendHeld { workspace: workspace.to_owned(), terminal: terminal.to_owned(), text, at, records });
+                }
+                held::Effect::Read => out.push(Output::ReadHeld { workspace: workspace.to_owned(), terminal: terminal.to_owned() }),
                 held::Effect::Settled { items, outcome } => {
                     for item in items {
+                        let mine = item.origin.queues();
                         let (kind, words, delivered) = match &outcome {
+                            Ended::Sent(d) if mine => (Outcome::Fired, format!("Queued {} sent: {}", item.from_words(), d.words()), Some(d.clone())),
                             Ended::Sent(d) => (Outcome::Fired, format!("Held message sent by you: {}", d.words()), Some(d.clone())),
+                            Ended::Discarded if mine => (Outcome::Skipped, format!("Queued {} removed by you", item.from_words()), None),
                             Ended::Discarded => (Outcome::Skipped, "Held message discarded by you".to_owned(), None),
                             Ended::Expired => (Outcome::Expired, format!("Held message expired after {} hours: it was never sent", self.file.settings.held_hours.max(1)), None),
                         };
+                        // A queued message that did not go in leaves nothing to follow: its send record goes with it.
+                        if let (Some(record), false) = (&item.record, matches!(outcome, Ended::Sent(_))) {
+                            out.push(Output::DropRecord { workspace: workspace.to_owned(), record: record.clone() });
+                        }
                         self.held_row(workspace, &item, terminal, now, kind, words, delivered);
                     }
                 }
@@ -185,6 +251,12 @@ impl Engine {
                 held::Effect::Changed | held::Effect::Wake(_) => {}
             }
         }
+        // A message of the person's went in: the next waits for that turn to end.
+        if let Some((true, held::Event::Delivered { delivered })) = sent_event
+            && let Some(slot) = self.slots.get_mut(workspace)
+        {
+            slot.state.gates.insert(terminal.to_owned(), Gate { turn: delivered.turn, since: now, started: delivered.started == Some(true), left_rest: false });
+        }
         if over && let Some(slot) = self.slots.get_mut(workspace) {
             slot.holds.remove(terminal);
             // What came while the others were edited or sent is held, in order, for the same terminal.
@@ -195,6 +267,80 @@ impl Engine {
         self.sync_held(workspace);
         self.save_state(workspace);
         out.push(Output::Changed);
+    }
+
+    /// The engine's id of the held message named `uid` for `terminal`.
+    pub(crate) fn hold_item(&self, workspace: &str, terminal: &str, uid: &str) -> Option<u64> {
+        let state = self.slots.get(workspace)?.holds.get(terminal)?;
+        state.items().iter().chain(state.queued()).find(|i| i.uid == uid).map(|i| i.id)
+    }
+
+    /// The person queues a message for `terminal`: it is held with the others, in order, and goes by itself when the agent is idle ([`crate::held`]). Its send record (`record`) follows it.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn queue(&mut self, workspace: &str, terminal: &str, text: &str, origin: held::Origin, record: Option<String>, now: Ms, out: &mut Vec<Output>) {
+        let text = crate::deliver::typed_text(text);
+        if text.is_empty() || !self.slots.contains_key(workspace) {
+            return;
+        }
+        self.next_hold += 1;
+        let hours = self.file.settings.held_hours.max(1);
+        let uid = format!("{now:x}-{:x}", self.next_hold);
+        let item = Item { automation: String::new(), name: String::new(), text, clause: None, at: now, expires: now + (hours * 3_600_000) as Ms, id: self.next_hold, origin, uid, record };
+        let Some(slot) = self.slots.get_mut(workspace) else { return };
+        match slot.holds.get_mut(terminal) {
+            Some(state) => {
+                held::step(state, held::Event::Add { item });
+            }
+            None => {
+                slot.holds.insert(terminal.to_owned(), held::State::new(item));
+            }
+        }
+        self.sync_held(workspace);
+        self.save_state(workspace);
+        out.push(Output::Changed);
+        // The agent may be idle already: the next look finds it, at once.
+        out.push(Output::NeedView { workspace: workspace.to_owned() });
+    }
+
+    /// A look at the workspace's terminals: an agent at rest by the core's record, with a queued message waiting for it, gets the next one's screen read ([`held::Event::Rest`]). An agent that is working, blocked or
+    /// silent is a reason to wait, and nothing is done.
+    pub(crate) fn queue_look(&mut self, workspace: &str, view: &crate::deliver::View, now: Ms, out: &mut Vec<Output>) {
+        let Some(slot) = self.slots.get_mut(workspace) else { return };
+        let waiting: Vec<String> = slot.holds.iter().filter(|(_, state)| state.next_queued().is_some()).map(|(terminal, _)| terminal.clone()).collect();
+        let mut due: Vec<(String, crate::report::Rest)> = Vec::new();
+        let mut changed = false;
+        for terminal in waiting {
+            let Some(reach) = view.agents.iter().find(|a| a.address == terminal) else { continue };
+            let turn = view.turns.get(&terminal).copied();
+            let gate = slot.state.gates.get_mut(&terminal);
+            match (&reach.ready, gate) {
+                // Not at rest: a message in flight has begun, and the next waits for it to end.
+                (Err(_), gate) => {
+                    if let Some(gate) = gate
+                        && !gate.left_rest
+                    {
+                        gate.left_rest = true;
+                        changed = true;
+                    }
+                }
+                (Ok(rest), Some(gate)) => {
+                    let ended = gate.left_rest || turn.is_some_and(|t| t > gate.turn) || (!gate.started && now - gate.since >= UNSTARTED_WAIT);
+                    if ended {
+                        slot.state.gates.remove(&terminal);
+                        changed = true;
+                        due.push((terminal, *rest));
+                    }
+                }
+                (Ok(rest), None) => due.push((terminal, *rest)),
+            }
+        }
+        // The gate is kept with the journal: an engine that starts again between two messages finds it.
+        if changed {
+            self.save_state(workspace);
+        }
+        for (terminal, at) in due {
+            self.held_step(workspace, &terminal, held::Event::Rest { at }, now, out);
+        }
     }
 
     /// Expires what has been held for too long.

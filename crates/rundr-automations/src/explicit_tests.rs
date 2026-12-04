@@ -20,7 +20,7 @@ fn asks() -> Why {
 }
 
 fn delivered() -> Delivered {
-    Delivered { status: Some("working".into()), started: Some(true), turn: 4, changed: false }
+    Delivered { status: Some("working".into()), started: Some(true), turn: 4, changed: false, uncertain: false }
 }
 
 fn label(state: &State) -> String {

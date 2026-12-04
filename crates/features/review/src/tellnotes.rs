@@ -18,7 +18,7 @@
 use crate::prelude::*;
 use rundr_change::tellnotes::Preview;
 
-use rundr_automations::ask::Told;
+use rundr_automations::ask::{Payload, Told};
 use rundr_explain::model::{Sha, TellMark};
 use rundr_explain::store;
 
@@ -39,7 +39,8 @@ pub trait TellnotesActs: ReviewHost {
         if items.is_empty() {
             return Err("there are no notes to send: press c on a line to write one".into());
         }
-        let mut preview = Preview { space, source: v.source_words(), items, again: false, single: single.is_some() };
+        let (base, head) = v.subject.change.as_ref().map(|c| (c.base.clone(), c.head.clone())).unwrap_or_default();
+        let mut preview = Preview { space, source: v.source_words(), items, again: false, single: single.is_some(), base, head };
         preview.again = preview.draft().included.is_empty();
         Ok(preview)
     }
@@ -66,13 +67,33 @@ pub trait TellnotesActs: ReviewHost {
 
     /// The preview's one filled button: the message is typed into the space's agent (or copied, or the person picks the agent), by the seam Ask uses.
     fn change_tell_notes_send(&mut self, tx: &mut rune::Tx) {
+        self.tell_notes_go(false, tx);
+    }
+
+    /// "Send now" in the preview: typed now, whatever the agent is doing.
+    fn change_tell_notes_send_now(&mut self, tx: &mut rune::Tx) {
+        self.tell_notes_go(true, tx);
+    }
+
+    fn tell_notes_go(&mut self, now: bool, tx: &mut rune::Tx) {
         let Some(p) = self.tell_notes() else { return };
         let (space, draft) = (p.space.clone(), p.draft());
         self.finish_tell_notes();
         if draft.text.is_empty() {
             return;
         }
-        self.ask_route(&space, draft.text, true, draft.included, tx);
+        self.ask_route(&space, draft.text, true, Payload { told: draft.included, seed: Some(draft.seed), now }, tx);
+    }
+
+    /// Notes that were queued for an agent and never went in (removed from its queue, or expired) are not "sent": the stamp comes off.
+    fn tell_unmark(&mut self, space: &str, ids: &[String], now: f64) {
+        let Some(v) = self.view_mut(space) else { return };
+        v.writing.notes.unmark_told(ids, now);
+        let sessions: Vec<_> = v.subject.commits.sessions.values().collect();
+        for session in sessions {
+            session.notes.unmark_told(ids, now);
+        }
+        v.refresh_credits();
     }
 
     /// The notes were typed into `agent`: stamped, at once (a note that went must not look unsent because a write was late).

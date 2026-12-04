@@ -313,16 +313,24 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         ));
     }
 
-    match &s.page.app.offer {
-        Offer::Loading => rows.push(note(
+    // The answer that came a moment after "Reading omp's providers…" showed waits out the line's hold (`rundr_ui::loading`).
+    let reading = rundr_ui::loading::held("settings-omp-offer", matches!(s.page.app.offer, Offer::Loading));
+    let reading_row = || {
+        note(
             "explain-status",
-            row()
-                .gap(8.0)
-                .center_y()
-                .label("Reading omp's providers and logins")
-                .child(rundr_ui::widgets::spinner(k, 14.0))
-                .child(text("Reading omp\u{2019}s providers and logins\u{2026}").font(k.ty.small).color(c.text_muted).single_line()),
-        )),
+            rundr_ui::motion::loading(
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .label("Reading omp's providers and logins")
+                    .child(rundr_ui::widgets::spinner(k, 14.0))
+                    .child(text("Reading omp\u{2019}s providers and logins\u{2026}").font(k.ty.small).color(c.text_muted).single_line()),
+            ),
+        )
+    };
+    match &s.page.app.offer {
+        Offer::Loading => rows.push(reading_row()),
+        _ if reading => rows.push(reading_row()),
         Offer::Ready(found) => {
             if let Err(error) = &found.omp {
                 rows.push(error_row(k, error));

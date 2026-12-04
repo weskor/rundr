@@ -178,8 +178,8 @@ pub fn single(place: Place, text: &str) -> Option<&'static str> {
                 _ => return None,
             });
         }
-        "change.back" => return Some("Step back: close what is open, or the Changes tab"),
-        "change.peel" => return Some("Step back, never closing the Changes tab"),
+        "change.back" => return Some("Step back: close what is open, or the panel"),
+        "change.peel" => return Some("Step back, and with nothing left to close hand the keyboard to the terminal: never closing the panel"),
         "app.help" => return Some("Show all the keys"),
         "change.walk" => return walk_key(place, arg),
         _ => None,

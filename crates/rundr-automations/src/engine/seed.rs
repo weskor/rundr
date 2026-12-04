@@ -1,5 +1,7 @@
 //! What the engine puts in the definitions by itself: the shipped defaults (once each) and the migration of the old per-space "Tell the agent" switches (once).
 
+use serde::{Deserialize, Serialize};
+
 use super::{Engine, Output};
 use crate::defaults;
 use crate::model::{Action, Definition, Mode, Ms, Scope, Source, Status, Times, Trigger};
@@ -9,6 +11,7 @@ use crate::workspace::Workspace;
 pub const TELL_PROMPT: &str = "[rundr] {request}: {clause}. See Overview.";
 
 /// What a space's old switches said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tell {
     pub workspace: Workspace,
     pub on: bool,

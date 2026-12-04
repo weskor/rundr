@@ -35,7 +35,11 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
             .label(format!("Open {words} in the browser"))
             .child(label)
             .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
-        rundr_ui::widgets::tip(link, &request_tip(info, rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space)).as_deref()))
+        let tip = request_tip(info, rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space)).as_deref());
+        rundr_ui::widgets::tip(link, &match freshness(s, space) {
+            Some(line) => format!("{tip}\n{line}"),
+            None => tip,
+        })
     };
     let Some(said) = failing_words(s, space, info) else { return Some(number) };
     let chip = row()
@@ -63,7 +67,7 @@ fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
     (failing > 0).then(|| if s.request_details_of(space).is_some() { format!("{failing} {} failing", if failing == 1 { "check" } else { "checks" }) } else { "failing".to_owned() })
 }
 
-/// The words of the Changes tab in the tab strip: its label, the request's number (`!565`, `#12`) where the space has a request and
+/// The words of the Changes panel's tab in the side region's strip: its label, the request's number (`!565`, `#12`) where the space has a request and
 /// "Changes" where it has none, and its tooltip, which says "Changes" and, for a request, its number and title.
 pub fn tab_words(s: &Rundr, space: &str) -> (String, String) {
     match s.request_info(space) {
@@ -82,6 +86,15 @@ fn request_tip(info: &RequestInfo, checks: Option<&str>) -> String {
         Some(line) => format!("{first}\n{line}"),
         None => first,
     }
+}
+
+/// How fresh the request shown is, said while the automation engine is the one that polls for this window: "Checked 2 minutes ago by the automation engine. Refresh reads it again."
+pub fn freshness(s: &Rundr, space: &str) -> Option<String> {
+    if !s.engine_polls() {
+        return None;
+    }
+    let at = s.requests.checked_at(space)?;
+    Some(format!("Checked {} by the automation engine. Refresh reads it again.", rundr_feature_automations_ui::words::relative(at, rundr_service::system_now())))
 }
 
 /// The request's title, for the header's: from its details where they were read, else the watcher's.

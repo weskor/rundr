@@ -8,6 +8,7 @@
 
 use rundr_feature_review::traits::*;
 use rune::Tx;
+use rundr_feature_walkthrough::instructions::InstructionsActs;
 use serde_json::json;
 
 use super::agent;
@@ -34,7 +35,7 @@ fn refused(s: &mut Rundr, prepare: impl FnOnce(&mut Rundr)) {
     idle_agent(s, "p2", "t2");
     let agent = s.ask_agents("sp1").into_iter().next().expect("the scene's agent");
     prepare(s);
-    s.send_to_agent("sp1", &agent, QUESTION.to_owned(), "question copied", Vec::new(), &mut Tx::default());
+    s.send_to_agent("sp1", &agent, QUESTION.to_owned(), "question copied", Default::default(), &mut Tx::default());
 }
 
 pub fn blocked(s: &mut Rundr) {
@@ -110,3 +111,19 @@ pub fn change_ask_agents(s: &mut Rundr) {
     s.ask_the_agent("sp1", "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), true, &mut rune::Tx::default());
 }
 
+/// "Which agent?": the question was asked in a space that has two agents in the tab in front (Claude Code and omp), the one used last first.
+pub fn change_agents(s: &mut Rundr) {
+    use rundr_automations::ask::Ask;
+    use rundr_automations::ask::{Agent, Pending};
+    change_ask(s);
+    let agent = |n: usize, name: &str, icon: &str, tab: &str| Agent { key: format!("pane{n}"), address: format!("t{n}"), name: name.to_owned(), icon: Some(icon.to_owned()), tint: false, tab: format!("tab{n}"), tab_title: tab.to_owned(), main: false, queueable: false };
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.ask = Some(Ask::Pick(Pending { text: "[rundr] src/review/parse.rs:10-11 (new side, all changes): Why is the section trimmed here?".to_owned(), question: true, agents: vec![agent(2, "Claude Code", "claude", "herdr-core"), agent(3, "omp", "omp", "docs")], active: 0, payload: Default::default(), always: false }));
+    }
+}
+
+/// The walkthrough instructions dialog, open on the repository's own text.
+pub fn change_instructions_dialog(s: &mut Rundr) {
+    super::change_instructions(s);
+    let _ = s.open_instructions(Some("sp1".to_owned()), &mut rune::Tx::default());
+}

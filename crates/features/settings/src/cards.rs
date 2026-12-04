@@ -56,7 +56,7 @@ pub fn choice<H: PageView>(k: &Kit, key: &'static str, title: &str, detail: &str
 /// `interface-mode-option`: the card, its picture, its name, its rings and, where it is chosen, its check.
 pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: bool) -> El {
     let c = &k.c;
-    let ease = motion::HOVER_FADE;
+    let ease = rundr_ui::motion::curve(motion::HOVER_FADE);
     let name = text(label).font(NAME).color(if checked { c.text_base } else { c.text_muted }).group_color(c.text_base).truncate_fade();
     let place = |e: El| e.pin(Some(10.0), Some(10.0), Some(10.0), None).h(WINDOW_H);
     // `mask-image: linear-gradient(to bottom, #000 45%, transparent calc(100% - 12px))`, as the card's ground laid over the window: fully faded before the name.
@@ -85,7 +85,7 @@ pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: 
         .child(body)
         .child(rundr_ui::tokens::motion::conceal(ring("border").line(c.border_muted)))
         .child(rundr_ui::tokens::motion::reveal(ring("hover-border").line(c.border_strong)))
-        .child(ring("checked-border").selected(c.border_strong).opacity(if checked { 1.0 } else { 0.0 }).opacity_motion(ease))
+        .child(ring("checked-border").selected(c.border_strong).opacity(if checked { 1.0 } else { 0.0 }))
         .children(checked.then(|| check_badge(k)))
 }
 

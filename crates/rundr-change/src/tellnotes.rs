@@ -2,6 +2,7 @@ use rundr_explain::model::Note;
 use rundr_explain::notes::{anchor_text, note_anchor};
 use crate::{Change, Views};
 use rundr_automations::ask::Told;
+use rundr_automations::sendrec::{Place, Seed, Side};
 
 /// A note as the message says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +15,8 @@ pub struct Item {
     pub body: String,
     /// It was sent to an agent and has not been written to since.
     pub sent: bool,
+    /// Where it is, as a send record keeps it.
+    pub at: Place,
 }
 
 /// What the preview shows and what is typed: the notes the message holds, in order, and what it leaves out.
@@ -27,6 +30,9 @@ pub struct Preview {
     pub again: bool,
     /// One note, sent from its `⋯`: it goes whatever its mark says.
     pub single: bool,
+    /// The ids of the diff the notes are on (its base and head), for the send's record.
+    pub base: String,
+    pub head: String,
 }
 
 /// The message made of a preview.
@@ -39,6 +45,8 @@ pub struct Draft {
     pub left: usize,
     /// Notes already sent and left out.
     pub skipped: usize,
+    /// What the send is about: where each included note is, in which diff.
+    pub seed: Seed,
 }
 
 impl Preview {
@@ -78,7 +86,8 @@ impl Preview {
             included.push(item.told.clone());
         }
         let text = if parts.is_empty() { String::new() } else { rundr_automations::text::clean(&self.render(&parts), MESSAGE_MAX) };
-        Draft { text, left: chosen.len() - included.len(), included, skipped }
+        let seed = Seed { kind: rundr_automations::sendrec::Kind::Notes, source: self.source.clone(), base: self.base.clone(), head: self.head.clone(), places: chosen.iter().take(included.len()).map(|i| i.at.clone()).collect() };
+        Draft { text, left: chosen.len() - included.len(), included, skipped, seed }
     }
 }
 
@@ -88,9 +97,22 @@ pub const MESSAGE_MAX: usize = 4000;
 /// The most characters of one note's words in the message.
 const NOTE_MAX: usize = 600;
 
+/// Where a note is, from the anchor the message says (`path:12-14`, `path:7` (old), or the file alone for a note whose hunk is gone).
+fn place_of(note: &Note, anchor: &rundr_explain::notes::Anchor) -> Place {
+    let numbers = anchor.reference.strip_prefix(note.path.as_str()).and_then(|rest| rest.strip_prefix(':')).map(|rest| rest.split_once('-').map_or((rest, rest), |(a, b)| (a, b)));
+    let (start, end) = numbers.and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))).unwrap_or((0, 0));
+    Place { path: note.path.clone(), side: if anchor.old { Side::Old } else { Side::New }, start, end, note: Some(note.id.clone()) }
+}
+
 impl<V: Views> Change<V> {
     /// The notes of the shown view as the message says them, in the order of the notes list. A note written in a commit's view is stamped in that commit's
     /// session; every other one in this view's own.
+    /// What a question about `about` in this view is about, for the send's record: the place and the ids of the diff.
+    pub fn ask_seed(&self, about: &rundr_automations::ask::About) -> Seed {
+        let (base, head) = self.subject.change.as_ref().map(|c| (c.base.clone(), c.head.clone())).unwrap_or_default();
+        Seed { kind: rundr_automations::sendrec::Kind::Ask, source: about.source.clone(), base, head, places: vec![about.place_of()] }
+    }
+
     pub fn tell_items(&self) -> Vec<Item> {
         let hunk_of = |note: &Note| self.subject.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
         self.listed_notes()
@@ -99,9 +121,11 @@ impl<V: Views> Change<V> {
                 let note = self.writing.notes.get(n)?;
                 let hunk = hunk_of(&note);
                 let commit = self.writing.notes.foreign_of(n).map(|(sha, _)| sha);
+                let anchor = note_anchor(&note, hunk);
                 Some(Item {
                     told: Told { id: note.id.clone(), commit },
-                    place: anchor_text(&note_anchor(&note, hunk)),
+                    at: place_of(&note, &anchor),
+                    place: anchor_text(&anchor),
                     signature: hunk.map(|h| h.section.trim().trim_end_matches('{').trim_end().to_owned()).unwrap_or_default(),
                     body: note.body.clone(),
                     sent: note.told.is_some() && !note.edited_since_told(),

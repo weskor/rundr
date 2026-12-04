@@ -203,22 +203,3 @@ pub fn tab(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
     });
 }
 
-/// The Changes tab's: only Close tab (it is the app's own, not a tab of the synced layout).
-pub fn changes_tab(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
-    let menu = Menu::new("Tab").item(Item::new("close", "Close tab").danger(true));
-    s.context_menu(menu, at, tx, |s: &mut Rundr, picked, tx| {
-        if picked == Some("close") {
-            s.run("tab.close", json!({ "id": crate::change::CHANGES_TAB }), tx);
-        }
-    });
-}
-
-/// The Files tab's: Close tab (it is the app's own, not a tab of the synced layout).
-pub fn files_tab(s: &mut Rundr, at: [f32; 2], tx: &mut Tx) {
-    let menu = Menu::new("Tab").item(Item::new("refresh", "Look at the disk again")).separator().item(Item::new("close", "Close tab").danger(true));
-    s.context_menu(menu, at, tx, |s: &mut Rundr, picked, tx| match picked {
-        Some("close") => s.run("tab.close", json!({ "id": rundr_feature_files::FILES_TAB }), tx),
-        Some("refresh") => s.run("files.refresh", serde_json::Value::Null, tx),
-        _ => {}
-    });
-}

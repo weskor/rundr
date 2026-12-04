@@ -292,6 +292,7 @@ pub trait CommitsActs: ReviewHost {
             "worktree" => self.change_pick_source(&space, Pick::Worktree, tx),
             rundr_change::since::STOPPED_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Stopped), tx),
             rundr_change::since::LOOK_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Look), tx),
+            rundr_change::since::SEND_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Send), tx),
             prefix => {
                 let all = self.view(&space).map(Change::all_ref).ok_or("the change is not loaded")?;
                 let mut found = all.subject.commits.list.iter().filter(|c| prefix.len() >= 4 && c.sha.starts_with(prefix));

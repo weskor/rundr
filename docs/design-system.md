@@ -138,13 +138,16 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 |---|---|---|
 | `INSTANT` | none | a row, tab or button's hover fill, both ways |
 | `HOVER_FADE`, `reveal(e)`, `conceal(e)`, `fade_group(e)` | tween 0.15 ease | what *appears* on hover or keyboard focus: a header's actions, a row's close and chevron |
-| `CONTROL`, `OVERLAY`, `DISCLOSURE` | spring 0.2, 0.24, 0.3 | a state change, an open or close, layout that moves (the kit's `k.motion.*`) |
+| `CONTROL`, `OVERLAY`, `DISCLOSURE` | spring 0.2, 0.24, 0.3 | the kit's `k.motion.*`: what the few places that move use (the drag's targets, the drawer, the player's figure and its framing, a flying pane) |
 | `POPOVER`, `POPOVER_CLOSE` | spring 0.12, 0.096 | a popover or menu opening, closing (the vendored popup) |
-| `PANEL`, `GLIDE` | spring 0.3, 0.26 | the sidebar and a side panel; the selected-row wash moving between rows |
+| `PANEL` | spring 0.3 | a side panel opening, closing, maximising |
 | `TOAST_MOVE`, `TOAST_FADE` | tween 0.28 `(0.2,0,0,1)`, 0.16 ease-out | a toast taking its place, fading |
 | `SHEET_IN`, `SHEET_OUT`, `SHEET_EASE` | 0.24 s, 0.2 s on `(0.2,0.8,0.2,1)` | a sheet sliding up, down |
 | `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s then tween 0.15 `(0.2,0.8,0.2,1)`; tween 0.11 `(0.4,0,1,1)` | the resize pill |
 | `CHEVRON` | tween 0.15 `(0.4,0,0.2,1)` | a disclosure chevron turning |
+| `LOADING_DELAY`, `LOADING_FADE` | 0.25 s, 0.15 s | a loading indicator (a spinner, skeleton rows, a "Reading…" line) shows only after this long (OpenCode's placeholder delay), then fades in |
+| `LOADING_HOLD` | 0.3 s | a loading indicator that has shown stays this long after its work ends (`rundr_ui::loading`), so a result landing just after it appeared does not make it flash; the rows then land at once |
+| `flight()` | `DISCLOSURE` as a `matched` element's curve | a pane that a drag dropped somewhere else flying to its place |
 | `PEEK_DELAY`, `PEEK_IN`, `PEEK_OUT` | 0.08 s, 0.18, 0.13 | the sidebar peeking from a collapsed rail |
 | `TAB_PULSE` | tween 0.18 ease-out | a busy tab |
 | `TAB_PREVIEW_DELAY`, `TAB_PREVIEW_SKIP` | 0.75 s, 0.5 s (counts, not curves) | how long the pointer rests on a tab before its card shows (OpenCode's `tab_preview.rs` `OPEN_DELAY`); how soon after a card closed the next tab's shows at once (`SKIP_WINDOW`) |
@@ -154,7 +157,7 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 - **A card** is `raised`, `radius::CARD`, filled `base` (a pane: the terminal's own ground, which is `base`). It is `INSET` from the sidebar, the right edge and the bottom of its area (`card::area`) and `SEAM` from the next card.
   **Each pane of a split is its own card.** The seam is space, not a line.
 - **Two elements.** `card::raised(p)` is the card (fill, radius, shadows; the key and the size are the caller's) and holds one child, `card::clipped(content)`, which cuts the content to the corners. A card that clipped itself would have no
-  shadow, because `clip_rounded` clips "this element and its descendants". A card that flies (a pane, the peek: `matched_crop`) holds its content unclipped instead: a clip inside a flight takes the flight's landed rectangle and hides the
+  shadow, because `clip_rounded` clips "this element and its descendants". A card that flies (a pane a drag dropped: `matched_crop`) holds its content unclipped instead: a clip inside a flight takes the flight's landed rectangle and hides the
   header while it flies. The card then flies as a second matched element beside its content on the same spring.
 - **No bands.** A header, a peek bar, a toolbar or a footer has the card's own fill and a 0.5 pt rule against the content (`.rule_bottom(border_muted)`, `.rule_top(border_muted)`), never a grey of its own.
 - **Light.** The card is `#fff` on `#fafafa`; the rim (a 0.5 ring at 12 %) and the drops at 4 and 8 % are what make it one.
@@ -190,12 +193,31 @@ it. The drag resizes the two siblings as before (`geometry::resize_pair`), the k
   sentence (a description, a reason, the first line of a message) keeps `…`.
 - **One mark size.** An avatar tile, a program icon and a status mark's slot are 16 pt (`ICON`); rows of a nested level take the 14 pt branch glyph (`ICON_ROW`); a status is a 7×7 dot or the 14 pt ring spinner, in a 20 pt slot.
 - **Numbers are tabular** (`ty`, above).
-- **Loading is skeletons.** A list that is loading shows `rundr_ui::skeleton` rows (bars 8 high, `radius::SMALL`, `layer2`, 56/38/66/46/30/52 % wide); never a sentence or a spinner in a list body. A busy header has the one ring spinner
-  (`views::spinner`, 14 pt, `icon_muted`).
+- **Loading** (the rules, OpenCode's practice): work that is done in a quarter of a second shows nothing, because a loading indicator shows only after `LOADING_DELAY` (`motion::loading`, a keyframe sequence of rune's own that
+  holds the element invisible, then fades it in over `LOADING_FADE`; one that goes before that was never seen, and one that is up stays up as long as the work goes on). Content that is being refreshed stays on screen under a
+  header's spinner, never replaced by a loading card. A list whose shape is known and that usually takes long shows `rundr_ui::skeleton` rows (bars 8 high, `radius::SMALL`, `layer2`, 56/38/66/46/30/52 % wide) and no sentence;
+  everywhere else a busy thing has the one ring spinner (`rundr_ui::widgets::spinner`, OpenCode's `busy_glyph`, 14 pt, `icon_muted`: **one size in rows, headers, notices and dialogs**; the one exception is the window's own
+  "Connecting to herdr-core…" card, which has nothing else on it and draws it at 20). A spinner is for what the person waits on or what an agent is doing, not for what usually takes 150 ms.
 - **One focus ring**: 2 pt `focus`, outside a control with room round it (`focus_default`, the view's default) or inside a row, tab or card that clips (`focus_inset`); the colour is the theme's `Pal::v2.border_focus`; it is keyboard-only and never a selection.
 - **Keycaps** in tooltips: a control that has a key says its label, then its keys as `Keybind` caps (`views::tip_keys`).
 - **Cursors**: the arrow on every control (rune's default); a resize cursor on a seam and a divider; grab on a pane's header and while a pane or row is lifted; the I-beam on text; the pointing hand only on a picture card and on a link-like jump in a
   diff.
+
+## The side region
+
+The Changes view and the Files pane are panels of a **side region** to the right of the terminals, inside the main area: `terminals card | 8 divider | panel card | 8`, the same card recipe as a pane (`card::raised`, `radius::CARD`, `base`, `raised`; `card::area_beside` leaves the terminals' right inset to the divider). Anatomy (`crates/features/side/src/view.rs`):
+
+| Part | Anatomy |
+|---|---|
+| Strip | `H_BAR` 48, 12 in from each side, a 0.5 `border_muted` rule under it. A tab for each open panel: 28 high, `radius::CONTROL`, padding 10/4, an icon, the name in `UI_MED` (the base ink while the panel has the keyboard, `muted` while not: OpenCode's resting label), a `COUNT` faint count, a 20×20 cross (always on the front tab, on `HOVER_FADE` on the other); the front tab is `layer2`. `+` (28×28 ghost) only while a panel is closed |
+| End of the strip | the maximise or restore button (`ic::EXPAND`/`COLLAPSE`, as a pane's zoom; no restore button while a narrow window keeps it maximised) and the close button (`icons::PANEL_RIGHT`), both 28×28 ghost with their keys in the tooltip |
+| Divider | `SEAM` 8 in the gap, `ResizeColumn`; the pill (4×40, `radius::MARK`, `icon_muted`, `raised`) fades in after `PILL_DELAY` 0.2 s over `PILL_IN` 0.15 s and out over `PILL_OUT` 0.11 s; while dragged it is `icon` with a 2 pt `focus` line; a double press resets the width |
+| Focus | the focused terminal's header is in the base ink (`UI_MED`) and the others faint, **also beside a single pane**; the panel's front tab label is the base ink while it has the keyboard; the keyboard ring (2 pt `focus`, inside the corners, an overlay after the content, keyboard-only) is drawn on the card (`side-ring`) and on a pane card that a key focused, beside a panel or in a split |
+| Motion | the card comes in on `PANEL` (spring 0.3, opacity) and goes the same way, what it shows lands at once; the terminals' column lands at once so each program gets one resize, and the divider is `tx.instant()` while dragged |
+
+Numbers (`crates/features/side/src/width.rs`, layout points): the panel is at least **320**; it wants **480** (unified diff, a file, the Overview), **840** (a split diff: two halves of 420), **1 000** (the Walkthrough's Play); the terminals' floor is **80 columns** (their drag floor 40), their default **100**; a column is 8 pt at the default 13 pt font (the cell is the advance rounded to a device pixel), a card adds the 12 pt inset each side, so 80 columns are 664 pt, 100 are 824 pt. The terminals' card keeps its width and the panel takes the rest.
+
+Breakpoints are measured on the **panel**, never the window: under 768 the Changes tree is a sheet and the Files tree and file take turns; under 900 the Walkthrough's rail folds; under 1 000 Play stacks; under 360 the Changes header's tabs are closer and the toolbar folds its arrows.
 
 ## Components
 
@@ -203,14 +225,14 @@ it. The drag resizes the two siblings as before (`geometry::resize_pair`), the k
 
 The kit's `WindowTitlebar` and `TabStrip`: the sidebar's toggle, the tabs, `+` (new tab), then at the trailing edge **Changes** and **Files** as 28×28 ghost icon buttons (`titlebar-changes`, `titlebar-files`), 8 pt from the window's edge. They are
 always there (on the empty window there is nothing to open, so they are not drawn), with a tooltip of the label and the key (`Open changes`, `Open files`); while their view is in front a button is **on**: its glyph `icon` on the `layer2` fill the
-active panel tab has, and pressing it shows that tab. For a space on another machine Files is there and off, with the reason in its tooltip. The band is a window drag region; a double press zooms.
+active panel tab has, and pressing it toggles that panel of the side region: off it opens it beside the terminals, on and in front it closes the region, on behind the other it brings it forward. For a space on another machine Files is there and off, with the reason in its tooltip. The band is a window drag region; a double press zooms.
 
 ### Tabs
 
 The kit tab: 28 high, `radius::CONTROL`, padding 6, gap 6, a 16 pt avatar and a `UI_MED` title that fades at the cut; the selected tab is opaque `layer2`, the others clear, a hover is a `hover` wash. The end slot (20×20) is the status
 (the ring spinner working, a 7×7 dot for needs-you or unread); on hover the × replaces it. Separators are 1.5×12 `layer2` between unselected neighbours. Tabs share the strip from 224 pt down to 28 and then scroll with 24 pt edge fades and a
 `tabs-all` menu button. **The hover card** (`rundr_ui::preview`, the machine `rundr_ui::tab_preview`): resting `TAB_PREVIEW_DELAY` (0.75 s) on a real tab shows a `floating` `layer1` `CARD_INNER` card 8 pt under it, at most 320 wide: the space's
-name, the tab's title and a line per pane. It is never a target, draws no transition, goes on any key, press, menu or drag, and a window with a card up draws nothing more. The Changes and Files tabs have tooltips, not cards.
+name, the tab's title and a line per pane. It is never a target, draws no transition, goes on any key, press, menu or drag, and a window with a card up draws nothing more. 
 
 ### Sidebar (240; 136 to 640; under 136 a 52 pt rail)
 
@@ -220,7 +242,8 @@ name, the tab's title and a line per pane. It is never a target, draws no transi
   otherwise) that fades at the cut, then the program or what an agent does as a faint span in the same run **and nothing else** (the row is a name and a faint program); and ONE trailing mark in a 20 pt slot: an agent's state (a danger dot for
   needs-you, the ring spinner working, an accent dot done), else an automation's waiting clock, else the ahead/behind count (`↑3`). The where-words, request, age, "asleep" and "Not connected" are the row's tooltip; the change chip, the age and the
   head's actions are revealed on hover.
-- **Selection** is one `pressed` wash per list that glides between rows on `GLIDE` and lands at once when the list itself changes.
+- **Selection** is one `pressed` wash on the selected row, there in the frame the selection moves: a key, a press or the core's answer all land at once (OpenCode's sidebar glides it, 0.26 s; rundr's selection moves when the core confirms it, a commit
+  no input caused, so there is nothing to carry the press across; see "Motion policy").
 - **Agent activity**: a disclosure chevron (hover/focus, and while open) unfolds a `layer1` `CARD_INNER` card of 24 pt `UI` `muted` rows (the last activity and sub-agents).
 - **Avatar**: a 16 pt tile, `radius::SMALL`, the space's colour (`Pal::avatars`, herdr's six hue names map onto six of them) with its initial in `COUNT`; black or white by whichever reads 4.5:1.
 - **Footer**: Automations, Settings and Add machine as three 28 pt rows after a 0.5 pt rule. **Collapsed rail**: a 28×28 `rows::cell` per space with its avatar and a top-end dot; the pointer on the rail's edge (a 15 pt corridor) peeks the
@@ -235,7 +258,7 @@ Automations. There is no filled button. An empty pane (a terminal attaching) is 
 ### Peek
 
 An `overlay` window on the `deep` ground, `radius::CARD`, padding 8, holding a `raised` `radius::CARD` card with a live terminal under a 36 pt header on the card's fill with a 0.5 pt rule (program icon 16, the name `UI_MED`, a 7×7 state dot and its word, "from
-parent" faded; Keep and ×). It flies from its pane and back (`matched`).
+parent" faded; Keep and ×). It opens and closes at once.
 
 ### Palette, menus, dialogs, toasts
 
@@ -250,6 +273,11 @@ parent" faded; Keep and ×). It flies from its pane and back (`matched`).
 Every button is 28 high (`H_CONTROL`), icon buttons 28×28 (24 in a header or a bar), `CONTROL` radius; a ghost button is clear with a `hover` wash; the filled primary is `layer4` with `lift`; a destructive confirm is `danger`. A keycap is 14 high,
 `radius::MARK`, `layer3`, `COUNT` caps, gap 2. Every icon button has a tooltip (`views::tip`, `tip_keys`).
 
+### Send lines, queue strips and the "would be active" dot
+
+What became of a send to an agent is one quiet line, drawn alike under a note's card, in a notes-list row, under an Ask's result and in the Overview (`rundr_ui::send_line`): a lead (a hollow 7 pt `text_faint` ring while it waits its turn, the one busy ring at 14 while the agent works, the `icon_accent` dot when it was answered, the `warning` dot when you are needed, none when it is not known), `UI_SMALL` words in `text_muted` (`text_base` when you are needed), and small text actions (`UI_SMALL`, `text_base`, `hover` wash, 24 high) after them.
+In a row of a list the words are one line that fades at the cut and the actions are left to the card. A queue's strip in a pane header (`rundr_ui::pane::queued`) is the same ring, the words in `UI` `text_muted` and a "Show" action, and sits beside the automations' warning-dot strip (which waits for a decision) without being mistaken for it. The same hollow ring means **"would be active"**: an automation that is switched on but not listening (the engine is down, or older) shows a hollow `success` ring at 55 % in the list and the inspector, never the filled dot, and its words say why.
+
 ### Pages in cards
 
 Settings, Automations, Files and the Changes view are cards (`card::area` + `card::raised`) with a header of `H_BAR` (48) that holds controls, a 0.5 pt rule under it and a content column at most `W_COLUMN` (696; 720 for Settings) wide. Settings groups are
@@ -258,14 +286,58 @@ which are the diff's, not chrome.
 
 ## Motion policy
 
-1. **Fills are instant, what appears fades.** The root carries `hover_motion_within(INSTANT, INSTANT)`: a row, tab, button or menu fill under the pointer switches at once, both ways. Anything *revealed* by the pointer or the keyboard is
-   `motion::reveal` (or `conceal` for the mark that gives its place), a 0.15 s ease; nothing else sets a hover motion.
-2. **Springs.** State change `CONTROL` (0.2), open and close `OVERLAY` (0.24), layout that moves `DISCLOSURE` (0.3): the sidebar and its lists, the pane frames and the cards flying as a pane splits, closes, moves or zooms (`matched` +
-   `matched_crop`). The selected-row wash is `GLIDE`. A modal enters scaled from 0.96 with a fade on `OVERLAY`; a screen replacing another uses a 1.5 pt blur and a fade.
-3. **The pill** waits 0.2 s, fades in 0.15 s and out in 0.11 s.
-4. **Everything settles.** No motion keeps the window drawing once it has landed: an idle window draws no frames (`app/tests/all/slow/idle.rs`). **Reduce Motion** is rune's: transitions become fades and layout springs land at
-   once; nothing here bypasses it (no hand-run timers for movement).
-5. **A terminal's grid changes once.** While a pane's frame flies, `matched_crop` draws it at its landed size cropped to the moving rect; the grid is fitted once to the landed size and the program gets one SIGWINCH.
+**Instant unless it is listed.** OpenCode's rule ("Switching tabs is always instant", "Lists swap at once", "Results land at once: no row fades in or slides to its place", "at once while keys drive the dock") is how rundr is arranged, in `rundr_ui::motion`:
+
+- The window's content (the sidebar, the titlebar, the panes, the pages, the side panel) is one `instant_changes` element: whatever appears, goes, moves or changes size inside it lands in its frame, whatever caused the commit. rundr does
+  **not** call `tx.instant()` at hundreds of handlers as OpenCode does (814 sites there): one element and one rule do it, and a commit that nothing in the window caused (a poll, a result from another thread) is applied in its final state by rune anyway
+  (`Tx::unprompted`; `poll` and `Host::post` no longer say `tx.animated()`).
+- A key and a command (`Rundr::run_as`: a key, a button, the palette, a menu) make their commit instant before anything else (`motion::at_once`), colours included (`motion::colours_at_once`); a key being held lands the same way.
+- What does move is a **named place and a named reason** (`motion::Reason`): the element is wrapped in `motion::animated` (the instant rule stops there), the commit that means it calls `motion::animate`. The `motion` guardrail counts both
+  and every element with a transition, a spring, a flight or a track, per file with the reason each moves (`scripts/guardrails/motion-exceptions.txt`), and fails a literal curve or spring at a call site and a hand-made `tx.animated()`.
+
+What moves, and how long (`rundr_ui::tokens::motion`):
+
+| What | Reason / token | Time |
+|---|---|---|
+| The side panel opening, closing, maximising (by key or by press); what it shows lands at once | `Reason::SidePanel`, `PANEL` | spring 0.3 s |
+| A menu or popover growing out of its trigger; it is gone in the frame it closes | `Reason::Popover`, `POPOVER` (the vendored popup's knobs) | 0.12 s |
+| A toast arriving, moving over, leaving | `Reason::Toast`, `TOAST_MOVE`, `TOAST_FADE` | 0.28 s, 0.16 s |
+| The narrow window's sidebar drawer and its scrim | `Reason::Drawer`, `OVERLAY` | spring 0.24 s |
+| A tab, a pane or a row dragged: what it passes steps aside, where it would land moves to its target, the drop flies to its place; the dragged thing follows the pointer exactly | `Reason::Drag`, `Reason::Flight`, `CONTROL`, `flight()` | 0.2 s, 0.3 s |
+| What is revealed by the pointer or the keyboard (a header's actions, a row's close and chevron, a card's hover ring) | `reveal`, `conceal`, `fade_group`, `HOVER_FADE` | 0.15 s |
+| The resize pill of a seam | `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s rest, 0.15 s in, 0.11 s out |
+| The walkthrough player's own choreography: the figure's nodes rise and fade in, its framing and pan glide (content, not chrome) | `Reason::Player`, `OVERLAY`, `DISCLOSURE` | 0.24 s, 0.3 s |
+| A loading indicator appearing | `LOADING_DELAY`, `LOADING_FADE` | after 0.25 s, 0.15 s |
+| A loading indicator that has shown, once its work ends | `LOADING_HOLD` | held 0.3 s, then the rows land at once |
+| The busy ring turning, a busy tab's pulse | the kit's `Spinner` | its own loop |
+
+Everything else is instant, on purpose: the window's content at connect (no scale or blur entrance), switching a terminal tab, a side-panel tab, a Changes mode, a list or tree expanding, results landing (a diff, a tree, search results, request facts,
+commits, checks, a discussion, a walkthrough's steps), a sidebar row changing with an agent's status, the selected-row wash, dialogs and the palette (OpenCode's `modal`: its scrim and layer are `Transition::none()`), the find bar, a pane arriving with
+its tab or splitting, closing or zooming by a key or a press, a switch, a segmented control, a jump to a line, anything while a key is held. Hover fills are instant both ways (the window's root carries `hover_motion_within(INSTANT, INSTANT)`).
+
+**Reduce motion** is a setting (Settings › Appearance › Reduce motion: System, On, Off; default System, which follows the system's own preference: the XDG portal on Linux, the accessibility switch on macOS). It is resolved in one place
+(`rundr_settings::ReduceMotion::resolve`, handed to rune by `views::view` and to what runs by hand by `motion::set_reduced`). With it on, every motion in the table lands at once: `motion::animate` makes its commit instant,
+`motion::animated`, `motion::transition` and `motion::curve` give the place nothing to play, the player's pan cuts. The busy ring holds one still pose (rune's `Spinner`, as OpenCode's does); a loading indicator is shown when it mounts.
+**Everything settles.** No motion keeps the window drawing once it has landed: an idle window draws no frames (`app/tests/all/slow/idle.rs`). **A terminal's grid changes once.** A pane's flight draws the frame at its landed size cropped
+to the moving rect (`matched_crop`); the grid is fitted once and the program gets one SIGWINCH.
+
+## Boot
+
+The window is there at once: the first frame of a launch is the window as it was, drawn from a small saved snapshot (`boot.json`; `docs/architecture.md`, "Performance"), before the core has answered. The core's
+layout then replaces it in one frame, with no motion (the window's content is instant). What the preview shows, and how it says it is not live:
+
+- **The same views, the saved model.** Spaces, tabs, how each tab is split, the panes' titles, the agents' words, the folders' branches. No terminal contents were saved, so a pane is the empty pane a terminal
+  that is attaching has: its mark and one faint line.
+- **Statuses are faint and still** (`rundr_ui::stale`, 0.45 of their ink): a working ring does not turn, a busy tab does not pulse, a dot is a dot at half strength. A status is the one thing in the preview that may
+  no longer be true, so it is the one thing that is drawn as a memory. Nothing else is dimmed (OpenCode's own preview is not either).
+- **Quiet for 300 ms, then one mark.** A connection quicker than that shows nothing. After it, the titlebar's views row says `Connecting…` once (`titlebar-connecting`, the faint text role, no spinner); a key typed
+  before the core answers shows it at once, as a refused command says why in a toast. Nothing else changes when the core answers: the mark goes, the statuses take their ink and turn.
+- **A refused connection** shows the failure card (the same words, Try again) over the preview, which is dimmed behind it (`failure::over`). The first launch has no preview and shows the card that says it is
+  connecting.
+- **Safe while it is a copy.** No terminal is attached, nothing is written to the core or the disk, a key is dropped (never held), and only the window's own commands run (Settings, the palette, the sidebar toggle;
+  a command that would act on a terminal answers "Still connecting to herdr-core").
+
+The pair `boot-connecting` and `boot-live` (`scripts/look.sh`, the `perf` area; `rundr --scene boot-connecting`) is the swap: they differ in the titlebar's mark and the four statuses, nothing else.
 
 ## What is hover-only
 
@@ -285,7 +357,7 @@ A terminal app pays for chrome in rows, so the language bends where it would cos
 | Row height | 1.15 × the font's ascent + descent (herdr-app's, rundr's own, 19.5 pt at 13 pt) by default; Settings › Terminal › **Line height**: Comfortable 1.15, Compact 1.05, Tight 1.0 (OpenCode's cell is the ascent + descent) |
 | Text size | the person's font size (13 default), not the 14 of OpenCode's terminal |
 | Scroll | the terminal's own scrollback and its 8 pt gutter overlay |
-| Panels | panes stay a tiling tree of cards; no 800 pt side panel, no 696 pt column in a terminal |
+| Panels | panes stay a tiling tree of cards; the Changes and Files panels open in a side region beside it (its own card, see "The side region"), never over it unless maximised; no 696 pt column in a terminal |
 | Selection, find | the terminal's own washes (`look::terminal_theme_of`) |
 
 The grid size is told to the program once when the view first fills its card and again only when the card's size or the inset or the font change (`crates/rundr-term/tests/all/element.rs`).
@@ -326,6 +398,8 @@ target/debug/rundr --scene split --script ev.json --snap out.png --tree out.json
 
 A script is `[{"t":0.3,"type":"move","key":"header-p2"}, {"t":0.9,"type":"tap","key":"menu-p2"}, …]`; `--tree` writes every element's key, path, rect, fill, radius, shadows, text and text style; `--snap` writes the frame
 at `--at`; `rune:` lines on stderr give the animating and at-rest frame counts and the terminals' grid changes.
+
+**Frame times.** A change to a view is also checked by its cost: `scripts/test.sh perf` (`docs/architecture.md`, "Performance") measures the stress scenes headless and holds each to its budget, and the palette's **Developer: frame times** draws the last second of frames in a real window (a debug build, or `RUNDR_DEVELOPER=1`): a graph, p50, p95 and max against 4 ms and 8.3 ms, and what animated. The overlay is a card in the corner (`rundr_ui::frame_times`), drawn only while it is on, and it asks for no frame.
 
 Checks: `scripts/test.sh fast` while working, `scripts/test.sh gate` before a push (the tests with a fresh `TMPDIR` and the leak check, the guardrails, their self-tests, clippy), `scripts/vendor-opencode.sh --check` when
 `vendor/opencode/` changed. Tests are for harm, loss and silent wrong answers (`docs/architecture.md`, "Testing"); the look of a window is looked at.

@@ -19,7 +19,8 @@
 //!
 //! **Caps** (what is shown when one is hit is in the next paragraph): [`FILES_MAX`] files in a manifest; a file of up to [`KEEP_FILE_MAX`] bytes has its copy
 //! kept while a snapshot's copies add up to [`KEEP_TOTAL_MAX`]; a file over [`FILE_CAP`] (2 MB) is not even hashed; [`KEPT`] snapshots of each kind are kept
-//! for each working tree (the older ones and the copies only they used are deleted when a new one is written). Writes are atomic (a file is written under
+//! for each working tree (the older ones and the copies only they used are deleted when a new one is written); [`KEPT_SEND`] of the kind a send to an agent takes ([`Kind::Send`]: the tree just
+//! before a note or a question is sent, which "Since your note 14:02" reads against, and which is not taken again while the tree has not changed since the last). Writes are atomic (a file is written under
 //! a temporary name and renamed).
 //!
 //! **What a cap costs the reading.** The diff "snapshot to now" ([`load`]) has a row for every file that differs between the two. A file whose copy was not
@@ -53,6 +54,9 @@ pub const KEEP_FILE_MAX: usize = 512 * 1024;
 pub const KEEP_TOTAL_MAX: usize = 16 * MB;
 /// How many snapshots of each kind are kept for a working tree.
 pub const KEPT: usize = 5;
+/// How many snapshots of the kind a send takes are kept for a working tree: more than the others, because each open send record points at one (a snapshot a record needs is dropped only when this many
+/// newer ones were taken; the record then says its snapshot is gone). A send that finds the tree as the last send left it takes none: it points at that one.
+pub const KEPT_SEND: usize = 12;
 /// The most bytes of text diffed for one load.
 const TEXT_MAX: usize = 32 * MB;
 
@@ -62,15 +66,28 @@ const TEXT_MAX: usize = 32 * MB;
 pub enum Kind {
     /// The space's agent stopped working (waiting, done or needing the person).
     Stopped,
-    /// The person closed or left the Changes tab.
+    /// The person closed or hid the Changes panel.
     Look,
+    /// Just before a note or a question was sent to an agent.
+    Send,
 }
 
 impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Stopped, Kind::Look, Kind::Send];
+
     pub fn id(self) -> &'static str {
         match self {
             Kind::Stopped => "stopped",
             Kind::Look => "look",
+            Kind::Send => "send",
+        }
+    }
+
+    /// How many snapshots of this kind a working tree keeps.
+    pub fn kept(self) -> usize {
+        match self {
+            Kind::Send => KEPT_SEND,
+            _ => KEPT,
         }
     }
 }
@@ -195,7 +212,7 @@ pub fn latest(dir: &Path, kind: Kind) -> Option<Manifest> {
 /// The snapshot with this id (or its first twelve digits).
 pub fn find(dir: &Path, id: &str) -> Option<Manifest> {
     let short = id.get(..12)?;
-    [Kind::Stopped, Kind::Look].into_iter().flat_map(|k| names(dir, k)).find(|n| n.ends_with(&format!("-{short}.json"))).and_then(|n| read_manifest(&dir.join(n)))
+    Kind::ALL.into_iter().flat_map(|k| names(dir, k)).find(|n| n.ends_with(&format!("-{short}.json"))).and_then(|n| read_manifest(&dir.join(n)))
 }
 
 /// What the newest snapshot of each kind is, for the picker.
@@ -322,6 +339,20 @@ fn put_blob(dir: &Path, blob: &str, bytes: &[u8]) -> io::Result<()> {
 /// Takes a snapshot of the working tree at `repo` (the folder of the working tree) into `dir` ([`dir_for`]) at `taken_at`, and drops the snapshots of its
 /// kind past [`KEPT`]. Reads the repository (see the module for what is asked of git) and writes under `dir` only.
 pub fn take(repo: &Path, dir: &Path, kind: Kind, taken_at: u64) -> Result<Manifest, GitError> {
+    take_as(repo, dir, kind, taken_at, false)
+}
+
+/// [`take`] for a send ([`Kind::Send`]): when the tree is what the newest send's snapshot recorded (the same commit, the same files with the same contents, the same caps) nothing is written and
+/// that snapshot is the answer, so a run of sends with no edit between them has one snapshot, and what "since" reads for each is the same tree.
+pub fn take_for_send(repo: &Path, dir: &Path, taken_at: u64) -> Result<Manifest, GitError> {
+    take_as(repo, dir, Kind::Send, taken_at, true)
+}
+
+fn same_tree(a: &Manifest, b: &Manifest) -> bool {
+    a.head == b.head && a.capped == b.capped && a.entries.len() == b.entries.len() && a.entries.iter().zip(&b.entries).all(|(x, y)| (&x.path, x.form, x.size, &x.blob, x.exec) == (&y.path, y.form, y.size, &y.blob, y.exec))
+}
+
+fn take_as(repo: &Path, dir: &Path, kind: Kind, taken_at: u64, reuse: bool) -> Result<Manifest, GitError> {
     let head = head_of(repo)?;
     let paths = changed_paths(repo)?;
     let _guard = WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -341,6 +372,9 @@ pub fn take(repo: &Path, dir: &Path, kind: Kind, taken_at: u64) -> Result<Manife
         sha.update(format!("{}\0{:?}\0{}\0{}\n", e.path, e.form, e.size, e.blob.as_deref().unwrap_or("")).as_bytes());
     }
     let manifest = Manifest { version: 1, id: hex(&sha.finalize()), kind, taken_at, head, entries, capped };
+    if reuse && let Some(last) = latest(dir, kind).filter(|last| same_tree(last, &manifest)) {
+        return Ok(last);
+    }
     let json = serde_json::to_vec(&manifest).map_err(|e| GitError::bad_input(e.to_string()))?;
     write_atomic(&dir.join(file_name(kind, taken_at, &manifest.id)), &json).map_err(|e| GitError::bad_input(format!("could not write the snapshot: {e}")))?;
     prune(dir, kind);
@@ -350,11 +384,11 @@ pub fn take(repo: &Path, dir: &Path, kind: Kind, taken_at: u64) -> Result<Manife
 /// Deletes the snapshots of `kind` past [`KEPT`], then every copy no snapshot names.
 fn prune(dir: &Path, kind: Kind) {
     let all = names(dir, kind);
-    for old in all.iter().take(all.len().saturating_sub(KEPT)) {
+    for old in all.iter().take(all.len().saturating_sub(kind.kept())) {
         let _ = fs::remove_file(dir.join(old));
     }
     let mut used = BTreeSet::new();
-    for k in [Kind::Stopped, Kind::Look] {
+    for k in Kind::ALL {
         for name in names(dir, k) {
             if let Some(m) = read_manifest(&dir.join(name)) {
                 used.extend(m.entries.into_iter().filter_map(|e| e.blob.filter(|_| e.kept)));

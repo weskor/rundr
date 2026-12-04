@@ -1,0 +1,20 @@
+# A systemd user unit that runs the automation engine on its own, with no window and no herdr terminal to carry it. NOT installed by rundr: copy it to ~/.config/systemd/user/ if you want it.
+#
+#   mkdir -p ~/.config/systemd/user && cp docs/engine/rundr-automations.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now rundr-automations
+#
+# The engine never starts herdr-core: it waits for one (2 s, growing to 30 s) and reconnects when the core goes and comes back. Start the core yourself (`hc server start`, or a unit of its own) and
+# order this one after it if you like. A second engine (the window's, or `--ensure`) finds this one holding the lease and leaves it alone.
+[Unit]
+Description=rundr automation engine
+# After=herdr-core.service
+
+[Service]
+ExecStart=%h/.local/bin/rundr automation serve
+Restart=on-failure
+RestartSec=10
+# Exit status 3 is "another engine already runs": nothing to restart.
+RestartPreventExitStatus=3
+
+[Install]
+WantedBy=default.target

@@ -11,56 +11,102 @@ use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
 use rundr_automations::gate::Cause;
 use std::f32::consts::FRAC_PI_2;
+use std::rc::Rc;
 
 use super::mode;
 use super::model::{Dot, Group, Held, Row, Waiting};
 use rundr_automations::engine::HeldPhase;
-use super::parts::{GROUP, ROW_SUB, ROW_TITLE, Reach as _, dot, dot_words, more_button, warn};
+use super::parts::{GROUP, ROW_SUB, ROW_TITLE, Reach as _, more_button, row_dot, row_dot_words, warn};
 use super::words;
 
 use crate::*;
 
-/// The list, as a scrolling column of groups.
-pub fn pane<H: AutosView>(s: &H, p: &Pal, groups: &[Group], selected: Option<&str>, workspace_view: bool) -> El {
+/// One line of the list: a group's heading, one of its rows (by position in the group), the fold of its finished ones, or the workspace's "Forget" block.
+#[derive(Clone, Copy)]
+enum Line {
+    Heading(usize),
+    Row(usize, usize),
+    Done(usize, usize, bool),
+    Forget,
+}
+
+/// The list, as a scrolling column of groups. Only the lines in and near the view are built and laid out (`virtual_rows`): 300 automations cost what a screenful does, not 300 rows each time something on the page changes.
+pub fn pane<H: AutosView>(s: &H, p: &'static Pal, groups: &Rc<Vec<Group>>, selected: Option<&str>, workspace_view: bool) -> El {
     let query = !s.autos().query.text.trim().is_empty();
     let now = autos_now(s);
-    let mut content = col().key("auto-list").w_full().gap(16.0);
-    if groups.is_empty() {
-        content = content.child(row().w_full().px(6.0).py(24.0).justify_center().child(text("No automations match your search.").font(opencode_ui::widgets::BODY).color(p.faint).wrap()));
-    }
-    for group in groups {
-        let (open, hidden): (Vec<&Row>, Vec<&Row>) = group.rows.iter().partition(|r| !r.finished());
-        let mut section = col().key(format!("auto-group-{}", group.key)).w_full().gap(4.0).child(heading(p, &group.key, &group.title, group.rows.len()));
-        for r in open {
-            section = section.child(list_row(s, p, r, selected == Some(r.id.as_str()), workspace_view, now));
-        }
+    let mut lines: Vec<Line> = Vec::new();
+    for (g, group) in groups.iter().enumerate() {
+        let (open, hidden): (Vec<usize>, Vec<usize>) = (0..group.rows.len()).partition(|&r| !group.rows[r].finished());
+        lines.push(Line::Heading(g));
+        lines.extend(open.into_iter().map(|r| Line::Row(g, r)));
         if !hidden.is_empty() {
             let shown = s.autos().show_done || query;
-            section = section.child(done_toggle::<H>(p, &group.key, hidden.len(), shown));
+            lines.push(Line::Done(g, hidden.len(), shown));
             if shown {
-                for r in hidden {
-                    section = section.child(list_row(s, p, r, selected == Some(r.id.as_str()), workspace_view, now));
-                }
+                lines.extend(hidden.into_iter().map(|r| Line::Row(g, r)));
             }
         }
-        content = content.child(section);
     }
-    if let (true, Some(key)) = (workspace_view, s.autos().workspace.as_ref()) {
-        let key = key.clone();
-        let forget = row()
-            .key("auto-forget")
-            .role("button")
-            .reach()
-            .label("Forget this workspace\u{2019}s automations")
-            .h(24.0)
-            .px(6.0)
-            .center_y().radius(rundr_ui::tokens::radius::CONTROL)
-            .hover(p.hover)
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::AskForget { workspace: key.clone() }, tx))
-            .child(text("Forget this workspace\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
-        content = content.child(col().key("auto-forget-block").w_full().gap(2.0).child(text("They are deleted with the workspace. Here you can do it now.").font(ROW_SUB).color(p.faint).wrap().px(6.0)).child(forget));
+    let forget_key = s.autos().workspace.clone().filter(|_| workspace_view);
+    if forget_key.is_some() {
+        lines.push(Line::Forget);
     }
+    let content = if groups.is_empty() {
+        col().key("auto-list").w_full().child(row().w_full().px(6.0).py(24.0).justify_center().child(text("No automations match your search.").font(opencode_ui::widgets::BODY).color(p.faint).wrap()))
+    } else {
+        let lines = Rc::new(lines);
+        let (key_groups, key_lines) = (groups.clone(), lines.clone());
+        let key_of = move |i: usize| match key_lines[i] {
+            Line::Heading(g) => format!("auto-line-heading-{}", key_groups[g].key),
+            Line::Row(g, r) => format!("auto-line-{}", key_groups[g].rows[r].id),
+            Line::Done(g, ..) => format!("auto-line-done-{}", key_groups[g].key),
+            Line::Forget => "auto-line-forget".to_owned(),
+        };
+        let key_for_build = key_of.clone();
+        let (groups, selected, count) = (groups.clone(), selected.map(str::to_owned), lines.len());
+        let version = lines.iter().map(|l| match l { Line::Heading(g) => (0, *g, 0), Line::Row(g, r) => (1, *g, *r), Line::Done(g, n, _) => (2, *g, *n), Line::Forget => (3, 0, 0) }).fold(0u64, |h, (a, b, c)| h.wrapping_mul(1_000_003).wrapping_add((a * 7919 + b * 104_729 + c) as u64));
+        col()
+            .key("auto-list")
+            .w_full()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                count,
+                76.0,
+                move |_: &H, i| std::borrow::Cow::Owned(key_of(i)),
+                move |s: &H, i| {
+                    // The gaps of the column of sections it was: 16 above a group, 4 between the lines of one.
+                    let top = if i == 0 { 0.0 } else if matches!(lines[i], Line::Heading(_)) { 16.0 } else { 4.0 };
+                    let line = match lines[i] {
+                        Line::Heading(g) => heading(p, &groups[g].key, &groups[g].title, groups[g].rows.len()),
+                        Line::Row(g, r) => {
+                            let row = &groups[g].rows[r];
+                            list_row(s, p, row, selected.as_deref() == Some(row.id.as_str()), workspace_view, now)
+                        }
+                        Line::Done(g, n, shown) => done_toggle::<H>(p, &groups[g].key, n, shown),
+                        Line::Forget => forget_block::<H>(p, forget_key.clone().unwrap_or_default()),
+                    };
+                    col().key(key_for_build(i)).w_full().pt(top).child(line)
+                },
+            )
+            .virtual_rows_version(version)
+    };
     rundr_ui::scrolls::area(p, "auto-list-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), content)
+}
+
+/// "Forget this workspace's automations…": what a workspace's own view ends with.
+fn forget_block<H: AutosView>(p: &Pal, key: String) -> El {
+    let forget = row()
+        .key("auto-forget")
+        .role("button")
+        .reach()
+        .label("Forget this workspace\u{2019}s automations")
+        .h(24.0)
+        .px(6.0)
+        .center_y().radius(rundr_ui::tokens::radius::CONTROL)
+        .hover(p.hover)
+        .on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::AskForget { workspace: key.clone() }, tx))
+        .child(text("Forget this workspace\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
+    col().key("auto-forget-block").w_full().gap(2.0).child(text("They are deleted with the workspace. Here you can do it now.").font(ROW_SUB).color(p.faint).wrap().px(6.0)).child(forget)
 }
 
 /// A group's heading: its title in the muted ink and how many it holds.
@@ -117,7 +163,7 @@ fn times(p: &Pal, r: &Row, now: i64) -> El {
         }
         None => line = line.child(text("never fired").font(font).color(p.faint)),
     }
-    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active) {
+    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
         let short = words::short(at, now);
         let (n, unit) = short.split_at(short.len() - 1);
         line = line
@@ -158,8 +204,8 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     let id = r.id.clone();
     let name_ink = if selected { p.text } else { p.muted };
     let sub_ink = if selected { p.muted } else { p.faint };
-    let tip = dot_words(r.dot);
-    let glyph = row().key("auto-dot").size(16.0, 16.0).center().help(tip).child(dot(p, r.dot));
+    let tip = row_dot_words(r.dot, &r.listens);
+    let glyph = row().key("auto-dot").size(16.0, 16.0).center().help(tip).child(row_dot(p, r.dot, &r.listens));
     let anchor = format!("auto-menu-{}", r.id);
     let menu_row = r.clone();
     let open = s.menu_open_at(&anchor);

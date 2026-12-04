@@ -146,6 +146,12 @@ fn advance(plan: Plan, due: Ms, now: Ms, done: bool) -> (State, Vec<Effect>) {
     if done || plan.finished(next) { finish(Why::Done) } else { arm(plan, next.unwrap_or(due)) }
 }
 
+/// The slot a timer moves to once the slot `due` is used up at `now` (the phase kept: the first slot after now), or none when it was the last (an `at`, or the next would come after `expires`).
+pub fn slot_after(plan: &Plan, due: Ms, now: Ms) -> Option<Ms> {
+    let next = plan.following(due, now);
+    if plan.finished(next) { None } else { next }
+}
+
 pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let taken = std::mem::replace(state, State::Idle);
     let (next, effects) = match (taken, event) {

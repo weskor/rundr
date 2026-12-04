@@ -13,8 +13,10 @@
 //!
 //! No I/O.
 
+use serde::{Deserialize, Serialize};
+
 /// What a terminal that asks the person is asking.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ask {
     /// The agent reported `blocked` for a permission.
     Permission,
@@ -37,7 +39,7 @@ pub enum Ask {
 }
 
 /// Why a message is not sent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Cause {
     /// Something on the terminal asks the person: sent text could answer it.
     Asks(Ask),
@@ -56,7 +58,7 @@ pub enum Cause {
 }
 
 /// Why a message is not sent, and in the words of a row ("Claude Code is asking a question").
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Why {
     pub cause: Cause,
     pub words: String,

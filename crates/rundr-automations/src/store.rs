@@ -123,7 +123,7 @@ impl Store {
                 }
                 state
             }
-            None => WorkspaceState { version: VERSION, workspace: workspace.to_owned(), name: name.to_owned(), automations: Default::default(), held: Vec::new() },
+            None => WorkspaceState { version: VERSION, workspace: workspace.to_owned(), name: name.to_owned(), automations: Default::default(), held: Vec::new(), inflight: Vec::new(), gates: Default::default() },
         })
     }
 

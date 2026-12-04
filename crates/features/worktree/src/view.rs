@@ -33,8 +33,11 @@ const SHOWN_LINES: usize = 6;
 pub fn view<H: WorktreeHost>(s: &H, p: &'static Pal) -> Vec<El> {
     let w = s.worktree();
     let spec = Spec::new("worktree", "New worktree", DialogSize::Tall, close::<H>).own_keys();
+    // The repository that was read a moment after "Reading the repository…" showed waits out its hold (`rundr_ui::loading`).
+    let held = rundr_ui::loading::held("worktree-reading", matches!(w.phase, Phase::Reading));
     let spec = match &w.phase {
         Phase::Reading => reading(p, spec),
+        _ if held => reading(p, spec),
         Phase::Refused(why) => refused(s, p, spec, why),
         Phase::Ready(facts) => form(s, p, spec, facts),
     };
@@ -51,7 +54,7 @@ fn close_button<H: WorktreeHost>(p: &'static Pal, label: &str) -> El {
 }
 
 fn reading<H: WorktreeHost>(p: &'static Pal, spec: Spec<H>) -> Spec<H> {
-    let body = row().key("worktree-reading").w_full().gap(8.0).center_y().child(spinner(kit(p), 14.0)).child(text("Reading the repository\u{2026}").font(UI).color(p.muted));
+    let body = rundr_ui::motion::loading(row().key("worktree-reading").w_full().gap(8.0).center_y().child(spinner(kit(p), 14.0)).child(text("Reading the repository\u{2026}").font(UI).color(p.muted)));
     spec.body(col().key("worktree-body").w_full().child(body)).button(close_button::<H>(p, "Cancel"))
 }
 
@@ -301,7 +304,7 @@ fn failure<H: WorktreeHost>(p: &'static Pal, failed: &model::Failed, v: &Verdict
 /// "Create worktree": the one filled button; off until the form is valid; "Creating…" with the ring while git runs.
 fn create_button<H: WorktreeHost>(p: &'static Pal, creating: bool, valid: bool) -> El {
     if creating {
-        let spinner = rune_kit::Spinner::new().size(12.0).color(p.on_fill).build(kit(p)).key("ring");
+        let spinner = rune_kit::Spinner::new().size(14.0).color(p.on_fill).build(kit(p)).key("ring");
         return row()
             .key("worktree-create")
             .h(CONTROL_H)

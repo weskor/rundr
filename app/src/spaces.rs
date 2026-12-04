@@ -242,10 +242,6 @@ impl Rundr {
         });
     }
 
-    pub fn space_ids(&self) -> Vec<String> {
-        self.model.spaces.iter().map(|sp| sp.id.clone()).collect()
-    }
-
     /// The machines the core lists, by name.
     pub fn machine_names(&self) -> Vec<&str> {
         self.machines.iter().filter_map(|m| m["name"].as_str()).collect()

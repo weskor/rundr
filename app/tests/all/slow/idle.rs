@@ -50,7 +50,7 @@ const HEADER_P2_OVER: &str = r#"[{"t": 0.3, "type": "move", "key": "header-p2"}]
 const SEAM_OVER: &str = r#"[{"t": 0.3, "type": "move", "key": "divider-tab1-0"}]"#;
 /// The pointer rests on a tab: its card shows after 0.75 s.
 const TAB_CARD: &str = r#"[{"t": 0.2, "type": "move", "key": "t-tab2"}]"#;
-/// The first space is pressed: the selected row's wash glides to it.
+/// The first space is pressed.
 const SELECT_SPACE: &str = r#"[{"t": 0.3, "type": "tap", "key": "space-sp1"}]"#;
 /// A wheel over the Settings page, then the pointer away from it so only the scroll holds the scroller's pill up.
 const SCROLL_SETTINGS_AND_LEAVE: &str = r#"[{"t": 0.5, "type": "wheel", "key": "settings-scroll", "dy": -200}, {"t": 0.6, "type": "move", "x": 100, "y": 500}]"#;
@@ -115,13 +115,13 @@ macro_rules! idle {
 
 idle! {
     a_window_with_nothing_to_do_draws_no_frames: Case::new("split", NOTHING, (3.0, 4.0), Quiet);
-    animations_settle_and_the_window_stops_drawing: Case::new("pane", SPLIT, (3.0, 4.0), Moves);
-    a_zoom_settles: Case::new("split", ZOOM, (3.0, 4.0), Moves);
-    keeping_a_peek_as_a_tab_settles: Case::new("peek", KEEP, (3.0, 4.0), Moves);
-    the_agents_sort_settles_on_the_needs_you_scene: Case::new("needs-you", SORT, (3.0, 4.0), Moves);
-    the_agents_sort_settles_on_the_sidebar_scene: Case::new("sidebar", SORT, (3.0, 4.0), Moves);
-    folding_the_sidebar_settles: Case::new("sidebar", TOGGLE, (3.0, 4.0), Moves);
-    folding_the_sidebar_settles_with_the_macos_traffic_lights: Case::new("sidebar", TOGGLE, (3.0, 4.0), Moves).env(&[("RUNDR_TRAFFIC_LIGHTS", "1")]);
+    a_split_settles: Case::new("pane", SPLIT, (3.0, 4.0), Settles);
+    a_zoom_settles: Case::new("split", ZOOM, (3.0, 4.0), Settles);
+    keeping_a_peek_as_a_tab_settles: Case::new("peek", KEEP, (3.0, 4.0), Settles);
+    the_agents_sort_settles_on_the_needs_you_scene: Case::new("needs-you", SORT, (3.0, 4.0), Settles);
+    the_agents_sort_settles_on_the_sidebar_scene: Case::new("sidebar", SORT, (3.0, 4.0), Settles);
+    folding_the_sidebar_settles: Case::new("sidebar", TOGGLE, (3.0, 4.0), Settles);
+    folding_the_sidebar_settles_with_the_macos_traffic_lights: Case::new("sidebar", TOGGLE, (3.0, 4.0), Settles).env(&[("RUNDR_TRAFFIC_LIGHTS", "1")]);
     a_tab_dropped_settles: Case::new("drag", DROP, (3.0, 4.0), Moves);
     a_tab_given_up_with_escape_settles: Case::new("drag", GIVE_UP, (3.0, 4.0), Moves);
     a_tab_held_over_another_rings_it_once_and_settles: Case::new("drag", HOLD, (3.0, 4.0), Settles);
@@ -143,7 +143,7 @@ idle! {
     a_toast_once_shown_costs_no_frames: Case::new("toast", NOTHING, (2.5, 4.0), Settles);
     toasts_once_shown_cost_no_frames: Case::new("toasts", NOTHING, (2.5, 4.0), Settles);
     a_tab_card_that_is_up_draws_nothing_more: Case::new("drag", TAB_CARD, (3.0, 4.0), Settles).sized("1280x800");
-    the_selected_rows_wash_gliding_to_its_row_settles: Case::new("sidebar", SELECT_SPACE, (3.0, 4.0), Moves).sized("1280x800");
+    selecting_a_space_settles: Case::new("sidebar", SELECT_SPACE, (3.0, 4.0), Settles).sized("1280x800");
     the_scrollers_pill_holding_and_going_costs_no_frames: Case::new("settings", SCROLL_SETTINGS_AND_LEAVE, (3.0, 4.0), Settles);
     a_row_revealed_by_the_palette_and_its_wash_fading_away_costs_no_frames: Case::new("palette", REVEAL_ROW, (6.0, 7.0), Settles);
 }

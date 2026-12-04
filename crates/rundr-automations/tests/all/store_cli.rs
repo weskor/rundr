@@ -125,7 +125,7 @@ fn cli(home: &Path, cwd: &Path, family: &str, args: &[&str], stdin: &str, termin
     if let Some(t) = terminal {
         env.insert("HC_TERMINAL_ID".to_owned(), t.to_owned());
     }
-    let mut io = Io { stdin: Box::new(std::io::Cursor::new(stdin.as_bytes().to_vec())), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env, cwd: cwd.to_path_buf(), home: home.to_path_buf(), now: T0 };
+    let mut io = Io { stdin: Box::new(std::io::Cursor::new(stdin.as_bytes().to_vec())), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env, cwd: cwd.to_path_buf(), home: home.to_path_buf(), now: T0, interactive: false };
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let code = run(family, &args, &mut io);
     Out { code, out: out.text(), err: err.text() }
@@ -166,6 +166,39 @@ fn an_agent_creates_an_automation_with_the_command_line_and_it_arrives_paused_an
     assert!(listed.out.contains(&id));
     assert_eq!(cli(h.path(), &cwd, "automation", &["delete", &id], "", Some("t7")).code, 0);
     assert!(!cli(h.path(), &cwd, "automation", &["list", "--json"], "", None).out.contains(&id));
+}
+
+/// `resume` starts an automation working: the command line shows what it does and, with no terminal to ask at, needs `--yes`. Nothing changes without it.
+#[test]
+fn resume_from_the_command_line_shows_what_it_does_and_needs_yes_without_a_terminal() {
+    let h = home();
+    let cwd = folder(h.path());
+    let mut engine = Engine::open(Store::at_home(h.path()), T0, Some("UTC".into()));
+    let request = rundr_automations::model::Request {
+        name: "check back".into(),
+        trigger: rundr_automations::model::Trigger::Every { every: "1 hour".into(), tz: None },
+        action: rundr_automations::model::Action::Prompt { prompt: "Is the deploy done?".into(), to: None },
+        expires: None,
+        directory: Some(cwd.to_string_lossy().into_owned()),
+        session_id: None,
+        scope: None,
+        mode: None,
+        catch_up: None,
+        max_runs: None,
+        wait_turn: None,
+        tell_parent: None,
+    };
+    let made = engine.create(request, rundr_automations::model::Source::User, Some(&cwd.to_string_lossy()), "alpha", true, T0).expect("made");
+    let id = made.definition.id;
+    let status = || Store::at_home(h.path()).load().unwrap().automations.iter().find(|d| d.id == id).unwrap().status;
+    assert_eq!(status(), rundr_automations::model::Status::Paused);
+    let refused = cli(h.path(), &cwd, "automation", &["resume", &id], "", Some("t7"));
+    assert_eq!(refused.code, 1);
+    assert!(refused.err.contains("This starts") && refused.err.contains("check back") && refused.err.contains("needs --yes"), "{}", refused.err);
+    assert_eq!(status(), rundr_automations::model::Status::Paused, "nothing changed");
+    let done = cli(h.path(), &cwd, "automation", &["resume", &id, "--yes"], "", Some("t7"));
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert_eq!(status(), rundr_automations::model::Status::Active);
 }
 
 #[test]

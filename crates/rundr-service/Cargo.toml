@@ -1,0 +1,25 @@
+[package]
+name = "rundr-service"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The automation engine as its own process: `rundr automation serve`. The headless host of `rundr-automations::engine` (layer `engine`: it depends on the domain crates and the engine, never on a window).
+[dependencies]
+rundr-core.workspace = true
+rundr-automations.workspace = true
+rundr-explain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-channel.workspace = true
+
+[dev-dependencies]
+rundr-core = { workspace = true, features = ["fake"] }
+rundr-testkit.workspace = true
+rundr-perf.workspace = true
+tempfile.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

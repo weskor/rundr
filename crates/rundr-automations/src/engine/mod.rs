@@ -4,8 +4,11 @@
 //! **ticket**; an answer whose ticket is gone (the automation was paused or deleted meanwhile) is dropped.
 
 mod commands;
+mod command;
 mod holds;
 mod info;
+mod journal;
+pub mod live;
 mod manual;
 mod route;
 mod replay;
@@ -25,7 +28,10 @@ use crate::store::{Store, StoreError};
 use crate::timer;
 use crate::workspace::Workspace;
 
+pub use command::{By, Command, Reply};
 pub use commands::Created;
+pub use live::{CoreFact, Live, LiveWorkspace};
+pub use journal::RECOVERED;
 pub use seed::{TELL_PROMPT, Tell};
 pub use holds::{HeldAction, HeldPhase, HeldView};
 pub use info::{Shown, info_of};
@@ -61,6 +67,10 @@ pub enum Input {
     Held { workspace: String, terminal: String, now: Ms, action: HeldAction },
     /// The answer to [`Output::SendHeld`].
     HeldSent { workspace: String, terminal: String, now: Ms, result: Result<Delivered, crate::gate::Why> },
+    /// The person queued a message for a terminal ([`crate::held::Origin`]): it goes by itself, in order, when the agent is idle.
+    Queue { workspace: String, terminal: String, now: Ms, text: String, origin: crate::held::Origin, record: Option<String> },
+    /// The answer to [`Output::ReadHeld`].
+    HeldScreen { workspace: String, terminal: String, now: Ms, result: Result<String, String> },
     /// The answer to [`Output::WaitTurn`]: how the turn a message started ended (`Err`: the wait itself failed).
     TurnEnded { workspace: String, automation: String, terminal: String, now: Ms, result: Result<TurnEnd, String> },
     /// A full read of a workspace's request (every poll that read it, with or without events), and the account's own login (its own comments and reviews are not news). The engine keeps the
@@ -78,7 +88,13 @@ pub enum Output {
     /// take a minute.
     Send { workspace: String, terminal: String, text: String, tickets: Vec<u64>, caller: String, at: crate::report::Rest },
     /// `terminal.send` a held message the person chose to send, with no `if` and never `force`, and answer with [`Input::HeldSent`].
-    SendHeld { workspace: String, terminal: String, text: String },
+    /// `at`: the queue's own delivery to an agent at rest by that word (`if: "idle"` for `Idle`, none for `Done`); none: the person chose to send it. `records`: the send records of the messages, which get the
+    /// core's answer (and a snapshot of the tree just before: [`crate::ledger::snapshot_before_send`]).
+    SendHeld { workspace: String, terminal: String, text: String, at: Option<crate::report::Rest>, records: Vec<String> },
+    /// Read the visible screen of `terminal` for the queue (`terminal.read`), and answer with [`Input::HeldScreen`].
+    ReadHeld { workspace: String, terminal: String },
+    /// A queued message was removed or expired before it was sent: its send record goes with it.
+    DropRecord { workspace: String, record: String },
     /// Read the visible screen of `terminal` (`terminal.read`, which touches nothing), and answer with [`Input::Screen`].
     Read { workspace: String, terminal: String },
     /// Start a fresh agent of `program` in a new tab of the workspace and answer with [`Input::Started`]. `task`: its first message (a template run sends it; the program alone does not), none: start it
@@ -134,11 +150,13 @@ pub(crate) struct Instance {
     mem: Option<Seen>,
     /// A one-shot automation that waits for the turn its message started to end before it is done: it takes no new event meanwhile.
     finishing: bool,
+    /// Why its message waits, as the engine that runs it said so ([`Live`]): what a read-only copy shows where it has no run of its own.
+    remote_waiting: Option<crate::gate::Why>,
 }
 
 impl Instance {
     fn new() -> Instance {
-        Instance { timer: timer::State::Idle, runs: BTreeMap::new(), queue: VecDeque::new(), note: None, listening: false, mem: None, finishing: false }
+        Instance { timer: timer::State::Idle, runs: BTreeMap::new(), queue: VecDeque::new(), note: None, listening: false, mem: None, finishing: false, remote_waiting: None }
     }
 }
 
@@ -157,6 +175,17 @@ pub(crate) struct Slot {
     wake: Option<Ms>,
     /// The latest full read of the workspace's request, and the account's login (what a resumed automation replays from).
     read: Option<(Watched, Option<String>)>,
+    /// The journal this state file came with has not been settled yet (it waits for the definitions to be readable): see [`Engine::recover`].
+    recovery_pending: bool,
+    /// What a hold is doing, as the engine that runs it said so ([`Live`]): a read-only copy has no machine to ask.
+    phases: BTreeMap<String, HeldPhase>,
+}
+
+impl Slot {
+    /// Something waits for the host's look at the terminals: a message for an agent ([`deliver::State::busy`]) or a message the person queued for an agent to be idle.
+    fn waits(&self) -> bool {
+        self.deliver.busy() || self.holds.values().any(|h| h.next_queued().is_some())
+    }
 }
 
 pub(crate) struct Ticket {
@@ -185,6 +214,8 @@ pub struct Engine {
     /// The terminal the message being committed was sent or held for (read once by the history entry that follows).
     handed_to: Option<String>,
     next_hold: u64,
+    /// A read-only copy of what another engine runs ([`Engine::open_reader`]): nothing it does writes a file, and only the workspaces and what [`Engine::reload`] reads reach it.
+    reader: bool,
 }
 
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
@@ -203,9 +234,21 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40 };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false };
         engine.find_flagged();
         engine
+    }
+
+    /// A read-only copy over the store, for a window while another process runs the engine: it loads what the files say, takes the workspaces it is given and [`Engine::reload`]s when the files change. Nothing
+    /// it does writes a file (so it never overwrites what the running engine saved), no timer is armed and no input but the workspaces is taken.
+    pub fn open_reader(store: Store, now: Ms, default_tz: Option<String>) -> Engine {
+        let mut engine = Engine::open(store, now, default_tz);
+        engine.reader = true;
+        engine
+    }
+
+    pub fn is_reader(&self) -> bool {
+        self.reader
     }
 
     pub fn store(&self) -> &Store {
@@ -230,6 +273,9 @@ impl Engine {
     }
 
     fn save_file(&mut self) -> Result<(), StoreError> {
+        if self.reader {
+            return Err(StoreError("this is a read-only copy of the automations: the engine makes the change".to_owned()));
+        }
         if self.error.is_some() {
             return Err(StoreError(format!("{} (nothing is written until it is fixed)", self.error.clone().unwrap_or_default())));
         }
@@ -356,16 +402,28 @@ impl Engine {
     }
 
     pub(crate) fn save_state(&mut self, workspace: &str) -> Option<String> {
+        if self.reader {
+            return None;
+        }
         let slot = self.slots.get(workspace)?;
         self.store.save_state(&slot.state).err().map(|e| e.0)
     }
 
     pub(crate) fn push_history(&mut self, workspace: &str, run: Run) {
+        if self.reader {
+            return;
+        }
         let Some(slot) = self.slots.get(workspace) else { return };
         let name = slot.ws.name.clone();
         if let Err(e) = self.store.append_history(workspace, &name, run, self.file.settings.history.max(1)) {
             eprintln!("rundr: automations history not written: {e}");
         }
+    }
+
+    /// What the history file of `workspace` is now (its time and length, one `stat`): the same signature means the same runs, so a page that shows them reads the file only when it changed.
+    pub fn history_signature(&self, workspace: &str) -> Option<(std::time::SystemTime, u64)> {
+        let meta = std::fs::metadata(self.store.history_path(workspace)).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
     }
 
     /// The runs a workspace's history keeps, oldest first; empty when it cannot be read.
@@ -400,9 +458,26 @@ impl Engine {
         at
     }
 
+    /// How many runs are in flight (begun and not finished).
+    pub fn in_flight(&self) -> usize {
+        self.tickets.len()
+    }
+
+    /// The workspaces in which an **active** automation of the event server `server` listens (`forge`, `git`): what the host needs to poll. A paused or changed-outside automation listens to nothing.
+    pub fn listening(&self, server: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for (key, slot) in &self.slots {
+            let listens = self.file.automations.iter().any(|d| matches!(&d.trigger, Trigger::Event { server: s, .. } if s == server) && Self::applies(d, &slot.ws) && self.active(d, slot));
+            if listens {
+                keys.push(key.clone());
+            }
+        }
+        keys
+    }
+
     /// Whether any workspace has a message waiting for its moment (the app then answers [`Output::NeedView`] on its ticks).
     pub fn delivering(&self) -> bool {
-        self.slots.values().any(|s| s.deliver.busy())
+        self.slots.values().any(|s| s.waits())
     }
 
     pub(crate) fn runtime_mut(&mut self, workspace: &str, id: &str) -> Option<&mut Runtime> {

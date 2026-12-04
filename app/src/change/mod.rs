@@ -1,8 +1,6 @@
-//! The Change view: what a worktree space has done (`merge-base(target, HEAD)..HEAD`, committed work only), read in
-//! the window. It is a tab of the space's tab strip, the last one, drawn by rundr and not part of the layout the core syncs
-//! ([`CHANGES_TAB`]); while it is in front it takes the space's pane area and no real tab looks selected, and a real tab pressed
-//! puts it behind, still in the strip. The titlebar's Changes button is the way in and the toggle. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for whether it is open, in front, its mode and
-//! its cursor), never part of the layout the core syncs, so no other client sees it.
+//! The Change view: what a worktree space has done (`merge-base(target, HEAD)..HEAD`, committed work only), read in the window. It is a panel of the space's side region, beside the terminals
+//! (`crate::side`; the titlebar's Changes button is its toggle), drawn by rundr and not part of the layout the core syncs. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for its
+//! mode and its cursor; whether it is open, in front or maximised is the region's: `Ui.side`), never part of the layout the core syncs, so no other client sees it.
 //!
 //! What is here is the composition of the three modes into one view; each mode is a feature crate (`docs/architecture.md`, "Crate map"):
 //!
@@ -40,8 +38,6 @@ pub(crate) mod view_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
-mod tab_tests;
-#[cfg(test)]
 pub(crate) mod entry_tests;
 #[cfg(test)]
 mod stack_tests;
@@ -68,77 +64,21 @@ use rundr_settings::seq::Act;
 use rows::Row;
 use rundr_explain::coverage::{Tally, Tick};
 use rune::{TextEdit, Tx};
+use rundr_ui::window::Panels as _;
 use std::path::Path;
 use std::rc::Rc;
 // ---- the window's side ---------------------------------------------------------------------------
 
-/// The id the Changes tab has in the tab strip: no tab id the core makes has a colon (`tb` and 32 hex digits, a machine's `m/…`, the scenes'
-/// `tab1`), so a handler told the id of a tab knows which it was. It is never in the model.
-pub const CHANGES_TAB: &str = "rundr:changes";
-
-/// One place in the selected space's tab strip.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Place {
-    /// A real tab of the space, by id.
-    Tab(String),
-    /// The Changes tab, which follows the real ones.
-    Changes,
-    /// The Files tab (`files`), after the Changes one.
-    Files,
-}
-
 impl Rundr {
-    /// The selected space's id, when it has a Change view in front of its panes.
+    /// The selected space's id, when its Change view is the panel in front of its side region (beside the terminals or maximised): the view that is shown, that may take keys and is being read.
     pub fn change_front(&self) -> Option<&str> {
-        let id = self.model.active.as_deref()?;
-        self.ui.change.get(id).filter(|c| c.open && c.front).map(|_| id)
+        self.side_front(rundr_ui::window::Panel::Changes)
     }
 
-    /// Whether the selected space has the view open, in front or behind: its Changes tab is in the strip.
-    pub fn change_open(&self) -> bool {
-        self.model.active.as_deref().and_then(|id| self.ui.change.get(id)).is_some_and(|c| c.open)
-    }
-
-    /// What the selected space's tab strip shows, left to right: the real tabs it draws (the ones put away stay out unless shown), then
-    /// the Changes tab while the view is open.
-    pub fn strip_places(&self) -> Vec<Place> {
-        let Some(space) = self.model.active_space() else { return Vec::new() };
-        let shown = space.active_tab().map(|t| t.id.as_str());
-        let tabs = space.tabs.iter().filter(|t| t.settled.is_none() || Some(t.id.as_str()) == shown).map(|t| Place::Tab(t.id.clone()));
-        tabs.chain(self.change_open().then_some(Place::Changes)).chain(rundr_feature_files::files_open(self).then_some(Place::Files)).collect()
-    }
-
-    /// The place the strip shows as selected: the Changes tab while the view is in front, else the space's shown tab.
-    pub fn strip_selected(&self) -> Option<Place> {
-        if self.change_front().is_some() {
-            return Some(Place::Changes);
-        }
-        if rundr_feature_files::files_front(self).is_some() {
-            return Some(Place::Files);
-        }
-        self.model.active_tab().map(|t| Place::Tab(t.id.clone()))
-    }
-
-    /// Shows a place of the strip: a real tab (the view, if it was in front, goes behind it) or the Changes tab (the view comes to the front).
-    pub fn show_place(&mut self, place: &Place, tx: &mut Tx) -> bool {
-        match place {
-            Place::Tab(id) => {
-                if !self.model.select_tab(id) {
-                    return false;
-                }
-                self.leave_change(tx);
-                rundr_feature_files::leave_files(self, tx);
-                true
-            }
-            Place::Changes => self.open_change(None, tx).is_ok(),
-            Place::Files => rundr_feature_files::open_files(self, None, tx).is_ok(),
-        }
-    }
-
-    /// Whether keys go to the view: it is in front, nothing floats over it, and no input of its own (the search, the composer,
+    /// Whether keys go to the view: it is in front and the keyboard is in the side region, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        !self.page_front() && self.overlays.is_empty() && !self.changes.review.picker.is_open() && !self.changes.review.commits_pick.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        self.side_keys() && !self.page_front() && self.overlays.is_empty() && !self.changes.review.picker.is_open() && !self.changes.review.commits_pick.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
     }
 
     /// Whether the front view's rows in sight are being read: the window is active, nothing floats over the view, it is in
@@ -227,80 +167,48 @@ impl Rundr {
         }
     }
 
-    /// Opens the Change view of `space` (default: the selected one) and brings it in front.
+    /// Opens the Change view of `space` (default: the selected one) in its side region and brings it in front, with the keyboard.
     pub fn open_change(&mut self, space: Option<String>, tx: &mut Tx) -> Result<(), String> {
         let id = space.or_else(|| self.model.active.clone()).ok_or("no space to show a change for")?;
         if self.model.space(&id).is_none() {
             return Err(format!("no space {id:?}"));
         }
-        self.model.active = Some(id.clone());
-        let ui = self.ui.change.entry(id.clone()).or_default();
-        let was_front = ui.open && ui.front;
-        (ui.open, ui.front) = (true, true);
-        // One thing is in front: the Files pane goes behind.
-        if let Some(f) = self.ui.files.get_mut(&id) {
-            f.front = false;
-        }
-        // Opening it marks nothing until a key is pressed in it.
-        if !was_front && let Some(v) = self.changes.get_mut(&id) {
+        self.panel_show(rundr_ui::window::Panel::Changes, &id, tx);
+        self.ensure_change(&id);
+        Ok(())
+    }
+
+    /// Closes the view's tab: the region shows the Files pane or closes, and the keyboard goes back to the terminals if the view had it.
+    pub fn close_change(&mut self, tx: &mut Tx) {
+        self.panel_close(rundr_ui::window::Panel::Changes, tx);
+    }
+
+    /// The view came in front of the region (opened, or brought forward from behind the Files pane): opening it marks nothing until a key is pressed in it.
+    pub(crate) fn change_entered(&mut self, id: &str) {
+        if let Some(v) = self.changes.get_mut(id) {
             v.reading.started = false;
             v.reading.moved = false;
             v.unwatch();
         }
-        self.ensure_change(&id);
-        self.change_state_changed(tx);
-        Ok(())
+        self.ensure_change(id);
     }
 
-    /// Closes the view: its tab leaves the strip and the real tab that was shown before it (the model's, which the view never changed) is back.
-    pub fn close_change(&mut self, tx: &mut Tx) {
-        let Some(id) = self.model.active.clone() else { return };
-        // A look ends when the view in front is closed: what the tree is now is what "since my last look" is read against.
-        if self.ui.change.get(&id).is_some_and(|c| c.front) {
-            self.since_looked(&id);
-        }
-        if let Some(ui) = self.ui.change.get_mut(&id) {
-            (ui.open, ui.front) = (false, false);
-        }
+    /// The view stopped being in front of the region (`closed`: its tab was closed, else it went behind the Files pane, which keeps it open): a look ends (what the tree is now is what "since
+    /// my last look" is read against), nothing floats over it any more, nothing is read, and a closed view cancels a run that was making a walkthrough, saying nothing.
+    pub(crate) fn change_left(&mut self, id: &str, closed: bool) {
+        self.since_looked(id);
         self.changes.review.picker.close();
         self.changes.review.commits_pick.close();
         self.change_notices_close();
-        if let Some(v) = self.changes.get_mut(&id) {
+        if let Some(v) = self.changes.get_mut(id) {
             v.nav.seq.reset();
             v.nav.search.open = false;
             v.reset_layers();
             v.unwatch();
-            // The model stops with the view: closing it cancels a run that is going on, and says nothing.
-            drop(v.all_mut().lesson.generation.send(rundr_change::generate::machine::Event::Dropped));
-        }
-        self.change_state_changed(tx);
-    }
-
-    /// Shows the space's real tab instead of the view; the view stays open, its tab still in the strip, and pressing that tab brings it back.
-    pub fn leave_change(&mut self, tx: &mut Tx) {
-        let Some(id) = self.model.active.clone() else { return };
-        if self.ui.change.get(&id).is_some_and(|c| c.front) {
-            self.since_looked(&id);
-            if let Some(ui) = self.ui.change.get_mut(&id) {
-                ui.front = false;
+            if closed {
+                drop(v.all_mut().lesson.generation.send(rundr_change::generate::machine::Event::Dropped));
             }
-            self.changes.review.picker.close();
-            self.changes.review.commits_pick.close();
-            self.change_notices_close();
-            if let Some(v) = self.changes.get_mut(&id) {
-                v.nav.seq.reset();
-                v.nav.search.open = false;
-                v.reset_layers();
-                v.unwatch();
-            }
-            self.change_state_changed(tx);
         }
-    }
-
-    /// The window changed what it shows: the keyboard goes to the panes or away from them, and ui.json says so.
-    fn change_state_changed(&mut self, tx: &mut Tx) {
-        self.save_ui();
-        self.follow_focus(tx);
     }
 
     /// A view waiting for the answer to load `load_id`, with the window's settings in it: whitespace hidden or not, wrapped lines, test files hidden or not,

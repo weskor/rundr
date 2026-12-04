@@ -21,3 +21,43 @@ pub trait Effects: Commands + Sized + 'static {
     /// Writes `settings.json`.
     fn write_settings(&mut self);
 }
+
+/// The two panels of a space's side region (`app/src/side`): the Changes view and the Files pane. They open beside the terminals; a space has one region, holding at most one of each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Panel {
+    Changes,
+    Files,
+}
+
+impl Panel {
+    /// Every panel, in the order the region's strip draws their tabs.
+    pub const ALL: [Panel; 2] = [Panel::Changes, Panel::Files];
+
+    /// The word a command or a script uses for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Panel::Changes => "changes",
+            Panel::Files => "files",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Panel> {
+        Panel::ALL.into_iter().find(|p| p.word() == word)
+    }
+}
+
+/// What a panel's feature asks of the side region the window keeps (`app/src/side`): whether its panel is the one shown, whether the keyboard is in the region, and the two verbs that open
+/// it and close it. The region is the window's (one machine for every panel); a panel never sets its own state.
+pub trait Panels {
+    /// The selected space, when `panel` is the panel in front of its region and the region is shown (beside the terminals or maximised).
+    fn panel_front(&self, panel: Panel) -> Option<&str>;
+    /// The keyboard is in the region: the panel in front takes the keys, no terminal does.
+    fn panel_keys(&self) -> bool;
+    /// How wide the panel in front is laid out, in points (0 before its first layout): what its own breakpoints are measured against.
+    fn panel_width(&self) -> f32;
+    /// Opens `panel` for `space` (the selected one) in the region and brings it in front, with the keyboard.
+    fn panel_show(&mut self, panel: Panel, space: &str, tx: &mut Tx);
+    /// Closes `panel`'s tab of the selected space (the region too, when it was the last).
+    fn panel_close(&mut self, panel: Panel, tx: &mut Tx);
+}

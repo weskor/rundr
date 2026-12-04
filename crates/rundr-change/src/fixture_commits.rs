@@ -510,6 +510,7 @@ pub fn since_state(root: &Path, shape: SinceShape) -> crate::since::State {
     crate::since::State {
         stopped: Some(Brief { id: SNAP_ID.to_owned(), kind: Kind::Stopped, taken_at: SNAP_AT, files: 3, capped }),
         look: Some(Brief { id: LOOK_ID.to_owned(), kind: Kind::Look, taken_at: SNAP_AT - 2 * 3_600_000, files: 1, capped: Capped::default() }),
+        send: None,
         fixed: Some(Arc::new(move |kind| Ok(loaded_since(&root, kind, shape)))),
     }
 }

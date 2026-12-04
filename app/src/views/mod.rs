@@ -12,6 +12,7 @@ pub mod overlays;
 pub mod palette;
 mod palette_about;
 pub mod held_edit;
+pub mod queue;
 pub mod send_refused;
 pub mod why_terminal;
 pub mod sidebar;
@@ -24,13 +25,14 @@ mod menus_tests;
 #[cfg(test)]
 mod window_tests;
 
-use crate::state::{Phase, Rundr};
+use rundr_core::boot;
+use crate::state::Rundr;
 use rune::{Anim, Color, Cx, El, col, el, row};
 use rune_kit::Kit;
-use rundr_ui::widgets::{presence, tooltips};
+use rundr_ui::motion;
+use rundr_ui::widgets::tooltips;
 
-/// Tests force Reduce Motion with `RUNDR_REDUCE_MOTION=1` (or `true`); rune takes it from the
-/// system otherwise. Read once.
+/// Tests and headless runs force Reduce motion on with `RUNDR_REDUCE_MOTION=1` (or `true`), whatever the setting says. Read once.
 pub(crate) fn force_reduced_motion() -> bool {
     static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FORCED.get_or_init(|| matches!(std::env::var("RUNDR_REDUCE_MOTION").as_deref(), Ok("1" | "true")))
@@ -89,41 +91,37 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     cx.titlebar_height((titlebar::HEIGHT * zoom).max(30.0));
     // The window's width in layout points (what the zoom leaves of it): under the breakpoint the layout is narrow (`narrow`).
     s.narrow.measure(cx.layout_size("window").map_or(0.0, |size| size[0]) / zoom.max(0.01));
-    if force_reduced_motion() {
-        cx.reduced_motion(true);
-    }
+    // Reduce motion, decided here once a frame: the setting over the system's own preference (the XDG portal on Linux, the accessibility switch on macOS). rune lands everything at once with it, and what runs by hand asks `motion::reduced`.
+    let reduced = force_reduced_motion() || s.settings.reduce_motion.resolve(cx.system_reduced_motion());
+    cx.reduced_motion(reduced);
+    motion::set_reduced(reduced);
+    rundr_perf::startup::built(s.model.spaces.len());
+    rundr_perf::frames::built();
     // A story (`--story NAME`): one component alone on a neutral ground, in place of the window (`stories`).
     if let Some(name) = s.toolbox.story {
-        return crate::stories::view(name, s, cx, k).transition(presence(k));
+        return crate::stories::view(name, s, cx, k);
     }
-    match &s.phase {
-        Phase::Connecting => return failure::connecting(k).transition(presence(k)),
-        Phase::Failed(f) => return failure::failed(f, k).transition(presence(k)),
-        Phase::Running => {}
-    }
+    // Before the window is the core's (`boot`): the card that says it is connecting when there is no saved window to draw, why it cannot be, or the saved window itself, not live (statuses faint and still).
+    rundr_ui::stale::set(!s.boot.state.is_live());
+    let failed_over = match &s.boot.state {
+        boot::State::Connecting => return failure::connecting(k),
+        boot::State::Failed { failure, behind: false } => return failure::failed(failure, k),
+        boot::State::Failed { failure, behind: true } => Some(failure),
+        boot::State::Preview { .. } | boot::State::Marked | boot::State::Live => None,
+    };
     let mut layer = Vec::new();
     let band = titlebar::band(cx, zoom);
     let bar = titlebar::build(s, cx, k, &mut layer, lights);
-    // Right of the sidebar: the tabs over the panes, over the Change view when the space has it in front, or over the Settings page while it is open.
+    // Right of the sidebar: the tabs over the panes with the side region beside them (or the panel alone while it is maximised), or the Settings page while it is open.
     let main = if rundr_feature_settings::settings_open(s) {
         rundr_feature_settings::build(s, cx, k, &mut layer)
     } else if s.autos.is_open() {
         rundr_feature_automations_ui::view::build(s, cx, k, &mut layer)
-    } else if s.change_front().is_some() {
-        crate::change::frame::build(s, cx, k, &mut layer)
-    } else if rundr_feature_files::files_front(s).is_some() {
-        rundr_feature_files::view::build(s, cx, k, &mut layer)
     } else {
-        main_area::build(s, cx, k)
+        crate::side::view::build(s, cx, k, &mut layer)
     };
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
-    let body = row()
-        .key("body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        // The sidebar's width and what it moves (the tabs, the panes) reflow on the kit's folding spring.
-        .motion(k.motion.disclosure);
+    let body = row().key("body").w_full().grow(1.0).min_h(0.0);
     // A narrow window has no sidebar beside the panes: it is a drawer over them (`narrow::drawer`), opened from the titlebar.
     let body = if crate::narrow::is(s) {
         crate::narrow::drawer(s, cx, k, band, lights, &mut layer);
@@ -147,11 +145,19 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     cx.focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, opencode_ui::focus::color(rundr_ui::theme::pal(dark)));
     let window = cx.layout_size("kit-root");
     // Hover lands at once, in both directions, for everything below, popups and the kit's controls included.
-    let base = col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body);
+    let base = motion::instant(col().key("window").w_full().h_full().fill(k.c.bg_deep).hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(body));
     // Paused under the rewind scrubber; and, only while a dictation key is held, the one handler that hears its release.
     let base = rundr_feature_rewind::pause(s, base);
     let base = if s.toolbox.dictation.holding() { base.on_key_up(rundr_feature_dictation::key_up::<Rundr>) } else { base };
-    root(base, layer, zoom, window).on_key_preview(keys_stay_with_the_view_when_the_file_jump_closes).transition(presence(k))
+    rundr_ui::frame_times::overlay(rundr_ui::theme::pal(dark), &mut layer);
+    if let Some(failure) = failed_over {
+        failure::over(failure, k, &mut layer);
+    }
+    // A loading indicator that has shown is held for a moment once its work is over: the window wakes when the hold ends (`rundr_ui::loading`).
+    if let Some(wait) = rundr_ui::loading::take_wake() {
+        s.host.post(move |_, tx| tx.wake_after(std::time::Duration::from_secs_f64(wait)));
+    }
+    root(base, layer, zoom, window).on_key_preview(keys_stay_with_the_view_when_the_file_jump_closes)
 }
 
 /// Escape in the file jump (the kit's combobox takes it and closes the popover) leaves nothing holding the keyboard, as every other way the

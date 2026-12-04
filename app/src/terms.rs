@@ -318,7 +318,17 @@ impl Rundr {
         }
     }
 
+    /// A terminal's grid changed size. While the side region's divider is dragged it is held, and told to the core at most every `hold::EVERY` seconds and once more when the drag ends (`poll_side`):
+    /// the terminal on screen follows the pointer, the program in it is told a few times a second, not once for every column.
     pub fn terminal_resized(&mut self, key: &str, cols: u16, rows: u16) {
+        if self.side.resize.dragging() {
+            self.side.holds.hold(key, cols, rows);
+            return;
+        }
+        self.terminal_resized_now(key, cols, rows);
+    }
+
+    pub fn terminal_resized_now(&self, key: &str, cols: u16, rows: u16) {
         if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
             core.resize(ch, cols, rows);
         }
@@ -342,12 +352,12 @@ impl Rundr {
         }
     }
 
-    /// Where the keyboard goes: the peeked terminal, else the focused pane's; none while the Change view is in front.
+    /// Where the keyboard goes: the peeked terminal, else the focused pane's; none while the side panel has the keyboard (`side_keys`).
     pub fn keyboard_key(&self) -> Option<String> {
         if let Some(a) = self.is_peeking() {
             return Some(peek_key(a));
         }
-        if self.change_front().is_some() || rundr_feature_files::files_front(self).is_some() {
+        if self.side_keys() {
             return None;
         }
         let pane = self.model.focused_pane()?;
@@ -399,12 +409,20 @@ impl Rundr {
     /// True when taken.
     pub fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx, in_terminal: bool) -> bool {
         use rundr_settings::keys::{Action, Focus};
+        // A key lands at once; what it opens and wants to animate (the side panel) says so afterwards.
+        rundr_ui::motion::at_once(tx);
         // A key puts a tab's hover card away (`tab_preview`); the key itself is the app's, the terminal's or the view's.
         self.preview_dismiss(tx);
         if let Ok(chord) = rundr_settings::keys::chord_of(rundr_settings::keys::ESCAPE_HATCH)
             && chord.matches_tx(ev, tx)
         {
             self.run("app.reset", Value::Null, tx);
+            return true;
+        }
+        // Before the core's layout is in the window is a saved copy: no terminal has the keyboard, and a key held now would be typed into whichever one has it when the core answers, which may not be the
+        // one the person saw. It is dropped, and the titlebar says why (`boot`).
+        if !self.boot_live() {
+            self.boot_key_dropped();
             return true;
         }
         // The tools: an open rewind scrubber takes every key, and the dictation key's press is noted (`toolbox`).

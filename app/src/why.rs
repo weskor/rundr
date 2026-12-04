@@ -85,6 +85,14 @@ pub fn run(args: &[String], io: &mut Io, source: &dyn Fn() -> Result<Box<dyn Sou
         let _ = writeln!(io.stderr, "give a terminal address or --space NAME\n\n{USAGE}");
         return 2;
     }
+    // The first fact: whether the engine that would send runs at all.
+    let (running, engine) = crate::automations::cli::status_words();
+    let _ = writeln!(io.stdout, "Automation engine: {engine}");
+    if !running {
+        // The same verdict the Automations page gives (`rundr_automations::listening`): nothing is listening.
+        let _ = writeln!(io.stdout, "Not listening: the engine is not running, so no automation fires (timers, forge, git and agent events) and no held or waiting message is sent until it is started.");
+    }
+    let _ = writeln!(io.stdout);
     let core = match source() {
         Ok(c) => c,
         Err(why) => {

@@ -6,7 +6,7 @@
 //! **When a snapshot is taken**, always off the UI thread and only on an event, never on a timer:
 //! - *the agent stopped* (`Tracker::stops`): an agent of the space went from `working` to waiting, done or needing the person. Taken from [`Rundr::sync`]'s look
 //!   at the agents; a stop that comes while the last take is still out is coalesced into one more take after it;
-//! - *a look ended* ([`Rundr::since_looked`]): the person closed the Changes tab or left it for a terminal.
+//! - *a look ended* ([`Rundr::since_looked`]): the person closed the Changes panel or hid it behind the Files panel.
 //!
 //! The newest [`snapshot::KEPT`] snapshots of each kind are kept for each working tree, the older ones and the copies only they used are deleted (see the
 //! module for the caps: 2,000 files, 512 KB a file, 16 MB a snapshot). A snapshot taken is written down in the view that is open (its rows in the source menu say
@@ -30,7 +30,7 @@ use std::sync::Arc;
 // ---- taking -----------------------------------------------------------------------------------------------------------------
 
 pub trait SinceActs: ReviewHost {
-    /// The person closed or left the Changes tab of `space`: the tree as it is then is what "my last look" is read against.
+    /// The person closed or hid the Changes panel of `space`: the tree as it is then is what "my last look" is read against.
     fn since_looked(&mut self, space: &str) {
         if self.view(space).is_some_and(|v| v.all_ref().ready_to_read() || matches!(v.all_ref().subject.load, Load::Empty)) {
             self.since_take(space, Kind::Look);
@@ -140,6 +140,7 @@ impl<V: ReviewViews> SinceExt for Change<V> {
         let detail = match kind {
             Kind::Stopped => "No file changed since the agent stopped. Edits show here as they are made.",
             Kind::Look => "No file changed since you last looked. Edits show here as they are made.",
+            Kind::Send => "No file changed since you sent your note. Edits show here as they are made.",
         };
         Some((capitalised(&title), detail.to_owned()))
     }
@@ -147,7 +148,9 @@ impl<V: ReviewViews> SinceExt for Change<V> {
     /// "since 14:02, when the agent stopped" for a "Since" view that has its snapshot (a scene's too).
     fn since_text(&self) -> Option<String> {
         let Source::Since(kind) = self.subject.source else { return None };
-        let at = self.since_manifest().map(|m| m.taken_at).or_else(|| self.all_ref().subject.worktree.since.brief(kind).map(|b| b.taken_at))?;
+        // A send's snapshot may be shared by sends with no edit between them: the time said is the send's own (the brief's), not the snapshot's.
+        let brief = self.all_ref().subject.worktree.since.brief(kind).filter(|b| kind == Kind::Send && self.since_manifest().is_none_or(|m| m.id == b.id)).map(|b| b.taken_at);
+        let at = brief.or_else(|| self.since_manifest().map(|m| m.taken_at)).or_else(|| self.all_ref().subject.worktree.since.brief(kind).map(|b| b.taken_at))?;
         Some(rundr_change::since::when_text(kind, &rundr_change::since::clock(at, self.views.seams_allowed())))
     }
 }

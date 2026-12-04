@@ -20,6 +20,9 @@ const CODE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(18.0);
 /// Where the text goes, as one muted sentence, and the label of the button that sends it.
 pub fn target<H: ReviewHost>(s: &H, space: &str) -> (String, String) {
     let enter = "The core presses Enter: the agent acts on it.";
+    if let Some(Agent { name, .. }) = rundr_automations::ask::queueing(s.ask_agents(space)) {
+        return (format!("{name} is working. It is sent when {name} is idle, after anything you queued before it (in order, one message at a time); Send now types it now. {enter}"), rundr_automations::ask::WHEN_IDLE.to_owned());
+    }
     match choose(s.ask_agents(space)) {
         Choice::One(Agent { name, tab_title, .. }) => (format!("Sent to {name}, in the {tab_title} tab. {enter}"), format!("Send to {name}")),
         Choice::Many(agents) => (format!("This space has {} agents: you choose which one next. {enter}", agents.len()), "Choose an agent\u{2026}".to_owned()),
@@ -59,6 +62,9 @@ pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal, preview: &Preview) -> Vec<E
         .body(body.pb(4.0))
         .button(focusable(p, cancel(p, "tell-cancel", "Cancel", H::change_tell_notes_close)).autofocus());
     // With every note left out there is nothing to type: only Cancel.
+    if !draft.text.is_empty() && rundr_automations::ask::queueing(s.ask_agents(&preview.space)).is_some() {
+        spec = spec.button(rundr_ui::buttons::ghost_button(p, "tell-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_tell_notes_send_now(tx)));
+    }
     if !draft.text.is_empty() {
         spec = spec.button(focusable(p, primary(p, "tell-confirm", &button, |s: &mut H, tx: &mut Tx| s.change_tell_notes_send(tx))));
     }

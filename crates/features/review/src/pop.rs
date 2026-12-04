@@ -54,8 +54,15 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
         if v.note_unanchored(n) {
             r = r.child(text("unanchored").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("unanchored"));
         }
-        // Typed into an agent's terminal (`change::tellnotes`): a quiet mark, the same words as the card's.
-        if v.writing.notes.get(n).is_some_and(|note| note.told.is_some()) {
+        // Sent to an agent (`change::tellnotes`): the same quiet line as the card's, in short: what became of it.
+        let note = v.writing.notes.get(n);
+        let id = note.as_ref().map(|note| note.id.clone());
+        if let Some(record) = id.as_deref().and_then(|id| v.sends.for_note(id)) {
+            if id.as_deref().is_some_and(|id| record.note_touched(id)) {
+                r = r.child(rundr_ui::caveat::mark(nk, rundr_change::caveat::KEY_OUTDATED, "The code under this note changed"));
+            }
+            r = r.child(row().key("send").shrink().min_w(0.0).w(116.0).child(crate::sends::line_short::<H>(v, p, "send-line", record)));
+        } else if note.as_ref().is_some_and(|note| note.told.is_some()) {
             r = r.child(text("sent to agent").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("told"));
         }
         rows.push(r);
@@ -82,6 +89,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
         .label("Notes")
         .w(WIDTH)
         .child(head)
+        .children(v.sends.queues.iter().enumerate().map(|(n, q)| row().key(format!("notes-queue-row-{n}")).w_full().px(14.0).pb(8.0).child(crate::sends::queue_strip::<H>(s, p, q, n))))
         .child(list)
         .children((count > 0).then_some(actions));
     rundr_ui::list::under(s, p, "change-notes", "change-notes-trigger", Align::Start, "Notes", content, H::change_panel_close, false, layer);

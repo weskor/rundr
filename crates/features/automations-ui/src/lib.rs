@@ -17,7 +17,9 @@ pub mod history;
 pub mod list;
 pub mod mode;
 pub mod model;
+pub mod notice;
 pub mod parts;
+pub mod start;
 pub mod stories;
 pub mod detail;
 pub mod testpanel;
@@ -30,13 +32,17 @@ pub use actions::*;
 mod draft_tests;
 #[cfg(test)]
 mod mode_tests;
+#[cfg(test)]
+mod notice_tests;
+#[cfg(test)]
+mod start_tests;
 
 use std::collections::{HashMap, HashSet};
 
 use rundr_automations::model::{Event, Ms};
 use rundr_automations::preview::Preview;
 use opencode_ui::popup::{Menu, PopupHost};
-use rundr_automations::engine::{Engine, Output};
+use rundr_automations::client::Client;
 use rundr_settings::SettingsHost;
 use rundr_ui::dialog::DialogHost;
 use rundr_ui::window::Commands;
@@ -56,10 +62,13 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
 
     fn autos_mut(&mut self) -> &mut Page;
 
-    /// The engine, once the window opened it (the page is empty before).
-    fn engine(&self) -> Option<&Engine>;
+    /// The engine as the window has it (a read-only copy of the store and the way to ask for a change), once the window opened it (the page is empty before).
+    fn engine(&self) -> Option<&Client>;
 
-    fn engine_mut(&mut self) -> Option<&mut Engine>;
+    fn engine_mut(&mut self) -> Option<&mut Client>;
+
+    /// "Start the engine": starts it in herdr-core (it is not running, or an older build is).
+    fn engine_start(&mut self, tx: &mut Tx);
 
     /// The window's clock in ms (a scene or a test pins it, so the times read the same in every render).
     fn now_ms(&self) -> Ms;
@@ -82,14 +91,8 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
     /// The terminal a workspace has waiting for a person, if one.
     fn auto_waiting_terminal(&self, workspace: &str) -> Option<String>;
 
-    /// Gives the engine something that happened (what the person did with a held message) and carries out what it asks; true when something changed.
-    fn auto_input(&mut self, input: rundr_automations::engine::Input) -> bool;
-
     /// Opens the dialog that edits the messages held for the terminal at `address` of workspace `workspace` (the engine is told they are being edited).
     fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx);
-
-    /// Carries the engine's answers out through the window's own loop (a worker, typing, a spawn, a toast, a notification); true when something changed.
-    fn auto_apply(&mut self, outs: Vec<Output>) -> bool;
 
     /// The "What rundr sees in this terminal" panel for the terminal at `address`.
     fn why_open(&mut self, address: &str, tx: &mut Tx);
@@ -142,8 +145,21 @@ pub struct Test {
     pub stamp: String,
 }
 
+/// What happened while the person was away, counted when the page opens: runs since it was last in front, and messages that wait for them now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Since {
+    pub runs: usize,
+    pub waiting: usize,
+}
+
 /// What the page keeps.
 pub struct Page {
+    /// When the page was last in front, in ms (the window keeps it in `ui.json`); 0: never. "Since you were last here" counts from it.
+    pub last_here: Ms,
+    /// Starting the engine from the page (and at launch): [`start`].
+    pub start: start::State,
+    /// "Since you were last here", from the moment the page was opened; none when nothing happened (or the page was never open before).
+    pub since: Option<Since>,
     pub mode: mode::State,
     pub query: TextEdit,
     /// One workspace's own view (its key), else every workspace.
@@ -190,6 +206,9 @@ pub struct Page {
 impl Default for Page {
     fn default() -> Self {
         Page {
+            last_here: 0,
+            start: start::State::Idle,
+            since: None,
             mode: mode::State::Closed,
             query: TextEdit::new(""),
             workspace: None,
@@ -223,6 +242,18 @@ impl Page {
     pub fn is_open(&self) -> bool {
         self.mode != mode::State::Closed
     }
+}
+
+/// The words of the mark on the sidebar's Automations row when the automations that are on cannot run: the engine is not running (or an older build is, and the window is not the one to wait for).
+pub fn autos_engine_mark(s: &dyn AutosHost) -> Option<&'static str> {
+    use rundr_automations::listening::{Facts, Listens, Not, Source, listens};
+    let client = s.engine()?;
+    let status = rundr_automations::model::Status::Active;
+    if !matches!(listens(Facts { engine: client.engine(), status, source: Source::Timer, trouble: None }), Listens::No(Not::EngineDown(_))) {
+        return None;
+    }
+    let active = client.workspaces().iter().any(|w| client.list(&w.key).iter().any(|i| i.status == status));
+    active.then_some("Not listening: the engine is not running, so automations do not run until it is started")
 }
 
 /// The words of what automations hold for the terminal `address`, for the sidebar's rows and a tooltip: whose messages, and what the person can do with them.

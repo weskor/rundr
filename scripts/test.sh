@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The tests, in three tiers. One command, one exit code, one summary line for each part.
+# The tests, in three tiers (and the perf budgets, a fourth command that is not part of the gate). One command, one exit code, one summary line for each part.
 #
 #   scripts/test.sh fast  [cargo args]   what a change is checked with: every unit test and every integration test that starts no process of `rundr` and waits no second or more.
 #                                        `cargo test --workspace --lib --bins --tests -- --skip slow::`
@@ -11,6 +11,9 @@
 #                                        Clippy runs at the same time as the tests on its own target folder (`target/clippy`) so it does not wait on their build; `--serial` (or
 #                                        TEST_GATE_SERIAL=1) runs it after them on the shared target folder instead, for a machine where only one cargo may run at a time
 #
+#   scripts/test.sh perf  [options]      the frame, startup and engine budgets (`scripts/perf.sh`): a release build, every stress scene measured headless, 10 s of the engine idle; about a minute and a half
+#                                        with its three runs of each, so it is not part of the gate (docs/architecture.md, "Performance")
+#
 # Which tests are `slow`: a test whose path has a module named `slow` in it (`stories::smoke_tests::slow::smoke_scenes_3`, `slow::idle::...`). The fast tier skips `slow::` by name, so a
 # test that starts a process of `rundr` or waits is put in a `slow` module; there is no attribute to forget. Cargo arguments after the tier (`-j 2`, `-p rundr`) go to every cargo call.
 # `TEST_TMP_BASE` (default /var/tmp) is where the fresh TMPDIR is made: never the small /tmp tmpfs. Needs bash, cargo and node (the guardrails).
@@ -20,6 +23,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
 tier=${1:-}
 case "$tier" in
+  perf) shift; exec scripts/perf.sh "$@" ;;
   fast | full | gate) shift ;;
   -h | --help | "")
     sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -27,7 +31,7 @@ case "$tier" in
     exit 0
     ;;
   *)
-    echo "test.sh: the tier is fast, full or gate (not $tier)" >&2
+    echo "test.sh: the tier is fast, full, gate or perf (not $tier)" >&2
     exit 2
     ;;
 esac

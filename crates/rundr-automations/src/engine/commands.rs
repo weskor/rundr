@@ -2,7 +2,7 @@
 //! definitions file atomically and returns the outputs the change causes. An agent's creation or change arrives paused (see [`crate::definition::make`]); only the window's `resume` lifts the banner.
 
 use super::{Engine, Output};
-use crate::definition::{Maker, make};
+use crate::definition::{self, Maker, make};
 use crate::model::{Action, Definition, Override, Paused, Request, Settings, Source, Status};
 use crate::run;
 use crate::timer;
@@ -145,6 +145,29 @@ impl Engine {
         self.cancel_runs(id, now, &mut out);
         self.resync(now, &mut out);
         Ok(out)
+    }
+
+    /// Why the command line may not resume an automation: it waits for the person's review (an agent made it, or it was changed outside rundr), or it is a shell action whose exact command was never approved.
+    /// Only the window's page resumes those: it shows what they do first.
+    /// Reads the definitions file again when another process wrote it (what every command does first), for a caller that asks about a definition before the command.
+    pub fn refresh_definitions(&mut self) {
+        self.reload_if_changed();
+    }
+
+    pub fn resume_refusal_for_cli(&self, id: &str) -> Option<String> {
+        let def = self.definition(id)?;
+        if self.flagged.contains(id) {
+            return Some(format!("{id}: {}. An automation changed outside rundr is resumed in rundr's Automations page, where its trigger, action and mode are shown first", definition::OUTSIDE));
+        }
+        if def.approval.is_some() {
+            return Some(format!("{id} was made by an agent and waits for you: review and resume it in rundr's Automations page (an agent cannot approve its own automation)"));
+        }
+        if let Action::Shell { command } = &def.action
+            && def.shell_approved.as_deref() != Some(command.as_str())
+        {
+            return Some("a shell action is approved only in rundr's Automations page".to_owned());
+        }
+        None
     }
 
     /// Resumes a paused automation (the window's own press: it also lifts the approval banner of an agent's). A missed `at` runs once; a repeating timer resumes at its next slot; an event

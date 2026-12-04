@@ -1,7 +1,7 @@
-//! The small pieces every surface of the window and every feature is drawn with: keycaps, elevation, the modal and presence transitions, the scrim and the
+//! The small pieces every surface of the window and every feature is drawn with: keycaps, elevation, the scrim and the
 //! modal layer, whole-point centring, tooltips and the busy ring. None of them reads the window's state: they take the kit (`theme::kit`) or an element.
 
-use rune::{Cx, El, Shadow, SpringPair, Transition, col, el};
+use rune::{Cx, El, Shadow, Transition, col, el};
 use rune_kit::{Kit, TooltipAppearance, TooltipStyle};
 
 /// The caps a key label is drawn as: `⇧⌘T` is three, `Ctrl+Shift+T` three, `space u` two, `F2` one.
@@ -31,26 +31,6 @@ pub fn elevate(k: &Kit, mut e: El, layers: &[Shadow]) -> El {
     e
 }
 
-/// How a modal surface enters and leaves: scaled from 0.96 about its centre, with a fade, on the
-/// kit's overlay spring (the kit's own Dialog uses the same one).
-pub fn modal_transition(k: &Kit) -> Transition {
-    Transition::scale(0.96).springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
-}
-
-/// How a whole screen replaces another (connecting, the window, why it failed): a soft blur and a
-/// fade on the overlay spring, so the two cross-fade in place.
-pub fn presence(k: &Kit) -> Transition {
-    Transition::blur(PRESENCE_BLUR).springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
-}
-
-/// The blur a screen leaves and arrives with, in points (the kit allows up to 4).
-const PRESENCE_BLUR: f32 = 1.5;
-
-/// The scrim behind a modal: the surface's spring, fading only.
-fn scrim_transition(k: &Kit) -> Transition {
-    Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay))
-}
-
 /// `size` points of a surface the window centres, moved to the nearest size that leaves whole points of margin on both sides
 /// of `window`. A percentage of the window is not whole, so the surface, centred, would start on a fraction of a point and
 /// every icon and glyph inside it draw soft at scale 1 (rune draws a quad at a fraction by sampling between texels).
@@ -59,15 +39,16 @@ pub fn centred(window: f32, size: f32) -> f32 {
 }
 
 /// A scrim over the window with `surface` over it, `top` points from the top (centred when
-/// `None`); the surface's own `modal` closes the overlay on Escape and on a press outside.
+/// `None`); the surface's own `modal` closes the overlay on Escape and on a press outside. A dialog is there in the frame it opens and gone in the frame it closes, as OpenCode's
+/// `widgets::modal` (its scrim and layer are `Transition::none()`): a dialog is the answer to a key or a press and the person is waiting at it.
 pub fn modal(k: &Kit, key: &str, top: Option<f32>, surface: El) -> [El; 2] {
-    let scrim = el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).transition(scrim_transition(k)).a11y_hidden();
+    let scrim = el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).transition(Transition::none()).a11y_hidden();
     let place = col().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().items_center();
     let place = match top {
         Some(top) => place.pt(top),
         None => place.justify_center(),
     };
-    [scrim, place.child(surface.transition(modal_transition(k)))]
+    [scrim, place.child(surface.transition(Transition::none()))]
 }
 
 /// `e`'s tooltip: `label`.
@@ -83,6 +64,11 @@ pub fn tooltips<S: 'static>(cx: &mut Cx<S>, k: &Kit) {
 /// The one busy ring of the app (OpenCode's `busy_glyph`: the kit's radar spinner at `size` in the kit's muted icon ink): every row, card and dialog that works draws
 /// this, so they all read alike at any size.
 pub fn spinner(k: &Kit, size: f32) -> El {
+    // A saved window shows nothing that turns (`stale`): the ring is a still one, faint.
+    if crate::stale::is() {
+        use crate::tokens::border::Borders as _;
+        return rune::el().size(size, size).center().a11y_hidden().child(rune::el().size(7.0, 7.0).radius(crate::tokens::radius::round(7.0)).ring(crate::tokens::colors(k.dark).faint).opacity(crate::stale::FAINT));
+    }
     opencode_ui::style::busy_glyph(k, size)
 }
 

@@ -539,6 +539,57 @@ pub struct WorkspaceState {
     /// Messages held for the person, by terminal (wait mode): they survive a restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Hold>,
+    /// **rundr**: the journal. A send or a start that was begun and whose answer is not yet committed, written before the call: an engine that stops between the call and its commit finds these at the
+    /// next start and settles each as "may have been sent", never sending it again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inflight: Vec<Flight>,
+    /// **rundr**: where the person's queue stands after a message went in, by terminal: the next goes only once the turn it started has ended. Kept beside the journal so that an engine that
+    /// restarts between two queued messages does not send both on the same rest.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gates: BTreeMap<String, Gate>,
+}
+
+/// A message of the person's queue went in on core turn `turn` at `since`: the next one for that terminal waits until that turn has ended, which is the core's record moving to a later turn, or the
+/// agent having left rest and come back to it (a program that gives no turns). A message the core did not see start has no such proof, so the wait ends after a fixed time (`engine::holds`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Gate {
+    pub turn: u64,
+    pub since: Ms,
+    pub started: bool,
+    /// A look found the agent not at rest since.
+    #[serde(default)]
+    pub left_rest: bool,
+}
+
+/// What a flight is: a message handed to `terminal.send`, or an agent being started for one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FlightKind {
+    Send,
+    Spawn,
+}
+
+/// One entry of the journal: what was being done, for which automation, for which event or timer slot, to which terminal.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Flight {
+    /// The run's ticket in the engine that wrote it (the answer that clears it carries it).
+    pub ticket: u64,
+    pub automation: String,
+    pub kind: FlightKind,
+    /// The id of the event the run is for (what is marked handled), or none for a timer's slot.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub event: Option<String>,
+    /// The timer slot the run is for.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub slot: Option<Ms>,
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub terminal: Option<String>,
+    /// The text that was being sent (cut), for the history row.
+    #[serde(default)]
+    pub text: String,
+    pub at: Ms,
 }
 
 /// The messages held for one terminal, as saved.
@@ -565,11 +616,18 @@ pub struct Delivered {
     /// (or reported an error) between the look and the send. It was not sent again.
     #[serde(default, skip_serializing_if = "is_false")]
     pub changed: bool,
+    /// **rundr**: the call did not come back (the connection to the core was lost while it was made, or the engine stopped between the call and its commit): the text may have gone in. It is never
+    /// sent again.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub uncertain: bool,
 }
 
 impl Delivered {
     /// What the history says of it: "went in when it reported idle; the agent started working (turn 3)".
     pub fn words(&self) -> String {
+        if self.uncertain {
+            return "may have been sent: the call did not come back, so it is not known whether the text went in. It is not sent again".to_owned();
+        }
         let status = self.status.as_deref().map_or("it reports no status".to_owned(), |s| format!("it reported {s}"));
         let started = match self.started {
             Some(true) => "the agent started working",

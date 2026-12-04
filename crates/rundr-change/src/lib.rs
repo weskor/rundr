@@ -30,6 +30,7 @@ pub mod options;
 pub mod rest;
 pub mod safe;
 pub mod send;
+pub mod sends;
 pub mod since;
 pub mod tellnotes;
 pub mod tree;
@@ -43,6 +44,7 @@ pub mod fixture_mermaid;
 pub mod fixture_overview;
 pub mod fixture_rich;
 pub mod fixture_split;
+pub mod fixture_stress;
 pub mod fixture_ws;
 pub mod generate;
 pub mod ids;
@@ -53,6 +55,7 @@ pub mod place;
 pub mod plan;
 pub mod refresh;
 pub mod request;
+pub mod watcher;
 pub mod reveal;
 pub mod rows;
 pub mod select;
@@ -243,10 +246,6 @@ pub struct Want {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChangeUi {
-    /// The view exists for the space: the titlebar's Changes button has its dot while a tab is in front.
-    pub open: bool,
-    /// It is in front of the panes (a tab selected leaves it open, behind).
-    pub front: bool,
     pub mode: Mode,
     pub cursor: Option<Anchor>,
     /// Whether the file tree beside the diff was shown or hidden by hand (see `tree`); by default it shows where there is room.

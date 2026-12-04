@@ -5,7 +5,7 @@
 use crate::state::{Overlay, Rundr};
 use rundr_feature_terminal_safety::PendingLink;
 use opencode_ui::popup::Menu;
-use rundr_automations::ask::{Agent, Choice};
+use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_feature_files::{Files, FilesHost, FilesUi, Location, OpenTarget, Pick};
 use rundr_feature_open_in::menu::{Place, add, pick};
 use rundr_term::links::{Doubt, Target};
@@ -42,10 +42,6 @@ impl FilesHost for Rundr {
         Rundr::save_ui(self);
     }
 
-    fn follow_focus(&mut self, tx: &mut Tx) {
-        Rundr::follow_focus(self, tx);
-    }
-
     fn active_space(&self) -> Option<&str> {
         self.model.active.as_deref()
     }
@@ -60,22 +56,12 @@ impl FilesHost for Rundr {
         Some(Location { remote: self.change_is_remote(space), folder })
     }
 
-    fn put_changes_behind(&mut self, space: &str) {
-        if let Some(c) = self.ui.change.get_mut(space) {
-            c.front = false;
-        }
-    }
-
     fn floating_over_panes(&self) -> bool {
         self.page_front() || !self.overlays.is_empty() || self.change_menu_open()
     }
 
     fn window_active(&self) -> bool {
         self.window_active
-    }
-
-    fn is_narrow(&self) -> bool {
-        crate::narrow::is(self)
     }
 
     fn headless(&self) -> bool {
@@ -106,8 +92,8 @@ impl FilesHost for Rundr {
         Rundr::set_main_agent(self, space, agent);
     }
 
-    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx) {
-        Rundr::ask_deliver(self, space, agent, text, question, tx);
+    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx) {
+        Rundr::ask_deliver(self, space, agent, text, payload, tx);
     }
 
     fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx) {
@@ -164,10 +150,7 @@ impl FilesHost for Rundr {
     fn spawn_check(&self, name: &str, work: WorkIf<dyn FilesHost>) {
         self.host.spawn(name, move |host| {
             work(Arc::new(move |then| {
-                host.handle.update_if(move |s: &mut Rundr, tx: &mut Tx| {
-                    tx.animated();
-                    then(s, tx)
-                });
+                host.handle.update_if(move |s: &mut Rundr, tx: &mut Tx| then(s, tx));
             }));
         });
     }

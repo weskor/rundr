@@ -48,6 +48,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::FindFiles => rundr_feature_find_files::view::dialog(s, k, layer),
             Overlay::SendRefused => layer.extend(super::send_refused::dialog(s, theme::pal(k.dark))),
             Overlay::HeldEdit => layer.extend(super::held_edit::dialog(s, theme::pal(k.dark))),
+            Overlay::Queue => layer.extend(super::queue::dialog(s, theme::pal(k.dark))),
             Overlay::WhyTerminal => layer.extend(super::why_terminal::dialog(s, theme::pal(k.dark))),
             Overlay::Peek { address } => layer.extend(peek(s, cx, k, address)),
         }
@@ -159,11 +160,16 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
 fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
     let st = theme::status(p.dark);
     let key = |what: &str| format!("add-{what}-{target}");
+    // "Connecting" stays out its hold when the host is added a moment after it showed (`rundr_ui::loading`).
+    let working = matches!(s.machine_add.targets.get(target), Some(State::Adding | State::Listing | State::Asking));
+    let held = rundr_ui::loading::held(&key("adding"), working);
+    if working || held {
+        return rundr_ui::motion::loading(row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 14.0)).child(text("Connecting").font(SMALL).color(p.muted)));
+    }
     if crate::machine_add::is_added(&s.machines, target) {
         return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(p.success));
     }
     match s.machine_add.targets.get(target) {
-        Some(State::Adding | State::Listing | State::Asking) => row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 12.0)).child(text("Connecting").font(SMALL).color(p.muted)),
         Some(State::Terminal { address }) => {
             let address = address.clone();
             row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(st.blocked)).child(
@@ -216,8 +222,10 @@ fn heading(p: &Pal, key: &str, label: &str, top: f32) -> El {
 }
 
 fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
+    let reading = rundr_ui::loading::held("add-reading", s.machine_add.hosts.is_none());
     let hosts: Vec<El> = match &s.machine_add.hosts {
         None => vec![rundr_ui::skeleton::list(p, "add-reading", 3, space::H_LIST, space::S4, true)],
+        Some(_) if reading => vec![rundr_ui::skeleton::list(p, "add-reading", 3, space::H_LIST, space::S4, true)],
         Some(list) => list
             .iter()
             .flat_map(|h| {
@@ -380,9 +388,6 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .padding(space::INSET)
         .radius(radius::CARD)
         .fill(c.bg_deep)
-        // From its pane in the tab (which leaves a hole), or into the tab it is kept as.
-        .matched(s.keeping.get(address).map_or_else(|| super::main_area::flight_id(address), |tab| format!("tab-{tab}")))
-        .motion(k.motion.overlay)
         .role("dialog")
         .label("Peek")
         .modal(true, |s: &mut Rundr| s.cancel_overlay(Kind::Peek))

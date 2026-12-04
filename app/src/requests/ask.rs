@@ -11,7 +11,7 @@
 //! The target is a terminal of the space that runs a known agent program (`programs.rs`, as the live record says), shown or not, most recently focused first. One, or the one the person chose for
 //! good (the core label `rundr.main=1`, "Always use this agent for this workspace"): it. Several: the Change view asks which. None: the text is copied.
 
-use rundr_automations::ask::{Agent, Choice};
+use rundr_automations::ask::{Agent, Choice, Payload};
 use crate::state::Rundr;
 use crate::titles;
 use rundr_core::model::Tab;
@@ -74,21 +74,22 @@ impl Rundr {
                     tint: program["tint"] != false,
                     tab: tab.id.clone(),
                     tab_title,
+                    queueable: record["status"] == "working" && self.automations.as_ref().is_some_and(|a| a.client.queues()),
                 });
             }
         }
         out
     }
 
-    /// Sends `text` to `agent`'s terminal for `space`, or copies it, or asks. A toast says what happened: "Sent to <agent>" with "Show terminal", or why the text is on the clipboard. `_question`
-    /// (whether the text is a person's question) is kept for the callers that say it.
-    pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, _question: bool, tx: &mut Tx) {
-        self.ask_deliver_as(space, agent, text, Vec::new(), COPIED, tx);
+    /// Sends `text` to `agent`'s terminal for `space`, or copies it, or asks. A toast says what happened: "Sent to <agent>" with "Show terminal", or why the text is on the clipboard. `payload`: what the
+    /// text is about, for the send's record.
+    pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx) {
+        self.ask_deliver_as(space, agent, text, payload, COPIED, tx);
     }
 
-    /// [`Rundr::ask_deliver`] with the words for what was copied, and the notes (`told`) the text is made of, stamped once it was sent ([`Rundr::send_to_agent`]).
-    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, told: Vec<rundr_automations::ask::Told>, copied: &str, tx: &mut Tx) {
-        self.send_to_agent(space, agent, text, copied, told, tx);
+    /// [`Rundr::ask_deliver`] with the words for what was copied; the notes in the payload are stamped once it was sent ([`Rundr::send_to_agent`]).
+    pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, copied: &str, tx: &mut Tx) {
+        self.send_to_agent(space, agent, text, copied, payload, tx);
     }
 
     /// `text` on the clipboard, and `title` as the toast.

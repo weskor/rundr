@@ -2,9 +2,12 @@
 //! view, seen from that workspace (its switch, its override, its own state). Pure over the engine's data and a clock, so a table test reads every state.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
+use rundr_automations::client::Client;
 use rundr_automations::engine::Engine;
-use rundr_automations::model::{Action, Definition, Info, Mode, Ms, Outcome, Override, Paused, Run, Scope, Status, Target, Trigger};
+use rundr_automations::listening::{self, Facts, Listens, Not};
+use rundr_automations::model::{Action, Definition, Info, Mode, Ms, Outcome, Override, Paused, Run, Scope, Status, Target};
 use rundr_automations::workspace::Workspace;
 
 use super::words;
@@ -86,8 +89,8 @@ pub struct Row {
     pub waiting: Option<Waiting>,
     /// A message of it is held for the person (wait mode): the first terminal that holds one.
     pub held: Option<Held>,
-    /// An active automation that waits for an event: OpenCode's "Live".
-    pub live: bool,
+    /// Whether it is listening right now: the one answer ([`rundr_automations::listening`]) every surface reads. "Active" is its own status; this is the engine's and its source's.
+    pub listens: Listens,
     /// Seen from one workspace: it is switched off there / it has its own version there.
     pub off: bool,
     pub customised: bool,
@@ -188,8 +191,23 @@ fn target_of(action: &Action) -> Option<&Target> {
     action.to()
 }
 
+/// Whether an automation listens now, seen through the workspaces shown: the first that does, else the reason of the first that does not.
+fn listens_of(client: &Client, def: &Definition, dot: Dot, shown: &[&(&Workspace, Info)]) -> Listens {
+    if dot != Dot::Active {
+        return Listens::No(Not::NotActive);
+    }
+    let source = listening::source_of(&def.trigger);
+    let check = |status: Status, trouble: Option<&str>| listening::listens(Facts { engine: client.engine(), status, source, trouble });
+    let mut verdicts: Vec<Listens> = shown.iter().filter(|(_, i)| i.status == Status::Active).map(|(w, i)| check(i.status, client.trouble(&w.key))).collect();
+    if verdicts.is_empty() {
+        verdicts.push(check(Status::Active, None));
+    }
+    verdicts.iter().find(|v| v.is_yes()).cloned().unwrap_or_else(|| verdicts.remove(0))
+}
+
 /// The rows of the page, in groups. `now` is only for the words that depend on it (none yet: the rows keep times, the views say them).
-pub fn groups(engine: &Engine, filter: &Filter) -> Vec<Group> {
+pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
+    let engine: &Engine = client;
     let workspaces = engine.workspaces();
     let overrides: &[Override] = engine.overrides();
     let infos: BTreeMap<String, Vec<Info>> = workspaces.iter().map(|w| (w.key.clone(), engine.list(&w.key))).collect();
@@ -246,7 +264,7 @@ pub fn groups(engine: &Engine, filter: &Filter) -> Vec<Group> {
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
             waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
             held: engine.held().into_iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace, workspace_name: h.workspace_name, terminal: h.terminal, count: h.items.len(), text: h.text, phase: h.phase, failure: h.failure }),
-            live: matches!(def.trigger, Trigger::Event { .. }) && dot == Dot::Active,
+            listens: listens_of(client, def, dot, &shown),
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
             customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),
             workspaces: lines,
@@ -312,6 +330,8 @@ pub struct Line {
     pub replayed: bool,
     /// The text went into an agent that was no longer at rest (it said `done` when rundr looked, and something else when the text went in): the history marks it with a warning.
     pub warned: bool,
+    /// The call did not come back (the engine or the core went away while it was made): the text may have gone in, and was not sent again.
+    pub uncertain: bool,
 }
 
 /// The event of a history entry in words.
@@ -331,18 +351,34 @@ pub fn event_words(run: &Run) -> String {
     }
 }
 
-/// The history of the workspaces `keys` (name by key), newest first, of one automation or all of them.
-pub fn history(engine: &Engine, workspaces: &[(String, String)], automation: Option<&str>) -> Vec<Line> {
+thread_local! {
+    /// What [`history`] last found, with the question it answered.
+    static HISTORY: std::cell::RefCell<Option<(HistoryQuestion, Rc<Vec<Line>>)>> = const { std::cell::RefCell::new(None) };
+}
+
+type HistoryQuestion = (Vec<(String, String, Option<(std::time::SystemTime, u64)>)>, Option<String>);
+
+/// The history of the workspaces `keys` (name by key), newest first, of one automation or all of them. Found once for what the files hold: while their signatures (time and length) and the question are the same
+/// the answer is the one kept, so a page that is built again and again (a toast, a poll, an agent's word) does not read and sort two thousand runs each time.
+pub fn history(engine: &Engine, workspaces: &[(String, String)], automation: Option<&str>) -> Rc<Vec<Line>> {
+    let signature: Vec<_> = workspaces.iter().map(|(key, name)| (key.clone(), name.clone(), engine.history_signature(key))).collect();
+    let question = (signature, automation.map(str::to_owned));
+    if let Some(kept) = HISTORY.with_borrow(|h| h.as_ref().filter(|(asked, _)| *asked == question).map(|(_, lines)| lines.clone())) {
+        return kept;
+    }
     let mut out: Vec<Line> = Vec::new();
     for (key, name) in workspaces {
         for run in engine.history(key) {
             if automation.is_some_and(|a| a != run.automation) {
                 continue;
             }
-            out.push(Line { at: run.at, workspace: name.clone(), automation: run.automation.clone(), name: run.name.clone(), event: event_words(&run), outcome: run.outcome, output: run.output.clone(), sent: run.sent.clone(), to: run.to.clone(), exit: run.exit, replayed: run.replayed, warned: run.delivered.as_ref().is_some_and(|d| d.changed) });
+            out.push(Line { at: run.at, workspace: name.clone(), automation: run.automation.clone(), name: run.name.clone(), event: event_words(&run), outcome: run.outcome, output: run.output.clone(),
+sent: run.sent.clone(), to: run.to.clone(), exit: run.exit, replayed: run.replayed, warned: run.delivered.as_ref().is_some_and(|d| d.changed), uncertain: run.delivered.as_ref().is_some_and(|d| d.uncertain) });
         }
     }
     out.sort_by_key(|line| std::cmp::Reverse(line.at));
+    let out = Rc::new(out);
+    HISTORY.with_borrow_mut(|h| *h = Some((question, out.clone())));
     out
 }
 

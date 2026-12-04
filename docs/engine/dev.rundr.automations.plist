@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A launchd agent that runs the automation engine on its own (macOS). NOT installed by rundr: copy it to ~/Library/LaunchAgents/ and `launchctl load` it if you want it. Not tried on a Mac.
+     The engine never starts herdr-core: it waits for one and reconnects. Exit status 3 means another engine already runs. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.rundr.automations</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/local/bin/rundr</string><string>automation</string><string>serve</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/tmp/rundr-automations.log</string>
+  <key>StandardErrorPath</key><string>/tmp/rundr-automations.log</string>
+</dict>
+</plist>

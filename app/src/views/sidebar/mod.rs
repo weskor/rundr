@@ -3,7 +3,7 @@
 //! footer (Automations, Settings, Add machine). It collapses to a rail of avatars with their status dots, and its right edge drags to resize.
 //!
 //! Every list is one anatomy, `rundr_ui::rows::Row`: 28 pt, a 16 pt lead, a name that fades at the cut, one trailing mark (a 7x7 dot, the ring spinner or one count), and the selected
-//! row's wash is one element of its list that glides between the rows. Whatever else a row said is revealed on hover in the mark's place, or is in its tooltip and menu.
+//! row's wash is under the row. Whatever else a row said is revealed on hover in the mark's place, or is in its tooltip and menu.
 
 mod agents;
 mod footer;
@@ -14,7 +14,7 @@ use crate::spaces::Request;
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use crate::space_colors;
 use rundr_ui::theme;
-use rune::{Cursor, Cx, Drag, El, Phase, SpringPair, Transition, Tx, col, el, row};
+use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row};
 use rundr_ui::tokens::{self, space};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use serde_json::Value;
@@ -36,14 +36,6 @@ pub(super) struct Ctx<'a> {
     space_status: &'a HashMap<String, &'static str>,
     /// How tall the agents' part is: just under half the window (at its zoom), the spaces have the rest.
     agents_height: f32,
-}
-
-/// How a list's row arrives and leaves (a new space, a row changing group): a fade on the control spring. Its
-/// neighbours slide to make or close the room on the list's own spring, and rows that stay slide to their new
-/// places the same way.
-pub(super) fn present(k: &Kit, rows: Vec<El>) -> Vec<El> {
-    let fade = Transition::opacity().springs(SpringPair::new(k.motion.control, k.motion.control));
-    rows.into_iter().map(|r| r.transition(fade)).collect()
 }
 
 /// The sidebar: its top strip (`band` points tall, like the tab strip beside it, with `lights` points of the
@@ -116,16 +108,16 @@ pub fn resize_handle(s: &Rundr) -> El {
         .h_full()
         .cursor(Cursor::ResizeColumn)
         .on_drag(|s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| match d.phase {
-            Phase::Down => s.sidebar_drag_from = Some(s.sidebar_width()),
+            Phase::Down => s.drag.sidebar_from = Some(s.sidebar_width()),
             Phase::Move => {
-                if let Some(from) = s.sidebar_drag_from {
+                if let Some(from) = s.drag.sidebar_from {
                     let w = (from + d.dx).clamp(SIDEBAR_MIN, SIDEBAR_MAX);
                     // Narrower than the threshold it's the rail, whatever the pointer says.
                     s.set_sidebar_width(if w < RAIL_BELOW { w.min(RAIL_BELOW - 1.0) } else { w });
                 }
             }
             Phase::Up => {
-                s.sidebar_drag_from = None;
+                s.drag.sidebar_from = None;
                 s.finish_sidebar_drag();
             }
         })
@@ -134,7 +126,7 @@ pub fn resize_handle(s: &Rundr) -> El {
 /// A list with a scroll of its own, `inset` in from the sidebar's edges; its rows centred when it is the rail's cells.
 fn scroll_list(k: &Kit, key: &'static str, inset: f32, center: bool, rows: Vec<El>) -> El {
     // At least 8 pt tall, as the list was with its own 8 pt of bottom padding: a window squeezed short leaves the first row a sliver to press.
-    let content = col().w_full().px(inset).pb(space::S4).motion(k.motion.disclosure).children(present(k, rows));
+    let content = col().w_full().px(inset).pb(space::S4).children(rows);
     let content = if center { content.items_center() } else { content };
     rundr_ui::scrolls::area(rundr_ui::theme::pal(k.dark), key, rundr_ui::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(space::S4), content)
 }

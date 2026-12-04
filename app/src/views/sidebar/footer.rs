@@ -1,11 +1,11 @@
-//! Automations, Settings and Add machine under a rule: the same 28 pt row as the lists above, the open page's row selected (its wash glides between them); on the rail, as icons.
+//! Automations, Settings and Add machine under a rule: the same 28 pt row as the lists above, the open page's row selected; on the rail, as icons.
 
 use super::Ctx;
 use crate::state::Rundr;
 use rune::{El, Tx, col, icon};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use rune_theme_opencode::icons as ic;
-use rundr_ui::rows::{Row, epoch};
+use rundr_ui::rows::{Mark, Row};
 use rundr_ui::tokens::{self, space};
 use serde_json::Value;
 
@@ -14,14 +14,20 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
     let c = tokens::colors(k.dark);
     let rule = col().key("footer-rule").w_full().px(space::INSET).pt(space::S3).child(tokens::border::rule_h(c.border_muted).key("footer-divider"));
     let open = [s.autos.is_open(), s.page.open, false];
-    let epoch = epoch(["automations", "settings", "machine"]);
     let entry = |n: usize, glyph: &'static rune::Icon, label: &'static str, key: &'static str, command: &'static str| -> El {
         if rail {
             let b = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx)).build(k).key(key);
             return rundr_settings::keys::tip_keys(&s.keymap, b, label, Some(command));
         }
         let lead = icon(glyph, space::ICON).color(if open[n] { c.icon } else { c.icon_muted });
-        let row = Row::new(key, label).lead(lead).selected(open[n]).quiet(true).glide("footer", epoch).build(k).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
+        // Automations that are on but cannot run: the row carries a warning dot, and says why.
+        let off = if n == 0 { rundr_feature_automations_ui::autos_engine_mark(s) } else { None };
+        let mut row = Row::new(key, label).lead(lead).selected(open[n]).quiet(true);
+        if off.is_some() {
+            row = row.mark(Mark::Dot(c.warning)).mark_key("footer-automations-mark");
+        }
+        let row = row.build(k).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
+        let row = if let Some(words) = off { row.help(words) } else { row };
         rundr_settings::keys::tip_keys(&s.keymap, row, label, Some(command))
     };
     let items = [

@@ -11,7 +11,7 @@ use crate::prelude::*;
 use rundr_settings::seq::Act;
 use rundr_change::layers::Panel;
 use rundr_change::Mode;
-use rundr_automations::ask::{ASK_INPUT, About, Ask, Choice, PICKER, Pending, choose};
+use rundr_automations::ask::{ASK_INPUT, About, Ask, Choice, PICKER, Payload, Pending, choose};
 use rune::{TextEdit, Tx};
 pub trait AskActs: ReviewHost {
     /// The dialog of the front view (the agent chooser, the ask prompt, a panel) is closed from outside it: nothing is sent, nothing is chosen.
@@ -76,8 +76,17 @@ pub trait AskActs: ReviewHost {
         }
     }
 
-    /// Enter in the prompt: the question is sent (see [`Self::ask_the_agent`]).
+    /// Enter in the prompt: the question is sent (see [`Self::ask_the_agent`]); to an agent that is working, when it is idle.
     fn change_ask_send(&mut self, tx: &mut Tx) {
+        self.change_ask_send_as(false, tx);
+    }
+
+    /// "Send now" in the prompt: typed now, whatever the agent is doing.
+    fn change_ask_send_now(&mut self, tx: &mut Tx) {
+        self.change_ask_send_as(true, tx);
+    }
+
+    fn change_ask_send_as(&mut self, now: bool, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         let Some(about) = self.view_mut(&id).and_then(|v| match v.ask.take() {
             Some(Ask::Prompt(about)) => Some(about),
@@ -91,7 +100,10 @@ pub trait AskActs: ReviewHost {
         let question = self.review_mut().ask_edit.text.clone();
         self.change_ask_leave(&id, tx);
         let text = about.message(&question);
-        self.ask_the_agent(&id, text, !rundr_automations::text::clean(&question, rundr_automations::text::MESSAGE_MAX).is_empty(), tx);
+        let asked = !rundr_automations::text::clean(&question, rundr_automations::text::MESSAGE_MAX).is_empty();
+        let mut payload = self.view(&id).map(|v| Payload::asked(v.ask_seed(&about))).unwrap_or_default();
+        payload.now = now;
+        self.ask_route(&id, text, asked, payload, tx);
     }
 
     /// Escape in the prompt, or in the list of agents: nothing is sent.
@@ -112,21 +124,21 @@ pub trait AskActs: ReviewHost {
     /// The one path of a question that is ready (`text`; `question`: it was not empty), the Review's prompt and the Read layout's step questions
     /// alike: typed into the space's agent where there is one, the person's choice where there are several, else copied.
     fn ask_the_agent(&mut self, id: &str, text: String, question: bool, tx: &mut Tx) {
-        self.ask_route(id, text, question, Vec::new(), tx);
+        self.ask_route(id, text, question, Payload::default(), tx);
     }
 
     /// [`Self::ask_the_agent`] for a text made of notes (`told`, see `tellnotes`): the same seam and rules, and the notes are stamped once the text was typed (not
     /// when it was copied instead).
-    fn ask_route(&mut self, id: &str, text: String, question: bool, told: Vec<rundr_automations::ask::Told>, tx: &mut Tx) {
-        let copied = if told.is_empty() { None } else { Some(crate::tellnotes::COPIED) };
+    fn ask_route(&mut self, id: &str, text: String, question: bool, payload: Payload, tx: &mut Tx) {
+        let copied = if payload.told.is_empty() { None } else { Some(crate::tellnotes::COPIED) };
         match choose(self.ask_agents(id)) {
             Choice::One(agent) => match copied {
-                Some(copied) => self.ask_deliver_as(id, &agent, text, told, copied, tx),
-                None => self.ask_deliver(id, &agent, text, question, tx),
+                Some(copied) => self.ask_deliver_as(id, &agent, text, payload, copied, tx),
+                None => self.ask_deliver(id, &agent, text, payload, tx),
             },
             Choice::Many(agents) => {
                 if let Some(v) = self.view_mut(id) {
-                    v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0, told, always: false }));
+                    v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0, payload, always: false }));
                     tx.focus(PICKER, false);
                 }
             }
@@ -173,10 +185,10 @@ pub trait AskActs: ReviewHost {
             if pending.always {
                 self.set_main_agent(&id, agent);
             }
-            if pending.told.is_empty() {
-                self.ask_deliver(&id, agent, pending.text.clone(), pending.question, tx);
+            if pending.payload.told.is_empty() {
+                self.ask_deliver(&id, agent, pending.text.clone(), pending.payload.clone(), tx);
             } else {
-                self.ask_deliver_as(&id, agent, pending.text.clone(), pending.told.clone(), crate::tellnotes::COPIED, tx);
+                self.ask_deliver_as(&id, agent, pending.text.clone(), pending.payload.clone(), crate::tellnotes::COPIED, tx);
             }
         }
     }

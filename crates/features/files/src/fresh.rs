@@ -87,10 +87,10 @@ pub fn poll_files_at(s: &mut dyn FilesHost, now: f64, tx: &mut Tx) -> bool {
     if let Some(space) = files_front(s).map(str::to_owned)
         && !s.files().panes.contains_key(&space)
     {
-        if open_files(s, Some(space.clone()), tx).is_err()
-            && let Some(ui) = s.ui_files_mut().get_mut(&space)
-        {
-            (ui.open, ui.front) = (false, false);
+        if files_folder(s, &space).is_err() {
+            s.panel_close(rundr_ui::window::Panel::Files, tx);
+        } else {
+            files_shown(s, &space, tx);
         }
         changed = true;
     }

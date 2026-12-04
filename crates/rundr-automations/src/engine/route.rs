@@ -46,6 +46,10 @@ impl Engine {
     /// Gives the engine something to do. Every input carries the time, so no clock is read here and a test drives it with its own.
     pub fn handle(&mut self, input: Input) -> Vec<Output> {
         let mut out = Vec::new();
+        // A read-only copy takes the workspaces and nothing else: what happens is the running engine's.
+        if self.reader && !matches!(input, Input::Workspaces { .. }) {
+            return out;
+        }
         match input {
             Input::Workspaces { now, list } => {
                 self.clock = now;
@@ -100,22 +104,41 @@ impl Engine {
                 if let Some(slot) = self.slots.get_mut(&workspace) {
                     slot.wake = None;
                 }
+                self.queue_look(&workspace, &view, now, &mut out);
                 self.feed_delivery(&workspace, deliver::Event::Look { now, view }, now, &mut out);
             }
             Input::Sent { workspace, now, result } => {
                 self.clock = now;
+                self.settle_flights(&workspace, crate::model::FlightKind::Send, result.is_err());
                 self.feed_delivery(&workspace, deliver::Event::Sent { now, result }, now, &mut out);
             }
             Input::Held { workspace, terminal, now, action } => {
                 self.clock = now;
+                let id_of = |engine: &Self, uid: &str| engine.hold_item(&workspace, &terminal, uid);
                 let event = match action {
-                    super::HeldAction::Send => held::Event::Send,
-                    super::HeldAction::Edit => held::Event::Edit,
-                    super::HeldAction::EditDone(text) => held::Event::EditDone { text },
-                    super::HeldAction::EditCancel => held::Event::EditCancel,
-                    super::HeldAction::Discard => held::Event::Discard,
+                    super::HeldAction::Send => Some(held::Event::Send),
+                    super::HeldAction::Edit => Some(held::Event::Edit { only: None }),
+                    super::HeldAction::EditDone(text) => Some(held::Event::EditDone { text }),
+                    super::HeldAction::EditCancel => Some(held::Event::EditCancel),
+                    super::HeldAction::Discard => Some(held::Event::Discard),
+                    super::HeldAction::EditOne(uid) => id_of(self, &uid).map(|id| held::Event::Edit { only: Some(id) }),
+                    super::HeldAction::SendOne(uid) => id_of(self, &uid).map(|id| held::Event::SendOne { id }),
+                    super::HeldAction::Remove(uid) => id_of(self, &uid).map(|id| held::Event::Remove { id }),
+                    super::HeldAction::Move(uid, up) => id_of(self, &uid).map(|id| held::Event::Move { id, up }),
                 };
-                self.held_step(&workspace, &terminal, event, now, &mut out);
+                if let Some(event) = event {
+                    self.held_step(&workspace, &terminal, event, now, &mut out);
+                }
+            }
+            Input::Queue { workspace, terminal, now, text, origin, record } => {
+                self.clock = now;
+                self.queue(&workspace, &terminal, &text, origin, record, now, &mut out);
+            }
+            Input::HeldScreen { workspace, terminal, now, result } => {
+                self.clock = now;
+                // A screen that could not be read is a screen that asks: nothing is typed on a guess.
+                let asks = result.map_or(true, |text| crate::screen::guard(&text).is_some());
+                self.held_step(&workspace, &terminal, held::Event::Screen { asks }, now, &mut out);
             }
             Input::HeldSent { workspace, terminal, now, result } => {
                 self.clock = now;
@@ -135,6 +158,7 @@ impl Engine {
             }
             Input::Started { workspace, now, result } => {
                 self.clock = now;
+                self.settle_flights(&workspace, crate::model::FlightKind::Spawn, result.is_err());
                 self.feed_delivery(&workspace, deliver::Event::Started { now, result }, now, &mut out);
             }
             Input::Present { workspace, now } => {
@@ -179,16 +203,17 @@ impl Engine {
                 None => {
                     let (state, blocked) = match self.store.load_state(&key, &ws.name) {
                         Ok(s) => (s, None),
-                        Err(e) => (crate::model::WorkspaceState { version: crate::model::VERSION, workspace: key.clone(), name: ws.name.clone(), automations: Default::default(), held: Vec::new() }, Some(e.0)),
+                        Err(e) => (crate::model::WorkspaceState { version: crate::model::VERSION, workspace: key.clone(), name: ws.name.clone(), automations: Default::default(), held: Vec::new(), inflight: Vec::new(), gates: Default::default() }, Some(e.0)),
                     };
                     let holds = Self::load_holds(&state, &mut self.next_hold);
-                    self.slots.insert(key.clone(), Slot { ws: ws.clone(), state, blocked, holds, deliver: deliver::State::new(), present: None, git: git::State::Unseen, instances: Default::default(), wake: None, read: None });
+                    self.slots.insert(key.clone(), Slot { ws: ws.clone(), state, blocked, holds, deliver: deliver::State::new(), present: None, git: git::State::Unseen, instances: Default::default(), wake: None, read: None, recovery_pending: true, phases: Default::default() });
                     out.push(Output::Changed);
                 }
             }
             if self.error.is_some() {
                 continue;
             }
+            self.recover(&key, now, out);
             let defs: Vec<Definition> = self.file.automations.iter().filter(|d| Self::applies(d, &ws)).cloned().collect();
             let mine: BTreeSet<String> = defs.iter().map(|d| d.id.clone()).collect();
             if let Some(slot) = self.slots.get_mut(&key) {
@@ -219,6 +244,9 @@ impl Engine {
         if fresh {
             self.save_state(ws);
             out.push(Output::Changed);
+        }
+        if self.reader {
+            return;
         }
         if is_timer(def) {
             // A new instance of a repeating timer starts its phase now; a one-off whose time has gone before this workspace had it is not run late for it.
@@ -467,7 +495,7 @@ impl Engine {
         self.push_history(ws, Run { at: now, automation: id.to_owned(), name, outcome: e.outcome, event: Some(e.key.to_owned()), output: cut(e.output), sent: e.sent.map(cut), exit: e.exit, kind, data, to, replayed, delivered: e.delivered, turn_end: None, held: e.held, previous: false });
     }
 
-    fn remember(rt: &mut Runtime, key: &str) {
+    pub(crate) fn remember(rt: &mut Runtime, key: &str) {
         rt.cursor = Some(key.to_owned());
         if !rt.handled.iter().any(|h| h == key) {
             rt.handled.push(key.to_owned());
@@ -603,8 +631,9 @@ impl Engine {
             _ => None,
         };
         let effects = deliver::step(&mut slot.deliver, event);
-        let busy = slot.deliver.busy() && !looked;
+        let busy = slot.waits() && !looked;
         let mut accepted: Vec<(u64, String, Option<Delivered>)> = Vec::new();
+        let mut unjournaled: Option<(bool, String)> = None;
         let mut waiting: Vec<(u64, crate::gate::Why)> = Vec::new();
         let mut passed: Vec<(u64, String)> = Vec::new();
         for effect in effects {
@@ -613,6 +642,11 @@ impl Engine {
                 deliver::Effect::Send { terminal, text, tickets, at } => {
                     for ticket in &tickets {
                         self.handed.insert(*ticket, Handed::Sent { terminal: terminal.clone(), text: text.clone() });
+                    }
+                    // The journal first: a send that was begun and whose answer is lost to a stop is settled at the next start as "may have been sent", never sent again.
+                    if !self.journal(ws, &tickets, crate::model::FlightKind::Send, Some(&terminal), &text, now) {
+                        unjournaled = Some((false, "could not write the journal, so nothing was sent".to_owned()));
+                        continue;
                     }
                     let caller = format!("rundr-{}", tickets.first().copied().unwrap_or_default());
                     out.push(Output::Send { workspace: ws.to_owned(), terminal, text, tickets, caller, at });
@@ -623,6 +657,10 @@ impl Engine {
                 }
                 deliver::Effect::Spawn { ticket, program, tell_parent, task } => {
                     self.handed.insert(ticket, Handed::Started { program: program.clone(), enter: task.is_some(), terminal: None });
+                    if !self.journal(ws, &[ticket], crate::model::FlightKind::Spawn, None, task.as_deref().unwrap_or_default(), now) {
+                        unjournaled = Some((true, "could not write the journal, so nothing was started".to_owned()));
+                        continue;
+                    }
                     let automation = self.tickets.get(&ticket).map(|t| t.automation.clone()).unwrap_or_default();
                     let name = self.definition(&automation).map(|d| d.name.clone()).unwrap_or_default();
                     out.push(Output::Spawn { workspace: ws.to_owned(), ticket, automation, name, program, task, tell_parent });
@@ -643,6 +681,11 @@ impl Engine {
         }
         if busy && !out.iter().any(|o| matches!(o, Output::NeedView { workspace } if workspace == ws)) {
             out.push(Output::NeedView { workspace: ws.to_owned() });
+        }
+        // The journal could not be written: the call is not made, and the delivery is answered as a call that failed (it waits and is tried again).
+        if let Some((spawn, why)) = unjournaled {
+            let refused = if spawn { deliver::Event::Started { now, result: Err(why) } } else { deliver::Event::Sent { now, result: Err(crate::gate::Why::new(crate::gate::Cause::Retry, why)) } };
+            self.feed_delivery(ws, refused, now, out);
         }
         for (ticket, why) in waiting {
             self.answer(ticket, run::Event::Waiting { ticket, why }, now, out);
@@ -726,7 +769,7 @@ impl Engine {
                     self.feed_run(&ws, &id, ticket, run::Event::Tick { now }, now, out);
                 }
             }
-            if self.slots.get(&ws).is_some_and(|s| s.deliver.busy()) && !out.iter().any(|o| matches!(o, Output::NeedView { workspace } if *workspace == ws)) {
+            if self.slots.get(&ws).is_some_and(|s| s.waits()) && !out.iter().any(|o| matches!(o, Output::NeedView { workspace } if *workspace == ws)) {
                 out.push(Output::NeedView { workspace: ws.clone() });
             }
         }

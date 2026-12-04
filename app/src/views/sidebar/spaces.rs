@@ -13,7 +13,7 @@ use rundr_ui::theme;
 use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
-use rundr_ui::rows::{Head, Mark, Row, cell, epoch};
+use rundr_ui::rows::{Head, Mark, Row, cell};
 use rundr_ui::tokens::{self, radius, space, ty};
 use serde_json::{Value, json};
 
@@ -49,26 +49,10 @@ pub(super) fn list(cx: &Ctx) -> El {
     let (s, k) = (cx.s, cx.k);
     let items = s.space_items();
     let placed = spaces::ordered(&items);
-    let all = s.space_ids();
     let groups = spaces::machine_groups(&items, placed.clone(), &s.machine_names());
-    // What the list is made of, for the wash: a changed set of rows lands it with its row instead of gliding past the others.
-    let mut parts: Vec<String> = Vec::new();
-    match &groups {
-        None => parts.extend(placed.iter().map(|p| all[p.item].clone())),
-        Some(gs) => {
-            for g in gs {
-                let id = format!("machine:{}", g.machine.as_deref().unwrap_or_default());
-                parts.push(format!("{id}{}", s.folded(&id)));
-                if !s.folded(&id) {
-                    parts.extend(g.rows.iter().map(|p| all[p.item].clone()));
-                }
-            }
-        }
-    }
-    let epoch = epoch(parts.iter().map(String::as_str));
     let mut rows: Vec<El> = Vec::new();
     match groups {
-        None => rows.extend(group_rows(cx, &placed, epoch)),
+        None => rows.extend(group_rows(cx, &placed)),
         Some(groups) => {
             for g in groups {
                 let name = g.machine.as_deref();
@@ -79,10 +63,16 @@ pub(super) fn list(cx: &Ctx) -> El {
                     continue;
                 }
                 // Its spaces are on their way (held for their git facts): a skeleton row until they are there.
-                if g.rows.is_empty() && items.iter().any(|i| i.machine == name && !i.shown) {
-                    rows.push(rundr_ui::skeleton::line(theme::pal(k.dark), format!("machine-loading-{}", name.unwrap_or("local")), 0, space::H_CONTROL, space::S4, false));
+                let working = g.rows.is_empty() && items.iter().any(|i| i.machine == name && !i.shown);
+                let loading_key = format!("machine-loading-{}", name.unwrap_or("local"));
+                // A skeleton that showed stays its hold when the rows land a moment later (`rundr_ui::loading`).
+                let held = rundr_ui::loading::held(&loading_key, working);
+                if held || working {
+                    rows.push(rundr_ui::motion::loading(rundr_ui::skeleton::line(theme::pal(k.dark), loading_key, 0, space::H_CONTROL, space::S4, false)));
                 }
-                rows.extend(group_rows(cx, &g.rows, epoch));
+                if !held {
+                    rows.extend(group_rows(cx, &g.rows));
+                }
             }
         }
     }
@@ -91,10 +81,10 @@ pub(super) fn list(cx: &Ctx) -> El {
 }
 
 /// The rows of one group (all the spaces, or one machine's). A group can be reordered by dragging when its rows are one level: a nested row sits between the ones that move.
-fn group_rows(cx: &Ctx, placed: &[Placed], epoch: u64) -> Vec<El> {
+fn group_rows(cx: &Ctx, placed: &[Placed]) -> Vec<El> {
     let items = cx.s.space_items();
     let movable = placed.iter().all(|p| !p.tree) && placed.len() > 1;
-    placed.iter().map(|p| space_row(cx, &items, *p, movable, epoch)).collect()
+    placed.iter().map(|p| space_row(cx, &items, *p, movable)).collect()
 }
 
 /// The request the space's branch has, if any (`spaces::requests` keys a remote machine's space by machine and id).
@@ -117,7 +107,7 @@ fn counts(tail: &Tail) -> Mark {
 }
 
 /// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
-fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, epoch: u64) -> El {
+fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool) -> El {
     let (s, k) = (cx.s, cx.k);
     let sp = &s.model.spaces[p.item];
     let name = s.model.space_name(sp, cx.home);
@@ -148,7 +138,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, epoch: 
     });
     tip.extend(waiting);
     let lead = if p.tree { branch_mark(k, selected) } else { avatar(cx, &id, &name) };
-    let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).quiet(true).mark(mark).glide("spaces", epoch);
+    let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).quiet(true).mark(mark);
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
     }
@@ -243,7 +233,6 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
 pub(super) fn rail_list(cx: &Ctx) -> El {
     let (s, k) = (cx.s, cx.k);
     let order = s.space_order();
-    let epoch = epoch(order.iter().map(String::as_str));
     let mut rows: Vec<El> = Vec::new();
     for (i, id) in order.iter().enumerate() {
         let Some(sp) = s.model.space(id) else { continue };
@@ -252,7 +241,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let dot = matches!(word, "blocked" | "done" | "working").then(|| cx.st.of(word));
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
-        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected, Some(("spaces", epoch))).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
+        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
         rows.push(rundr_ui::widgets::tip(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::S2, true, rows))

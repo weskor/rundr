@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-kernel", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-kernel", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -12,7 +12,9 @@ rundr-core = { path = "crates/rundr-core" }
 rundr-term = { path = "crates/rundr-term" }
 rundr-explain = { path = "crates/rundr-explain" }
 rundr-automations = { path = "crates/rundr-automations" }
+rundr-service = { path = "crates/rundr-service" }
 rundr-kernel = { path = "crates/rundr-kernel" }
+rundr-perf = { path = "crates/rundr-perf" }
 rundr-ui = { path = "crates/rundr-ui" }
 rundr-settings = { path = "crates/rundr-settings" }
 rundr-change = { path = "crates/rundr-change" }
@@ -21,6 +23,7 @@ rundr-testkit = { path = "crates/rundr-testkit" }
 rundr-feature-open-in = { path = "crates/features/open-in" }
 rundr-feature-worktree = { path = "crates/features/worktree" }
 rundr-feature-tips = { path = "crates/features/tips" }
+rundr-feature-side = { path = "crates/features/side" }
 rundr-feature-dictation = { path = "crates/features/dictation" }
 rundr-feature-rewind = { path = "crates/features/rewind" }
 rundr-feature-find-files = { path = "crates/features/find-files" }
@@ -41,9 +44,10 @@ ghostty-sys = { git = "https://github.com/herdrdev/herdr-app", rev = "a547b16ccb
 # `wayland-csd-title` (a title in the client-side headerbar of a Wayland window without server-side decorations; rundr draws its own title bar).
 # `png`, `svg` and `embedded-fonts` are named as they are in `rune`'s own default list; the sub-crate defaults it also lists (`rune-gpu/default`
 # and the like) are only those same features again. `tooling` links `--scene`,
-# `--snap`, `--tree` and `--script` into release builds too (debug builds always have them).
+# `--snap`, `--tree` and `--script` into release builds too (debug builds always have them). `frame-profile` is the phase clocks (view, commit, layout, text, paint, apply) and the
+# per-thread allocation count that `rundr --scene NAME --measure` reads (`app/src/measure.rs`); without a hook or a measuring run they cost a clock read per phase.
 rune = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421", default-features = false, features = [
-    "accessibility", "dbus", "embedded-fonts", "metal-backend", "ogg-audio", "png", "svg", "tooling",
+    "accessibility", "dbus", "embedded-fonts", "frame-profile", "metal-backend", "ogg-audio", "png", "svg", "tooling",
 ] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 # OpenCode (Rune) (anomalyco/opencode-rune, MIT; see THIRD_PARTY_NOTICES.md), at one revision (`vendor/opencode/REV`). `opencode-ui`, `opencode-code-view` and a

@@ -1,10 +1,10 @@
 //! Settings › Appearance: the theme (its 47 pictures to choose from, with a search and the light, dark or system appearance), the accent, the zoom, the code
-//! font, the terminal's font and its size, and coloured file icons.
+//! font, the terminal's font and its size, reduce motion and coloured file icons.
 
 use rundr_settings::rows::{CONTROL_W, line};
 use super::rows::{segments, stepper, switch};
 use super::{Entry, Section, always};
-use rundr_settings::{DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM};
+use rundr_settings::{DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, ReduceMotion};
 use crate::*;
 use rune::{El, KeyEvent, Tx, el, row};
 use rundr_ui::tokens::border::Borders as _;
@@ -35,6 +35,17 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         build: accent::<H>,
     },
     Entry { key: "zoom", section: Section::Appearance, group: "Interface", title: "Zoom", detail: "Make text and controls larger or smaller across the window, terminals included", fields: &["zoom"], find: "scale size", shown: always, build: zoom },
+    Entry {
+        key: "reduce-motion",
+        section: Section::Appearance,
+        group: "Interface",
+        title: "Reduce motion",
+        detail: "Everything that moves lands at once. System follows the system's own setting",
+        fields: &["reduce_motion"],
+        find: "animation animations transitions accessibility motion",
+        shown: always,
+        build: reduce_motion::<H>,
+    },
     Entry {
         key: "coloured-file-icons",
         section: Section::Appearance,
@@ -85,6 +96,18 @@ fn zoom<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     vec![stepper::<H>(k, "zoom", "Zoom", "Make text and controls larger or smaller across the window, terminals included", format!("{:.0}%", s.settings().zoom * 100.0), |st, d, reset| {
         st.zoom = if reset { 1.0 } else { rundr_settings::next_zoom(st.zoom, d as i32).clamp(MIN_ZOOM, MAX_ZOOM) };
     })]
+}
+
+fn reduce_motion<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    vec![segments::<H>(
+        k,
+        "reduce-motion",
+        "Reduce motion",
+        "Everything that moves lands at once. System follows the system's own setting",
+        &["System", "On", "Off"],
+        ReduceMotion::ALL.iter().position(|m| *m == s.settings().reduce_motion),
+        |st, i| st.reduce_motion = ReduceMotion::ALL[i.min(2)],
+    )]
 }
 
 fn coloured_icons<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

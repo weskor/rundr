@@ -9,6 +9,7 @@ pub use rundr_kernel::registry::Area;
 
 /// The areas that come before the features' (a scene belongs to the first area that names it: the narrow ones first).
 const FIRST: &[Area] = &[
+    Area { name: "perf", about: "the stress scenes (`rundr --scene NAME --measure`, `scripts/perf.sh`): a diff of 10,000 lines, 5,000 files, 40 workspaces, a 200 by 60 terminal, 2,000 commands, 300 automations, 400 threads", paths: &["crates/rundr-perf/", "crates/rundr-service/examples/", "app/src/scenes/perf.rs", "crates/rundr-change/src/fixture_stress.rs", "scripts/perf"], scenes: &["perf-*"], stories: &[] },
     Area { name: "terminal", about: "the terminal: paste and link confirmations, find, prompt marks", paths: &["crates/rundr-term/", "crates/features/terminal-safety/", "app/src/term", "app/src/paste.rs"], scenes: &["term-*"], stories: &[] },
     Area {
         name: "dialogs",
@@ -22,11 +23,11 @@ const FIRST: &[Area] = &[
 /// The areas that follow the features': the window's own tools and pages, then the catch-all `shell`.
 const LAST: &[Area] = &[
     Area { name: "settings", about: "the Settings page", paths: &["crates/features/settings/", "app/src/settings_page/", "crates/rundr-settings/", "app/src/theme_picker.rs"], scenes: &["settings*"], stories: &[] },
-    Area { name: "automations", about: "the Automations page", paths: &["crates/features/automations-ui/", "app/src/automations", "app/src/scenes/automations.rs", "crates/rundr-automations/"], scenes: &["automations*"], stories: &["Automations"] },
+    Area { name: "automations", about: "the Automations page", paths: &["crates/features/automations-ui/", "app/src/automations", "app/src/scenes/automations.rs", "app/src/scenes/automations_pump.rs", "crates/rundr-automations/", "crates/rundr-service/"], scenes: &["automations*"], stories: &["Automations"] },
     Area {
         name: "shell",
         about: "the window: titlebar, tabs, sidebar, panes, palette, toasts, empty states, agents",
-        paths: &["app/src/views/", "app/src/nav", "app/src/spaces.rs", "app/src/narrow", "app/src/drag", "app/src/toasts.rs", "app/src/agents.rs", "app/src/activity.rs", "crates/rundr-ui/", "crates/rundr-core/", "docs/design-system.md"],
+        paths: &["app/src/views/", "app/src/nav", "app/src/spaces.rs", "app/src/narrow", "app/src/drag", "app/src/toasts.rs", "app/src/boot/", "app/src/scenes/boot.rs", "app/src/activity.rs", "crates/rundr-ui/", "crates/rundr-core/", "docs/design-system.md"],
         scenes: &["*"],
         stories: &["Controls", "Status"],
     },

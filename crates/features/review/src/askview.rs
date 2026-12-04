@@ -38,11 +38,15 @@ pub fn ask<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El> {
         .key(ASK_INPUT)
         .autofocus();
     let place = text(about.place()).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().w_full().key("change-ask-place");
-    let spec = Spec::new("change-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| s.change_dialog_close())
+    let queueing = s.change_front().is_some_and(|id| rundr_automations::ask::queueing(s.ask_agents(id)).is_some());
+    let mut spec = Spec::new("change-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| s.change_dialog_close())
         .own_keys()
         .body(col().key("ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is typed into the agent\u{2019}s terminal with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("change-ask-help")))
-        .button(cancel(p, "change-ask-cancel", "Cancel", |s: &mut H| s.change_dialog_close()))
-        .button(primary(p, "change-ask-send", "Ask agent", |s: &mut H, tx: &mut Tx| s.change_ask_send(tx)));
+        .button(cancel(p, "change-ask-cancel", "Cancel", |s: &mut H| s.change_dialog_close()));
+    if queueing {
+        spec = spec.button(rundr_ui::buttons::ghost_button(p, "change-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_send_now(tx)));
+    }
+    spec = spec.button(primary(p, "change-ask-send", if queueing { rundr_automations::ask::WHEN_IDLE } else { "Ask agent" }, |s: &mut H, tx: &mut Tx| s.change_ask_send(tx)));
     dialog::layer(s, p, s.window_size(), spec)
 }
 

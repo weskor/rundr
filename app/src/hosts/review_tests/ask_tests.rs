@@ -210,7 +210,7 @@ fn the_agents_are_the_terminals_running_an_agent_the_tab_in_front_first_most_rec
 }
 
 fn candidate(address: &str, main: bool) -> Agent {
-    Agent { key: format!("p-{address}"), address: address.into(), name: "Claude Code".into(), icon: None, tint: false, tab: "tab1".into(), tab_title: "main".into(), main }
+    Agent { key: format!("p-{address}"), address: address.into(), name: "Claude Code".into(), icon: None, tint: false, tab: "tab1".into(), tab_title: "main".into(), main, queueable: false }
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn with_one_agent_the_question_is_sent_as_one_plain_line_and_a_toast_shows_the_t
     assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")), "sent, the reference first");
     assert!(!typed(&mut s).unwrap().bytes().any(|b| b < 0x20), "no control character: one plain line");
     let shown = toasts(&mut s);
-    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref(), shown[0].error), ("Sent to Claude Code", Some("t2"), false), "{shown:?}");
+    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref(), shown[0].error), ("Sent to Claude Code in another tab", Some("t2"), false), "{shown:?}");
     // The person's own press is not held to the automations' minute, and the core takes it whatever is on the input line: a second question goes too.
     ask(&mut s, "And this?");
     assert_eq!(typed(&mut s), Some(format!("{ASKED}And this?")));
@@ -416,7 +416,7 @@ fn with_several_agents_a_list_asks_which_the_most_recent_first_and_j_k_and_enter
     assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")), "Enter types the text into the one the keys are on");
     assert!(view(&s).ask.is_none() && s.change_has_keys());
     let shown = toasts(&mut s);
-    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Sent to Codex", Some("t2")));
+    assert_eq!((shown[0].title.as_str(), shown[0].show.as_deref()), ("Sent to Codex in another tab", Some("t2")));
     let at = view(&s).nav.cursor;
     assert!(press(&mut s, "j", &mut tx));
     assert_ne!(view(&s).nav.cursor, at, "the view's j again");

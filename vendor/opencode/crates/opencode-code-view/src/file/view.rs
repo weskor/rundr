@@ -358,7 +358,7 @@ impl<S: 'static> Inner<S> {
                 notes_version,
                 quiet,
                 cursor,
-                (st.is_added(n), st.marked(n)),
+                (st.is_added(n), st.marked(n), (!st.wrap()).then(|| st.view_width().to_bits())),
             ),
             || {
                 let line = self.line_row(st, n, hl_hash, matches, selected, quiet);
@@ -368,7 +368,7 @@ impl<S: 'static> Inner<S> {
                 let wrap_row = if items.is_empty() {
                     wrap_row
                 } else {
-                    wrap_row.child(crate::notes::annotation_row(&self.pal, self.look.number_w(st.digits()), items))
+                    wrap_row.child(crate::notes::annotation_row(&self.pal, self.look.number_w(st.digits()), (!st.wrap() && st.view_width() > 0.0).then(|| st.view_width()), items))
                 };
                 crate::report_height(wrap_row, move |s: &mut S, h| get_mut(s).heights.record(&height_key, h))
             },

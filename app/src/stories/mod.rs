@@ -105,7 +105,7 @@ pub fn start(s: &mut Rundr, name: &str) {
     if let Some(setup) = story.setup {
         setup(s);
     }
-    s.phase = crate::state::Phase::Running;
+    s.boot.state = rundr_core::boot::State::Live;
     s.toolbox.story = Some(story.name);
 }
 

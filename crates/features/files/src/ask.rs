@@ -10,7 +10,8 @@ use super::FilesPane;
 use rundr_automations::ask::{ASK_INPUT, Ask, PICKER};
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use rundr_ui::dialog::field_box;
-use rundr_automations::ask::{About, Choice, Pending, Side, choose};
+use rundr_automations::ask::{About, Choice, Payload, Pending, Side, choose};
+use rundr_automations::sendrec::Seed;
 use crate::*;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
@@ -60,11 +61,15 @@ fn prompt<H: FilesView>(s: &H, p: &'static Pal, about: &About) -> Vec<El> {
         .key(ASK_INPUT)
         .autofocus();
     let place = text(about.place()).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().w_full().key("files-ask-place");
-    let spec = Spec::new("files-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
+    let queueing = files_front(s).is_some_and(|space| rundr_automations::ask::queueing(s.ask_agents(space)).is_some());
+    let mut spec = Spec::new("files-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
         .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is typed into the agent\u{2019}s terminal with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("files-ask-help")))
-        .button(cancel(p, "files-ask-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)))
-        .button(primary(p, "files-ask-send", "Ask agent", |s: &mut H, tx: &mut Tx| files_ask_send(s, tx)));
+        .button(cancel(p, "files-ask-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
+    if queueing {
+        spec = spec.button(rundr_ui::buttons::ghost_button(p, "files-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| files_ask_send_now(s, tx)));
+    }
+    spec = spec.button(primary(p, "files-ask-send", if queueing { rundr_automations::ask::WHEN_IDLE } else { "Ask agent" }, |s: &mut H, tx: &mut Tx| files_ask_send(s, tx)));
     dialog::layer(s, p, s.window_size(), spec)
 }
 
@@ -127,6 +132,15 @@ pub fn files_ask_open(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
 
 /// Enter in the prompt: the question is sent (see `Rundr::ask_the_agent`'s rules: `requests::ask`).
 pub fn files_ask_send(s: &mut dyn FilesHost, tx: &mut Tx) {
+    files_ask_send_as(s, false, tx);
+}
+
+/// "Send now" in the prompt: typed now, whatever the agent is doing.
+pub fn files_ask_send_now(s: &mut dyn FilesHost, tx: &mut Tx) {
+    files_ask_send_as(s, true, tx);
+}
+
+fn files_ask_send_as(s: &mut dyn FilesHost, now: bool, tx: &mut Tx) {
     let Some(space) = files_front(s).map(str::to_owned) else { return };
     let Some(about) = s.files_mut().panes.get_mut(&space).and_then(|p| match p.ask.take() {
         Some(Ask::Prompt(about)) => Some(about),
@@ -142,11 +156,14 @@ pub fn files_ask_send(s: &mut dyn FilesHost, tx: &mut Tx) {
     tx.blur();
     let text = about.message(&question);
     let asked = !rundr_automations::text::clean(&question, rundr_automations::text::MESSAGE_MAX).is_empty();
+    // A question about lines of a file in the working tree: no diff, so no ids of one.
+    let mut payload = Payload::asked(Seed { kind: rundr_automations::sendrec::Kind::Ask, source: about.source.clone(), base: String::new(), head: String::new(), places: vec![about.place_of()] });
+    payload.now = now;
     match choose(s.ask_agents(&space)) {
-        Choice::One(agent) => s.ask_deliver(&space, &agent, text, asked, tx),
+        Choice::One(agent) => s.ask_deliver(&space, &agent, text, payload, tx),
         Choice::Many(agents) => {
             if let Some(pane) = s.files_mut().panes.get_mut(&space) {
-                pane.ask = Some(Ask::Pick(Pending { text, question: asked, agents, active: 0, told: Vec::new(), always: false }));
+                pane.ask = Some(Ask::Pick(Pending { text, question: asked, agents, active: 0, payload, always: false }));
                 tx.focus(PICKER, false);
             }
         }
@@ -177,7 +194,7 @@ pub fn files_ask_choose(s: &mut dyn FilesHost, n: usize, tx: &mut Tx) {
         if pending.always {
             s.ask_always(&space, agent);
         }
-        s.ask_deliver(&space, agent, pending.text.clone(), pending.question, tx);
+        s.ask_deliver(&space, agent, pending.text.clone(), pending.payload.clone(), tx);
     }
 }
 

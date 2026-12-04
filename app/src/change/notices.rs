@@ -232,8 +232,8 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
         for (p, paragraph) in n.detail.iter().enumerate() {
             one = one.child(text(paragraph.clone()).font(k.ty.small).color(c.text_muted).key(format!("detail-{p}")).wrap());
         }
-        if n.busy {
-            one = one.child(row().key("busy").gap(space::SM).center_y().child(rundr_ui::widgets::spinner(k, LEAD_W)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line()));
+        if rundr_ui::loading::held(&format!("notice-busy-{}", n.key), n.busy) || n.busy {
+            one = one.child(rundr_ui::motion::loading(row().key("busy").gap(space::SM).center_y().child(rundr_ui::widgets::spinner(k, LEAD_W)).child(text("Refreshing\u{2026}").font(k.ty.small).color(c.text_muted).single_line())));
         }
         if let Some(action) = n.action {
             let button = Button::new(action.label())

@@ -11,7 +11,7 @@ use crate::overlay::machine::Kind;
 use crate::state::Rundr;
 use opencode_search::fuzzysort::{self, Target};
 use opencode_ui::palette::Pal;
-use opencode_ui::popover::{self, LIST, List, Opt};
+use opencode_ui::popover::{self, LIST, Opt};
 use opencode_ui::style::UI;
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, row, text};
 use rune_kit::{Keybind, Kit};
@@ -59,9 +59,26 @@ pub fn filter(entries: &[Entry], query: &str) -> Vec<usize> {
     if query.is_empty() {
         return (0..entries.len()).collect();
     }
-    let targets: Vec<[Target; 1]> = entries.iter().map(|e| [Target::new(&e.title)]).collect();
+    let targets = targets_of(entries);
     let objects: Vec<&[Target]> = targets.iter().map(|t| t.as_slice()).collect();
     fuzzysort::go(query, &objects)
+}
+
+type Targets = std::rc::Rc<Vec<[Target; 1]>>;
+
+thread_local! {
+    /// The entries' titles as the matcher keeps them (lower-cased, split into words): made once for a list of entries, not on each keystroke.
+    static TARGETS: std::cell::RefCell<Option<(u64, Targets)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn targets_of(entries: &[Entry]) -> Targets {
+    let version = hash_of(entries, "", &[]);
+    if let Some(kept) = TARGETS.with_borrow(|t| t.as_ref().filter(|(v, _)| *v == version).map(|(_, t)| t.clone())) {
+        return kept;
+    }
+    let made = std::rc::Rc::new(entries.iter().map(|e| [Target::new(&e.title)]).collect::<Vec<_>>());
+    TARGETS.with_borrow_mut(|t| *t = Some((version, made.clone())));
+    made
 }
 
 /// The group an entry is listed under.
@@ -139,6 +156,8 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
         let space = s.model.pane_of(&a).and_then(|p| s.model.space_of(&p)).map(|sp| s.model.space_name(sp, &home)).unwrap_or_default();
         out.push(Entry { title: format!("Agent {name} \u{b7} {space}"), kind: "Agent", about: "", pick: Pick::Agent(a) });
     }
+    // A stress scene's own commands (`scenes::perf`): none in a window.
+    out.extend((0..crate::scenes::perf::palette_extra()).map(|i| Entry { title: format!("Go to space {i}: project {}", i * 7 % 1013), kind: "Command", about: "", pick: Pick::Action("space.next".to_owned()) }));
     // Every row of the Settings page, "Settings: <row>": it opens the page at the row, scrolled to it and lit.
     out.extend(rundr_feature_settings::reveal::palette_entries::<crate::state::Rundr>().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));
     out
@@ -237,41 +256,120 @@ fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
         .fill(if lit { p.row_active } else { Color::TRANSPARENT })
 }
 
+/// One line of the list: a group's title, or the row `shown[n]`.
+#[derive(Clone, Copy)]
+enum Line {
+    Head(&'static str),
+    Row(usize),
+}
+
+/// What the palette lists for a query: the entries, the rows as listed and the lines they make, found once and kept while none of the three (the entries, the query, the recent commands) changes.
+/// Ranking every entry takes a few milliseconds when there are thousands, and nothing about a frame (a toast, a status, a hover) changes the answer.
+struct Rows {
+    all: Vec<Entry>,
+    shown: Vec<Shown>,
+    lines: Vec<Line>,
+    /// The height of the list with every line in.
+    height: f32,
+    /// Changes whenever the lines' keys do, so layout does not ask for each row's key again.
+    version: u64,
+}
+
+thread_local! {
+    static ROWS: std::cell::RefCell<Option<(u64, std::rc::Rc<Rows>)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn hash_of(all: &[Entry], query: &str, recent: &[String]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    query.trim().hash(&mut h);
+    recent.hash(&mut h);
+    for e in all {
+        e.title.hash(&mut h);
+        e.kind.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn rows_for(all: Vec<Entry>, query: &str, recent: &[String]) -> std::rc::Rc<Rows> {
+    let version = hash_of(&all, query, recent);
+    if let Some(kept) = ROWS.with_borrow(|r| r.as_ref().filter(|(v, _)| *v == version).map(|(_, rows)| rows.clone())) {
+        return kept;
+    }
+    let shown = visible(&all, query, recent);
+    let mut lines = Vec::with_capacity(shown.len() + 4);
+    let mut group = "";
+    let mut height = 2.0 * LIST.inset;
+    for (n, r) in shown.iter().enumerate() {
+        if r.group != group {
+            group = r.group;
+            let top = if lines.is_empty() { (LIST.head - LIST.inset).max(0.0) } else { LIST.head };
+            height += top + popover::HEADER_H + if lines.is_empty() { 0.0 } else { LIST.row_gap };
+            lines.push(Line::Head(r.group));
+        }
+        height += LIST.row_h + if lines.is_empty() { 0.0 } else { LIST.row_gap };
+        lines.push(Line::Row(n));
+    }
+    let rows = std::rc::Rc::new(Rows { all, shown, lines, height, version });
+    ROWS.with_borrow_mut(|r| *r = Some((version, rows.clone())));
+    rows
+}
+
 pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
-    let all = entries(s);
-    let shown = visible(&all, &s.palette.edit.text, &s.ui.recent);
-    let active = s.palette.active.min(shown.len().saturating_sub(1));
+    // The rows are built later, in layout, so they hold the theme's kit and not the caller's.
+    let k: &'static Kit = rundr_ui::theme::kit(k.dark);
+    let rows = rows_for(entries(s), &s.palette.edit.text, &s.ui.recent);
     let field = popover::search_field(p, "palette-input", &s.palette.edit, "Type a command\u{2026}")
         .label("Command palette")
         .on_edit(|s: &mut Rundr| &mut s.palette.edit)
         .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.palette.active = 0)
         .on_input_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx));
-    let mut list = List::new("palette-rows", LIST);
-    let mut group = "";
-    for (n, r) in shown.iter().enumerate() {
-        if r.group != group {
-            group = r.group;
-            list.header(p, format!("palette-group-{}", r.group.to_lowercase()), r.group);
-        }
-        list.row(entry(s, p, k, &all[r.entry], n, n == active));
-    }
-    if shown.is_empty() {
-        list.other(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")), LIST.row_h);
-    }
+    // Only the rows in and near the view are built and laid out (`virtual_rows`): a list of thousands costs what a screenful does.
+    let list = if rows.shown.is_empty() {
+        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")))
+    } else {
+        let (keys, build) = (rows.clone(), rows.clone());
+        rune::col()
+            .key("palette-rows")
+            .w_full()
+            .padding(LIST.inset)
+            .gap(LIST.row_gap)
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                rows.lines.len(),
+                LIST.row_h,
+                move |_: &Rundr, i| std::borrow::Cow::Owned(match keys.lines[i] {
+                    Line::Head(group) => format!("palette-group-{}", group.to_lowercase()),
+                    Line::Row(n) => row_key(n),
+                }),
+                move |s: &Rundr, i| match build.lines[i] {
+                    Line::Head(group) => {
+                        let top = if i == 0 { (LIST.head - LIST.inset).max(0.0) } else { LIST.head };
+                        popover::group_header(p, LIST, format!("palette-group-{}", group.to_lowercase()), group, top)
+                    }
+                    Line::Row(n) => entry(s, p, k, &build.all[build.shown[n].entry], n, n == s.palette.active.min(build.shown.len().saturating_sub(1))),
+                },
+            )
+            .virtual_rows_version(rows.version)
+    };
+    let list_h = rows.height;
     let win = crate::views::dialogs::window(s);
     let (top, max_h) = place(win);
     // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
     // (three quarters of the window, less its handle, its foot and the search row).
     let narrow = crate::narrow::is(s);
-    let list_h = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW } else { max_h - SEARCH_ROW };
+    let room = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW } else { max_h - SEARCH_ROW };
     let content = rune::col()
         .key("palette-content")
         .w_full()
         .shrink()
         .min_h(0.0)
         .child(popover::search_row(p, "palette-search", field, Vec::new()))
-        .child(rundr_ui::scrolls::bar(p, list.build("palette-list", list_h.clamp(LIST.row_h, LIST_MAX))));
+        .child(rundr_ui::scrolls::bar(
+            p,
+            opencode_ui::scroller::scroller("palette-list").hidden(rune::col().w_full().h(list_h.min(room.clamp(LIST.row_h, LIST_MAX))).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(8.0)), list),
+        ));
     if narrow {
         layer.extend(opencode_ui::sheet::sheet::<Rundr>(p, "palette-sheet", false, 0.0, win[1], content, |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)));
         return;

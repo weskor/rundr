@@ -266,7 +266,7 @@ fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
             .child(text("Could not read the request").font(UI_MED).color(p.text))
             .child(text(error.to_string()).font(UI.lh(20.0)).color(p.muted).key("detail").wrap())
             .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("requests.refresh", serde_json::Value::Null, tx)))),
-        _ => row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(opencode_ui::style::activity_ring_sized(p, 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted)),
+        _ => rundr_ui::motion::loading(row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(opencode_ui::style::activity_ring_sized(p, 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted))),
     }
 }
 
@@ -571,6 +571,9 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
             top(Section::Discussion).set([0.0; 4]);
         }
     }
+    if let Some(section) = sent::<H>(p, v) {
+        page = page.child(section);
+    }
     page = page.child(commits::<H>(p, v, space, &seen).drawn_rect_into(top(Section::Commits)));
     if let Some(section) = kinds::<H>(p, v) {
         page = page.child(section);
@@ -579,6 +582,46 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
     let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]])).drawn_rect_into(&frame.view);
     let scroll = rundr_ui::scrolls::area(p, crate::state::SCROLL, rundr_ui::scrolls::Cue::Body, viewport, col().w_full().items_center().child(page));
     col().key("change-body").w_full().grow(1.0).min_h(0.0).child(scroll)
+}
+
+/// "Sent to agents": the notes and questions this space sent that are still going, need the person or were answered and not looked at yet, each with what became of it and the same two actions the notes
+/// carry (the Review source "Since your note" and the agent's terminal). None while there is nothing to say: the section is not an empty card.
+fn sent<H: OverviewHost>(p: &Pal, v: &Change<H::Views>) -> Option<El> {
+    let k = rundr_ui::theme::kit(p.dark);
+    let now = rundr_core::model::now_ms() as i64;
+    let ago = |now: i64, then: i64| rundr_change::safe::ago(now.max(0) as u64, then / 1000);
+    let open: Vec<&rundr_automations::sendrec::Record> = v.sends.records.iter().rev().filter(|r| r.state.is_open() || r.unseen_answer()).take(5).collect();
+    if open.is_empty() {
+        return None;
+    }
+    let rows = open
+        .iter()
+        .map(|r| {
+            let l = v.sends.line(r, now, &ago);
+            let what = r.places.first().map_or_else(|| "your message".to_owned(), rundr_automations::sendrec::Place::words);
+            let what = if r.places.len() > 1 { format!("{what} and {} more", r.places.len() - 1) } else { what };
+            let acts: Vec<El> = l
+                .acts
+                .iter()
+                .map(|a| {
+                    let (id, key) = (r.id.clone(), format!("sent-{}-{:?}", r.id, a).to_lowercase());
+                    match a {
+                        rundr_change::sends::Act::ShowChanges => rundr_ui::send_line::act(k, &key, "Show changes").on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("sends.show_changes", serde_json::json!({ "record": id }), tx)),
+                        rundr_change::sends::Act::ShowTerminal => rundr_ui::send_line::act(k, &key, "Show").on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("sends.show_terminal", serde_json::json!({ "record": id }), tx)),
+                    }
+                })
+                .collect();
+            let tone = match l.tone {
+                rundr_change::sends::Tone::Waiting => rundr_ui::send_line::Tone::Waiting,
+                rundr_change::sends::Tone::Busy => rundr_ui::send_line::Tone::Busy,
+                rundr_change::sends::Tone::Done => rundr_ui::send_line::Tone::Done,
+                rundr_change::sends::Tone::Needs => rundr_ui::send_line::Tone::Needs,
+                rundr_change::sends::Tone::Muted => rundr_ui::send_line::Tone::Muted,
+            };
+            col().key(format!("sent-row-{}", r.id)).w_full().px(16.0).py(8.0).gap(2.0).child(text(what).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().w_full().key("sent-place")).child(rundr_ui::send_line::line(k, &format!("sent-line-{}", r.id), tone, &l.text, l.why.as_deref(), acts, false))
+        })
+        .collect();
+    Some(section(p, "overview-sent", "overview-sent-head", "Sent to agents", Some((open.len().to_string(), p.muted)), None, rows))
 }
 
 /// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.

@@ -1,10 +1,10 @@
 # module | its transition-table test | note: the state machines (docs/architecture.md, "Explicit state machines"). Each exports a State (or Phase, or Nav), a pub enum Event
 # and a pub fn step, and its table test lists every state against every event (crates/rundr-testkit/src/machine_table.rs). A module with an enum Event and a fn step that is not here fails.
-app/src/nav.rs | app/src/nav/table_tests.rs | the back and forward history (Nav)
+crates/rundr-core/src/nav.rs | crates/rundr-core/src/nav_tests.rs | the back and forward history (Nav)
 app/src/drag/machine.rs | app/src/drag/table_tests.rs | dragging a tab or a pane
 crates/features/tips/src/lib.rs | crates/features/tips/src/table_tests.rs | the tips' pacing (Phase and History)
 crates/features/dictation/src/machine.rs | crates/features/dictation/src/machine/table_tests.rs | dictation (Phase)
-app/src/narrow/machine.rs | app/src/narrow/machine_tests.rs | the narrow window and its sidebar drawer
+crates/rundr-core/src/narrow.rs | crates/rundr-core/src/narrow_tests.rs | the narrow window and its sidebar drawer
 crates/features/settings/src/recorder.rs | crates/features/settings/src/recorder_tests.rs | the shortcut recorder and its line
 crates/features/settings/src/lit.rs | crates/features/settings/src/lit_tests.rs | the wash behind a revealed Settings row
 crates/features/settings/src/scroll.rs | crates/features/settings/src/scroll_tests.rs | the scroll the Settings page owes a row
@@ -12,7 +12,7 @@ crates/rundr-change/src/notices/popover.rs | crates/rundr-change/src/notices/pop
 crates/rundr-change/src/refresh/drift.rs | crates/rundr-change/src/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
 app/src/machine_add/target.rs | app/src/machine_add/target_tests.rs | one machine being added
 crates/features/files/src/pass.rs | crates/features/files/src/pass_tests.rs | when the Files pane looks at the disk again
-app/src/requests/phase.rs | app/src/requests/phase_tests.rs | how a space's polls are going: back-off, and given up after 8 hard failures
+crates/rundr-automations/src/phase.rs | crates/rundr-automations/src/phase_tests.rs | how a space's request polls are going: back-off, and given up after 8 hard failures (the window's watcher and the engine's)
 app/src/overlay/machine.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
 crates/rundr-change/src/generate/machine.rs | crates/rundr-change/src/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
 crates/rundr-change/src/plan/machine.rs | crates/rundr-change/src/plan/machine_tests.rs | which model a walkthrough run will use: looked for, found, stale, looked for again
@@ -27,3 +27,12 @@ crates/rundr-automations/src/sources/agent.rs | crates/rundr-automations/src/sou
 crates/rundr-automations/src/sources/git.rs | crates/rundr-automations/src/sources/git_tests.rs | a checkout's git events: target moved, behind, tree dirty or clean
 crates/features/automations-ui/src/mode.rs | crates/features/automations-ui/src/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
 crates/rundr-ui/src/tab_preview.rs | crates/rundr-ui/src/tab_preview_tests.rs | a tab's hover card: waiting for the pointer to rest, shown, a streak after the card goes, kept away until the pointer returns
+crates/features/side/src/machine.rs | crates/features/side/src/machine_tests.rs | a space's side region: closed, open (the keyboard in the terminals or the panel), maximised (by the person or a narrow window)
+crates/features/side/src/resize.rs | crates/features/side/src/resize_tests.rs | the divider between the terminals and the side panel: idle, dragging (a double press resets)
+crates/rundr-service/src/link.rs | crates/rundr-service/src/link_tests.rs | the engine's connection to herdr-core: away (waiting, never starting a core), connecting, up
+crates/rundr-service/src/life.rs | crates/rundr-service/src/life_tests.rs | the engine's own life: running, draining (no new run; a handover or a stop), done
+crates/features/automations-ui/src/start.rs | crates/features/automations-ui/src/start_tests.rs | starting the automation engine from the window: idle, starting, failed
+crates/features/automations-ui/src/notice.rs | crates/features/automations-ui/src/notice_tests.rs | the first-quit notice that automations keep running: pending, owed (a close that could not hold it), showing, done
+crates/rundr-automations/src/sendrec.rs | crates/rundr-automations/src/sendrec_tests.rs | a send record (what a note or a question sent to an agent became): queued, sent, working, answered (only when the core's turn moved on), needs you, not started, gone, superseded, unknown
+crates/rundr-ui/src/loading.rs | crates/rundr-ui/src/loading_tests.rs | when a loading indicator is on screen: hidden, waiting (mounted, invisible for 0.25 s), holding (it showed: it stays 0.3 s from then)
+crates/rundr-core/src/boot.rs | crates/rundr-core/src/boot_tests.rs | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (it says Connecting… in the titlebar), live, failed (its card, over the dimmed preview when there is one)

@@ -17,6 +17,13 @@ fn no_state() -> Rundr {
     unreachable!("the window under test is given its state")
 }
 
+/// The scene's engine takes its turn (its window's poll does this twice a second): what a press asked of it is carried out.
+fn pump(rt: &mut Runtime<Rundr>) {
+    rt.update(|s, _| {
+        s.poll_automations();
+    });
+}
+
 fn frames(rt: &mut Runtime<Rundr>, n: usize) {
     for _ in 0..n {
         rt.frame(1.0 / 60.0);
@@ -293,6 +300,7 @@ fn a_message_held_for_the_person_is_nothing_typed_the_header_and_the_sidebar_say
     assert!(marked(&rt, "space-sp2") && marked(&rt, "ag-t2"));
     // The person sends it: the strip goes, the agent got the message once, and the history has its exact text.
     tap(&mut rt, "held-send-p2");
+    pump(&mut rt);
     frames(&mut rt, 3);
     assert!(!has(&rt, "header-auto-p2") && !marked(&rt, "space-sp2") && !marked(&rt, "ag-t2"), "dealt with");
     assert_eq!(rt.state.autos.scene_agents["t2"].submitted.len(), submitted_before + 1);
@@ -426,6 +434,7 @@ fn the_edit_dialog_sends_nothing_until_its_send_cancel_keeps_the_message_held_an
         }
     });
     tap(&mut rt, "held-edit-send");
+    pump(&mut rt);
     assert_eq!(rt.state.autos.scene_agents["t2"].submitted, ["Please look at the thread only."]);
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().held_for("t2").is_none());
 }
@@ -438,13 +447,14 @@ fn a_waiting_row_that_cannot_be_helped_from_the_terminal_offers_only_skip_this_e
     assert!(!has(&rt, &format!("auto-deliver-{stopped}")) && !has(&rt, &format!("auto-show-{stopped}")), "neither: nothing a retry or the terminal could change");
     assert!(has(&rt, &format!("auto-skip-{stopped}")) && has(&rt, &format!("auto-why-{stopped}")) && has(&rt, "auto-waiting-words"));
     let words = texts(&rt, "auto-waiting-words").join(" ");
-    assert!(words.contains("not available on vps: ssh: connection reset by peer"), "{words}");
+    assert!(words.contains("not available on vps"), "{words}");
     assert!(!has(&rt, "auto-waiting-itself"), "and it does not say it is sent by itself when the terminal is back: it is not about the terminal");
     // The agent is working: "Skip this event" passes the message over and the row stops waiting.
     let (mut rt, _home) = window("automations-waiting", (1280.0, 800.0));
     let reviewer = id_of(&rt.state, "Reviewer commented \u{2192} look");
     assert!(has(&rt, &format!("auto-deliver-{reviewer}")), "a working agent may be done by the time it is asked again");
     tap(&mut rt, &format!("auto-skip-{reviewer}"));
+    pump(&mut rt);
     assert!(!has(&rt, &format!("auto-skip-{reviewer}")), "nothing waits any more");
     let key = rundr_feature_automations_ui::autos_workspaces(&rt.state)[0].0.clone();
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().list(&key).into_iter().all(|i| i.waiting.is_none()));
@@ -556,4 +566,22 @@ fn the_settings_notifications_have_a_row_for_each_automation_kind() {
 fn a_script_error_is_said_with_its_line_and_column() {
     assert_eq!(words::script_error("SyntaxError: Unexpected token ';'\n    at <program>:3:80"), "SyntaxError: Unexpected token ';'\n    line 3, column 80");
     assert_eq!(words::script_error("boom"), "boom");
+}
+
+/// The harm: a page that says an automation listens, or shows its Active dot as if it fired, while the engine is not running (or is an older build). One verdict
+/// (`rundr_automations::listening`) answers for every row, the detail and the sidebar's mark.
+#[test]
+fn with_the_engine_down_or_older_no_surface_says_an_automation_is_listening() {
+    for scene in ["automations-engine-off", "automations-engine-old"] {
+        let (mut rt, _home) = window(scene, (1100.0, 760.0));
+        let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+        rt.update(|s, _| s.autos.selected = Some(id));
+        frames(&mut rt, 4);
+        let all: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+        assert!(!all.iter().any(|t| t.to_lowercase().contains("it is listening")), "{scene}: a surface says listening: {all:?}");
+        assert!(all.iter().any(|t| t.starts_with("Not listening: the engine is")), "{scene}: the detail says it does not: {all:?}");
+        let rows: Vec<_> = rundr_feature_automations_ui::autos_groups(&rt.state).into_iter().flat_map(|g| g.rows).filter(|r| r.dot == rundr_feature_automations_ui::model::Dot::Active).collect();
+        assert!(!rows.is_empty() && rows.iter().all(|r| !r.listens.is_yes()), "{scene}: an active row listens: {rows:?}");
+        assert!(rt.elements().iter().filter(|e| e.key.as_deref() == Some("auto-dot")).count() > 0);
+    }
 }

@@ -263,7 +263,8 @@ pub fn changes(s: &mut Rundr, spot: Spot, at: [f32; 2], tx: &mut Tx) {
 /// [`changes`] for what is under a right-click on the Changes view's code (the diff's lines and the buffer's): the line it is on, by the key of the row the
 /// code view gave it; a press on nothing that has a line is on the cursor's.
 pub fn at_pointer(at: [f32; 2], tx: &mut Tx) {
-    tx.element_at(at[0], at[1], move |s: &mut Rundr, picked: Option<rune::Picked>, tx: &mut Tx| {
+    // Within the view's own content: the card's keyboard ring, an overlay over all of it, is not what is under the pointer.
+    tx.element_at_in("change-card", at[0], at[1], move |s: &mut Rundr, picked: Option<rune::Picked>, tx: &mut Tx| {
         let under = picked.as_ref().and_then(|p| spot_in(p.path()));
         let Some(spot) = under.or_else(|| s.change_front().and_then(|id| s.changes.get(id)).map(|v| Spot::Row(v.nav.cursor))) else { return };
         changes(s, spot, at, tx);

@@ -293,7 +293,7 @@ fn the_cursor_survives_as_an_anchor_through_a_restart() {
     v.nav.cursor = at(&v, Row::Line { f: 1, h: 0, i: 4 });
     let anchor = v.anchor().unwrap();
     assert_eq!(anchor, Anchor { path: fixture::FOLD.into(), hunk: Some(0), line: Some(4) });
-    let ui = ChangeUi { open: true, front: true, mode: Mode::Walkthrough, cursor: Some(anchor), ..ChangeUi::default() };
+    let ui = ChangeUi { mode: Mode::Walkthrough, cursor: Some(anchor), ..ChangeUi::default() };
     let text = serde_json::to_string(&ui).unwrap();
     let back: ChangeUi = serde_json::from_str(&text).unwrap();
     assert_eq!(back, ui);
@@ -639,7 +639,7 @@ fn a_restart_reads_back_what_is_open_its_mode_and_its_cursor_and_the_layout_has_
     // A second window over the same folder: the first thing it reads is ui.json.
     let again = restart("restart");
     let ui = &again.ui.change["sp1"];
-    assert!(ui.open && ui.front);
+    assert_eq!(again.ui.side["sp1"].state.front(), Some(rundr_ui::window::Panel::Changes), "the panel is where it was left");
     assert_eq!(ui.mode, Mode::Walkthrough);
     assert_eq!(ui.cursor, Some(Anchor { path: fixture::PARSE.into(), hunk: Some(0), line: Some(0) }));
     // Only the app's own state file has it: the layout the core keeps is the model's, which knows nothing of it.
@@ -699,6 +699,13 @@ fn session_dir(s: &Rundr) -> std::path::PathBuf {
     paths::session_dir_in(&rundr_settings::home_dir().join("explain"), s.changes["sp1"].subject.change.as_ref().unwrap()).unwrap()
 }
 
+/// The region of `sp1`: the Changes view in front, or (`files_over`) the Files pane in front of it, the view open behind.
+fn behind(files_over: bool) -> rundr_feature_side::State {
+    use rundr_feature_side::{By, State, Tabs};
+    use rundr_ui::window::Panel::{Changes, Files};
+    State::Maximised { tabs: if files_over { Tabs { front: Files, behind: Some(Changes) } } else { Tabs::one(Changes) }, by: By::Person }
+}
+
 #[test]
 fn every_condition_of_reading_gates_it_and_when_it_lifts_the_time_starts_afresh() {
     let dwell = super::seams::line_secs();
@@ -709,7 +716,7 @@ fn every_condition_of_reading_gates_it_and_when_it_lifts_the_time_starts_afresh(
         ("an overlay is open", |s| s.open_overlay(crate::state::Overlay::Help), |s| s.overlays.clear(), true),
         ("the search field is open", |s| s.changes.get_mut("sp1").unwrap().nav.search.open = true, |s| s.changes.get_mut("sp1").unwrap().nav.search.open = false, true),
         ("the view is in Walkthrough", |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough, |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Review, true),
-        ("the view is behind a tab", |s| s.ui.change.get_mut("sp1").unwrap().front = false, |s| s.ui.change.get_mut("sp1").unwrap().front = true, true),
+        ("the view is behind the Files panel", |s| s.side_put("sp1", behind(true)), |s| s.side_put("sp1", behind(false)), true),
     ];
     for (n, (what, close, lift, ends)) in gates.into_iter().enumerate() {
         let mut s = reading(&format!("gate-{n}"));

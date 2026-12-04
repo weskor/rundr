@@ -250,6 +250,8 @@ pub trait PanActs: WalkHost {
         match go {
             Move::Stay => {}
             Move::Jump(to) => tx.scroll_to_instant(KEY, to[0], to[1]),
+            // The player's pan is part of its choreography: under Reduce motion it cuts to where it goes.
+            Move::Glide(to) if rundr_ui::motion::reduced() => tx.scroll_to_instant(KEY, to[0], to[1]),
             Move::Glide(to) => tx.scroll_to_with(KEY, to[0], to[1], self.pan_spring()),
         }
     }

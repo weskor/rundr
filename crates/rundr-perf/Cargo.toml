@@ -1,0 +1,15 @@
+[package]
+name = "rundr-perf"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What a frame costs and how long the window takes to be there: the headless measurement (`rundr --scene NAME --measure`, `--measure-startup`) and the ring of frame times the developer overlay draws.
+# No window state: the app gives it what it measures.
+[dependencies]
+rundr-core = { workspace = true, features = ["fake"] }
+rune.workspace = true
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+serde_json.workspace = true
+anyhow.workspace = true

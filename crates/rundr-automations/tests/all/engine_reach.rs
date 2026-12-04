@@ -268,7 +268,7 @@ fn fail(h: &mut Harness, w: &Workspace, job: &str) {
 fn a_fresh_agent_is_started_in_a_tab_named_after_the_automation_each_run_and_its_run_records_where() {
     let (mut h, a) = setup();
     // The core had a template for it and sent the first message itself.
-    h.first = First::Sent(Delivered { status: Some("idle".into()), started: Some(true), turn: 0, changed: false });
+    h.first = First::Sent(Delivered { status: Some("idle".into()), started: Some(true), turn: 0, changed: false, uncertain: false });
     let id = fresh(&mut h, &a, "enter");
     fail(&mut h, &a, "lint");
     let first = h.spawned[0].2.clone().expect("the prompt is the task the core sends as its first message");
@@ -318,7 +318,7 @@ fn a_fresh_agent_without_a_template_gets_its_first_message_once_the_core_says_it
 fn past_the_cap_of_open_tabs_a_run_is_skipped_with_the_reason_and_its_event_is_consumed() {
     let (mut h, a) = setup();
     let id = fresh(&mut h, &a, "enter");
-    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), ready: Ok(Rest::Idle) }], default: Some("t1".into()), fresh_open: 3, fresh_cap: Some(3) });
+    h.views.insert(a.key.clone(), View { agents: vec![Reach { address: "t1".into(), name: "Claude Code".into(), ready: Ok(Rest::Idle) }], default: Some("t1".into()), fresh_open: 3, fresh_cap: Some(3), ..View::default() });
     fail(&mut h, &a, "lint");
     assert!(h.spawned.is_empty(), "no fourth tab");
     let i = info(&h, &a, &id);

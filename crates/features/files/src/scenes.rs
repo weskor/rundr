@@ -229,7 +229,7 @@ fn start_with<H: Scene>(s: &mut H, expanded: &[&str], tweak: impl FnOnce(&mut ru
     s.scene_screen("p1", "t1", TESTS);
     s.set_active_space("sp1");
     s.files_mut().inline = true;
-    s.ui_files_mut().insert("sp1".into(), FilesUi { open: true, front: true, expanded: expanded.iter().map(|e| (*e).to_owned()).collect(), ..Default::default() });
+    s.ui_files_mut().insert("sp1".into(), FilesUi { expanded: expanded.iter().map(|e| (*e).to_owned()).collect(), ..Default::default() });
     let mut tx = Tx::default();
     if let Err(why) = open_files(s, None, &mut tx) {
         tracing::warn!("files scene: {why}");

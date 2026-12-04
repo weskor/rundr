@@ -64,6 +64,33 @@ fn merged_path(login: Option<&std::ffi::OsStr>, usual: &[PathBuf], current: &std
     std::env::join_paths(dirs).ok()
 }
 
+/// Where a core of this session listens: `$HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock` (`$HC_SESSION`, `default`). None where neither is known (macOS without `XDG_RUNTIME_DIR`).
+fn socket_path() -> Option<PathBuf> {
+    if let Some(socket) = std::env::var_os("HC_SOCKET").filter(|s| !s.is_empty()) {
+        return Some(socket.into());
+    }
+    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|s| !s.is_empty())?;
+    let session = std::env::var("HC_SESSION").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "default".to_owned());
+    Some(PathBuf::from(run).join("herdr-core").join(format!("{session}.sock")))
+}
+
+/// Whether a herdr-core is serving, **without starting one**: `hc connect`, `hc ls` and `hc server status` each start a core when none runs (measured on 0.1.22), so a program that must not start one asks
+/// here first. The core's socket is connected to and dropped; where its place is not known the process list is read for a `herdr-core serve`. None: it cannot be told (not a Unix system).
+pub fn listening() -> Option<bool> {
+    #[cfg(unix)]
+    {
+        if let Some(path) = socket_path() {
+            return Some(std::os::unix::net::UnixStream::connect(path).is_ok());
+        }
+        let out = Command::new("ps").args(["-axo", "command="]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).lines().any(|l| l.split_whitespace().next().is_some_and(|p| p.ends_with("herdr-core")) && l.split_whitespace().nth(1) == Some("serve")))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
 /// `hc X.Y.Z` if this binary is herdr-core and runs.
 pub fn version(bin: &Path) -> Option<String> {
     let out = crate::spawn::command(bin).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;

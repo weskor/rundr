@@ -5,7 +5,7 @@
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{BODY, BODY_MED, button};
 use rune::{Cx, El, Tx, col, el, icon, row, text};
-use rune_kit::{ButtonVariant, ControlSize, Kit, SegmentedControl, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, TextInput};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::card;
 
@@ -35,13 +35,18 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     let p = rundr_ui::theme::pal(k.dark);
     let window = cx.layout_size("kit-root").map_or(1280.0, |size| size[0]);
     let narrow = s.is_narrow();
-    let groups = autos_groups(s);
+    let groups = std::rc::Rc::new(autos_groups(s));
     let engine_error = autos_engine(s).and_then(|e| e.error().map(str::to_owned));
     let settings = autos_settings(s);
     let mut page = card::clipped(col().key("autos-page").fill(p.bg_base)).child(header(s, p, k, narrow, window));
     if autos_engine(s).is_none() {
         page = page.child(state(p, "autos-off", "Automations are not running in this window", "They start with the app. Nothing is listed until they do."));
         return frame(page, p);
+    }
+    // The engine is the first fact: whether it runs, and since when; the page says so before anything it lists.
+    page = page.child(engine_row(s, p, k));
+    if let Some(since) = s.autos().since {
+        page = page.child(row().key("autos-since").w_full().px(16.0).pb(8.0).child(text(format!("Since you were last here: {}", autos_since_words(since))).font(parts::META).color(p.muted)));
     }
     if let Some(error) = engine_error {
         page = page.child(banner_row(banner(p, "autos-error", Tone::Danger, "Automations cannot read their files", &error, Vec::new())));
@@ -59,6 +64,39 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     page = page.child(body);
     layer.extend(dialogs::all(s, p, [window, cx.layout_size("kit-root").map_or(800.0, |size| size[1])]));
     frame(page, p)
+}
+
+/// The automation engine's state, first on the page: running (since when, which build, which core), an older build, or not running and why, with the button that starts it.
+fn engine_row<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
+    use rundr_automations::engine::live::EngineState;
+    use rundr_automations::engine::CoreFact;
+    let Some(client) = autos_engine(s) else { return el().w(0.0).h(0.0) };
+    let now = autos_now(s);
+    let starting = s.autos().start.is_starting();
+    let failure = s.autos().start.failure().map(str::to_owned);
+    let start_button = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Contrast).control_size(ControlSize::Small).disabled(starting).on_press_tx(|s: &mut H, tx: &mut Tx| s.engine_start(tx)).build(k).key("autos-engine-start");
+    match client.engine() {
+        EngineState::NotRunning(why) => {
+            let mut detail = format!("{}. Nothing is listening: automations run in their own process, in herdr-core, so they keep working when this window is closed, and none runs until it is started.", words::capital(&why.words_with(&|at| words::relative(at, now))));
+            if let Some(f) = failure {
+                detail.push_str(&format!(" The last start failed: {f}."));
+            }
+            banner_row(banner(p, "autos-engine", Tone::Warning, "The automation engine is not running", &detail, vec![start_button(if starting { "Starting\u{2026}" } else { "Start the engine" })]))
+        }
+        EngineState::Running { older: true, version, .. } => banner_row(banner(p, "autos-engine", Tone::Warning, "The automation engine is an older version", &format!("It is {}. Restart it to run this version: the run in flight finishes first.", version.words()), vec![start_button(if starting { "Restarting\u{2026}" } else { "Restart the engine" })])),
+        EngineState::Running { since, version, pid, core, draining, .. } => {
+            let on = match core {
+                Some(CoreFact::Connected { version, .. }) => format!("herdr-core {version}"),
+                Some(CoreFact::Waiting { why, .. }) => format!("waiting for herdr-core ({why})"),
+                None => "herdr-core".to_owned(),
+            };
+            let mut words = format!("Automation engine running since {} \u{b7} {} \u{b7} pid {pid} \u{b7} {on}", words::relative(*since, now), version.words());
+            if *draining {
+                words.push_str(" \u{b7} handing over");
+            }
+            row().key("autos-engine").w_full().px(16.0).py(6.0).gap(8.0).center_y().child(parts::dot(p, model::Dot::Active)).child(text(words).key("autos-engine-fact").font(parts::META).color(p.muted).truncate_fade())
+        }
+    }
 }
 
 fn frame(page: El, p: &Pal) -> El {
@@ -146,9 +184,10 @@ fn empty<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
 }
 
 /// The list beside the inspector.
-fn split<H: AutosView>(s: &H, p: &Pal, groups: &[model::Group], window: f32, narrow: bool) -> El {
+fn split<H: AutosView>(s: &H, p: &'static Pal, groups: &std::rc::Rc<Vec<model::Group>>, window: f32, narrow: bool) -> El {
     let workspace_view = s.autos().workspace.is_some();
-    let selected = autos_selected_row(s);
+    // The groups were made for this frame: the selected row is found in them, not in a second set.
+    let selected = selected_in(s, groups);
     let two = window >= TWO_COLUMNS && !narrow;
     let list_el = list::pane(s, p, groups, selected.as_ref().map(|r| r.id.as_str()), workspace_view);
     let inspector = match &selected {
@@ -193,7 +232,7 @@ fn workspace_history<H: AutosView>(s: &H, p: &Pal) -> El {
             let names = autos_workspaces(s).into_iter().filter(|(k, _)| k == key).collect::<Vec<_>>();
             model::history(engine, &names, None)
         }
-        _ => Vec::new(),
+        _ => Default::default(),
     };
     let content = col().key("autos-ws-history").w_full().gap(12.0).child(text("History").font(opencode_ui::widgets::LABEL).color(p.text)).child(text("Everything the automations did in this workspace, newest first: the exact text sent and where, or why nothing was.").font(BODY).color(p.muted).wrap()).child(history::list(s, p, "auto-ws-hist", &lines, true, s.autos().history_shown));
     rundr_ui::scrolls::area(p, "autos-history-scroll", rundr_ui::scrolls::Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0), col().w_full().max_w(INSPECTOR_W).px(24.0).pt(24.0).pb(48.0).child(content))

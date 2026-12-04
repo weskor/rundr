@@ -21,26 +21,12 @@ use rundr_ui::tokens::space;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Where the core connection is.
-pub enum Phase {
-    Connecting,
-    Failed(Failure),
-    Running,
-}
-
-/// Why rundr can't use the core, in words a person can act on.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Failure {
-    pub title: String,
-    pub detail: String,
-    pub hint: String,
-}
+pub use rundr_core::boot::Failure;
 
 /// Posts work to the UI thread from any other.
 ///
-/// What a post changes is animated, as every change was before rune gave motion a cause (a commit no input in its frame asked for lands in its
-/// final state, `Tx::unprompted`): a pane, tab or row that the core's answer brings in, takes out or moves is the motion `docs/design-system.md`
-/// names for it, and the answer to a press arrives here.
+/// What a post changes lands at once (rune: a commit no input in its frame asked for is applied in its final state, `Tx::unprompted`): the core's answer, a diff, a list, a request. A post that
+/// means a motion (a toast) says so where it does (`rundr_ui::motion::animate`).
 #[derive(Clone)]
 pub struct Host {
     pub handle: AppHandle<Rundr>,
@@ -48,10 +34,7 @@ pub struct Host {
 
 impl Host {
     pub fn post(&self, f: impl FnOnce(&mut Rundr, &mut Tx) + Send + 'static) {
-        self.handle.update(move |s: &mut Rundr, tx: &mut Tx| {
-            tx.animated();
-            f(s, tx);
-        });
+        self.handle.update(move |s: &mut Rundr, tx: &mut Tx| f(s, tx));
     }
 
     /// Runs `work` on a thread of its own (a core call can wait for seconds).
@@ -99,6 +82,8 @@ pub enum Overlay {
     SendRefused,
     /// The small dialog that edits the messages an automation holds for a terminal before the person sends them (`automations::held`, `views::held_edit`); its state is `Rundr.delivery.held_edit`.
     HeldEdit,
+    /// The person's queue for one agent (`automations::queue`, `views::queue`): its messages in the order they go; its state is `Rundr.delivery.queue`.
+    Queue,
     /// What rundr sees in one terminal (`why_panel`, `views::why_terminal`): the Automations page's "Why isn't it typing?" and the palette's command; the answer is `Rundr.why`.
     WhyTerminal,
 }
@@ -118,13 +103,20 @@ pub struct Ui {
     pub walk_split: Option<f32>,
     /// Machine groups folded in the sidebar (`machine:<name>`).
     pub folded: Vec<String>,
-    /// Each space's Change view: whether it is open and in front, its mode and its cursor. The app's own, never part of
+    /// Each space's Change view: its mode and its cursor. The app's own, never part of
     /// the layout the core syncs.
     pub change: BTreeMap<String, rundr_change::ChangeUi>,
-    /// Each space's Files pane (`files`): whether it is open and in front, its tree's width and what is open in it. The app's own, never synced.
+    /// Each space's Files pane (`files`): its tree's width and what is open in it. The app's own, never synced.
     pub files: BTreeMap<String, rundr_feature_files::FilesUi>,
+    /// Each space's side region (`side`): which panels are open beside its terminals, which is in front, whether it is maximised, and the width the person gave the terminals. The app's own,
+    /// never synced. A space with none has its region closed.
+    pub side: BTreeMap<String, rundr_feature_side::SideUi>,
     /// Each space's old "Tell the agent" choice (`requests::tell`): the app's own, never synced. Read once to make the automation of that name (`automations`); nothing writes it any more.
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
+    /// When the Automations page was last in front, in ms: "Since you were last here" counts from it. 0: never.
+    pub autos_seen: i64,
+    /// Where the one-time notice that automations keep running when the window is closed is (`automations::keep`).
+    pub keep_notice: rundr_feature_automations_ui::notice::State,
     /// The sidebar while a Changes view is in front: it is a rail unless the person opened it there, and the person's last
     /// word (open or closed) is kept. `None`: they never touched it there, so it is the rail.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,9 +130,25 @@ pub struct Ui {
     pub agents_open: Vec<String>,
 }
 
+impl Ui {
+    /// `ui.json` as the window reads it at the start: an older file's Changes and Files tabs become the side region's panels (`rundr_feature_side::persist::migrate`); one that does not read is set aside as
+    /// `ui.json.broken`, as every file of rundr's own is, and the defaults replace it.
+    fn load() -> Ui {
+        let Ok(text) = std::fs::read_to_string(rundr_settings::file("ui.json")) else { return Ui::default() };
+        let read = serde_json::from_str::<Value>(&text).and_then(|mut v| {
+            rundr_feature_side::persist::migrate(&mut v);
+            serde_json::from_value::<Ui>(v)
+        });
+        read.unwrap_or_else(|_| {
+            let _ = std::fs::rename(rundr_settings::file("ui.json"), rundr_settings::file("ui.json.broken"));
+            Ui::default()
+        })
+    }
+}
+
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), tell: BTreeMap::new(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), tell: BTreeMap::new(), autos_seen: 0, keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -159,7 +167,8 @@ pub fn rail_width(lights: f32) -> f32 {
 
 pub struct Rundr {
     pub host: Host,
-    pub phase: Phase,
+    /// Where the start is: the window as it was, not yet live; live; or why it cannot be (`boot`).
+    pub boot: crate::boot::Boot,
     pub core: Option<Arc<Core>>,
     /// Bumped on each (re)connection: work for an older one is dropped.
     pub generation: u64,
@@ -272,11 +281,11 @@ pub struct Rundr {
     /// The narrow window: what the view measured and the sidebar's drawer (`narrow`).
     pub narrow: crate::narrow::Narrow,
     /// Back and forward over the places visited (`nav`).
-    pub nav: crate::nav::Nav,
-    pub divider_drag: Option<DividerDrag>,
+    pub nav: rundr_core::nav::Nav,
+    /// The side region's divider and the resizes it holds back, and how wide the panel was laid out (`side`).
+    pub side: crate::side::Side,
     pub tabs: rune_kit::shell::TabDragState,
     pub preview: rundr_ui::tab_preview::Machine,
-    pub sidebar_drag_from: Option<f32>,
     /// The `where` label last written to the core for each terminal.
     pub written_where: HashMap<String, String>,
     /// What the command just run made, or why not (`run_as` reads it).
@@ -305,8 +314,12 @@ impl Rundr {
         let (keymap, keys_problems) = crate::keys::load();
         rundr_settings::seq::use_table(keymap.sequences.clone());
         let read = |name: &str| std::fs::read_to_string(rundr_settings::file(name)).ok();
-        let mut ui: Ui = rundr_settings::load_json("ui.json").unwrap_or_default();
+        let mut ui = Ui::load();
         ui.folded.retain(|id| id.starts_with("machine:"));
+        // A restart restores each region with the keyboard in the terminals.
+        for entry in ui.side.values_mut() {
+            entry.state = entry.state.restored();
+        }
         let tracker: Tracker = rundr_settings::load_json("agents.json").unwrap_or_default();
         let initial_view = read("view.json").and_then(|s| serde_json::from_str(&s).ok());
         let wake = host.handle.clone();
@@ -321,7 +334,7 @@ impl Rundr {
             releases: Vec::new(),
             folders: crate::folders::Folders::new(host.clone()),
             host,
-            phase: Phase::Connecting,
+            boot: Default::default(),
             core: None,
             generation: 0,
             model: Model::default(),
@@ -386,10 +399,9 @@ impl Rundr {
             drag: Default::default(),
             narrow: Default::default(),
             nav: Default::default(),
-            divider_drag: None,
+            side: Default::default(),
             tabs: Default::default(),
             preview: Default::default(),
-            sidebar_drag_from: None,
             written_where: HashMap::new(),
             reply: None,
             page: Default::default(),
@@ -426,9 +438,9 @@ impl Rundr {
         if self.narrow.is_narrow() { 0.0 } else { self.sidebar_width() }
     }
 
-    /// Whether a Changes view is in front, which owns whether the sidebar is out: the rail unless the person opened it there.
+    /// Whether the Changes view is maximised, which owns whether the sidebar is out: the rail unless the person opened it there. Beside the terminals it owns nothing: the sidebar is as it is.
     fn changes_owns_sidebar(&self) -> Option<bool> {
-        self.change_front().is_some().then(|| self.ui.changes_sidebar.unwrap_or(false))
+        (self.change_front().is_some() && self.side_state().is_maximised()).then(|| self.ui.changes_sidebar.unwrap_or(false))
     }
 
     pub fn rail(&self) -> bool {
@@ -455,7 +467,7 @@ impl Rundr {
         if self.page.open {
             return;
         }
-        // With a Changes view in front the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.
+        // With the Changes view maximised the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.
         if self.changes_owns_sidebar().is_some() {
             self.ui.changes_sidebar = Some(self.rail());
             self.save_ui();
@@ -479,6 +491,9 @@ impl Rundr {
     }
 
     pub fn save_ui(&mut self) {
+        if self.autos.last_here > 0 {
+            self.ui.autos_seen = self.autos.last_here;
+        }
         let text = serde_json::to_string_pretty(&self.ui).unwrap_or_default() + "\n";
         if text != self.ui_written && rundr_settings::write_atomic(&rundr_settings::file("ui.json"), &text) {
             self.ui_written = text;

@@ -9,7 +9,7 @@ use super::{Ctx, small_action};
 use crate::agents::{self, Agent, Sort};
 use crate::state::Rundr;
 use rune::{El, Tx, col, el, text};
-use rundr_ui::rows::{Head, Mark, Row, epoch};
+use rundr_ui::rows::{Head, Mark, Row};
 use rundr_ui::tokens::{self, space, ty};
 use serde_json::json;
 use std::collections::HashMap;
@@ -31,16 +31,6 @@ pub(super) fn section(cx: &Ctx) -> El {
     let labels: Vec<String> = arranged.list.iter().map(|a| label_of(cx, a)).collect();
     let spaces_and_labels: Vec<(&str, &str)> = arranged.list.iter().zip(&labels).map(|(a, l)| (a.space_name.as_str(), l.as_str())).collect();
     let details = agents::details(&spaces_and_labels);
-    // What the list is made of, for the wash: a changed set of rows (a group folded, an activity opened, an agent come or gone) lands it with its row.
-    let mut parts: Vec<String> = Vec::new();
-    for g in &arranged.groups {
-        let folded = s.folded_agents.contains(&g.id);
-        parts.push(format!("{}{folded}", g.id));
-        if !folded {
-            parts.extend(g.members.iter().map(|i| format!("{}{}", arranged.list[*i].address, s.activity_open(&arranged.list[*i].address))));
-        }
-    }
-    let epoch = epoch(parts.iter().map(String::as_str));
     let mut rows: Vec<El> = Vec::new();
     for g in &arranged.groups {
         let folded = s.folded_agents.contains(&g.id);
@@ -53,7 +43,7 @@ pub(super) fn section(cx: &Ctx) -> El {
         let pinned = g.id == "pinned";
         for i in &g.members {
             let a = &arranged.list[*i];
-            rows.extend(agent_row(cx, a, &labels[*i], details[*i].as_deref(), by_priority || pinned, &listed, epoch));
+            rows.extend(agent_row(cx, a, &labels[*i], details[*i].as_deref(), by_priority || pinned, &listed));
         }
     }
     let rule = col().key("agents-rule").w_full().px(space::INSET).py(space::S3).child(tokens::border::rule_h(c.border_muted).key("agents-divider"));
@@ -94,7 +84,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
 
 /// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. Without a space head above it (`full`: by priority,
 /// pinned) the name is its space's and the faint words after it say which program and what it is doing; under a space's head the space goes without saying, and the name is what it is doing.
-fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>, epoch: u64) -> Vec<El> {
+fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> Vec<El> {
     let (s, k, st) = (cx.s, cx.k, cx.st);
     let c = tokens::colors(k.dark);
     let rec = s.live.get(&a.address);
@@ -125,7 +115,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         _ => Mark::None,
     };
     let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
-    let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark).glide("agents", epoch);
+    let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark);
     if let Some(words) = &row_words {
         r = r.detail(words.clone());
     }

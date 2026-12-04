@@ -1,5 +1,5 @@
 # crate | layer | note. Every workspace crate has one layer; a crate depends (normal and build dependencies) only on crates of a strictly lower layer.
-# Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), domain, engine, kernel, ui, settings, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
+# Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), domain, engine, service (the engine as a process), kernel, ui, settings, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
 # `scripts/guardrails.sh arch` reads this with `cargo metadata`; docs/architecture.md, "Crate map", says what each layer is for.
 rundr-core | domain | herdr-core client: protocol, model, layout documents
 opencode-ui | vendor | OpenCode (Rune)'s design system, vendored with patches (vendor/opencode/PATCHES.md)
@@ -8,7 +8,9 @@ opencode-code-view | vendor | OpenCode's diff and code viewer
 rundr-term | domain | terminal grid and renderer
 rundr-explain | domain | walkthrough model, generator, store, coverage
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners
+rundr-service | service | the automation engine as its own process (`rundr automation serve`): the headless host (core link, workspaces, the forge and git polls, delivery through the core, the command socket, the log) over the engine and the domain crates; no window
 rundr-kernel | kernel | what a feature may count on from the window with no UI: command descriptors, the registry a feature lists itself in, the host traits every feature host extends (no dependencies)
+rundr-perf | kernel | what a frame costs and how long the window takes to be there: the headless measurement (`--measure`, `--measure-startup`) and the ring of frame times the developer overlay draws; no window state
 rundr-ui | ui | what every feature draws with: theme tokens, scroller, progress row, small widgets, buttons, the dialog presets, the fuzzy match
 rundr-settings | settings | the typed settings.json, rundr's own folder and the host trait that gives a feature its settings
 rundr-change | model | the Changes view's model: the change, what has been read of it, notes, threads, sources, the walkthrough's state and the machines over them; headless (no rune item in its code), under the features that draw it
@@ -25,5 +27,6 @@ rundr-feature-files | feature | The Files pane: a space's folder as a tree and i
 rundr-feature-overview | feature | The Overview of the Changes view: the request, its checks, the discussion, the description and the commits of a change on one page, its keys, its scenes
 rundr-feature-walkthrough | feature | The Walkthrough mode of the Changes view: Read, Play, the steps and the rest, the figures, making a walkthrough, the person's instructions for it
 rundr-feature-review | feature | Review: the diff, the file tree and its filter, notes, threads and the composer, the sources, sending a review and telling the agent
+rundr-feature-side | feature | The side region: the one machine of the Changes and Files panels beside the terminals (closed, open, maximised, who has the keyboard), the divider's gesture, the widths, the held resizes, what ui.json keeps, and the strip, card and divider
 rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring

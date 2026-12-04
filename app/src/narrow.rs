@@ -21,8 +21,7 @@ use rune::{Cx, El, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::Kit;
 use std::cell::{Cell, RefCell};
 
-pub mod machine;
-pub use machine::{Effect, Event, State, step};
+pub use rundr_core::narrow::{Effect, Event, State, step};
 
 #[cfg(test)]
 mod window_tests;
@@ -93,7 +92,7 @@ impl Rundr {
         let effects = self.narrow.take();
         for effect in &effects {
             match effect {
-                Effect::Animate => tx.animated(),
+                Effect::Animate => rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Drawer),
                 Effect::FocusTerminal => self.focus_element(tx),
             }
         }
@@ -205,10 +204,10 @@ pub fn drawer(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, band: f32, lights: f32, la
     if !s.narrow.drawer_open() {
         return;
     }
-    let fade = Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay));
+    let fade = rundr_ui::motion::transition(Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay)));
     let scrim = el().key("drawer-scrim").absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).a11y_hidden().transition(fade).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.narrow_drawer(Event::Scrim, tx));
     let sidebar = crate::views::sidebar::build(s, cx, k, layer, band, lights);
-    let slide = Transition::move_edge(rune::Edge::Leading).springs(SpringPair::new(k.motion.overlay, k.motion.overlay));
+    let slide = rundr_ui::motion::transition(Transition::move_edge(rune::Edge::Leading).springs(SpringPair::new(k.motion.overlay, k.motion.overlay)));
     let panel = col()
         .key("drawer")
         .role("dialog") // dialog-size: ok: the sidebar's own fixed-width side sheet (`DRAWER_W`), not a dialog of OpenCode's presets

@@ -167,14 +167,22 @@ pub fn comment_bg(p: &Pal) -> rune::Color {
 
 /// A line's annotation row: the number column's width of comment background, then the
 /// annotations, each 12 in (`[data-line-annotation]`, `[data-gutter-buffer='annotation']`).
-pub fn annotation_row(p: &Pal, gutter_w: f32, items: Vec<El>) -> El {
-    row()
-        .key("annotation")
-        .w_full()
-        .items_stretch()
-        .fill(comment_bg(p))
-        .child(el().key("buffer").w(gutter_w).self_stretch())
-        .child(annotation_slots(items))
+/// `view_w` is the width the view shows when its code is not wrapped (`None` when it wraps):
+/// the annotations are laid out that wide and held at the left edge while the code scrolls
+/// sideways, as the file headers and the separators are, so a card's words and its buttons
+/// are never under the code's longest line.
+pub fn annotation_row(p: &Pal, gutter_w: f32, view_w: Option<f32>, items: Vec<El>) -> El {
+    annotation_frame(p, view_w, row().key("content").items_stretch().child(el().key("buffer").w(gutter_w).self_stretch()).child(annotation_slots(items)))
+}
+
+/// The comment-coloured row across the whole code with `content` in it: the colour runs as far as the code does, `content` is `view_w` wide and sticks to the viewport's left
+/// edge.
+pub fn annotation_frame(p: &Pal, view_w: Option<f32>, content: El) -> El {
+    let frame = row().key("annotation").w_full().items_stretch().fill(comment_bg(p));
+    match view_w {
+        Some(w) => frame.child(content.w(w).sticky_left(0.0)),
+        None => frame.child(content.w_full()),
+    }
 }
 
 /// The annotations of one line, one under another, each in its 12-point slot.

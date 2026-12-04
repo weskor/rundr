@@ -6,8 +6,8 @@
 //! files up to a cap, asks git two read-only questions (`check-ignore`, `status`) and shows the result. A test (`tests::the_pane_reaches_no_write_api`)
 //! reads these sources for anything that could write.
 //!
-//! - It is a tab of the space's strip like the Changes tab ([`FILES_TAB`]), app-local (`Rundr.files`; `Ui.files` in ui.json keeps whether it is open and in
-//!   front, the tree's width and what is open in it), never part of the layout the core syncs. One per space: opening it again shows it.
+//! - It is a panel of the space's side region beside the terminals (`rundr_ui::window::Panels`; the region is the window's, `app/src/side`), app-local (`Rundr.files`; `Ui.files` in ui.json keeps
+//!   the tree's width and what is open in it), never part of the layout the core syncs. One per space: opening it again shows it.
 //! - **Tree** (`tree`, `list`): one folder at a time, read when it is opened, on a worker; ignored files left out (the person can show them), dotfiles
 //!   left out (ditto), git's letters and a mark on the folders that hold changes (`list::status`: the status the Changes view's uncommitted source reads).
 //! - **Files** (`tabs`, `load`): a press of a row opens the file in the preview tab, which the next such open replaces until it is pinned (a double press,
@@ -55,7 +55,7 @@ pub use treeview::*;
 mod safe_tests;
 
 
-use rundr_automations::ask::{Agent, Choice};
+use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_kernel::command::{Arg, cmd, opt};
 use rundr_kernel::host::SceneHost;
 use rundr_kernel::registry::Area;
@@ -94,7 +94,7 @@ pub type Pick = Box<dyn FnOnce(&mut dyn FilesHost, Option<&str>, &mut Tx)>;
 /// What this feature asks of the window, besides the settings ([`SettingsHost`]: the Files switches, the keymap), what a dialog needs ([`DialogHost`]) and what the diagrams of a
 /// preview need ([`DiagramHost`]). The state the window owns comes through the accessors; the rest is what only the window knows: the model of spaces, the menus, the open-in
 /// rows, the agents of a space, the overlay stack, the worker threads.
-pub trait FilesHost: SettingsHost + DialogHost + DiagramHost {
+pub trait FilesHost: SettingsHost + DialogHost + DiagramHost + rundr_ui::window::Panels {
     /// The panes of the spaces that have one open, and what decodes their pictures.
     fn files(&self) -> &Files;
 
@@ -108,9 +108,6 @@ pub trait FilesHost: SettingsHost + DialogHost + DiagramHost {
     /// Writes `ui.json`.
     fn save_ui(&mut self);
 
-    /// The keyboard goes to the pane, or away from it, as the window now shows it.
-    fn follow_focus(&mut self, tx: &mut Tx);
-
     /// The selected space; the space the window shows.
     fn active_space(&self) -> Option<&str>;
 
@@ -119,16 +116,10 @@ pub trait FilesHost: SettingsHost + DialogHost + DiagramHost {
     /// Where `space`'s folder is; none for an id the model has not.
     fn location(&self, space: &str) -> Option<Location>;
 
-    /// A Changes view of `space` that was in front goes behind (one thing is in front).
-    fn put_changes_behind(&mut self, space: &str);
-
     /// A page, a dialog, a menu is over the panes: they have no keys.
     fn floating_over_panes(&self) -> bool;
 
     fn window_active(&self) -> bool;
-
-    /// The window is the narrow one (a pane shows the tree or the file, not both).
-    fn is_narrow(&self) -> bool;
 
     /// A scene or a test runs: reads land in the frame that asked for them.
     fn headless(&self) -> bool;
@@ -150,7 +141,7 @@ pub trait FilesHost: SettingsHost + DialogHost + DiagramHost {
     /// "Always use this agent for this workspace": the agent gets the core label `rundr.main=1`, and later sends go to it without asking.
     fn ask_always(&mut self, space: &str, agent: &Agent);
 
-    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx);
+    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx);
 
     fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx);
 
@@ -186,8 +177,6 @@ pub trait FilesView: FilesHost + PopupHost + 'static {}
 
 impl<T: FilesHost + PopupHost + 'static> FilesView for T {}
 
-/// The id the Files tab has in the tab strip (no id the core makes has a colon).
-pub const FILES_TAB: &str = "rundr:files";
 /// How often the open files and folders are looked at while the pane is in front and the window is active, in seconds of the window's clock.
 pub const POLL: f64 = 2.0;
 /// The tree column's default, least and greatest width.
@@ -199,10 +188,6 @@ pub const TREE_MAX: f32 = 480.0;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FilesUi {
-    /// The pane exists for the space: its tab is in the strip.
-    pub open: bool,
-    /// It is in front of the panes.
-    pub front: bool,
     /// The tree's width, once the person dragged it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_width: Option<f32>,
@@ -293,20 +278,14 @@ impl Files {
     }
 }
 
-/// The selected space's id, when its Files pane is in front.
+/// The selected space's id, when its Files pane is the panel in front of the side region (beside the terminals or maximised).
 pub fn files_front(s: &dyn FilesHost) -> Option<&str> {
-    let id = s.active_space()?;
-    s.ui_files().get(id).filter(|f| f.open && f.front).map(|_| id)
+    s.panel_front(rundr_ui::window::Panel::Files)
 }
 
-/// Whether the selected space's Files tab is in the strip, in front or behind.
-pub fn files_open(s: &dyn FilesHost) -> bool {
-    s.active_space().and_then(|id| s.ui_files().get(id)).is_some_and(|f| f.open)
-}
-
-/// Whether keys go to the pane: it is in front and nothing floats over it.
+/// Whether keys go to the pane: it is in front, the keyboard is in the side region and nothing floats over it.
 pub fn files_has_keys(s: &dyn FilesHost) -> bool {
-    !s.floating_over_panes() && files_front(s).is_some_and(|id| s.files().panes.get(id).is_some_and(|p| (p.ask.is_none() || ask::picking(p)) && p.jump.is_none() && !p.goto_open))
+    s.panel_keys() && !s.floating_over_panes() && files_front(s).is_some_and(|id| s.files().panes.get(id).is_some_and(|p| (p.ask.is_none() || ask::picking(p)) && p.jump.is_none() && !p.goto_open))
 }
 
 /// The folder a space's pane lists: the space's own, else where its terminal is. None for a space on another machine, which this computer cannot read.
@@ -323,55 +302,42 @@ pub fn files_folder(s: &dyn FilesHost, space: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// The window changed what it shows: ui.json says so, and the keyboard goes to the panes or away from them.
-pub fn files_state_changed(s: &mut dyn FilesHost, tx: &mut Tx) {
-    s.save_ui();
-    s.follow_focus(tx);
-}
-
-/// Opens the Files pane of `space` (default: the selected one) and brings it in front; with it already open it is shown.
+/// Opens the Files pane of `space` (default: the selected one) in the side region and brings it in front, with the keyboard; with it already open it is shown.
 pub fn open_files(s: &mut dyn FilesHost, space: Option<String>, tx: &mut Tx) -> Result<(), String> {
     let id = space.or_else(|| s.active_space().map(str::to_owned)).ok_or("no space to show files for")?;
-    let root = files_folder(s, &id)?;
-    s.set_active_space(&id);
-    let ui = s.ui_files_mut().entry(id.clone()).or_default();
-    (ui.open, ui.front) = (true, true);
-    // One thing is in front: the Changes view goes behind.
-    s.put_changes_behind(&id);
-    if !s.files().panes.contains_key(&id) {
-        let pane = FilesPane::new(root, &s.ui_files()[&id], s.settings());
-        s.files_mut().panes.insert(id.clone(), pane);
-        files_start(s, &id, tx);
-    } else {
-        // Showing it again looks at the disk again.
-        files_refresh_soon(s, &id);
-    }
-    files_state_changed(s, tx);
+    files_folder(s, &id)?;
+    s.panel_show(rundr_ui::window::Panel::Files, &id, tx);
     Ok(())
 }
 
-/// Closes the pane: its tab leaves the strip, and the tab that was shown before it is back. What was open in it is let go.
-pub fn close_files(s: &mut dyn FilesHost, tx: &mut Tx) {
-    let Some(id) = s.active_space().map(str::to_owned) else { return };
-    if let Some(ui) = s.ui_files_mut().get_mut(&id) {
-        (ui.open, ui.front) = (false, false);
+/// The pane came in front of the region (opened, or brought forward from behind the Changes view): it is made if it is not there, and looks at the disk again if it is.
+pub fn files_shown(s: &mut dyn FilesHost, id: &str, tx: &mut Tx) {
+    if s.files().panes.contains_key(id) {
+        files_refresh_soon(s, id);
+        return;
     }
-    s.files_mut().panes.remove(&id);
-    files_state_changed(s, tx);
+    let Ok(root) = files_folder(s, id) else { return };
+    let pane = FilesPane::new(root, s.ui_files().get(id).unwrap_or(&FilesUi::default()), s.settings());
+    s.files_mut().panes.insert(id.to_owned(), pane);
+    files_start(s, id, tx);
 }
 
-/// Shows a real tab instead of the pane; the pane stays open, its tab still in the strip.
-pub fn leave_files(s: &mut dyn FilesHost, tx: &mut Tx) {
+/// Closes the pane's tab: the region shows the other panel or closes. What was open in it is let go ([`files_closed`]).
+pub fn close_files(s: &mut dyn FilesHost, tx: &mut Tx) {
+    s.panel_close(rundr_ui::window::Panel::Files, tx);
+}
+
+/// The pane's tab was closed: what was open in it is let go.
+pub fn files_closed(s: &mut dyn FilesHost, space: &str) {
+    s.files_mut().panes.remove(space);
+}
+
+/// The pane went behind the Changes view (its tab stays): nothing it started waiting for a key goes on.
+pub fn files_hidden(s: &mut dyn FilesHost) {
     let Some(id) = s.active_space().map(str::to_owned) else { return };
-    if s.ui_files().get(&id).is_some_and(|f| f.front) {
-        if let Some(ui) = s.ui_files_mut().get_mut(&id) {
-            ui.front = false;
-        }
-        if let Some(p) = s.files_mut().panes.get_mut(&id) {
-            p.seq.reset();
-            p.ask = None;
-        }
-        files_state_changed(s, tx);
+    if let Some(p) = s.files_mut().panes.get_mut(&id) {
+        p.seq.reset();
+        p.ask = None;
     }
 }
 

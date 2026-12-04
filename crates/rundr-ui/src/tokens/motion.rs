@@ -9,16 +9,16 @@
 //! | `CONTROL`, `OVERLAY`, `DISCLOSURE` | spring 0.2, 0.24, 0.3 | a state change, an open or close, layout that moves (the kit's `k.motion.*`) |
 //! | `POPOVER`, `POPOVER_CLOSE` | spring 0.12, 0.096 | a popover or menu opening, closing |
 //! | `PANEL` | spring 0.3 | a side panel or the sidebar opening, closing |
-//! | `GLIDE` | spring 0.26 | the selected-row wash moving between rows |
 //! | `TOAST_MOVE`, `TOAST_FADE` | tween 0.28 `(0.2,0,0,1)`, 0.16 ease-out | a toast taking its place, fading |
 //! | `SHEET_IN`, `SHEET_OUT` | 0.24 s, 0.2 s on `(0.2,0.8,0.2,1)` | a sheet sliding up, down |
 //! | `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s then tween 0.15; tween 0.11 | the resize pill |
 //! | `CHEVRON` | tween 0.15 `(0.4,0,0.2,1)` | a disclosure chevron turning |
 //! | `PEEK_DELAY`, `PEEK_IN`, `PEEK_OUT` | 0.08 s, 0.18, 0.13 | the sidebar peeking from a collapsed rail |
 //! | `TAB_PULSE` | tween 0.18 ease-out | a busy tab |
+//! | `LOADING_DELAY`, `LOADING_HOLD` | 0.25 s, then a fade of 0.15 s; once shown it stays 0.3 s | a loading indicator (a spinner, skeleton rows, a "Reading…" line) shows only for work that is not done by then |
 //! | `TAB_PREVIEW_DELAY`, `TAB_PREVIEW_SKIP` | 0.75 s, 0.5 s (counts) | a tab's hover card: the rest before it shows, the streak after one closes |
 
-use rune::{Anim, Curve, Easing, El, Spring};
+use rune::{Anim, Beat, Curve, Easing, El, Sequence, Spring};
 
 /// A row, tab or button's hover fill: at once, both ways.
 pub const INSTANT: Anim = Anim::INSTANT;
@@ -33,15 +33,17 @@ pub const OVERLAY: Spring = Spring::new(0.24, 0.0);
 /// A fold, the sidebar and what it moves, the pane frames.
 pub const DISCLOSURE: Spring = Spring::new(0.3, 0.0);
 
+/// A card flying to where it lands (a pane that a drag drops somewhere else): [`DISCLOSURE`] as the curve of a `matched` element.
+pub fn flight() -> Anim {
+    DISCLOSURE.into()
+}
+
 /// A popover or menu opening (`popover/motion.rs`: 0.12 s, no bounce) and closing (80 % of it).
 pub const POPOVER: Spring = Spring::new(0.12, 0.0);
 pub const POPOVER_CLOSE: Spring = Spring::new(0.096, 0.0);
 
 /// The side panel and the sidebar (`SIDE_SPRING`, `SIDEBAR_SPRING`).
 pub const PANEL: Spring = Spring::new(0.3, 0.0);
-
-/// The selected-row wash gliding from row to row (`sidebar/sections/mod.rs:33`).
-pub const GLIDE: Spring = Spring::new(0.26, 0.0);
 
 /// A toast moving into its place (`toast.css`: 280 ms) and fading (160 ms ease-out).
 pub const TOAST_MOVE: Anim = Anim::new(Curve::tween(rune_kit::toast_stack::MOVE_SECS, Easing::cubic(0.2, 0.0, 0.0, 1.0)));
@@ -73,20 +75,37 @@ pub const TAB_PREVIEW_SKIP: f64 = 0.5;
 /// A busy tab's pulse (`rune-kit` `tab.rs`).
 pub const TAB_PULSE: Anim = Anim::new(Curve::tween(0.18, Easing::EASE_OUT));
 
+/// A loading indicator waits this long before it shows (OpenCode waits 0.25 s before a placeholder, `session/inbox/branches.rs` `CHECKOUT_PLACEHOLDER_DELAY`: "so fast loads paint the
+/// content directly"), then fades in over [`LOADING_FADE`]. Work that is done by then shows nothing at all.
+pub const LOADING_DELAY: f64 = 0.25;
+pub const LOADING_FADE: f64 = 0.15;
+/// Once an indicator has shown, it stays this long (seconds) from the moment it showed, even when the work ends first: content that lands at 0.26 s does not flash a skeleton for one frame.
+/// OpenCode has no such hold (its placeholder only waits, `branches.rs:22`); 0.3 s is rundr's own (`loading.rs`).
+pub const LOADING_HOLD: f64 = 0.3;
+const LOADING_BEATS: &[Beat] = &[Beat::new(0.0).opacity(0.0), Beat::new(LOADING_FADE).opacity(1.0).easing(Easing::EASE_OUT)];
+
+/// The keyframes of an indicator that shows late: invisible for [`LOADING_DELAY`], then in.
+pub fn loading_in() -> Sequence {
+    Sequence::new(LOADING_BEATS).delay(LOADING_DELAY)
+}
+
 /// `e` is hidden until its nearest hover group is under the pointer or the keyboard (`hover_group`), then fades in on [`HOVER_FADE`], and out the same way: what OpenCode's
 /// `hover_reveal` does. The window's root keeps every other hover instant, so this is the one place a hover has a motion.
 pub fn reveal(e: El) -> El {
-    e.group_opacity(0.0, 1.0).group_motion(HOVER_FADE, HOVER_FADE)
+    let fade = crate::motion::curve(HOVER_FADE);
+    e.group_opacity(0.0, 1.0).group_motion(fade, fade)
 }
 
 /// [`reveal`] for a mark that gives its place to a revealed control: visible at rest, gone while the group is lit.
 pub fn conceal(e: El) -> El {
-    e.group_opacity(1.0, 0.0).group_motion(HOVER_FADE, HOVER_FADE)
+    let fade = crate::motion::curve(HOVER_FADE);
+    e.group_opacity(1.0, 0.0).group_motion(fade, fade)
 }
 
 /// The fade of a hover group whose revealed members cannot carry their own (an inert one takes no hover track of its own, `group_opacity` alone on it): the group's curves are
 /// [`HOVER_FADE`] both ways and every member that is `group_opacity`'d follows them.
 pub fn fade_group(group: El) -> El {
-    group.hover_group().hover_motion(HOVER_FADE, HOVER_FADE)
+    let fade = crate::motion::curve(HOVER_FADE);
+    group.hover_group().hover_motion(fade, fade)
 }
 

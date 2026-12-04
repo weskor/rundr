@@ -73,7 +73,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Changes,
         group: "Sources",
         title: "Remember the working tree for Since",
-        detail: "When an agent of a space stops, and when you close or leave the Changes tab, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
+        detail: "When an agent of a space stops, and when you close or hide the Changes panel, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
         fields: &["change_snapshots"],
         find: "since agent stopped last look snapshot copy",
         shown: always,
@@ -157,7 +157,7 @@ fn snapshots<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "change-snapshots",
         "Remember the working tree for Since",
-        "When an agent of a space stops, and when you close or leave the Changes tab, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
+        "When an agent of a space stops, and when you close or hide the Changes panel, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
         s.settings().change_snapshots,
         |st| st.change_snapshots = !st.change_snapshots,
     )]

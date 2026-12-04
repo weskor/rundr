@@ -54,12 +54,12 @@ fn asks_screen() -> String {
 }
 
 fn delivered() -> Delivered {
-    Delivered { status: Some("idle".into()), started: Some(true), turn: 3, changed: false }
+    Delivered { status: Some("idle".into()), started: Some(true), turn: 3, changed: false, uncertain: false }
 }
 
 /// What the core answers a send to an agent that said `done` when the text went in on `status`.
 fn delivered_on(status: Option<&str>) -> Delivered {
-    Delivered { status: status.map(str::to_owned), started: Some(true), turn: 3, changed: false }
+    Delivered { status: status.map(str::to_owned), started: Some(true), turn: 3, changed: false, uncertain: false }
 }
 
 fn flight(rest: Vec<Offer>) -> Flight {

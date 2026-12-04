@@ -7,20 +7,21 @@ use rundr_core::geometry;
 use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
-use rune::{Cursor, Cx, Drag, El, Live, Phase, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Live, Phase, Transition, Tx, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::tokens::{motion, radius, space};
 use rundr_ui::{card, pane, theme};
 use serde_json::{Value, json};
 
-pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit) -> El {
-    // The panes lie on the deep ground, `INSET` from the sidebar, the right edge and the bottom; each pane is its own raised card, `SEAM` from the next (`divider`).
-    let frame = card::area("main", theme::pal(k.dark));
+pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, right: f32) -> El {
+    // The panes lie on the deep ground, `INSET` from the sidebar, the right edge (`right`: none while the side region is beside them) and the bottom; each pane is its own raised card, `SEAM` from the next (`divider`).
+    let frame = card::area_beside("main", theme::pal(k.dark), right);
     let Some(tab) = s.model.active_tab() else {
         return frame.child(empty(s, k));
     };
-    let multi = tab.root.panes().len() > 1;
+    // A split, or a side panel beside a single pane, says which card has the keyboard: the title's ink, and the ring when a key put it there.
+    let multi = tab.root.panes().len() > 1 || s.side_state().is_open();
     // A narrow window with panes too narrow to share it shows the focused pane alone under a switcher (`narrow::one_pane`); none of the others is built.
     if let Some(shown) = crate::narrow::one_pane(s, tab)
         && let Some(n) = tab.root.find(&shown)
@@ -128,7 +129,7 @@ fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool
 /// The seam between two siblings, which resizes them when dragged: `SEAM` of the deep ground between two cards (`pane::seam`), space and not a line; the resize pill fades in on it, and a line while it is dragged.
 fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown: &[&Node]) -> El {
     let horizontal = axis == Axis::Row;
-    let dragging = s.divider_drag.as_ref().is_some_and(|d| d.container == container.id && d.index == index);
+    let dragging = s.drag.divider.as_ref().is_some_and(|d| d.container == container.id && d.index == index);
     let mut hit = pane::seam(theme::pal(k.dark), format!("divider-{}-{index}", container.id), horizontal, dragging, container.resizable());
     if container.resizable() {
         let (container_id, a_id, b_id) = (container.id.clone(), shown[index].id.clone(), shown[index + 1].id.clone());
@@ -136,7 +137,7 @@ fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown
             let along = |r: [f32; 4]| if horizontal { (r[0], r[2]) } else { (r[1], r[3]) };
             match d.phase {
                 Phase::Down => {
-                    s.divider_drag = Some(DividerDrag { container: container_id.clone(), index });
+                    s.drag.divider = Some(DividerDrag { container: container_id.clone(), index });
                 }
                 Phase::Move => {
                     let (Some(ra), Some(rb)) = (s.rects.get(&a_id).copied(), s.rects.get(&b_id).copied()) else { return };
@@ -152,7 +153,7 @@ fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown
                     children[ib].size = nb;
                 }
                 Phase::Up => {
-                    s.divider_drag = None;
+                    s.drag.divider = None;
                     s.flush_documents(false);
                 }
             }
@@ -170,7 +171,7 @@ fn shown_address<'a>(s: &'a Rundr, n: &'a Node, content: &'a Content) -> Option<
 }
 
 /// The id a terminal's frame carries as `El::matched`, wherever it is drawn (a pane, the zoomed
-/// pane, the peek over the tab), so the frame flies between those places.
+/// pane), so the frame flies between those places when a drag drops it somewhere else (`motion::Reason::Flight`: a command lands at once).
 pub fn flight_id(address: &str) -> String {
     format!("term:{address}")
 }
@@ -200,9 +201,9 @@ pub struct Flight {
 }
 
 fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab: &Tab, multi: bool) -> El {
-    let focused = tab.focused_pane().as_deref() == Some(n.id.as_str()) && s.model.active_tab().is_some_and(|t| t.id == tab.id);
+    let focused = tab.focused_pane().as_deref() == Some(n.id.as_str()) && s.model.active_tab().is_some_and(|t| t.id == tab.id) && !s.side_keys();
     let address = shown_address(s, n, content);
-    // The peek card shows this terminal: the frame flies out to it, and leaves a hole.
+    // The peek card shows this terminal: the frame leaves a hole.
     let lifted = address.is_some() && s.is_peeking() == address;
     let body = match content {
         _ if lifted => None,
@@ -221,10 +222,11 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
     let mut frame = card::raised(pal).key(if lifted { format!("hole-{}", n.id) } else { format!("pane-{}", n.id) }).w_full().h_full().min_w(0.0).min_h(0.0).fill(fill);
     let mut clip = card::clipped(col().key(format!("clip-{}", n.id)));
     if !lifted {
-        // A split, a close, a move or a zoom put the frame somewhere else in the tree: it flies there, its grid already at the size it lands at and cropped to the moving frame. The card
+        // A drag that drops the pane somewhere else in the tree: the frame flies there, its grid already at the size it lands at and cropped to the moving frame (a split, a close, a zoom land at once). The card
         // (its ring and shadows) flies beside its clipped content, on the same spring: the content clips itself, which cuts its own shadow, so the two are one pair of elements.
-        frame = frame.matched(format!("{id}:card")).motion(k.motion.disclosure);
-        clip = clip.matched(id).matched_crop().motion(k.motion.disclosure);
+        // A pane that comes or goes with its tab appears and leaves at once (no transition): only a card that moves flies.
+        frame = rundr_ui::motion::animated(frame.matched(format!("{id}:card")).matched_motion(motion::flight()).frame_motion(motion::INSTANT).transition(Transition::none()), rundr_ui::motion::Reason::Flight);
+        clip = rundr_ui::motion::animated(clip.matched(id).matched_crop().matched_motion(motion::flight()).frame_motion(motion::INSTANT).transition(Transition::none()), rundr_ui::motion::Reason::Flight);
     }
     if let Some(body) = body {
         let place = if tab.zoomed.as_deref() == Some(n.id.as_str()) { "zoom".to_owned() } else { tab.root.parent_of(&n.id).map_or_else(String::new, |p| p.id.clone()) };
@@ -238,7 +240,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
             }
             f.clone()
         };
-        let mut inner = col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay));
+        let mut inner = rundr_ui::motion::instant(col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay)));
         inner = inner.child(header(s, k, n, content, tab, focused));
         let ring = s.terms.get(&s.pane_key(&n.id)).filter(|_| multi).map(|slot| {
             use opencode_ui::focus::{INSET, WIDTH, color};
@@ -293,7 +295,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         Some((icon, tint)) => super::program_icon(s, k, &icon, tint, space::ICON, if focused { c.text_base } else { c.text_muted }),
         None => el().size(space::ICON, space::ICON),
     };
-    let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address));
+    let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked, actions)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
@@ -385,17 +387,32 @@ impl Rundr {
 /// the send is in flight there are no actions; when it failed the reason is the words and Send tries again.
 fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     use rundr_automations::engine::HeldPhase;
-    let held = s.automations.as_ref()?.engine.held_for(address)?;
+    let client = &s.automations.as_ref()?.client;
+    // The person's own queue has its strip; what an automation holds for them has this one.
+    let queue = client.queued_for(address).and_then(|held| s.queued_for(&held).map(|q| (held, q))).map(|(held, q)| {
+        let (workspace, terminal) = (held.workspace.clone(), held.terminal.clone());
+        let show = pane::held_action(k, &format!("queue-{id}"), "Show").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_open(&workspace, &terminal, tx));
+        match held.phase {
+            HeldPhase::Sending => pane::queued(k, id, "Sending the next queued message\u{2026}", Vec::new()),
+            HeldPhase::Editing => pane::queued(k, id, "Editing a queued message\u{2026}", Vec::new()),
+            _ => pane::queued(k, id, &q.words(), vec![show]),
+        }
+    });
+    let Some(held) = client.held_for(address) else { return queue };
     let (workspace, terminal) = (held.workspace.clone(), held.terminal.clone());
     let button = |label: &'static str| pane::held_action(k, id, label);
     let (send, edit, discard) = ((workspace.clone(), terminal.clone()), (workspace.clone(), terminal.clone()), (workspace, terminal));
     let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1));
     let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, tx));
     let discard = button("Discard").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_discard(s, &discard.0, &discard.1));
-    Some(match held.phase {
+    let auto = match held.phase {
         HeldPhase::Sending => pane::held(k, id, "Sending the message\u{2026}", Vec::new()),
         HeldPhase::Editing => pane::held(k, id, "Editing the message\u{2026}", Vec::new()),
         HeldPhase::Failed => pane::held(k, id, &format!("Not sent: {}", held.failure.as_deref().unwrap_or("it did not go in")), vec![send, discard]),
         HeldPhase::Waiting => pane::held(k, id, "An automation has a message for this agent", vec![send, edit, discard]),
+    };
+    Some(match queue {
+        Some(queue) => row().key(format!("header-strips-{id}")).gap(rundr_ui::tokens::space::S4).center_y().shrink().min_w(0.0).child(auto).child(queue),
+        None => auto,
     })
 }

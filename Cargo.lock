@@ -2943,6 +2943,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "procwatch"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=b649516825047b695fab7287605cc3ec5e0d6421#b649516825047b695fab7287605cc3ec5e0d6421"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3219,6 +3227,7 @@ dependencies = [
  "opencode-ui",
  "png 0.18.1",
  "pollster",
+ "procwatch",
  "pulldown-cmark",
  "rundr-automations",
  "rundr-change",
@@ -3233,11 +3242,14 @@ dependencies = [
  "rundr-feature-review",
  "rundr-feature-rewind",
  "rundr-feature-settings",
+ "rundr-feature-side",
  "rundr-feature-terminal-safety",
  "rundr-feature-tips",
  "rundr-feature-walkthrough",
  "rundr-feature-worktree",
  "rundr-kernel",
+ "rundr-perf",
+ "rundr-service",
  "rundr-settings",
  "rundr-term",
  "rundr-testkit",
@@ -3293,6 +3305,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "base64",
+ "rundr-testkit",
  "serde",
  "serde_json",
  "tempfile",
@@ -3325,6 +3338,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-theme-opencode",
+ "serde",
  "serde_json",
 ]
 
@@ -3398,6 +3412,7 @@ name = "rundr-feature-overview"
 version = "0.0.0"
 dependencies = [
  "opencode-ui",
+ "rundr-automations",
  "rundr-change",
  "rundr-core",
  "rundr-explain",
@@ -3459,6 +3474,21 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-side"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-change",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-theme-opencode",
+ "serde",
  "serde_json",
 ]
 
@@ -3535,6 +3565,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-perf"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "procwatch",
+ "rundr-core",
+ "rune",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-service"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "rundr-automations",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-perf",
+ "rundr-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rundr-settings"
 version = "0.0.0"
 dependencies = [
@@ -3588,11 +3644,13 @@ dependencies = [
  "opencode-ui",
  "pulldown-cmark",
  "rundr-kernel",
+ "rundr-perf",
  "rundr-testkit",
  "rune",
  "rune-kit",
  "rune-parts",
  "rune-theme-opencode",
+ "serde",
  "serde_json",
 ]
 
@@ -3632,6 +3690,7 @@ dependencies = [
  "parley",
  "png 0.18.1",
  "pollster",
+ "procwatch",
  "raw-window-handle",
  "rune-core",
  "rune-edit",

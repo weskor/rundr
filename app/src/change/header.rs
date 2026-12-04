@@ -1,5 +1,5 @@
 //! The 48 pt header of the Changes view: the three modes as plain tabs at the left (`Overview · Walkthrough 2/4 · Review 4`), the change's title
-//! after them (not on the Overview, whose page says it), and at the right a spinner while something is being read or written, the `⋯` menu and close. No sub-bar and no hint line:
+//! after them (not on the Overview, whose page says it), and at the right a spinner while something is being read or written and the `⋯` menu. No sub-bar and no hint line:
 //! the keys are in tooltips and in the menu. The tab anatomy is OpenCode's: 28 tall, 6 pt corners, 10 pt of padding; the active tab on `layer2`
 //! and in the medium weight, the others quiet. A count after a name is muted (the faint ink is under 4.5:1 on the tab's fill).
 
@@ -9,17 +9,20 @@ use rundr_change::{Load, Mode};
 use rundr_ui::buttons::leaves_keys;
 use super::frame::busy;
 use rundr_ui::layout::bar::{BAR_H, BAR_PAD};
-use rundr_ui::buttons::{CONTROL_H, icon_button};
+use rundr_ui::buttons::CONTROL_H;
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED};
 use opencode_ui::popup::Align;
 use rune::{Color, El, Tx, col, row, text};
-use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
-/// What the header keeps for itself before the notices' chips get any room: the three tabs, the least of the title, the menu and close, the gaps and the padding.
-const KEPT: f32 = 620.0;
+/// What the header keeps for itself before the notices' chips get any room: the three tabs, the least of the title, the menu, the gaps and the padding.
+const KEPT: f32 = 580.0;
+/// The panel width from which the header draws the change's title after the tabs.
+const TITLE_FROM: f32 = 600.0;
+/// Under this panel width the header's tabs are drawn closer.
+const COMPACT_BELOW: f32 = 360.0;
 
 /// What a tab is: its key, its name, its tooltip and the mode it shows.
 struct Tab {
@@ -30,13 +33,13 @@ struct Tab {
 }
 
 /// A tab, the count after it, whether it is the one in front and whether it can be pressed.
-fn tab(p: &Pal, Tab { key, name, tip, mode }: Tab, count: Option<String>, active: bool, enabled: bool) -> El {
+fn tab(p: &Pal, Tab { key, name, tip, mode }: Tab, count: Option<String>, active: bool, enabled: bool, compact: bool) -> El {
     let ink = if active { p.text } else { p.muted };
     let mut t = row()
         .key(key)
         .h(CONTROL_H)
-        .px(10.0)
-        .gap(8.0)
+        .px(if compact { 6.0 } else { 10.0 })
+        .gap(if compact { 4.0 } else { 8.0 })
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .fill(if active { p.layer2 } else { Color::TRANSPARENT })
         .hover(if active { p.layer2 } else { p.hover })
@@ -120,7 +123,7 @@ fn walkthrough_marks(v: &ChangeView, p: &Pal) -> Vec<El> {
 }
 
 /// The header: tabs, title, and at the right the notices (newer commits, a walkthrough out of date, files changed on disk: only while there are any, as
-/// the chips), the spinner, the menu and close. `layer` takes the menu's and the notices' popovers.
+/// the chips), the spinner and the menu. `layer` takes the menu's and the notices' popovers.
 pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> El {
     let p = rundr_feature_review::pal(s);
     let mode = v.map_or(Mode::Review, |v| v.mode);
@@ -129,17 +132,21 @@ pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>
     let files = v.filter(|_| ready).map(|v| v.body.diff.files().len()).filter(|n| *n > 0);
     // While a walkthrough is being written the tab says so, and how far it is: Writing... 2/5.
     let (walk_name, walk) = rundr_feature_walkthrough::states::tab(v);
+    // A panel under 360 points (beside the terminals, at its least) draws the three tabs closer so they and the menu fit.
+    let compact = v.is_some_and(|v| v.browse.tree.card_w > 0.0 && v.browse.tree.card_w < COMPACT_BELOW);
     let tabs = row()
         .key("change-tabs")
-        .gap(8.0)
+        .gap(if compact { 2.0 } else { 8.0 })
         .center_y()
-        .child(tab(p, Tab { key: "tab-overview", name: "Overview", tip: "Overview (3)", mode: "overview" }, None, mode == Mode::Overview, true))
-        .child(tab(p, Tab { key: "tab-walkthrough", name: walk_name, tip: "Walkthrough (1)", mode: "walkthrough" }, walk, mode == Mode::Walkthrough, !empty))
-        .child(tab(p, Tab { key: "tab-review", name: "Review", tip: "Review (2)", mode: "review" }, files.map(|n| n.to_string()), mode == Mode::Review, !empty));
+        .child(tab(p, Tab { key: "tab-overview", name: "Overview", tip: "Overview (3)", mode: "overview" }, None, mode == Mode::Overview, true, compact))
+        .child(tab(p, Tab { key: "tab-walkthrough", name: walk_name, tip: "Walkthrough (1)", mode: "walkthrough" }, walk, mode == Mode::Walkthrough, !empty, compact))
+        .child(tab(p, Tab { key: "tab-review", name: "Review", tip: "Review (2)", mode: "review" }, files.map(|n| n.to_string()), mode == Mode::Review, !empty, compact));
     // The Overview page repeats the request's title in its own head, 60 pt below: there the header holds only the tabs, the request's number and what
     // fails in it. Every other mode is named by the title after the tabs.
     let mut name = row().key("change-name").grow(1.0).min_w(0.0).gap(8.0).center_y();
-    if mode != Mode::Overview {
+    // In a panel too narrow to give the title a few words after the tabs (beside the terminals) it is not drawn: a sliver of it is not a title. Its tooltip is the tab's own.
+    let roomy = v.is_none_or(|v| v.browse.tree.card_w <= 0.0 || v.browse.tree.card_w >= TITLE_FROM);
+    if mode != Mode::Overview && roomy {
         let (title, tip) = title_of(s, v, space);
         name = name.child(text(title).font(UI_MED).color(p.text).truncate_fade().min_w(0.0).shrink().key("change-title").help(tip));
     }
@@ -158,6 +165,6 @@ pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>
     if (busy(v) && !s.change_is_remote(space)) || reading {
         bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(opencode_ui::style::activity_ring(p)));
     }
-    let close = icon_button(p, "change-close", &ic::CLOSE, "Close changes", 28.0, false).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.close", serde_json::Value::Null, tx));
-    bar.child(super::menu::build(s)).child(rundr_settings::keys::tip_keys(&s.keymap, close, "Close changes", Some("change.close")))
+    // Closing the view is the side region's: its tab's cross and its close button.
+    bar.child(super::menu::build(s))
 }

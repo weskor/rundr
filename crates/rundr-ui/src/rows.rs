@@ -2,9 +2,7 @@
 //! at the cut (never an ellipsis), and one trailing mark in a 20 pt slot: a 7x7 dot, the ring spinner, or one count. What else a row knows is revealed on hover and focus in
 //! that slot's place ([`Row::action`]) or lives in its tooltip and its menu.
 //!
-//! The selected row wears one `pressed` wash. When the row belongs to a list that glides ([`Row::glide`]) the wash is the one element of that list, `matched` between the rows
-//! on [`motion::GLIDE`]: it slides from the row that had it to the row that has it. A list that changes (a row comes, goes or moves) gives the wash a new id, so it lands at
-//! once with its row instead of gliding past the others.
+//! The selected row wears one `pressed` wash. It is on the selected row in the frame the selection moves to it, whoever moved it: a key, a press, the core's answer.
 //!
 //! The section heads ([`Head`]) are the same row's neighbours: 28 pt, 16 in from the edge, `SECTION` type, one action revealed on hover.
 
@@ -46,12 +44,11 @@ pub struct Row {
     mark_key: Option<String>,
     action: Option<El>,
     chevron: Option<(El, bool)>,
-    glide: Option<(String, u64)>,
 }
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, chevron: None, glide: None }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, chevron: None }
     }
 
     /// The faint words after the name, in the same run: what a program is called, what an agent is doing.
@@ -113,12 +110,6 @@ impl Row {
         self
     }
 
-    /// The row's list glides its wash: `list` names the list, `epoch` says which set of rows it is (a hash of their keys: a changed set lands the wash at once).
-    pub fn glide(mut self, list: &str, epoch: u64) -> Row {
-        self.glide = Some((list.to_owned(), epoch));
-        self
-    }
-
     pub fn build(self, k: &Kit) -> El {
         let p = theme::pal(k.dark);
         let c = tokens::colors(k.dark);
@@ -141,7 +132,7 @@ impl Row {
             .focus_selected(self.selected);
         r = if self.selected { r } else { r.hover(c.hover) };
         if self.selected {
-            r = r.child(wash(&c, self.glide));
+            r = r.child(wash(&c));
         }
         if let Some(lead) = self.lead {
             r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
@@ -156,26 +147,16 @@ impl Row {
     }
 }
 
-/// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's (on the list's glide when it has one).
-pub fn cell(k: &Kit, key: impl Into<String>, lead: El, dot: Option<Color>, selected: bool, glide: Option<(&str, u64)>) -> El {
+/// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.
+pub fn cell(k: &Kit, key: impl Into<String>, lead: El, dot: Option<Color>, selected: bool) -> El {
     let c = tokens::colors(k.dark);
     let mut r = el().key(key.into()).size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).role("button").focusable(true).focus_inset(theme::pal(k.dark)).focus_selected(selected);
-    r = if selected { r.child(wash(&c, glide.map(|(list, epoch)| (list.to_owned(), epoch)))) } else { r.hover(c.hover) };
+    r = if selected { r.child(wash(&c)) } else { r.hover(c.hover) };
     r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
     match dot {
         Some(color) => r.child(el().key("dot").pin(None, Some(space::S2), Some(space::S2), None).size(7.0, 7.0).radius(radius::round(7.0)).fill(color).a11y_hidden()),
         None => r,
     }
-}
-
-/// Which set of rows a list is showing, from what names them (their keys, what is folded): a list whose set changed gives its wash a new id ([`Row::glide`]).
-pub fn epoch<'a>(parts: impl IntoIterator<Item = &'a str>) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for p in parts {
-        p.hash(&mut h);
-    }
-    h.finish()
 }
 
 /// The name as one text run that fades out at the row's end: `name` in `ink`, then `detail` after a space in the faint ink at the regular weight.
@@ -191,12 +172,8 @@ fn fade(name: &str, detail: Option<&str>, font: rune::TextStyle, ink: Color, fai
 }
 
 /// The selected row's wash, under the row's content.
-fn wash(c: &Colors, glide: Option<(String, u64)>) -> El {
-    let w = el().key("wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::CONTROL).fill(c.pressed).a11y_hidden();
-    match glide {
-        Some((list, epoch)) => w.matched(format!("{list}-wash:{epoch}")).motion(motion::GLIDE),
-        None => w,
-    }
+fn wash(c: &Colors) -> El {
+    el().key("wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::CONTROL).fill(c.pressed).a11y_hidden()
 }
 
 /// A mark as an element: the dot, the ring, the spinner or the count; nothing for [`Mark::None`].
@@ -204,8 +181,8 @@ pub fn mark_el(k: &Kit, mark: Mark) -> Option<El> {
     let c = tokens::colors(k.dark);
     match mark {
         Mark::None => None,
-        Mark::Dot(color) => Some(el().key("dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(color)),
-        Mark::Ring(color) => Some(el().key("ring").size(7.0, 7.0).radius(radius::round(7.0)).ring(color)),
+        Mark::Dot(color) => Some(el().key("dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(color).opacity(if crate::stale::is() { crate::stale::FAINT } else { 1.0 })),
+        Mark::Ring(color) => Some(el().key("ring").size(7.0, 7.0).radius(radius::round(7.0)).ring(color).opacity(if crate::stale::is() { crate::stale::FAINT } else { 1.0 })),
         Mark::Busy => Some(crate::widgets::spinner(k, 14.0)),
         Mark::Count(words) => Some(text(words).key("count").font(ty::COUNT).color(c.faint).single_line()),
         Mark::Glyph(glyph, ink) => Some(icon(glyph, space::ICON_ROW).key("glyph").color(ink)),

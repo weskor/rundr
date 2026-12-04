@@ -22,15 +22,21 @@ pub use view::overlay;
 
 use crate::state::Rundr;
 use machine::{Effect, Event, Geometry, Intent, Rect, Source, SpaceRow, State, step};
+use rundr_ui::motion::{self, Reason};
 use rune::{Cursor, Drag, El, Phase, Tx};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-/// What the window keeps of drags: the machine, and where the last layout put the things a drop can land on (the tabs, the spaces' rows).
+/// What the window keeps of drags: the machine, where the last layout put the things a drop can land on (the tabs, the spaces' rows), and the dividers being dragged (the panes' seam, the
+/// sidebar's edge).
 #[derive(Default)]
 pub struct Drags {
     pub state: State,
+    /// The seam between two panes being dragged: the container and which gap.
+    pub divider: Option<crate::state::DividerDrag>,
+    /// The sidebar's width when its edge was pressed, while it is dragged.
+    pub sidebar_from: Option<f32>,
     rects: HashMap<String, Rect>,
     /// The spaces' rows the last build of the sidebar made (a folded machine's rows are not built, and their rects, from before, are not a target).
     rows: RefCell<HashSet<String>>,
@@ -149,7 +155,7 @@ impl Rundr {
             // The pointer's own moves land at once; a new target animates to its place.
             Effect::Redraw { wake_after } => {
                 if self.drag.state.indicator() != before.as_ref() {
-                    tx.animated();
+                    motion::animate(tx, Reason::Drag);
                 } else {
                     tx.instant();
                 }
@@ -157,9 +163,9 @@ impl Rundr {
                     tx.wake_after(wake);
                 }
             }
-            Effect::Cancelled => tx.animated(),
+            Effect::Cancelled => motion::animate(tx, Reason::Drag),
             Effect::Commit { intent } => {
-                tx.animated();
+                motion::animate(tx, Reason::Drag);
                 self.drag_commit(&intent, tx);
             }
         }
@@ -211,8 +217,8 @@ impl Rundr {
                 })
                 .collect()
         };
-        // The panes are where they are drawn only while the shown tab's own panes are in front.
-        let in_front = !self.page_front() && self.change_front().is_none() && rundr_feature_files::files_front(self).is_none();
+        // The panes are where they are drawn only while they are drawn: not under a page, not while the side panel is maximised over them.
+        let in_front = !self.page_front() && !self.side_state().is_maximised();
         let panes = match self.model.active_tab().filter(|_| in_front) {
             Some(tab) => tab.shown().visible_blocks().into_iter().filter(|n| n.is_pane()).filter_map(|n| self.rects.get(&format!("{}#frame", n.id)).map(|r| (n.id.clone(), *r))).collect(),
             None => Vec::new(),

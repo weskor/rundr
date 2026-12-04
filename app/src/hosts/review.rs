@@ -6,7 +6,7 @@ use crate::change::ChangeView;
 use rundr_feature_walkthrough::traits::*;
 use crate::overlay::machine::{How, Kind};
 use crate::state::{Overlay, Rundr};
-use rundr_automations::ask::{Agent, Choice, Told};
+use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_change::tellnotes::Preview;
 use rundr_feature_review::scenes::Scene;
 use rundr_feature_review::{OpenSpot, ReviewAgents, ReviewDialogs, ReviewHost, ReviewModes, ReviewRequests, ReviewScenes, State, WalkRead};
@@ -86,17 +86,32 @@ impl ReviewRequests for Rundr {
     }
 }
 
+impl rundr_feature_review::ReviewSends for Rundr {
+    fn send_show_terminal(&mut self, address: &str, tx: &mut Tx) {
+        self.run("agent.focus", serde_json::json!({ "terminal": address }), tx);
+    }
+
+    fn send_seen(&mut self, space: &str, id: &str) {
+        self.record_seen(space, id);
+    }
+
+    fn send_queue_open(&mut self, space: &str, terminal: &str, tx: &mut Tx) {
+        let key = self.model.space(space).map(|sp| self.auto_workspace(sp).key).unwrap_or_default();
+        self.queue_open(&key, terminal, tx);
+    }
+}
+
 impl ReviewAgents for Rundr {
     fn ask_agents(&self, space: &str) -> Vec<Agent> {
         Rundr::ask_agents(self, space)
     }
 
-    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, question: bool, tx: &mut Tx) {
-        Rundr::ask_deliver(self, space, agent, text, question, tx);
+    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx) {
+        Rundr::ask_deliver(self, space, agent, text, payload, tx);
     }
 
-    fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, told: Vec<Told>, copied: &str, tx: &mut Tx) {
-        Rundr::ask_deliver_as(self, space, agent, text, told, copied, tx);
+    fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, copied: &str, tx: &mut Tx) {
+        Rundr::ask_deliver_as(self, space, agent, text, payload, copied, tx);
     }
 
     fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx) {

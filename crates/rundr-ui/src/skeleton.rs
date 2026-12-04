@@ -19,6 +19,6 @@ pub fn line(p: &Pal, key: String, i: usize, height: f32, px: f32, lead: bool) ->
 
 /// `n` rows of the list's own `height`, in a column keyed `key`.
 pub fn list(p: &Pal, key: &str, n: usize, height: f32, px: f32, lead: bool) -> El {
-    (0..n).fold(col().key(key.to_owned()).w_full().a11y_hidden(), |c, i| c.child(line(p, format!("{key}-{i}"), i, height, px, lead)))
+    crate::motion::loading((0..n).fold(col().key(key.to_owned()).w_full().a11y_hidden(), |c, i| c.child(line(p, format!("{key}-{i}"), i, height, px, lead))))
 }
 

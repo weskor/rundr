@@ -39,6 +39,7 @@ pub enum Kind {
     FindFiles,
     SendRefused,
     HeldEdit,
+    Queue,
     WhyTerminal,
 }
 
@@ -69,6 +70,7 @@ impl Overlay {
             Overlay::FindFiles => Kind::FindFiles,
             Overlay::SendRefused => Kind::SendRefused,
             Overlay::HeldEdit => Kind::HeldEdit,
+            Overlay::Queue => Kind::Queue,
             Overlay::WhyTerminal => Kind::WhyTerminal,
         }
     }

@@ -22,8 +22,6 @@ pub struct Around<'a> {
     pub active: bool,
     /// The space the sidebar has selected.
     pub selected: Option<&'a str>,
-    /// How much of the window the sidebar takes, in points.
-    pub sidebar_taken: f32,
     /// The width `ui.json` keeps for the file tree.
     pub tree_width: f32,
     /// What `ui.json` keeps of the Play divider (the share of the code pane), if the person moved it.
@@ -41,13 +39,13 @@ pub trait ChangeHost: Sized + 'static {
     /// Every Change view, by space.
     fn views(&self) -> impl Iterator<Item = (&String, &Change<Self::Views>)>;
     fn views_mut(&mut self) -> impl Iterator<Item = (&String, &mut Change<Self::Views>)>;
-    /// The space whose Change view is in front.
+    /// The space whose Change view is the panel in front of its side region.
     fn change_front(&self) -> Option<&str>;
     /// Where `space` is.
     fn place(&self, space: &str) -> Place;
     /// What the window says of itself.
     fn around(&self) -> Around<'_>;
-    /// What `ui.json` keeps of a space's view (whether it is open, the tree's state, the mode it restores to, the cursor).
+    /// What `ui.json` keeps of a space's view (the tree's state, the mode it restores to, the cursor).
     fn change_ui(&self, space: &str) -> Option<&ChangeUi>;
     fn change_ui_mut(&mut self, space: &str) -> &mut ChangeUi;
     /// The front view goes to `mode`.

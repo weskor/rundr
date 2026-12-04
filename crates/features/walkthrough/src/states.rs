@@ -451,9 +451,12 @@ pub fn who<H: WalkHost>(s: &H, v: &CV<H>) -> String {
 /// spinner says so; where nothing can be used the reason is the card's, in full, as a failed run's is. Nothing before the first look (a scene).
 pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
     let c = &k.c;
-    match s.walk().plan.card() {
-        Card::Idle => None,
-        Card::Loading => Some(
+    let card = s.walk().plan.card();
+    let loading = matches!(card, Card::Loading);
+    // The plan that was found a moment after "Checking which model…" showed waits out its hold (`rundr_ui::loading`).
+    let held = rundr_ui::loading::held("walk-plan-loading", loading);
+    if loading || held {
+        return Some(rundr_ui::motion::loading(
             row()
                 .key("walk-plan")
                 .h(control::REGULAR)
@@ -462,7 +465,10 @@ pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
                 .label("Checking which model will be used")
                 .child(rundr_ui::widgets::spinner(k, layout::icon::SMALL))
                 .child(text("Checking which model will be used\u{2026}").font(k.ty.ui).color(c.text_faint).single_line()),
-        ),
+        ));
+    }
+    match card {
+        Card::Idle | Card::Loading => None,
         Card::Ready(plan) => {
             let label = plan.label();
             Some(

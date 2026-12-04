@@ -32,6 +32,11 @@ pub struct About {
 }
 
 impl About {
+    /// Where the question is, as a send record keeps it.
+    pub fn place_of(&self) -> crate::sendrec::Place {
+        crate::sendrec::Place { path: self.path.clone(), side: if self.side == Side::Old { crate::sendrec::Side::Old } else { crate::sendrec::Side::New }, start: self.start, end: self.end, note: None }
+    }
+
     /// `path:12-14`, or `path:12` for one line.
     pub fn place(&self) -> String {
         place_text(&self.path, Some((self.start, self.end)))
@@ -64,6 +69,8 @@ pub struct Agent {
     pub tab_title: String,
     /// The person said "Always use this agent for this workspace": its core record carries the label `rundr.main=1`.
     pub main: bool,
+    /// The agent is working and the engine that holds the person's queue runs: a send goes "when it's idle" unless the person says now (see [`Payload::now`]).
+    pub queueable: bool,
 }
 
 /// What the agents of a space make of a question.
@@ -99,8 +106,8 @@ pub struct Pending {
     pub agents: Vec<Agent>,
     /// The agent the keys are on.
     pub active: usize,
-    /// The notes this text is made of, to stamp once it is sent (see `change::tellnotes`); none for a question.
-    pub told: Vec<Told>,
+    /// What the text is made of, for what is done once it is sent: the notes to stamp, and the send record to start.
+    pub payload: Payload,
     /// "Always use this agent for this workspace" is ticked: the agent picked gets the core label `rundr.main=1`, and later sends go there without asking.
     pub always: bool,
 }
@@ -132,6 +139,50 @@ pub enum Ask {
     Prompt(About),
     Pick(Pending),
 }
+
+/// What a text for an agent is made of, for what is done once it went: the notes to stamp (`told`), and what the send is about (`seed`: where in the change, and the diff's ids), from which the send's
+/// record is made ([`crate::sendrec`]). Both empty for a text that is neither a note nor about lines (Rewind's).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Payload {
+    pub told: Vec<Told>,
+    pub seed: Option<crate::sendrec::Seed>,
+    /// The person chose "Send now" for an agent that is working: it is typed now, not queued.
+    pub now: bool,
+}
+
+impl Payload {
+    /// A question about lines.
+    pub fn asked(seed: crate::sendrec::Seed) -> Payload {
+        Payload { told: Vec::new(), seed: Some(seed), now: false }
+    }
+
+    /// Where the message came from, for the queue's list ("note on src/a.rs:12", "question about src/a.rs:12-14").
+    pub fn origin(&self) -> crate::held::Origin {
+        use crate::held::Origin;
+        let Some(seed) = &self.seed else { return Origin::Message };
+        let place = match seed.places.as_slice() {
+            [] => return Origin::Message,
+            [one] => place_text(&one.path, Some((one.start, one.end))),
+            [first, rest @ ..] => format!("{} and {} more", place_text(&first.path, Some((first.start, first.end))), rest.len()),
+        };
+        match seed.kind {
+            crate::sendrec::Kind::Ask => Origin::Ask { place },
+            crate::sendrec::Kind::Notes => Origin::Note { place },
+        }
+    }
+}
+
+/// The agent a send goes to when it is working and the engine would hold the message for it: the buttons then say "Send when it's idle" and "Send now".
+pub fn queueing(agents: Vec<Agent>) -> Option<Agent> {
+    match choose(agents) {
+        Choice::One(agent) if agent.queueable => Some(agent),
+        _ => None,
+    }
+}
+
+/// The primary button's words for a send that goes "when it's idle", and the secondary's.
+pub const WHEN_IDLE: &str = "Send when it\u{2019}s idle";
+pub const SEND_NOW: &str = "Send now";
 
 /// A note to stamp once it was typed: its id, and the commit whose session holds it (none: the shown view's own).
 #[derive(Clone, Debug, PartialEq, Eq)]

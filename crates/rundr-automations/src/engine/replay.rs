@@ -17,8 +17,23 @@ use rundr_explain::forge::events::{Event as Forge, Seen};
 
 use super::{Engine, Output};
 use crate::events;
-use crate::model::{Definition, Event, Ms, Trigger};
+use crate::model::{Definition, Event, Ms, Outcome, Run, Trigger};
 use crate::sources::forge::translate;
+use crate::time::HOUR;
+
+/// What a replay will not send: an event whose request has been quiet longer than this (the time of the request's last update, or of the comment itself) is **recorded** in the history, not
+/// delivered. An engine that was down overnight does not wake up and send a morning's worth of old news to an agent; a few hours of downtime still delivers what is still true.
+pub const REPLAY_MAX_AGE: Ms = 6 * HOUR;
+
+/// How long ago the thing a forge event is about happened, as far as the read says: a comment's own time, else the request's last update. None where the read does not say (it is then treated as recent).
+fn age_of(read: &rundr_explain::forge::watch::Watched, event: &Forge, now: Ms) -> Option<Ms> {
+    let updated = read.details.updated_at.map(|s| s * 1000);
+    let basis = match event {
+        Forge::Comment { logins, .. } => read.remarks.iter().filter(|r| logins.iter().any(|l| l.eq_ignore_ascii_case(&r.login))).filter_map(|r| r.at).max().map(|s| s * 1000).or(updated),
+        _ => updated,
+    };
+    basis.map(|t| (now - t).max(0))
+}
 
 fn watches_forge(def: &Definition) -> bool {
     matches!(&def.trigger, Trigger::Event { server, .. } if server == "forge")
@@ -65,7 +80,14 @@ impl Engine {
             if read.unresolved == Some(0) {
                 missed.retain(|e| !matches!(e, Forge::Comment { .. }));
             }
-            let mut events = translate(&read, &missed, now);
+            let (stale, recent): (Vec<Forge>, Vec<Forge>) = missed.into_iter().partition(|e| age_of(&read, e, now).is_some_and(|a| a > REPLAY_MAX_AGE));
+            for (event, forge) in translate(&read, &stale, now).into_iter().zip(&stale) {
+                if events::matches(&def.trigger, &event) {
+                    let age = age_of(&read, forge, now).unwrap_or(0);
+                    self.record_stale(ws, &def, event, age, now, out);
+                }
+            }
+            let mut events = translate(&read, &recent, now);
             events.retain(|e| events::matches(&def.trigger, e));
             for event in &mut events {
                 if let Some(map) = event.data.as_object_mut() {
@@ -77,6 +99,25 @@ impl Engine {
             }
         }
         self.flush_watch(ws, id);
+    }
+
+    /// An event that is too old to send: consumed, and said in the history (the engine was not listening when it happened, and it is more than [`REPLAY_MAX_AGE`] old).
+    fn record_stale(&mut self, ws: &str, def: &Definition, event: Event, age: Ms, now: Ms, out: &mut Vec<Output>) {
+        let words = format!("Recorded, not sent: it happened about {} hours ago, while this automation was not listening, and replays are not sent past {} hours", age / HOUR, REPLAY_MAX_AGE / HOUR);
+        let Some(rt) = self.runtime_mut(ws, &def.id) else { return };
+        if rt.handled.contains(&event.id) {
+            return;
+        }
+        rt.last_outcome = Some(Outcome::Skipped);
+        rt.last_output = Some(words.clone());
+        Self::remember(rt, &event.id);
+        self.save_state(ws);
+        let data = crate::text::clean_value(&event.data, 200, 10);
+        self.push_history(
+            ws,
+            Run { at: now, automation: def.id.clone(), name: def.name.clone(), outcome: Outcome::Skipped, event: Some(event.id.clone()), output: words, sent: None, exit: None, kind: Some(event.kind()), data: Some(data), to: None, replayed: true, delivered: None, turn_end: None, held: false, previous: false },
+        );
+        out.push(Output::Changed);
     }
 
     /// Queues an event for one automation unless it was handled, is queued or is in flight (the same event is one event), and starts it when its run is idle.

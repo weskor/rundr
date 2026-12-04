@@ -264,6 +264,26 @@ impl Notes {
         stamped
     }
 
+    /// Takes the "sent to an agent" stamp off the notes with these ids (a note that was queued and never went: it was removed from the queue, or expired). How many were unstamped.
+    pub fn unmark_told(&self, ids: &[String], now: f64) -> usize {
+        let cleared = {
+            let mut s = self.shared.borrow_mut();
+            let mut n = 0;
+            for note in s.file.notes.iter_mut().filter(|note| ids.contains(&note.id) && note.told.is_some()) {
+                note.told = None;
+                n += 1;
+            }
+            if n > 0 {
+                s.touched(now);
+            }
+            n
+        };
+        if cleared > 0 {
+            let _ = self.flush();
+        }
+        cleared
+    }
+
     /// Adds to these notes every note of `other` (the notes of the range a view has left) that they do not have yet, by id; the ones they
     /// have are left as they are. What was written in `other` while the new range loaded is kept this way. True when notes were added
     /// (they are then due to be written, from `now`).

@@ -48,6 +48,7 @@ fn act(s: &mut Rundr, id: &str, space: &str, tx: &mut Tx) {
         "export" => s.change_export(tx),
         "send" => run(s, "change.send", Value::Null, tx),
         "refresh" => run(s, "requests.refresh", Value::Null, tx),
+        "prev-file" | "next-file" => run(s, "change.move", json!({ "to": id }), tx),
         "expand" => s.fold_every_range(true, tx),
         "collapse" => s.fold_every_range(false, tx),
         "threads" => run(s, "change.discussion", json!({ "to": "unresolved" }), tx),
@@ -105,6 +106,9 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         && let Some((viewed, allowed)) = v.and_then(|v| followed(&v.body.rows, v.nav.cursor, &v.nav.visible).map(|f| (v.tick(f) == Some(Tick::Viewed), v.tick_allowed(f))))
     {
         menu = menu.separator().item(row("viewed", "Viewed", "M", allowed).checked(viewed));
+    }
+    if gone.nav {
+        menu = menu.separator().item(row("prev-file", "Previous file", "[", true)).item(row("next-file", "Next file", "]", true));
     }
     let st = &s.settings;
     let mut options = Menu::new("Diff options").min_width(OPTIONS_W)

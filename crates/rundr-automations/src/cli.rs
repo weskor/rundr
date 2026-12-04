@@ -12,7 +12,12 @@
 //! rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]    (the Request on stdin when no --json)
 //! rundr automation list|show <id>|pause <id>|resume <id>|delete <id>   [--json]
 //! rundr automation events [server] [--json]        rundr automation help --for-agents
+//!
+//! rundr automation serve [--ensure]      the engine, with no window (`--ensure`: in a herdr-core terminal, started if it is not already running)
+//! rundr automation engine status | stop | restart
 //! ```
+//!
+//! `create`, `pause`, `resume` and `delete` go to the running engine's socket when there is one ([`crate::ipc`]); with none they change the store, and the engine picks the change up when it starts.
 //!
 //! Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 usage.
 
@@ -24,7 +29,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use crate::definition::{action_words, trigger_words, validate};
-use crate::engine::Engine;
+use crate::engine::{By, Command, Engine, Reply};
 use crate::events;
 use crate::model::{Action, Event, File, History, Info, Request, Source, Status, iso};
 use crate::run::{Begin, Fail};
@@ -41,6 +46,8 @@ pub struct Io {
     pub home: PathBuf,
     /// Now, in milliseconds.
     pub now: i64,
+    /// Standard input is a terminal: a person can be asked. Without one, what needs a person's yes needs `--yes`.
+    pub interactive: bool,
 }
 
 impl Io {
@@ -54,6 +61,7 @@ impl Io {
             cwd: std::env::current_dir().unwrap_or_default(),
             home: home_from(&std::env::vars().collect()),
             now,
+            interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
         }
     }
 }
@@ -74,6 +82,8 @@ rundr automations test <file> --event <json> [--log-file <file>] [--json]
 rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]
 rundr automation list | show <id> | pause <id> | resume <id> | delete <id> [--json]
 rundr automation events [server] [--json]
+rundr automation serve [--ensure]
+rundr automation engine status | stop | restart
 rundr automation why <terminal address>
 rundr automation why --space NAME
 rundr automation help --for-agents";
@@ -309,6 +319,27 @@ fn history(store: &Store, args: &[String], io: &mut Io) -> i32 {
 
 // ---- changing --------------------------------------------------------------------------------------------------------------------------------
 
+/// Asks the running engine to do `command` (by the command line: it may only create, pause, resume and delete, and resume nothing that waits for the person). `None`: no engine runs, and the change
+/// is made over the store here, as before: the store is the truth and the engine picks the change up when it starts.
+fn via_engine(store: &Store, io: &Io, command: Command, confirmed: bool) -> Option<Result<Reply, String>> {
+    #[cfg(unix)]
+    {
+        match crate::ipc::Client::to_running(store.root(), io.now, std::time::Duration::from_secs(10)) {
+            Ok((client, _)) => {
+                let mut client = if confirmed { client.confirmed() } else { client };
+                Some(client.command(By::Cli, command).map_err(|e| e.to_string()))
+            }
+            Err(crate::ipc::Error::NotRunning) => None,
+            Err(e) => Some(Err(e.to_string())),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (store, io, command, confirmed);
+        None
+    }
+}
+
 fn set_status(store: &Store, args: &[String], io: &mut Io, pause: bool) -> i32 {
     let f = match parse(args, &[]) {
         Ok(f) => f,
@@ -319,19 +350,42 @@ fn set_status(store: &Store, args: &[String], io: &mut Io, pause: bool) -> i32 {
     if let Some(e) = engine.error() {
         return fail(io, e);
     }
-    let Some(def) = engine.definition(id) else { return fail(io, &format!("Automation not found: {id}")) };
-    if !pause && engine.is_flagged(id) {
-        return fail(io, &format!("{id}: {}. An automation changed outside rundr is resumed in rundr's Automations page, where its trigger, action and mode are shown first", crate::definition::OUTSIDE));
+    if engine.definition(id).is_none() {
+        return fail(io, &format!("Automation not found: {id}"));
     }
-    if !pause && def.approval.is_some() {
-        return fail(io, &format!("{id} was made by an agent and waits for you: review and resume it in rundr's Automations page (an agent cannot approve its own automation)"));
+    if !pause && let Some(why) = engine.resume_refusal_for_cli(id) {
+        return fail(io, &why);
     }
-    if !pause && matches!(def.action, Action::Shell { .. }) && def.shell_approved.as_deref() != Some(match &def.action { Action::Shell { command } => command.as_str(), _ => "" }) {
-        return fail(io, "a shell action is approved only in rundr's Automations page");
+    // Starting an automation working is what a person decides: it is shown what this does, and without a terminal to ask at it needs `--yes`.
+    let confirmed = pause || {
+        let def = engine.definition(id).cloned();
+        let what = def.map_or_else(|| id.clone(), |d| format!("\u{201c}{}\u{201d} ({}; {})", d.name, trigger_words(&d.trigger), action_words(&d.action)));
+        let _ = writeln!(io.stderr, "This starts {what} listening and sending, as an automation you made does.");
+        if f.switches.iter().any(|s| s == "yes" || s == "y") {
+            true
+        } else if io.interactive {
+            let _ = write!(io.stderr, "Resume it? [y/N] ");
+            let _ = io.stderr.flush();
+            let mut line = String::new();
+            let mut byte = [0u8; 1];
+            while io.stdin.read(&mut byte).is_ok_and(|n| n == 1) && byte[0] != b'\n' {
+                line.push(byte[0] as char);
+            }
+            matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
+        } else {
+            return fail(io, "nothing was changed: input is not a terminal, so this needs --yes");
+        }
+    };
+    if !confirmed {
+        return fail(io, "nothing was changed");
     }
-    let r = if pause { engine.pause(id, None, io.now) } else { engine.resume(id, None, io.now) };
-    match r {
-        Ok(_) => {
+    let changed = match via_engine(store, io, if pause { Command::Pause { id: id.clone(), workspace: None } } else { Command::Resume { id: id.clone(), workspace: None } }, confirmed) {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(e)) => Err(e),
+        None => (if pause { engine.pause(id, None, io.now) } else { engine.resume(id, None, io.now) }).map(|_| ()),
+    };
+    match changed {
+        Ok(()) => {
             let file = store.load().unwrap_or_default();
             let info = infos(store, &file, None).into_iter().find(|i| &i.id == id);
             if f.json {
@@ -355,8 +409,13 @@ fn delete(store: &Store, args: &[String], io: &mut Io) -> i32 {
     if let Some(e) = engine.error() {
         return fail(io, e);
     }
-    match engine.delete(id, io.now) {
-        Ok(_) => {
+    let deleted = match via_engine(store, io, Command::Delete { id: id.clone() }, false) {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(e)) => Err(e),
+        None => engine.delete(id, io.now).map(|_| ()),
+    };
+    match deleted {
+        Ok(()) => {
             if f.json {
                 out(io, &json!({ "id": id, "removed": true }).to_string());
             } else {
@@ -401,9 +460,15 @@ fn create(store: &Store, args: &[String], io: &mut Io) -> i32 {
         return fail(io, e);
     }
     let by = f.values.get("by").cloned().unwrap_or_default();
-    match engine.create(request, Source::Agent { terminal, name: by }, Some(&directory), &name, false, io.now) {
-        Ok(created) => {
-            let d = created.definition;
+    let source = Source::Agent { terminal, name: by };
+    let made = match via_engine(store, io, Command::Create { request: request.clone(), source: source.clone(), directory: Some(directory.clone()), workspace_name: name.clone(), paused: false }, false) {
+        Some(Ok(Reply::Created { definition })) => Ok(*definition),
+        Some(Ok(_)) => Err("the engine did not say what it made".to_owned()),
+        Some(Err(e)) => Err(e),
+        None => engine.create(request, source, Some(&directory), &name, false, io.now).map(|c| c.definition),
+    };
+    match made {
+        Ok(d) => {
             let info = crate::engine::info_of(&d, None, "", &directory, crate::engine::Shown::plain(&d));
             if f.json {
                 out(io, &json!({ "automation": info }).to_string());

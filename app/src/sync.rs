@@ -9,12 +9,17 @@ use crate::state::Rundr;
 use rune::Tx;
 use std::time::{Duration, Instant};
 
-const POLL: Duration = Duration::from_millis(500); const AGES_MOVE_ON: Duration = Duration::from_secs(30);
+/// The window's own turn for what lives on disk and in the engine (settings.json and keys.json, the engine's files, the agents' ages): once a second, the one timer an idle window has (`docs/architecture.md`, "Performance").
+const POLL: Duration = Duration::from_secs(1); const AGES_MOVE_ON: Duration = Duration::from_secs(30);
 
 impl Rundr {
     /// Creates what's visible, drops what isn't, saves, focuses.
     pub fn sync(&mut self, tx: &mut Tx) {
-        self.colours_on_control(tx);
+        // Until the core's layout is in, the window is a saved copy: no terminal is attached, nothing is saved, nothing is marked seen.
+        if !self.boot_live() {
+            return;
+        }
+        rundr_ui::motion::colours_at_once(tx);
         self.model.order_spaces();
         self.hold_new_spaces();
         let model = &self.model;
@@ -46,6 +51,8 @@ impl Rundr {
         if crate::agents::forget_ended(&mut self.ui.agents_open, &kids) {
             self.save_ui();
         }
+        // The window as the next launch draws it first (`boot`).
+        self.save_boot(false);
     }
 
     // ---- settings -------------------------------------------------------------
@@ -124,12 +131,14 @@ impl Rundr {
         for shift in self.releases.drain(..) {
             shift.set([0.0, 0.0]);
         }
-        let files = rundr_feature_files::poll_files(self, tx);
+        // First: what the window measured says whether the panel sits beside the terminals or over them, and the terminals' held resizes go out.
+        let side = self.poll_side(tx);
+        let files = rundr_feature_files::poll_files(self, tx) || side;
         let changed = self.poll_change(tx) || files;
         self.speech_sync(tx);
         let watched = self.watch_files(tx) || changed;
         // Last, so a toast a watcher just queued shows now. They keep their own wakes, so they
-        // run on every poll, not twice a second.
+        // run on every poll, not once a second.
         let toasts = self.pump_toasts(tx);
         let reveal = rundr_feature_settings::poll_reveal(self, tx);
         // Where the window is, for the history (it draws nothing), and a tab held over another long enough to combine (it draws the ring).
@@ -142,12 +151,13 @@ impl Rundr {
         let refocused = rundr_feature_automations_ui::autos_refocus(self, tx);
         // A person's own send: what the core answered, and a dialog that was closed another way.
         let sends = self.poll_sends(tx);
+        self.poll_records(tx);
         // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
         let overlays = self.overlays_turn(tx);
         watched || toasts || reveal || held || card || narrow || refocused || sends || overlays
     }
 
-    /// The twice-a-second work: settings.json and keys.json (live reload) and the agents' ages.
+    /// The once-a-second work: settings.json and keys.json (live reload) and the agents' ages.
     fn watch_files(&mut self, tx: &mut Tx) -> bool {
         let now = Instant::now();
         if now < self.next_poll {

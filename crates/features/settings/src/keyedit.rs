@@ -231,7 +231,7 @@ pub fn title_of(action: &str) -> String {
         ("change.mode", "walkthrough") => "Show the Walkthrough".to_owned(),
         ("change.mode", "review") => "Show Review".to_owned(),
         ("change.mode", "overview") => "Show the Overview".to_owned(),
-        ("change.back", _) => "Step back, or close the Changes tab".to_owned(),
+        ("change.back", _) => "Step back, or close the panel".to_owned(),
         ("change.peel", _) => "Step back, never closing the tab".to_owned(),
         ("change.note", "line") => "Write a note on the line or selection".to_owned(),
         ("change.note", "hunk") => "Write a note on the hunk".to_owned(),
@@ -240,6 +240,7 @@ pub fn title_of(action: &str) -> String {
         ("change.ask", _) => "Ask the agent about this selection".to_owned(),
         ("change.walk", to) => walk_title(to),
         ("app.help", _) => "Show the keys".to_owned(),
+        ("app.frame_times", _) => "Developer: frame times".to_owned(),
         // The palette does not list itself.
         ("app.palette", _) => "Command palette".to_owned(),
         _ => action.replace(['.', '_'], " ").replace(':', " "),

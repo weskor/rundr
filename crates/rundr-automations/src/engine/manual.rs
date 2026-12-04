@@ -116,7 +116,7 @@ impl Engine {
     pub fn deliver_now(&mut self, workspace: &str, now: Ms) -> Vec<Output> {
         let mut out = Vec::new();
         self.feed_delivery(workspace, crate::deliver::Event::Hurry, now, &mut out);
-        if self.slots.get(workspace).is_some_and(|s| s.deliver.busy()) && !out.iter().any(|o| matches!(o, Output::NeedView { workspace: w } if w == workspace)) {
+        if self.slots.get(workspace).is_some_and(|s| s.waits()) && !out.iter().any(|o| matches!(o, Output::NeedView { workspace: w } if w == workspace)) {
             out.push(Output::NeedView { workspace: workspace.to_owned() });
         }
         out

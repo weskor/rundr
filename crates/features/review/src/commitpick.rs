@@ -167,6 +167,7 @@ pub trait CommitpickActs: ReviewHost {
             WORKTREE_ID => Source::Worktree,
             rundr_change::since::STOPPED_ID => Source::Since(rundr_explain::snapshot::Kind::Stopped),
             rundr_change::since::LOOK_ID => Source::Since(rundr_explain::snapshot::Kind::Look),
+            rundr_change::since::SEND_ID => Source::Since(rundr_explain::snapshot::Kind::Send),
             sha => Source::Commit(sha.to_owned()),
         };
         if let Err(message) = self.change_pick_source(&space, want, tx) {

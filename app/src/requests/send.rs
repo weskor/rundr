@@ -11,7 +11,7 @@ use rundr_feature_review::traits::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use rundr_automations::ask::{Agent, Told};
+use rundr_automations::ask::{Agent, Payload};
 use rundr_automations::explicit::{self, Answer, Effect, Event, Send as Wanted, State};
 use rundr_automations::gate::{Cause, Options, Why};
 use rune::Tx;
@@ -26,8 +26,10 @@ pub struct Send {
     pub text: String,
     /// What the toast says was copied where the text goes to the clipboard instead ("question copied", "notes copied").
     pub copied: String,
-    /// The notes this text is made of, stamped once it is sent (`change::tellnotes`); none for a question.
-    pub told: Vec<Told>,
+    /// What the text is made of: the notes stamped once it is sent (`change::tellnotes`), and what it is about, for the record of the send.
+    pub payload: Payload,
+    /// The tree just before the text went in (a snapshot's id), for the record of the send; none where it was not taken.
+    pub snapshot: Option<String>,
 }
 
 /// What a dialog asks the person.
@@ -47,18 +49,35 @@ pub struct Sends {
     /// Questions that wait for the open one to be answered.
     waiting: VecDeque<Asked>,
     /// What a worker's call to the core answered, by ticket: taken at the next poll ([`Rundr::poll_sends`]).
-    results: Sender<(u64, Event)>,
-    done: Receiver<(u64, Event)>,
+    results: Sender<(u64, Event, Option<String>)>,
+    done: Receiver<(u64, Event, Option<String>)>,
+    /// What the window knows of its sends' records: where they are kept and what the core's turns made of them ([`rundr_automations::ledger`]).
+    pub ledger: rundr_automations::ledger::Ledger,
+    /// The terminals a send just reached while they were in view: the window's clock when each one's brief "Sent" mark in its pane header ends ([`Rundr::sent_mark`]).
+    marks: HashMap<String, f64>,
 }
+
+/// How long the pane's "Sent" mark stays, in seconds.
+const MARK_SECS: f64 = 4.0;
 
 impl Default for Sends {
     fn default() -> Sends {
         let (results, done) = channel();
-        Sends { sends: HashMap::new(), next: 0, asked: None, waiting: VecDeque::new(), results, done }
+        Sends { sends: HashMap::new(), next: 0, asked: None, waiting: VecDeque::new(), results, done, ledger: Default::default(), marks: HashMap::new() }
     }
 }
 
 impl Sends {
+    /// Whether a note or a question sent to an agent was answered and not looked at yet: the Changes tab's dot.
+    pub fn any_unseen(&self) -> bool {
+        self.ledger.any_unseen()
+    }
+
+    /// Whether `address` has a "Sent" mark in its pane.
+    pub fn marked(&self, address: &str) -> bool {
+        self.marks.contains_key(address)
+    }
+
     /// The send the open dialog is about.
     pub fn asked_send(&self) -> Option<&Send> {
         self.asked.as_ref().and_then(|a| self.sends.get(&a.ticket)).map(|(send, _)| send)
@@ -91,13 +110,17 @@ impl Rundr {
     }
 
     /// Sends `text` to `agent`'s terminal for `space`: the core's own record is read first, and the text is sent (no Enter of rundr's: the core's), or the person is asked
-    /// ([`Rundr::send_answer`]). `copied`: what the toast says was copied where the text goes to the clipboard instead. `told`: notes to stamp once it was sent.
-    pub fn send_to_agent(&mut self, space: &str, agent: &Agent, text: String, copied: &str, told: Vec<Told>, tx: &mut Tx) {
+    /// ([`Rundr::send_answer`]). `copied`: what the toast says was copied where the text goes to the clipboard instead. `payload`: notes to stamp once it was sent, and what it is about.
+    pub fn send_to_agent(&mut self, space: &str, agent: &Agent, text: String, copied: &str, payload: Payload, tx: &mut Tx) {
+        if agent.queueable && !payload.now {
+            self.queue_to_agent(space, agent, text, payload, tx);
+            return;
+        }
         self.sends.next += 1;
         let ticket = self.sends.next;
         let record = self.send_record(agent);
         let wanted = Wanted { ticket, terminal: agent.address.clone(), name: agent.name.clone(), text: text.clone() };
-        self.sends.sends.insert(ticket, (Send { space: space.to_owned(), agent: agent.clone(), text, copied: copied.to_owned(), told }, State::Idle));
+        self.sends.sends.insert(ticket, (Send { space: space.to_owned(), agent: agent.clone(), text, copied: copied.to_owned(), payload, snapshot: None }, State::Idle));
         self.sends_feed(ticket, Event::Start { send: wanted, record }, tx);
     }
 
@@ -116,8 +139,15 @@ impl Rundr {
             self.sends_feed(asked.ticket, Event::Dismiss, tx);
             changed = true;
         }
-        let answers: Vec<(u64, Event)> = self.sends.done.try_iter().collect();
-        for (ticket, event) in answers {
+        let now = tx.clock();
+        let before = self.sends.marks.len();
+        self.sends.marks.retain(|_, until| *until > now);
+        changed |= self.sends.marks.len() != before;
+        let answers: Vec<(u64, Event, Option<String>)> = self.sends.done.try_iter().collect();
+        for (ticket, event, snapshot) in answers {
+            if let Some((send, _)) = self.sends.sends.get_mut(&ticket) {
+                send.snapshot = snapshot;
+            }
             self.sends_feed(ticket, event, tx);
             changed = true;
         }
@@ -157,6 +187,12 @@ impl Rundr {
         }
     }
 
+    /// Whether the terminal at `address` is on screen: a pane of the tab shown in the selected space, with the terminals not hidden under a maximised panel or a page.
+    fn terminal_in_view(&self, address: &str) -> bool {
+        let Some(pane) = self.model.pane_of(address) else { return false };
+        !self.page_front() && !self.side_state().is_maximised() && self.model.active_tab().is_some_and(|t| t.shown().visible_blocks().iter().any(|n| n.id == pane))
+    }
+
     /// Gives send `ticket`'s machine `first` and carries out what it asks, and what the answers to that ask in turn.
     fn sends_feed(&mut self, ticket: u64, first: Event, tx: &mut Tx) {
         let mut queue: VecDeque<Event> = VecDeque::from([first]);
@@ -172,16 +208,20 @@ impl Rundr {
     fn sends_do(&mut self, effect: Effect, queue: &mut VecDeque<Event>, tx: &mut Tx) {
         match effect {
             Effect::Send { ticket, terminal, text } => {
-                let Some(name) = self.sends.sends.get(&ticket).map(|(s, _)| s.agent.name.clone()) else { return };
+                let Some((name, about, space)) = self.sends.sends.get(&ticket).map(|(s, _)| (s.agent.name.clone(), s.payload.seed.is_some(), s.space.clone())) else { return };
                 let Some(core) = self.core.clone() else {
                     let result = self.scene_send(&terminal, &text, None);
                     queue.push_back(Event::Sent { result });
                     return;
                 };
                 let results = self.sends.results.clone();
+                // The tree as it is just before the text goes in: what "Since your note" reads against. Only a send about lines or notes has a record, and only where snapshots are on.
+                let (folder, home) = (std::path::PathBuf::from(self.folder_for(&space)), rundr_settings::home_dir());
+                let take = about && self.settings.change_snapshots && !self.change_is_remote(&space);
                 self.host.spawn("rundr-send", move |host: crate::state::Host| {
+                    let snapshot = if take { rundr_automations::ledger::snapshot_before_send(&folder, &home, rundr_service::system_now()) } else { None };
                     let result = crate::automations::core_send(&core, &terminal, &text, None, "rundr", &name);
-                    let _ = results.send((ticket, Event::Sent { result }));
+                    let _ = results.send((ticket, Event::Sent { result }, snapshot));
                     // The window's own turn reads the answer: it is asked for at once.
                     host.post(|_: &mut Rundr, _: &mut Tx| {});
                 });
@@ -195,10 +235,29 @@ impl Rundr {
                     self.open_overlay(Overlay::SendRefused);
                 }
             }
-            Effect::Done { ticket, .. } => {
+            Effect::Done { ticket, delivered } => {
                 if let Some((send, _)) = self.sends.sends.remove(&ticket) {
-                    self.toast_show(format!("Sent to {}", send.agent.name), &send.agent.address);
-                    self.tell_mark(&send.space, &send.told, &send.agent.name, tx.clock());
+                    self.record_send(&send, &delivered, tx);
+                    // The agent is beside the panel the person sent from (or in the tab they are at): its pane says so for a moment, and the keyboard stays where it was. An agent they cannot see
+                    // (another tab, another space, the panel maximised over it) is said in the toast, with the button that shows it: nothing switches tabs for them.
+                    if self.terminal_in_view(&send.agent.address) {
+                        self.sends.marks.insert(send.agent.address.clone(), tx.clock() + MARK_SECS);
+                        tx.wake_after(std::time::Duration::from_secs_f64(MARK_SECS));
+                        self.toast(format!("Sent to {}", send.agent.name), "", false, None);
+                    } else {
+                        let pane = self.model.pane_of(&send.agent.address);
+                        let space = pane.as_deref().and_then(|p| self.model.space_of(p)).map(|sp| sp.id.clone());
+                        let tab = pane.as_deref().and_then(|p| self.model.tab_of(p)).map(|t| t.id.clone());
+                        let place = if space != self.model.active {
+                            " in another space"
+                        } else if tab.is_some() && tab != self.model.active_tab().map(|t| t.id.clone()) {
+                            " in another tab"
+                        } else {
+                            ""
+                        };
+                        self.toast_show(format!("Sent to {}{place}", send.agent.name), &send.agent.address);
+                    }
+                    self.tell_mark(&send.space, &send.payload.told, &send.agent.name, tx.clock());
                 }
             }
             Effect::Copy { ticket, text } => {

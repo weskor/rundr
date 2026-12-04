@@ -10,6 +10,7 @@ use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 
 use super::model::Dot;
+use rundr_automations::listening::Listens;
 use crate::*;
 
 /// What makes a hand-built control (a row that is a button) something the keyboard reaches: it takes Tab and Space/Enter, and a press moves the keyboard to it (the window's focus ring draws on it).
@@ -50,6 +51,23 @@ pub fn dot(p: &Pal, d: Dot) -> El {
         Dot::Done => base.ring(p.faint),
         Dot::Expired => base.ring(p.faint).fill(p.border),
         Dot::Off => base.ring(p.icon_faint),
+    }
+}
+
+/// A row's dot: [`dot`], except that an active automation that is **not listening** (no engine runs, it is an older build, its source is down) is the muted "would be active" ring: a hollow 8 pt ring in the
+/// `success` role at half strength. Its status stays "Active" in words; the colour no longer says that anything is happening.
+pub fn row_dot(p: &Pal, d: Dot, listens: &Listens) -> El {
+    if d == Dot::Active && !listens.is_yes() {
+        return el().key("status-dot").size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).a11y_hidden().ring(p.success.alpha(0.55));
+    }
+    dot(p, d)
+}
+
+/// What a row's dot says in a tooltip: the status, and for an active automation that does not listen, why.
+pub fn row_dot_words(d: Dot, listens: &Listens) -> String {
+    match (d, listens.words()) {
+        (Dot::Active, Some(why)) => format!("Active. {why}"),
+        _ => dot_words(d).to_owned(),
     }
 }
 

@@ -116,3 +116,10 @@ pub fn badge(path: &str, size: f32, grey: rune::Color) -> rune::El {
 pub fn grey_badge(path: &str, size: f32, ink: rune::Color) -> rune::El {
     rune::icon(rune_theme_opencode::tree_icons::file(path).icon(), size).color(ink)
 }
+
+/// The side panel's close button: OpenCode's `layout-right` glyph, filled on its right, as the region's strip draws it (`features/panels/src/view/mod.rs`, `LAYOUT_RIGHT_FULL`, mirrored so the pane sits on the right).
+pub static PANEL_RIGHT: Icon = Icon {
+    name: "rundr-panel-right",
+    view: 20.0,
+    body: r#"<g transform="matrix(-1 0 0 1 20 0)"><path d="M2.917 2.916H7.917V17.083H2.917Z" fill="currentColor"/><path d="M2.917 2.916H17.084V17.083H2.917ZM7.917 2.916V17.083" stroke="currentColor" stroke-linecap="square"/></g>"#,
+};

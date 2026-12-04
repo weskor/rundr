@@ -83,6 +83,8 @@ pub struct View {
     pub default: Option<String>,
     /// How many tabs started for a fresh agent by automations are open in the workspace, and how many may be (none: no limit).
     pub fresh_open: usize,
+    /// The turn each agent's core record is on, by address: what tells that the turn a message started has ended (the person's queue sends the next message only then).
+    pub turns: std::collections::BTreeMap<String, u64>,
     pub fresh_cap: Option<usize>,
 }
 

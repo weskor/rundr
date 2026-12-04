@@ -378,7 +378,7 @@ fn twenty_thousand_files_and_a_folder_of_twelve_thousand_names_stay_responsive()
     let mut tx = Tx::default();
     rundr_feature_files::close_files(&mut s, &mut tx);
     s.model.space_mut("sp1").unwrap().folder = root.to_string_lossy().into_owned();
-    s.ui.files.insert("sp1".into(), rundr_feature_files::FilesUi { open: true, front: true, expanded: vec!["flat".into()], ..Default::default() });
+    s.ui.files.insert("sp1".into(), rundr_feature_files::FilesUi { expanded: vec!["flat".into()], ..Default::default() });
     let t = Instant::now();
     rundr_feature_files::open_files(&mut s, None, &mut tx).unwrap();
     assert!(t.elapsed() < bound, "opening the pane took {:?}", t.elapsed());

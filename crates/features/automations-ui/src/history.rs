@@ -72,6 +72,9 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
     if line.replayed {
         head = head.child(row().key(format!("{key}-{i}-replayed")).h(18.0).px(6.0).radius(rundr_ui::tokens::radius::SMALL).center().line(p.border).help("It happened while this automation was not listening (paused, or rundr was closed) and was still true when it listened again").child(text("replayed").font(META).color(p.muted)));
     }
+    if line.uncertain {
+        head = head.child(row().key(format!("{key}-{i}-uncertain")).gap(4.0).center_y().help("The call to the terminal did not come back, so it is not known whether the text went in. It was not sent again").child(dot(p, super::model::Dot::Waiting)).child(text("may have been sent").font(META).color(p.muted)));
+    }
     if line.warned {
         head = head.child(row().key(format!("{key}-{i}-warned")).gap(4.0).center_y().help("The agent was no longer at rest when the text went in (the core cannot send only to an agent that is done). It was not sent again").child(dot(p, super::model::Dot::Waiting)).child(text("sent into a changed state").font(META).color(p.muted)));
     }

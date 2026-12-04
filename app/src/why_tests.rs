@@ -41,7 +41,7 @@ impl Sink {
 }
 
 fn io(out: &Sink, err: &Sink) -> Io {
-    Io { stdin: Box::new(std::io::empty()), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env: BTreeMap::new(), cwd: std::env::temp_dir(), home: std::env::temp_dir(), now: NOW }
+    Io { stdin: Box::new(std::io::empty()), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env: BTreeMap::new(), cwd: std::env::temp_dir(), home: std::env::temp_dir(), now: NOW, interactive: false }
 }
 
 fn args(list: &[&str]) -> Vec<String> {

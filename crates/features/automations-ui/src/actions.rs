@@ -1,7 +1,8 @@
 //! What the page does to the engine and to itself: opening and closing, the form (open, check, save), pause, resume, delete, duplicate, run now, the per-workspace layer, the Settings of the
-//! automations, and the Test panel. Each carries the engine's answer out through the window's own loop (`Rundr::auto_apply`), and says a refusal in a toast.
+//! automations, and the Test panel. Each is a command to the engine (the running process, else the store: `rundr_automations::client::Client`), and says a refusal in a toast.
 
-use rundr_automations::engine::Engine;
+use rundr_automations::client::Client;
+use rundr_automations::engine::HeldAction;
 use rundr_automations::model::{Action, Event, Mode, Ms, Override, Request, Settings, Source, Status};
 use rundr_automations::preview::{self, Test as Trial};
 use rundr_automations::script::Space;
@@ -12,11 +13,11 @@ use super::mode::{self, Effect};
 use super::{Checked, Tab, Test, model, words};
 use crate::*;
 
-pub fn autos_engine(s: &dyn AutosHost) -> Option<&Engine> {
+pub fn autos_engine(s: &dyn AutosHost) -> Option<&Client> {
     s.engine()
 }
 
-pub fn autos_engine_mut(s: &mut dyn AutosHost) -> Option<&mut Engine> {
+pub fn autos_engine_mut(s: &mut dyn AutosHost) -> Option<&mut Client> {
     s.engine_mut()
 }
 
@@ -32,15 +33,19 @@ pub(crate) fn autos_say(s: &mut dyn AutosHost, why: impl Into<String>) {
 
 /// What the list shows now: the groups of rows for the page's query and workspace.
 pub fn autos_groups(s: &dyn AutosHost) -> Vec<model::Group> {
-    match autos_engine(s) {
-        Some(engine) => model::groups(engine, &model::Filter { query: s.autos().query.text.clone(), workspace: s.autos().workspace.clone() }),
+    match s.engine() {
+        Some(client) => model::groups(client, &model::Filter { query: s.autos().query.text.clone(), workspace: s.autos().workspace.clone() }),
         None => Vec::new(),
     }
 }
 
 /// The row the inspector shows: the selected one, else the first listed.
 pub fn autos_selected_row(s: &dyn AutosHost) -> Option<model::Row> {
-    let groups = autos_groups(s);
+    selected_in(s, &autos_groups(s))
+}
+
+/// The row the inspector shows among `groups`: the selected one, else the first listed.
+pub fn selected_in(s: &dyn AutosHost, groups: &[model::Group]) -> Option<model::Row> {
     let all = groups.iter().flat_map(|g| g.rows.iter());
     s.autos().selected.as_ref().and_then(|id| all.clone().find(|r| &r.id == id)).or_else(|| all.clone().next()).cloned()
 }
@@ -55,9 +60,35 @@ pub fn autos_workspaces(s: &dyn AutosHost) -> Vec<(String, String)> {
 
 // ---- opening and leaving ---------------------------------------------------------------------------------------------------------------
 
+/// "Since you were last here": the runs the engine made since `seen` (a fired, late or failed run, in any workspace) and the messages that wait for the person now. None when the page was never open
+/// before (`seen` 0) or nothing happened.
+pub fn autos_since(s: &dyn AutosHost, seen: Ms) -> Option<crate::Since> {
+    if seen <= 0 {
+        return None;
+    }
+    let engine = autos_engine(s)?;
+    let runs = autos_workspaces(s).iter().map(|(key, _)| engine.history(key).iter().filter(|r| r.at > seen && matches!(r.outcome, rundr_automations::model::Outcome::Fired | rundr_automations::model::Outcome::Late | rundr_automations::model::Outcome::Failed)).count()).sum();
+    let waiting = engine.held().len();
+    (runs + waiting > 0).then_some(crate::Since { runs, waiting })
+}
+
+/// The words of "Since you were last here": `3 runs, 1 waiting for you`.
+pub fn autos_since_words(since: crate::Since) -> String {
+    let runs = if since.runs == 1 { "1 run".to_owned() } else { format!("{} runs", since.runs) };
+    match (since.runs, since.waiting) {
+        (_, 0) => runs,
+        (0, w) => format!("{w} waiting for you"),
+        (_, w) => format!("{runs}, {w} waiting for you"),
+    }
+}
+
 /// Opens the page: for every workspace, or one workspace's own view (its key).
 pub fn open_autos(s: &mut dyn AutosHost, workspace: Option<String>) {
     s.leave_other_pages();
+    if !s.autos().is_open() {
+        let seen = s.autos().last_here;
+        s.autos_mut().since = autos_since(s, seen);
+    }
     mode::step(&mut s.autos_mut().mode, mode::Event::Open);
     s.autos_mut().workspace = workspace;
     s.autos_mut().tab = Tab::Automations;
@@ -70,6 +101,8 @@ pub fn open_autos(s: &mut dyn AutosHost, workspace: Option<String>) {
 /// Back to the app.
 pub fn close_autos(s: &mut dyn AutosHost) {
     if s.autos().is_open() {
+        let now = autos_now(s);
+        s.autos_mut().last_here = now;
         mode::step(&mut s.autos_mut().mode, mode::Event::Leave);
         s.autos_mut().draft = None;
         s.autos_mut().customising = None;
@@ -135,7 +168,7 @@ pub(crate) fn autos_put_draft(s: &mut dyn AutosHost, draft: Draft) {
 pub(crate) fn autos_last_real(s: &dyn AutosHost, id: &str) -> Option<Event> {
     let engine = autos_engine(s)?;
     let lines = model::history(engine, &autos_workspaces(s), Some(id));
-    for line in lines {
+    for line in lines.iter() {
         let runs = engine.history(&autos_workspaces(s).iter().find(|(_, n)| *n == line.workspace)?.0);
         let run = runs.iter().rev().find(|r| r.at == line.at && r.automation == id)?;
         if let (Some(kind), Some(data)) = (&run.kind, &run.data)
@@ -218,7 +251,6 @@ pub fn autos_save(s: &mut dyn AutosHost, tx: &mut Tx) {
                 // The person ticked "I approve this exact command" in this editor: the only place a command is approved.
                 let _ = engine.approve_shell(&id, now);
             }
-            s.auto_apply(created.outputs);
             autos_unavailable_notice(s, &id, &request.name);
             s.autos_mut().selected = Some(id);
             autos_event(s, mode::Event::Saved, tx);
@@ -256,10 +288,7 @@ pub(crate) fn autos_save_override(s: &mut dyn AutosHost, d: &Draft, ws: &str, tx
     let ov = Override { automation: id, workspace: ws.to_owned(), disabled: was_off, action: Some(action), to, mode: Some(d.mode) };
     let result = autos_engine_mut(s).map(|e| e.set_override(ov, now));
     match result {
-        Some(Ok(outs)) => {
-            s.auto_apply(outs);
-            autos_event(s, mode::Event::Saved, tx);
-        }
+        Some(Ok(())) => autos_event(s, mode::Event::Saved, tx),
         Some(Err(why)) => autos_say(s, why),
         None => {}
     }
@@ -311,13 +340,9 @@ pub(crate) fn autos_scope_ws(s: &dyn AutosHost, id: &str) -> Option<String> {
     (def.scope == rundr_automations::model::Scope::All).then_some(ws)
 }
 
-pub(crate) fn autos_after(s: &mut dyn AutosHost, r: Option<Result<Vec<rundr_automations::engine::Output>, String>>) {
-    match r {
-        Some(Ok(outs)) => {
-            s.auto_apply(outs);
-        }
-        Some(Err(why)) => autos_say(s, why),
-        None => {}
+pub(crate) fn autos_after(s: &mut dyn AutosHost, r: Option<Result<(), String>>) {
+    if let Some(Err(why)) = r {
+        autos_say(s, why);
     }
 }
 
@@ -337,7 +362,6 @@ pub(crate) fn autos_duplicate(s: &mut dyn AutosHost, id: &str, tx: &mut Tx) {
     match r {
         Some(Ok(created)) => {
             let copy = created.definition.id.clone();
-            s.auto_apply(created.outputs);
             s.autos_mut().selected = Some(copy.clone());
             autos_event(s, mode::Event::Edit { id: copy }, tx);
         }
@@ -372,8 +396,8 @@ pub(crate) fn autos_deliver_now(s: &mut dyn AutosHost, workspace: &str, tx: &mut
         close_autos(s);
     }
     let now = autos_now(s);
-    let outs = autos_engine_mut(s).map(|e| e.deliver_now(workspace, now)).unwrap_or_default();
-    s.auto_apply(outs);
+    let r = autos_engine_mut(s).map(|e| e.deliver_now(workspace, now));
+    autos_after(s, r);
 }
 
 /// "Show terminal" on a message that waits because something on the terminal is in the way: the terminal that has the message waiting comes to the front, the page closes. Nothing is typed.
@@ -589,7 +613,8 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
 /// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced.
 pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
     let now = autos_now(s);
-    s.auto_input(rundr_automations::engine::Input::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), now, action: rundr_automations::engine::HeldAction::Send });
+    let r = autos_engine_mut(s).map(|e| e.held_action(workspace, terminal, HeldAction::Send, now));
+    autos_after(s, r);
 }
 
 /// "Edit" on a message held for a terminal: a small dialog with its text first; nothing is sent until its own Send.
@@ -600,7 +625,8 @@ pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, t
 /// "Discard" on a message held for a terminal: it is dropped, and the history says so.
 pub fn autos_held_discard(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
     let now = autos_now(s);
-    s.auto_input(rundr_automations::engine::Input::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), now, action: rundr_automations::engine::HeldAction::Discard });
+    let r = autos_engine_mut(s).map(|e| e.held_action(workspace, terminal, HeldAction::Discard, now));
+    autos_after(s, r);
 }
 
 /// "Add the shipped automations" in the empty state: the defaults the file lacks, paused.
