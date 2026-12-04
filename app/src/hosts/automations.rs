@@ -23,8 +23,8 @@ impl AutosHost for Rundr {
         self.automations.as_ref().map(|a| &a.client)
     }
 
-    fn engine_mut(&mut self) -> Option<&mut Client> {
-        self.automations.as_mut().map(|a| &mut a.client)
+    fn engine_send(&mut self, key: &str, ticket: u64, command: rundr_automations::engine::Command) {
+        Rundr::engine_ask_send(self, key, ticket, command);
     }
 
     fn engine_start(&mut self, _tx: &mut Tx) {

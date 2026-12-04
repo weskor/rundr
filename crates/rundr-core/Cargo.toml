@@ -14,7 +14,8 @@ serde_json.workspace = true
 base64 = "0.22"
 
 [features]
-# A core of our own for tests (`fake`): the framed protocol served in process. The app's tests turn it on; nothing that ships does.
+# A core of our own (`fake`): the framed protocol served in process, for tests and for the app's `dev` feature (the startup measurement). Nothing a release build has turns it on
+# (`scripts/guardrails.sh arch`, "dev-only").
 fake = []
 [dev-dependencies]
 tempfile.workspace = true

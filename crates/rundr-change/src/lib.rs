@@ -44,6 +44,7 @@ pub mod fixture_mermaid;
 pub mod fixture_overview;
 pub mod fixture_rich;
 pub mod fixture_split;
+#[cfg(any(test, feature = "test-support"))]
 pub mod fixture_stress;
 pub mod fixture_ws;
 pub mod generate;

@@ -541,6 +541,10 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
     let facts = s.request(space);
     let (details, fetch) = (facts.details, facts.fetch);
     let found = facts.info.cloned().or_else(|| details.map(RequestDetails::info));
+    // "Reading the request…" is a loading indicator like the others (`rundr_ui::loading`): it shows only after its delay and stays its hold once the request landed, where it stood in the sections.
+    let reading = details.is_none() && !matches!(fetch, Some(Fetch::Failed(_)));
+    let held = rundr_ui::loading::held(&format!("overview-reading-{space}"), reading);
+    let (sections, fetch) = (details.filter(|_| !held), if held { None } else { fetch });
     let host = details.map(|d| d.host.as_str()).or(found.as_ref().map(|i| i.host.as_str())).unwrap_or("");
     let none = mermaid_view::Panes::default();
     let panes = s.mermaid(space).unwrap_or(&none);
@@ -548,7 +552,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
     page = page.child(head(s, v, p, space, found.as_ref(), details));
     match &found {
         Some(_) => {
-            page = page.child(checks::<H>(p, space, details, fetch, &seen).drawn_rect_into(top(Section::Checks)));
+            page = page.child(checks::<H>(p, space, sections, fetch, &seen).drawn_rect_into(top(Section::Checks)));
             // The request's existing review threads, after its checks (none: no section, and `]c` skips it).
             match discussion::<H>(p, v, space, seen.cursor) {
                 Some(section) => page = page.child(section.drawn_rect_into(top(Section::Discussion))),
@@ -556,7 +560,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
                     top(Section::Discussion).set([0.0; 4]);
                 }
             }
-            let (body, note) = match details {
+            let (body, note) = match sections {
                 Some(d) if d.description.trim().is_empty() => (plain(p, "overview-no-description", "No description."), None),
                 Some(d) => (description_body::<H>(p, panes, space, &d.description, host), d.description_cut.then(|| "cut at 200 KB".to_owned())),
                 None => (unread::<H>(p, fetch), None),

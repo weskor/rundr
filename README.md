@@ -10,6 +10,7 @@ herdr-app's: spaces with their worktrees nested under them, and the agents below
 
 ```sh
 cargo build -p rundr          # needs the Rust toolchain in rust-toolchain.toml; Zig 0.16 comes through scripts/zig (see below)
+cargo build -p rundr --features dev   # a developer build: the stress scenes, `--measure`, `--measure-startup`, the frame-time overlay and the fake core they use (a release build has none of it)
 cargo run -p rundr
 scripts/test.sh fast          # the tests a change is checked with (no spawned window, no waits): well under a minute on a warm tree; `full` adds the slow ones, `gate` is what must pass before a push
 scripts/look.sh --changed     # render what a change touched, dark and light, and look at it (below)

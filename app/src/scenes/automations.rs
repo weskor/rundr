@@ -20,6 +20,11 @@ use rundr_feature_automations_ui::{Tab, mode};
 use crate::state::Rundr;
 
 /// The instant every scene is drawn at: a Monday morning.
+/// The scene's engine, to do what a person would through the page (a scene has an engine of its own in the process).
+fn engine(s: &mut Rundr) -> &mut rundr_automations::client::Client {
+    &mut s.automations.as_mut().expect("an engine").client
+}
+
 fn now() -> Ms {
     parse_iso("2026-09-14T10:00:00Z").expect("a fixed instant")
 }
@@ -130,7 +135,7 @@ fn make(s: &mut Rundr, mut r: Request, ws: usize) -> String {
         r.directory = Some(directory.clone());
     }
     let at = rundr_feature_automations_ui::autos_now(s);
-    let created = rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").create(r, Source::User, Some(&directory), &name, false, at).expect("a valid scene automation");
+    let created = engine(s).create(r, Source::User, Some(&directory), &name, false, at).expect("a valid scene automation");
     s.poll_automations();
     created.definition.id
 }
@@ -143,13 +148,13 @@ fn sample(server: &str, name: &str) -> Event {
 fn fire(s: &mut Rundr, id: &str, ws: usize, event: Option<Event>, when: Ms) {
     pin(s, when);
     let (key, ..) = workspace(s, ws);
-    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").run_now(id, &key, event, when).expect("a run");
+    engine(s).run_now(id, &key, event, when).expect("a run");
     s.poll_automations();
 }
 
 fn pause(s: &mut Rundr, id: &str) {
     let at = rundr_feature_automations_ui::autos_now(s);
-    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pause(id, None, at).expect("a pause");
+    engine(s).pause(id, None, at).expect("a pause");
     s.poll_automations();
 }
 
@@ -201,7 +206,7 @@ pub fn empty(s: &mut Rundr) {
     let ids: Vec<String> = rundr_feature_automations_ui::autos_engine(s).expect("an engine").definitions().iter().map(|d| d.id.clone()).collect();
     for id in ids {
         let at = rundr_feature_automations_ui::autos_now(s);
-        rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").delete(&id, at).expect("a delete");
+        engine(s).delete(&id, at).expect("a delete");
     }
     page(s);
 }
@@ -252,7 +257,7 @@ pub fn history(s: &mut Rundr) {
 /// The engine is not running: the first fact on the page, and the button that starts it.
 pub fn engine_off(s: &mut Rundr) {
     mixed(s, "engine-off");
-    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pretend(EngineState::NotRunning(NotRunning::Gone { pid: 4242, last_seen: now() - 2 * HOUR }));
+    engine(s).pretend(EngineState::NotRunning(NotRunning::Gone { pid: 4242, last_seen: now() - 2 * HOUR }));
     // The toast that says it stopped is not what the scene is about.
     s.poll_automations();
     let _ = s.toasts.take_queue();
@@ -262,7 +267,7 @@ pub fn engine_off(s: &mut Rundr) {
 pub fn engine_old(s: &mut Rundr) {
     mixed(s, "engine-old");
     let version = rundr_automations::lease::Version { semver: "0.0.9".to_owned(), built: now() - 9 * 24 * HOUR };
-    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").pretend(EngineState::Running { pid: 4242, since: now() - 9 * HOUR, version, core: Some(CoreFact::Connected { id: "scene".to_owned(), version: "0.1.22".to_owned() }), draining: false, socket: None, older: true });
+    engine(s).pretend(EngineState::Running { pid: 4242, since: now() - 9 * HOUR, version, core: Some(CoreFact::Connected { id: "scene".to_owned(), version: "0.1.22".to_owned() }), draining: false, socket: None, older: true });
 }
 
 /// The page opened after a while away: what happened since the person was last here, and a message that waits for them.
@@ -664,7 +669,7 @@ pub fn replayed(s: &mut Rundr) {
     pause(s, &id);
     read(s, now() - 150 * MIN, "a1b2c3d4e5f6", &["lint"]);
     pin(s, resume_at);
-    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, resume_at).expect("a resume");
+    engine(s).resume(&id, None, resume_at).expect("a resume");
     s.poll_automations();
     settle(s);
     super::agent::install(s, "t2", SceneAgent::idle());
@@ -677,7 +682,7 @@ pub fn replayed(s: &mut Rundr) {
     read(s, now() - 70 * MIN, "a1b2c3d4e5f6", &["lint", "e2e"]);
     let again = now() - 30 * MIN;
     pin(s, again);
-    rundr_feature_automations_ui::autos_engine_mut(s).expect("an engine").resume(&id, None, again).expect("a resume");
+    engine(s).resume(&id, None, again).expect("a resume");
     s.poll_automations();
     settle(s);
     pin(s, now());
@@ -733,9 +738,12 @@ pub fn queue_edit(s: &mut Rundr) {
     s.queue_edit(1, &mut Tx::default());
 }
 
+#[cfg(feature = "dev")]
 const STRESS_AUTOMATIONS: usize = 300;
+#[cfg(feature = "dev")]
 const STRESS_RUNS: usize = 2_000;
 
+#[cfg(feature = "dev")]
 /// A page of 300 automations (four kinds of trigger, a third paused) and 2,000 runs of history, for `perf-automations` (`scenes::perf`): written once, in one file, as an engine that had run for months would leave it.
 pub fn stress(s: &mut Rundr) {
     use rundr_automations::store::write_atomic;
@@ -769,10 +777,60 @@ pub fn stress(s: &mut Rundr) {
     super::perf::set_drive(|_, _, _| true);
 }
 
+#[cfg(feature = "dev")]
 /// The History tab of the first workspace of [`stress`]: 1,000 runs of its own automations.
 pub fn stress_history(s: &mut Rundr) {
     stress(s);
     let (key, ..) = workspace(s, 0);
     rundr_feature_automations_ui::open_autos(s, Some(key));
     s.autos.tab = Tab::History;
+}
+
+// ---- a command the engine has not answered, and one it would not take --------------------------------------------------------------------------------------------------
+
+/// The scenes of what a command to the engine looks like while it waits and after it failed (`rundr_feature_automations_ui::calls`): no engine answers, the machine is told what a worker would say.
+pub const SCENES: &[super::Scene] = &[("automations-call-pending", call_pending), ("automations-call-failed", call_failed), ("automations-held-strip-pending", held_strip_pending), ("automations-held-strip-failed", held_strip_failed)];
+
+/// Sends `command` as `key` and answers it with `result` (none: it waits).
+fn call(s: &mut Rundr, key: String, command: rundr_automations::engine::Command, result: Option<&str>) {
+    let now = rundr_feature_automations_ui::autos_now(s) as f64 / 1000.0;
+    let ticket = s.autos.calls.send(&key, now, command).expect("the first press sends");
+    if let Some(why) = result {
+        s.autos.calls.answered(&key, ticket, Err(why.to_owned()));
+    }
+}
+
+fn pause_of(s: &mut Rundr, result: Option<&str>) {
+    use rundr_feature_automations_ui::calls::keys;
+    busy_row(s);
+    let id = s.autos.selected.clone().expect("a row is selected");
+    call(s, keys::pause(&id, None), rundr_automations::engine::Command::Pause { id, workspace: None }, result);
+}
+
+/// Pause was pressed and the engine has not answered: the button says "Pausing…" and is disabled, the busy glyph beside it.
+pub fn call_pending(s: &mut Rundr) {
+    pause_of(s, None);
+}
+
+/// Pause was pressed and the engine did not answer in two seconds: the row's inline error, with "Try again" and "Dismiss"; the automation is as it was.
+pub fn call_failed(s: &mut Rundr) {
+    pause_of(s, Some(rundr_feature_automations_ui::calls::TIMED_OUT));
+}
+
+fn strip_of(s: &mut Rundr, result: Option<&str>) {
+    held_row(s);
+    let (key, ..) = workspace(s, 0);
+    let action = rundr_automations::engine::HeldAction::Send;
+    call(s, rundr_feature_automations_ui::calls::keys::held("t2"), rundr_automations::engine::Command::Held { workspace: key, terminal: "t2".to_owned(), action }, result);
+    rundr_feature_automations_ui::close_autos(s);
+}
+
+/// "Send" on the pane's strip for a held message was pressed and the engine has not answered: no buttons, "Sending the message…".
+pub fn held_strip_pending(s: &mut Rundr) {
+    strip_of(s, None);
+}
+
+/// The engine would not take it: the strip says why, and Send is "Try again".
+pub fn held_strip_failed(s: &mut Rundr) {
+    strip_of(s, Some("The automation engine is not running: start it, then try again"));
 }

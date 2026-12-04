@@ -60,7 +60,7 @@ impl Rundr {
     pub fn queue_do(&mut self, n: usize, act: QueueAct) {
         let items = self.queue_items();
         let Some(item) = items.get(n) else { return };
-        let uid = item.uid.clone();
+        let (uid, only) = (item.uid.clone(), items.len() == 1);
         let action = match act {
             QueueAct::SendNow => HeldAction::SendOne(uid),
             QueueAct::Remove => HeldAction::Remove(uid),
@@ -68,17 +68,16 @@ impl Rundr {
             QueueAct::Down => HeldAction::Move(uid, false),
         };
         let Some((workspace, terminal)) = self.delivery.queue.as_ref().map(|q| (q.workspace.clone(), q.terminal.clone())) else { return };
-        if let Err(why) = self.held_action(&workspace, &terminal, action) {
-            self.toast("Queue", why, true, None);
-            return;
-        }
+        // Asked of the engine off the UI thread; the keyboard follows the message at once, and a refusal is said in the dialog.
+        self.held_command(rundr_feature_automations_ui::calls::keys::held(&terminal), &workspace, &terminal, action);
         let moved = match act {
             QueueAct::Up => n.saturating_sub(1),
             QueueAct::Down => n + 1,
             QueueAct::SendNow | QueueAct::Remove => n,
         };
         self.queue_select(moved);
-        if self.queue_items().is_empty() && act != QueueAct::Up && act != QueueAct::Down {
+        // The engine's copy shows the change at the next look: the last message sent or removed is the end of the queue.
+        if only && act != QueueAct::Up && act != QueueAct::Down {
             self.queue_close();
         }
     }

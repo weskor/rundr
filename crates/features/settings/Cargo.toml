@@ -22,6 +22,10 @@ serde_json.workspace = true
 [dev-dependencies]
 rundr-testkit.workspace = true
 
+[features]
+# The title of the developer-only command in the shortcut editor. Not in a release build.
+dev = []
+
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
 [lib]
 doctest = false

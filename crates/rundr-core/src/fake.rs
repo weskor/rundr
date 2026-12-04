@@ -30,6 +30,9 @@ use crate::hc::{CLOSE, CREDIT, Core, DATA, FOCUS, RESIZE, USES};
 mod send;
 pub use send::{SendCall, TemplateFile, Timing};
 
+/// What the fake core calls itself in its hello (`build`): a string no real core says, and the one a release build is searched for to show that none of this module is in it (`docs/architecture.md`).
+pub const MARK: &str = "rundr-fake-core-7f3a9c41";
+
 /// The other methods a real core has that the fake serves.
 const HAS: &[&str] = &["terminal.get", "terminal.send", "terminal.wait", "terminal.read", "templates.list"];
 
@@ -210,7 +213,7 @@ fn serve(world: Arc<Mutex<World>>, input: impl Read, out: Arc<Mutex<Box<dyn Writ
         (w.options.version.clone().unwrap_or_else(|| "0.1.22".to_owned()), w.options.lacks.clone())
     };
     let methods: Vec<&str> = USES.iter().chain(HAS).copied().filter(|m| !lacks.iter().any(|l| l == m)).collect();
-    let hello = json!({ "jsonrpc": "2.0", "id": 0, "result": { "generation": crate::hc::GENERATION, "version": version, "methods": methods, "features": ["framed", "attach", "events"] } });
+    let hello = json!({ "jsonrpc": "2.0", "id": 0, "result": { "generation": crate::hc::GENERATION, "version": version, "build": MARK, "methods": methods, "features": ["framed", "attach", "events"] } });
     if writeln!(out.lock().unwrap_or_else(|e| e.into_inner()), "{hello}").is_err() {
         return;
     }

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 pub mod ask;
 mod details;
 pub mod discussion;
-mod records;
+pub(crate) mod records;
 pub mod tell;
 pub mod send;
 #[cfg(test)]

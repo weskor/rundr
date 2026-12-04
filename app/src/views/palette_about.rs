@@ -109,6 +109,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("requests.refresh", "Look for pull requests again"),
     ("sidebar.toggle", "Show the sidebar or fold it to its rail"),
     ("app.help", "What each key does"),
+    #[cfg(feature = "dev")]
     ("app.frame_times", "A graph of the last second of frames, for developers"),
     ("app.settings", "Change how rundr looks and works"),
     ("automations.open", "Events and timers that wake an agent"),

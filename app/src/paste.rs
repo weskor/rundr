@@ -42,6 +42,12 @@ impl Pressed {
     }
 }
 
+/// What goes to a terminal on another machine: bytes the window has (a clipboard image) or a file the worker reads.
+enum Put {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
+
 impl Rundr {
     /// Types text into the terminal as a paste (bracketed when the program asked for that), and shows its end. What the person pastes goes through
     /// [`Rundr::paste_text`] first (the paste guard); this is what it ends in.
@@ -100,7 +106,7 @@ impl Rundr {
             return;
         }
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        self.put_there(key, vec![(format!("rundr-paste-{stamp}.png"), png.to_vec())]);
+        self.put_there(key, vec![(format!("rundr-paste-{stamp}.png"), Put::Bytes(png.to_vec()))]);
     }
 
     /// Files dropped on a terminal: their paths typed in, quoted, as a paste. A terminal on
@@ -111,28 +117,23 @@ impl Rundr {
             let text = quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
             return rundr_feature_terminal_safety::paste_text(self, key, &text);
         }
-        let files: Vec<(String, Vec<u8>)> = paths
-            .iter()
-            .filter_map(|p| {
-                let name = p.file_name()?.to_string_lossy().into_owned();
-                let bytes = std::fs::read(p).ok().filter(|b| b.len() <= PUT_LIMIT)?;
-                Some((name, bytes))
-            })
-            .collect();
-        if files.len() < paths.len() {
-            self.toast("Could not send a file", format!("Files must be readable and at most {} MB to go to another machine.", PUT_LIMIT >> 20), true, None);
-        }
+        let files: Vec<(String, Put)> = paths.iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), Put::File(p.clone())))).collect();
         self.put_there(key, files);
     }
 
-    /// Sends files beside a terminal on another machine and pastes where they landed.
-    fn put_there(&mut self, key: &str, files: Vec<(String, Vec<u8>)>) {
+    /// Sends files beside a terminal on another machine and pastes where they landed. A file is read, and its size looked at first, on the worker that sends it: never on the window's thread.
+    fn put_there(&mut self, key: &str, files: Vec<(String, Put)>) {
         let (Some(core), Some(slot)) = (self.core.clone(), self.terms.get(key)) else { return };
         let (address, key) = (slot.address.clone(), key.to_owned());
         self.host.spawn("rundr-put", move |host| {
+            let asked = files.len();
             let landed: Vec<String> = files
                 .into_iter()
-                .filter_map(|(name, bytes)| {
+                .filter_map(|(name, source)| {
+                    let bytes = match source {
+                        Put::Bytes(bytes) => bytes,
+                        Put::File(path) => std::fs::metadata(&path).ok().filter(|m| m.len() <= PUT_LIMIT as u64).and_then(|_| std::fs::read(&path).ok()).filter(|b| b.len() <= PUT_LIMIT)?,
+                    };
                     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
                     let reply = core.call_timeout("terminal.put", json!({ "terminal": address, "name": name, "data": data }), PUT_TIMEOUT);
                     match reply {
@@ -144,9 +145,15 @@ impl Rundr {
                     }
                 })
                 .collect();
-            if !landed.is_empty() {
-                host.post(move |s, _| rundr_feature_terminal_safety::paste_text(s, &key, &quote_paths(landed)));
-            }
+            let short = landed.len() < asked;
+            host.post(move |s, _| {
+                if short {
+                    s.toast("Could not send a file", format!("Files must be readable and at most {} MB to go to another machine.", PUT_LIMIT >> 20), true, None);
+                }
+                if !landed.is_empty() {
+                    rundr_feature_terminal_safety::paste_text(s, &key, &quote_paths(landed));
+                }
+            });
         });
     }
 }

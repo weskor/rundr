@@ -54,6 +54,7 @@
 pub mod agents;
 pub mod boot;
 pub mod core_bin;
+pub mod drag;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 #[cfg(test)]

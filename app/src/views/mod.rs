@@ -95,8 +95,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let reduced = force_reduced_motion() || s.settings.reduce_motion.resolve(cx.system_reduced_motion());
     cx.reduced_motion(reduced);
     motion::set_reduced(reduced);
-    rundr_perf::startup::built(s.model.spaces.len());
-    rundr_perf::frames::built();
+    crate::dev::built(s.model.spaces.len());
     // A story (`--story NAME`): one component alone on a neutral ground, in place of the window (`stories`).
     if let Some(name) = s.toolbox.story {
         return crate::stories::view(name, s, cx, k);
@@ -149,6 +148,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // Paused under the rewind scrubber; and, only while a dictation key is held, the one handler that hears its release.
     let base = rundr_feature_rewind::pause(s, base);
     let base = if s.toolbox.dictation.holding() { base.on_key_up(rundr_feature_dictation::key_up::<Rundr>) } else { base };
+    #[cfg(feature = "dev")]
     rundr_ui::frame_times::overlay(rundr_ui::theme::pal(dark), &mut layer);
     if let Some(failure) = failed_over {
         failure::over(failure, k, &mut layer);

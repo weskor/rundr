@@ -924,6 +924,96 @@ EOF
 run no-direct-spawn
 fails "no-direct-spawn: a second site in a seam file is WORSE" "WORSE"
 
+# ---- no-blocking-ui ---------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put app/src/ui.rs <<'EOF'
+pub fn press(s: &mut State) {
+    // std::fs::read_to_string("a") in a comment, and "std::fs::read_to_string" in a string
+    let _ = "client.pause(id) and UnixStream";
+    s.host.spawn("rundr-read", move |host| {
+        let _ = std::fs::read_to_string("a");
+        let _ = std::os::unix::net::UnixStream::connect("b");
+        client.pause("id", now);
+    });
+    for e in entries {
+        if e.is_dir() {}
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        std::fs::write("a", "b").unwrap();
+    }
+}
+EOF
+put app/src/scenes/demo.rs <<'EOF'
+pub fn scene() {
+    let _ = std::fs::read_to_string("a");
+}
+EOF
+put crates/features/files/src/scenes.rs <<'EOF'
+pub fn scene() {
+    let _ = std::fs::read_to_string("a");
+}
+EOF
+run no-blocking-ui
+passes "no-blocking-ui: a worker's closure, a string, a comment, test code, a scene and an entry's own is_dir are not the window's thread"
+
+put app/src/ui.rs <<'EOF'
+pub fn press(s: &mut State) {
+    let text = std::fs::read_to_string("a");
+}
+EOF
+run no-blocking-ui
+fails "no-blocking-ui: a disk read on the window's thread fails" "NEW .*app/src/ui.rs"
+
+put crates/features/automations-ui/src/act.rs <<'EOF'
+pub fn pause(s: &mut dyn Host) {
+    let r = s.engine_mut().map(|e| e.client.pause("id", None, 0));
+}
+EOF
+run no-blocking-ui
+fails "no-blocking-ui: the engine's blocking client called from a feature fails" "NEW .*crates/features/automations-ui/src/act.rs"
+rm "$T/crates/features/automations-ui/src/act.rs"
+
+put crates/features/automations-ui/src/act.rs <<'EOF'
+pub fn watch() {
+    let s = std::os::unix::net::UnixStream::connect("engine.sock");
+    let core = self.core.run(argv, cwd, labels, None);
+}
+EOF
+run no-blocking-ui
+fails "no-blocking-ui: a socket and a call to herdr-core count" "act.rs: 2 blocking sites"
+rm "$T/crates/features/automations-ui/src/act.rs"
+
+printf 'app/src/ui.rs | 1 | the person'"'"'s file\n' >"$T/scripts/guardrails/no-blocking-ui-seams.txt"
+run no-blocking-ui
+fails "no-blocking-ui: a listed file must name its seam and why it is bounded" "must say"
+
+printf 'app/src/ui.rs | 1 | seam: one small file of rundr'"'"'s own, read at the start\n' >"$T/scripts/guardrails/no-blocking-ui-seams.txt"
+run no-blocking-ui
+passes "no-blocking-ui: a listed seam file passes"
+
+put app/src/ui.rs <<'EOF'
+pub fn press(s: &mut State) {
+    let text = std::fs::read_to_string("a");
+    let more = std::fs::read("b");
+}
+EOF
+run no-blocking-ui
+fails "no-blocking-ui: a second site in a seam file is WORSE" "WORSE"
+
+put app/src/ui.rs <<'EOF'
+pub fn press(s: &mut State) {}
+EOF
+run no-blocking-ui
+fails "no-blocking-ui: a seam whose sites are gone fails with 'ratchet can be lowered'" "ratchet can be lowered"
+run no-blocking-ui --update
+run no-blocking-ui
+passes "no-blocking-ui: --update lowers the list"
+
 # The scanner under all of them: what is code, what is a string or a comment, what is test-only.
 clean_tree
 put app/src/scan.rs <<'EOF'
@@ -1246,6 +1336,9 @@ EOF
 #!/usr/bin/env bash
 exec cargo clippy --workspace --exclude opencode-ui --no-deps --all-targets "$@" -- -D warnings
 EOF
+  put scripts/guardrails/arch-dev-only.txt <<'EOF'
+feature | rundr-ui:dev | the overlay
+EOF
   for c in rundr-ui features/a features/b; do put "crates/$c/src/lib.rs" <<'EOF'
 #![forbid(unsafe_code)]
 pub fn f() {}
@@ -1283,6 +1376,66 @@ fails "arch: a domain crate depending on the ui layer fails (downward only)" "ru
 arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
 run arch
 passes "arch: the original graph passes again"
+
+# What exists for tests and measurement is not in a release build: a crate, a feature or a module listed in arch-dev-only.txt is reached only behind a feature gate.
+# arch_edit <js statement over m, by(name), edge(from, to)> changes the metadata of the clean tree (`optional`, `features` of an edge, the `[features]` of a crate).
+arch_edit() {
+  arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
+  node -e '
+    const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const by = (n) => m.packages.find((p) => p.name === n);
+    const edge = (from, to) => by(from).dependencies.find((d) => d.name === to);
+    eval(process.argv[2]);
+    process.stdout.write(JSON.stringify(m));
+  ' "$T/arch-meta.json" "$1" | put arch-meta.next && mv "$T/arch-meta.next" "$T/arch-meta.json"
+}
+arch_tree
+printf 'crate | rundr-feature-b | a measurement crate\nfeature | rundr-core:fake | a fake core\nfeature | rundr:dev | the developer build\n' >"$T/scripts/guardrails/arch-dev-only.txt"
+run arch --update --allow-raise
+run arch
+fails "arch: a normal dependency on a dev-only crate with no feature gate fails" "rundr depends on rundr-feature-b, which exists for tests and measurement, without a feature gate"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { dev: ["dep:rundr-feature-b"] }'
+run arch
+passes "arch: the same dependency, optional and turned on by a dev-only feature, passes"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { default: ["dev"], dev: ["dep:rundr-feature-b"] }'
+run arch
+fails "arch: a default feature that turns on a dev-only one fails" "rundr: the default feature enables dev"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { dev: ["dep:rundr-feature-b"], render: ["dev"] }'
+run arch
+fails "arch: a feature that is not dev-only turning on a dev-only one fails" "rundr: feature .render. enables dev"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { dev: ["dep:rundr-feature-b"] }; edge("rundr", "rundr-core").features = ["fake"]'
+run arch
+fails "arch: a normal dependency that turns on another crate's dev-only feature fails" "rundr turns on rundr-core's dev-only feature .fake. outright"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { dev: ["dep:rundr-feature-b", "rundr-core/fake"] }'
+run arch
+passes "arch: a dev-only feature of the dependent turns it on behind the gate"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { dev: ["dep:rundr-feature-b"] }; by("rundr-ui").features = { loud: ["rundr-core/fake"] }'
+run arch
+fails "arch: a feature of another crate reaching a dev-only feature fails unless it is listed" "rundr-ui: feature .loud. enables rundr-core/fake"
+arch_edit 'edge("rundr", "rundr-feature-b").optional = true; by("rundr").features = { dev: ["dep:rundr-feature-b"] }'
+printf 'crate | rundr-feature-b | a measurement crate\nfeature | rundr:dev | the developer build\nmodule | crates/rundr-ui/src/lib.rs | overlay | dev\n' >"$T/scripts/guardrails/arch-dev-only.txt"
+put crates/rundr-ui/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+pub mod overlay;
+EOF
+run arch
+fails "arch: a dev-only module declared with no cfg fails" "crates/rundr-ui/src/lib.rs: .mod overlay. exists for tests and measurement"
+put crates/rundr-ui/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+#[cfg(any(test, feature = "dev"))]
+pub mod overlay;
+EOF
+run arch
+passes "arch: the same module behind its feature passes"
+put crates/rundr-ui/src/lib.rs <<'EOF'
+#![forbid(unsafe_code)]
+#[cfg(feature = "other")]
+pub mod overlay;
+EOF
+run arch
+fails "arch: a dev-only module behind another feature fails" "must be declared behind"
+
+arch_tree
 
 put scripts/lint.sh <<'EOF'
 #!/usr/bin/env bash
@@ -1554,15 +1707,15 @@ arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 12 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (12)" "$ok" "not twelve ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 13 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (13)" "$ok" "not thirteen ok lines"
 
 put crates/demo/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 12 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 13 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

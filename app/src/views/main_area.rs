@@ -405,7 +405,12 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1));
     let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, tx));
     let discard = button("Discard").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_discard(s, &discard.0, &discard.1));
+    // What this window asked a moment ago and the engine has not answered: no buttons; one it would not take (or did not answer): why, and the buttons again (Send is "Try again").
+    let calls = &s.autos.calls;
+    let held_key = rundr_feature_automations_ui::calls::keys::held(&held.terminal);
     let auto = match held.phase {
+        _ if calls.is_pending(&held_key) => pane::held(k, id, "Sending the message\u{2026}", Vec::new()),
+        _ if calls.failure(&held_key).is_some() => pane::held(k, id, &format!("Not done: {}", calls.failure(&held_key).unwrap_or_default()), vec![send, discard]),
         HeldPhase::Sending => pane::held(k, id, "Sending the message\u{2026}", Vec::new()),
         HeldPhase::Editing => pane::held(k, id, "Editing the message\u{2026}", Vec::new()),
         HeldPhase::Failed => pane::held(k, id, &format!("Not sent: {}", held.failure.as_deref().unwrap_or("it did not go in")), vec![send, discard]),

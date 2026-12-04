@@ -213,7 +213,9 @@ impl Engine {
             if self.error.is_some() {
                 continue;
             }
-            self.recover(&key, now, out);
+            if self.recovers {
+                self.recover(&key, now, out);
+            }
             let defs: Vec<Definition> = self.file.automations.iter().filter(|d| Self::applies(d, &ws)).cloned().collect();
             let mine: BTreeSet<String> = defs.iter().map(|d| d.id.clone()).collect();
             if let Some(slot) = self.slots.get_mut(&key) {

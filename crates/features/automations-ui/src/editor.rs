@@ -129,8 +129,9 @@ fn footer<H: AutosView>(s: &H, k: &Kit) -> El {
         let dirty = autos_dirty(s);
         autos_event(s, mode::Event::Close { dirty }, tx);
     }).build(k).key("editor-cancel");
-    let save = Button::new("Save automation").variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(!valid).on_press_tx(|s: &mut H, tx: &mut Tx| autos_save(s, tx)).build(k).key("editor-save");
-    row().key("editor-footer").w_full().px(24.0).py(12.0).gap(8.0).center_y().child(el().key("editor-footer-rule").absolute(0.0, 0.0).w_full().h(0.5).fill(k.c.border_muted).a11y_hidden()).child(text(says).font(k.ty.small).color(ink).key("editor-says")).child(el().grow(1.0)).child(cancel).child(save)
+    let saving = crate::failed::busy(s, &crate::calls::keys::save());
+    let save = Button::new(if saving { "Saving\u{2026}" } else { "Save automation" }).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(!valid || saving).on_press_tx(|s: &mut H, tx: &mut Tx| autos_save(s, tx)).build(k).key("editor-save");
+    row().key("editor-footer").w_full().px(24.0).py(12.0).gap(8.0).center_y().child(el().key("editor-footer-rule").absolute(0.0, 0.0).w_full().h(0.5).fill(k.c.border_muted).a11y_hidden()).child(text(says).font(k.ty.small).color(ink).key("editor-says")).child(el().grow(1.0)).children(crate::failed::glyph(k, "save", saving)).child(cancel).child(save)
 }
 
 // ---- General --------------------------------------------------------------------------------------------------------------------------------

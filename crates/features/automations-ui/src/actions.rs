@@ -1,8 +1,9 @@
 //! What the page does to the engine and to itself: opening and closing, the form (open, check, save), pause, resume, delete, duplicate, run now, the per-workspace layer, the Settings of the
-//! automations, and the Test panel. Each is a command to the engine (the running process, else the store: `rundr_automations::client::Client`), and says a refusal in a toast.
+//! automations, and the Test panel. Each is a command to the engine, and **none waits for it**: [`autos_send`] hands the command to the window's worker (`AutosHost::engine_send`), the control that asked is
+//! pending at once ([`crate::calls`]), and [`autos_answered`] carries on when the answer comes back; a refusal or no answer in two seconds is the row's inline error with "Try again".
 
 use rundr_automations::client::Client;
-use rundr_automations::engine::HeldAction;
+use rundr_automations::engine::{Command, HeldAction, Reply};
 use rundr_automations::model::{Action, Event, Mode, Ms, Override, Request, Settings, Source, Status};
 use rundr_automations::preview::{self, Test as Trial};
 use rundr_automations::script::Space;
@@ -17,10 +18,6 @@ pub fn autos_engine(s: &dyn AutosHost) -> Option<&Client> {
     s.engine()
 }
 
-pub fn autos_engine_mut(s: &mut dyn AutosHost) -> Option<&mut Client> {
-    s.engine_mut()
-}
-
 /// The page's clock: the window's (a scene or a test pins it so the times read the same in every render).
 pub fn autos_now(s: &dyn AutosHost) -> Ms {
     s.now_ms()
@@ -29,6 +26,61 @@ pub fn autos_now(s: &dyn AutosHost) -> Ms {
 pub(crate) fn autos_say(s: &mut dyn AutosHost, why: impl Into<String>) {
     let why: String = why.into();
     s.toast("Automations", &why, true);
+}
+
+/// The window's clock in seconds, for the machines of the commands.
+fn secs(s: &dyn AutosHost) -> f64 {
+    autos_now(s) as f64 / 1000.0
+}
+
+/// Asks the engine for `command` as the control `key` (see [`crate::calls::keys`]): pending at once, sent off the UI thread, answered by [`autos_answered`]. A control whose command is still waiting is
+/// disabled (the view reads [`crate::calls::Calls::is_pending`]); a press that gets here anyway is the same press and sends nothing.
+pub fn autos_send(s: &mut dyn AutosHost, key: String, command: Command) {
+    let now = secs(s);
+    if let Some(ticket) = s.autos_mut().calls.send(&key, now, command.clone()) {
+        s.engine_send(&key, ticket, command);
+    }
+}
+
+/// "Try again" on the failure of `key`: the same command again, as a new one.
+pub fn autos_retry(s: &mut dyn AutosHost, key: &str) {
+    let now = secs(s);
+    if let Some((ticket, command)) = s.autos_mut().calls.retry(key, now) {
+        s.engine_send(key, ticket, command);
+    }
+}
+
+/// The failure of `key` is closed.
+pub fn autos_dismiss(s: &mut dyn AutosHost, key: &str) {
+    s.autos_mut().calls.dismiss(key);
+}
+
+/// The answer to command `ticket` of the control `key` (`Err`: the engine refused it, or could not be reached): the machine takes it, and what follows a yes is done here. What a refusal shows is
+/// the row's inline error, from the machine. Keys that are not the page's (what the window sends for a held message or a queue) are the window's to carry on.
+pub fn autos_answered(s: &mut dyn AutosHost, key: &str, ticket: u64, result: Result<Reply, String>, tx: &mut Tx) {
+    let flat = result.as_ref().map(|_| ()).map_err(Clone::clone);
+    let yes = s.autos_mut().calls.answered(key, ticket, flat);
+    let Ok(reply) = result else { return };
+    if !yes {
+        return;
+    }
+    let (kind, rest) = key.split_once(':').unwrap_or((key, ""));
+    match (kind, reply) {
+        ("save", Reply::Created { definition }) => autos_saved(s, *definition, tx),
+        ("save-override", _) => autos_event(s, mode::Event::Saved, tx),
+        ("duplicate", Reply::Created { definition }) => {
+            let copy = definition.id.clone();
+            s.autos_mut().selected = Some(copy.clone());
+            autos_event(s, mode::Event::Edit { id: copy }, tx);
+        }
+        ("delete", _) => {
+            if s.autos().selected.as_deref() == Some(rest) {
+                s.autos_mut().selected = autos_groups(s).first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
+            }
+        }
+        ("forget", _) => s.autos_mut().selected = None,
+        _ => {}
+    }
 }
 
 /// What the list shows now: the groups of rows for the page's query and workspace.
@@ -221,10 +273,9 @@ pub(crate) fn autos_changed(s: &mut dyn AutosHost) {
     autos_recheck(s);
 }
 
-/// Saves the form: the engine validates and writes it; a refusal stays in the form. A workspace's version of a global automation is saved as its override.
+/// Saves the form: the engine validates and writes it; a refusal stays with the form (its inline error, with "Try again"). A workspace's version of a global automation is saved as its override.
 pub fn autos_save(s: &mut dyn AutosHost, tx: &mut Tx) {
     let Some(d) = s.autos().draft.as_deref().cloned() else { return };
-    let now = autos_now(s);
     if let Some(ws) = s.autos().customising.clone() {
         return autos_save_override(s, &d, &ws, tx);
     }
@@ -235,28 +286,25 @@ pub fn autos_save(s: &mut dyn AutosHost, tx: &mut Tx) {
             return;
         }
     };
-    let shell = matches!(request.action, Action::Shell { .. });
     let workspace_name = autos_workspaces(s).into_iter().find(|(k, _)| Some(k) == s.autos().workspace.as_ref()).map(|(_, n)| n).unwrap_or_default();
-    let result = {
-        let Some(engine) = autos_engine_mut(s) else { return };
-        match &d.id {
-            Some(id) => engine.update(id, request.clone(), Source::User, &workspace_name, now),
-            None => engine.create(request.clone(), Source::User, request.directory.as_deref(), &workspace_name, false, now),
-        }
+    let command = match &d.id {
+        Some(id) => Command::Update { id: id.clone(), request, source: Source::User, workspace_name },
+        None => Command::Create { directory: request.directory.clone(), request, source: Source::User, workspace_name, paused: false },
     };
-    match result {
-        Ok(created) => {
-            let id = created.definition.id.clone();
-            if shell && d.shell_approved && let Some(engine) = autos_engine_mut(s) {
-                // The person ticked "I approve this exact command" in this editor: the only place a command is approved.
-                let _ = engine.approve_shell(&id, now);
-            }
-            autos_unavailable_notice(s, &id, &request.name);
-            s.autos_mut().selected = Some(id);
-            autos_event(s, mode::Event::Saved, tx);
-        }
-        Err(why) => autos_say(s, why),
+    autos_send(s, calls::keys::save(), command);
+}
+
+/// The engine made or changed the automation: what the form's save does next. The shell command the person approved in this form is approved (the only place a command is approved), the automation is
+/// the one shown, and the form closes.
+fn autos_saved(s: &mut dyn AutosHost, definition: rundr_automations::model::Definition, tx: &mut Tx) {
+    let id = definition.id.clone();
+    let approve = matches!(definition.action, Action::Shell { .. }) && s.autos().draft.as_deref().is_some_and(|d| d.shell_approved);
+    if approve {
+        autos_send(s, calls::keys::approve(&id), Command::ApproveShell { id: id.clone() });
     }
+    s.autos_mut().saved = Some((id.clone(), definition.name.clone()));
+    s.autos_mut().selected = Some(id);
+    autos_event(s, mode::Event::Saved, tx);
 }
 
 /// An automation saved for a workspace it cannot work in (another machine's, for a source rundr reads on this computer only) says so now, with the engine's own reason, not only in the list.
@@ -273,8 +321,7 @@ pub(crate) fn autos_unavailable_notice(s: &mut dyn AutosHost, id: &str, name: &s
     }
 }
 
-pub(crate) fn autos_save_override(s: &mut dyn AutosHost, d: &Draft, ws: &str, tx: &mut Tx) {
-    let now = autos_now(s);
+pub(crate) fn autos_save_override(s: &mut dyn AutosHost, d: &Draft, ws: &str, _tx: &mut Tx) {
     let Some(id) = d.id.clone() else { return };
     let action = match d.action() {
         Ok(a) => a,
@@ -285,23 +332,16 @@ pub(crate) fn autos_save_override(s: &mut dyn AutosHost, d: &Draft, ws: &str, tx
         Action::Prompt { to, .. } | Action::Code { to, .. } => to.clone(),
         Action::Shell { .. } => None,
     };
-    let ov = Override { automation: id, workspace: ws.to_owned(), disabled: was_off, action: Some(action), to, mode: Some(d.mode) };
-    let result = autos_engine_mut(s).map(|e| e.set_override(ov, now));
-    match result {
-        Some(Ok(())) => autos_event(s, mode::Event::Saved, tx),
-        Some(Err(why)) => autos_say(s, why),
-        None => {}
-    }
+    let ov = Override { automation: id.clone(), workspace: ws.to_owned(), disabled: was_off, action: Some(action), to, mode: Some(d.mode) };
+    autos_send(s, calls::keys::save_override(&id, ws), Command::SetOverride { ov });
 }
 
 // ---- what the rows do ----------------------------------------------------------------------------------------------------------------------
 
 /// Pauses an automation: in every workspace, or, from a workspace's own view of a global one, in that workspace.
 pub(crate) fn autos_pause(s: &mut dyn AutosHost, id: &str) {
-    let now = autos_now(s);
     let ws = autos_scope_ws(s, id);
-    let r = autos_engine_mut(s).map(|e| e.pause(id, ws.as_deref(), now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::pause(id, ws.as_deref()), Command::Pause { id: id.to_owned(), workspace: ws });
 }
 
 /// "Resume" as a person presses it: an automation that presses Enter asks first (the agent then acts without them), every other resumes at once. No key or palette command resumes one.
@@ -316,7 +356,6 @@ pub fn autos_resume_ask(s: &mut dyn AutosHost, id: &str, tx: &mut Tx) {
 
 /// Resumes: the definition when it is paused as a whole (or waits for review), else the workspaces that paused it.
 pub(crate) fn autos_resume(s: &mut dyn AutosHost, id: &str) {
-    let now = autos_now(s);
     let Some(engine) = autos_engine(s) else { return };
     let Some(def) = engine.definitions().iter().find(|d| d.id == id).cloned() else { return };
     let whole = def.status == Status::Paused || def.approval.is_some() || engine.is_flagged(id);
@@ -327,8 +366,7 @@ pub(crate) fn autos_resume(s: &mut dyn AutosHost, id: &str) {
         engine.workspaces().into_iter().filter(|w| own.as_ref().is_none_or(|k| &w.key == k)).filter(|w| engine.list(&w.key).iter().any(|i| i.id == id && i.status == Status::Paused)).map(|w| Some(w.key)).collect()
     };
     for ws in targets {
-        let r = autos_engine_mut(s).map(|e| e.resume(id, ws.as_deref(), now));
-        autos_after(s, r);
+        autos_send(s, calls::keys::resume(id, ws.as_deref()), Command::Resume { id: id.to_owned(), workspace: ws });
     }
 }
 
@@ -340,34 +378,13 @@ pub(crate) fn autos_scope_ws(s: &dyn AutosHost, id: &str) -> Option<String> {
     (def.scope == rundr_automations::model::Scope::All).then_some(ws)
 }
 
-pub(crate) fn autos_after(s: &mut dyn AutosHost, r: Option<Result<(), String>>) {
-    if let Some(Err(why)) = r {
-        autos_say(s, why);
-    }
-}
-
 pub(crate) fn autos_delete(s: &mut dyn AutosHost, id: &str) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.delete(id, now));
-    autos_after(s, r);
-    if s.autos().selected.as_deref() == Some(id) {
-        s.autos_mut().selected = autos_groups(s).first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
-    }
+    autos_send(s, calls::keys::delete(id), Command::Delete { id: id.to_owned() });
 }
 
-/// "Duplicate": a paused copy, opened in the editor.
-pub(crate) fn autos_duplicate(s: &mut dyn AutosHost, id: &str, tx: &mut Tx) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.duplicate(id, now));
-    match r {
-        Some(Ok(created)) => {
-            let copy = created.definition.id.clone();
-            s.autos_mut().selected = Some(copy.clone());
-            autos_event(s, mode::Event::Edit { id: copy }, tx);
-        }
-        Some(Err(why)) => autos_say(s, why),
-        None => {}
-    }
+/// "Duplicate": a paused copy, opened in the editor once the engine made it.
+pub(crate) fn autos_duplicate(s: &mut dyn AutosHost, id: &str, _tx: &mut Tx) {
+    autos_send(s, calls::keys::duplicate(id), Command::Duplicate { id: id.to_owned() });
 }
 
 /// The samples "Run now" offers for an automation: the one its trigger waits for first, then one per kind; none for a timer's.
@@ -395,9 +412,7 @@ pub(crate) fn autos_deliver_now(s: &mut dyn AutosHost, workspace: &str, tx: &mut
         s.run("space.select", serde_json::json!({ "id": space }), tx);
         close_autos(s);
     }
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.deliver_now(workspace, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::deliver(workspace), Command::DeliverNow { workspace: workspace.to_owned() });
 }
 
 /// "Show terminal" on a message that waits because something on the terminal is in the way: the terminal that has the message waiting comes to the front, the page closes. Nothing is typed.
@@ -421,24 +436,17 @@ pub fn autos_why(s: &mut dyn AutosHost, workspace: &str, tx: &mut Tx) {
 
 /// "Skip this event": the message of `id` that waits in `workspace` is passed over (recorded as skipped, its event consumed).
 pub(crate) fn autos_skip_waiting(s: &mut dyn AutosHost, id: &str, workspace: &str) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.skip_waiting(id, workspace, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::skip(id, workspace), Command::SkipWaiting { id: id.to_owned(), workspace: workspace.to_owned() });
 }
 
 pub(crate) fn autos_run_now(s: &mut dyn AutosHost, id: &str, sample: usize, workspace: Option<String>) {
-    let now = autos_now(s);
     let event = s.autos().run_samples.get(sample).map(|(_, e)| e.clone());
     let Some(ws) = workspace.or_else(|| autos_workspaces(s).into_iter().next().map(|(k, _)| k)) else { return autos_say(s, "There is no workspace to run it in") };
-    let r = autos_engine_mut(s).map(|e| e.run_now(id, &ws, event, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::run_now(id), Command::RunNow { id: id.to_owned(), workspace: ws, event });
 }
 
 pub(crate) fn autos_forget(s: &mut dyn AutosHost, workspace: &str) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.forget_workspace(workspace, now));
-    autos_after(s, r);
-    s.autos_mut().selected = None;
+    autos_send(s, calls::keys::forget(workspace), Command::ForgetWorkspace { workspace: workspace.to_owned() });
 }
 
 /// The workspace key of a space whose folder no other space shares (what closing it may forget), where the engine knows it.
@@ -470,20 +478,16 @@ pub fn autos_forget_space(s: &mut dyn AutosHost, space: &str) {
 
 /// Switches a global automation off (or on again) for one workspace: its override keeps everything else it had.
 pub fn autos_switch(s: &mut dyn AutosHost, id: &str, workspace: &str, off: bool) {
-    let now = autos_now(s);
     let Some(engine) = autos_engine(s) else { return };
     let mut ov = engine.overrides().iter().find(|o| o.automation == id && o.workspace == workspace).cloned().unwrap_or(Override { automation: id.to_owned(), workspace: workspace.to_owned(), disabled: false, action: None, to: None, mode: None });
     ov.disabled = off;
-    let r = autos_engine_mut(s).map(|e| e.set_override(ov, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::override_of(id, workspace), Command::SetOverride { ov });
 }
 
 /// "Reset to global": the workspace's own version goes, the switch with it.
 pub fn autos_reset(s: &mut dyn AutosHost, id: &str, workspace: &str) {
-    let now = autos_now(s);
     let ov = Override { automation: id.to_owned(), workspace: workspace.to_owned(), disabled: false, action: None, to: None, mode: None };
-    let r = autos_engine_mut(s).map(|e| e.set_override(ov, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::override_of(id, workspace), Command::SetOverride { ov });
 }
 
 /// "Customise for this workspace": the form of the global automation, as this workspace sees it, whose save is the workspace's override.
@@ -504,17 +508,25 @@ pub fn autos_customise(s: &mut dyn AutosHost, id: &str, workspace: &str, tx: &mu
 
 // ---- the Settings of the automations -----------------------------------------------------------------------------------------------------
 
+/// The settings of the automations as the page shows them: the engine's, and **while a change waits for the engine's answer the changed ones** (the store is the truth and the engine only has to notice: a
+/// switch does not jump back and forth). A refused change shows the engine's again, with its error.
 pub fn autos_settings(s: &dyn AutosHost) -> Settings {
+    if let Some(Command::ApplySettings { settings }) = s.autos().calls.waiting_for(&calls::keys::settings()) {
+        return settings.clone();
+    }
     autos_engine(s).map(|e| e.settings().clone()).unwrap_or_default()
+}
+
+/// Whether a change of the settings waits for the engine: their controls are disabled.
+pub fn autos_settings_busy(s: &dyn AutosHost) -> bool {
+    s.autos().calls.is_pending(&calls::keys::settings())
 }
 
 /// Changes the Settings of the automations and applies them at once.
 pub fn autos_set_settings(s: &mut dyn AutosHost, change: impl FnOnce(&mut Settings)) {
-    let now = autos_now(s);
     let mut settings = autos_settings(s);
     change(&mut settings);
-    let r = autos_engine_mut(s).map(|e| e.apply_settings(settings, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::settings(), Command::ApplySettings { settings });
 }
 
 /// "Pause all automations" / "Resume all automations": the master switch.
@@ -594,6 +606,15 @@ pub fn autos_refocus(s: &mut dyn AutosHost, tx: &mut Tx) -> bool {
 /// The window's poll: true when something the page shows reads differently now (a relative time, a check mark that went back to the copy icon).
 pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
     let mut marks = false;
+    // A command that was not answered in time is the row's failure now.
+    let now = secs(s);
+    marks |= s.autos_mut().calls.tick(now);
+    // An automation saved a moment ago: once the engine's copy has it, a workspace it cannot work in is said.
+    if let Some((id, name)) = s.autos().saved.clone() && autos_engine(s).is_some_and(|e| e.definition_of(&id).is_some()) {
+        s.autos_mut().saved = None;
+        autos_unavailable_notice(s, &id, &name);
+        marks = true;
+    }
     // The check on a copy button goes back to the copy icon after a moment.
     if s.autos().copied.as_ref().is_some_and(|(_, at)| autos_now(s) - *at > 1500) {
         s.autos_mut().copied = None;
@@ -612,9 +633,7 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
 
 /// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced.
 pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.held_action(workspace, terminal, HeldAction::Send, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action: HeldAction::Send });
 }
 
 /// "Edit" on a message held for a terminal: a small dialog with its text first; nothing is sent until its own Send.
@@ -624,16 +643,12 @@ pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, t
 
 /// "Discard" on a message held for a terminal: it is dropped, and the history says so.
 pub fn autos_held_discard(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.held_action(workspace, terminal, HeldAction::Discard, now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action: HeldAction::Discard });
 }
 
 /// "Add the shipped automations" in the empty state: the defaults the file lacks, paused.
 pub(crate) fn autos_restore_defaults(s: &mut dyn AutosHost) {
-    let now = autos_now(s);
-    let r = autos_engine_mut(s).map(|e| e.restore_defaults(now));
-    autos_after(s, r);
+    autos_send(s, calls::keys::defaults(), Command::RestoreDefaults);
 }
 
 /// A key while the page is open and no menu or dialog has the keys: Escape clears the search, then leaves the editor (asking when it changed), then the page.

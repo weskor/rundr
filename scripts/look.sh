@@ -40,9 +40,9 @@ case "$size" in [0-9]*x[0-9]*) ;; *) echo "look: --size is WxH, as 1280x800" >&2
 
 bin=${RUNDR_BIN:-$root/target/debug/rundr}
 if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
-  cargo build -q -p rundr ${LOOK_CARGO_ARGS:-} || { echo "look: the build failed" >&2; exit 2; }
+  cargo build -q -p rundr --features dev ${LOOK_CARGO_ARGS:-} || { echo "look: the build failed" >&2; exit 2; }
 fi
-[ -x "$bin" ] || { echo "look: $bin is not built (cargo build -p rundr)" >&2; exit 2; }
+[ -x "$bin" ] || { echo "look: $bin is not built (cargo build -p rundr --features dev)" >&2; exit 2; }
 
 if [ "$list" = 1 ]; then
   "$bin" --list-areas

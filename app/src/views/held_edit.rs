@@ -24,10 +24,17 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .build(kit(p))
         .key("held-edit-input");
     let body = col().key("held-edit-body").w_full().gap(8.0).child(input).child(text(if one { "Nothing was typed: Save keeps this message in the queue, in its place, as one line (line breaks become spaces). It is sent when the agent is idle." } else { "Nothing was typed: Send puts this in the agent\u{2019}s terminal as one line (line breaks become spaces) and presses Enter. Cancel keeps the message held." }.to_owned()).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).wrap().w_full().key("held-edit-hint"));
+    // Send waits for the engine's answer: the button is disabled while it is out, and the dialog says why when the engine would not take it (Send again is "Try again").
+    let key = rundr_feature_automations_ui::calls::keys::held_send(&edit.terminal);
+    let sending = s.autos.calls.is_pending(&key);
+    let body = match s.autos.calls.failure(&key) {
+        Some(why) => body.child(text(format!("Not sent: {why}")).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.danger).wrap().w_full().key("held-edit-failed")),
+        None => body,
+    };
     let spec = Spec::new("held-edit", title, DialogSize::Normal, |s: &mut Rundr| s.held_edit_cancel())
         .body(body)
         .own_keys()
         .button(focusable(p, cancel(p, "held-edit-cancel", "Cancel", |s: &mut Rundr| s.held_edit_cancel())))
-        .button(focusable(p, primary(p, "held-edit-send", if one { "Save" } else { "Send" }, |s: &mut Rundr, _tx: &mut Tx| s.held_edit_send())));
+        .button(focusable(p, primary(p, "held-edit-send", if sending { "Sending\u{2026}" } else if one { "Save" } else { "Send" }, |s: &mut Rundr, _tx: &mut Tx| s.held_edit_send())));
     dialog::layer(s, p, window(s), spec)
 }

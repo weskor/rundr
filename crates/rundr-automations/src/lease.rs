@@ -112,6 +112,7 @@ fn path(dir: &Path) -> PathBuf {
 }
 
 /// The exclusive lock around one step of the lease.
+#[derive(Debug)]
 struct Step {
     _file: fs::File,
 }
@@ -219,6 +220,34 @@ impl Lease {
         let Ok(_step) = Step::take(&self.dir) else { return };
         if read(&self.dir).is_some_and(|r| r.owner == self.record.owner) {
             let _ = fs::remove_file(path(&self.dir));
+        }
+    }
+}
+
+/// Why a store-level edit could not begin.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Busy {
+    /// An engine holds the lease: it owns the files, and the change is asked of it.
+    Engine(Box<Record>),
+    /// The lock could not be taken.
+    Io(String),
+}
+
+/// A change made over the store by a process that is not the engine (a window or the command line with none running): the lock of the lease, held for as long as the change takes, after a look
+/// that finds no engine holding the lease. A claim waits for the lock, so an engine that starts meanwhile starts after the change and loads it, and no other editor is in the files at the same
+/// time. Held for a read, a command and a write: never while waiting for a person or the core.
+#[derive(Debug)]
+pub struct Edit {
+    _step: Step,
+}
+
+impl Edit {
+    /// Takes the lock (waiting for whatever holds it for a step), then looks at the lease: an engine that holds it is not edited around.
+    pub fn begin(dir: &Path, now: Ms, alive: &dyn Fn(u32) -> bool) -> Result<Edit, Busy> {
+        let step = Step::take(dir).map_err(|e| Busy::Io(format!("{}: {e}", dir.display())))?;
+        match look(dir, now, alive) {
+            Seen::Running(record) => Err(Busy::Engine(Box::new(record))),
+            _ => Ok(Edit { _step: step }),
         }
     }
 }

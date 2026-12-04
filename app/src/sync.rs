@@ -113,8 +113,8 @@ impl Rundr {
             return;
         }
         self.keys_stamp = stamp;
-        // What the Shortcuts page holds of the file is read again at its next edit.
-        self.page.shortcuts.editor = None;
+        // What the Shortcuts page holds of the file is read again, here: the page's views read nothing.
+        rundr_feature_settings::shortcuts_reload(self);
         let (keymap, problems) = crate::keys::load();
         if !problems.is_empty() {
             tracing::warn!("keys.json: {}", problems.join("; "));
@@ -151,7 +151,6 @@ impl Rundr {
         let refocused = rundr_feature_automations_ui::autos_refocus(self, tx);
         // A person's own send: what the core answered, and a dialog that was closed another way.
         let sends = self.poll_sends(tx);
-        self.poll_records(tx);
         // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
         let overlays = self.overlays_turn(tx);
         watched || toasts || reveal || held || card || narrow || refocused || sends || overlays
@@ -173,6 +172,7 @@ impl Rundr {
         changed |= self.sync_space_colors();
         changed |= self.poll_requests();
         changed |= self.poll_automations();
+        self.poll_records(tx);
         changed |= rundr_feature_automations_ui::autos_tick(self);
         self.poll_walk_plan();
         // The agents list's ages ("5m") move on.

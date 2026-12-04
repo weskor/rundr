@@ -216,6 +216,10 @@ pub struct Engine {
     next_hold: u64,
     /// A read-only copy of what another engine runs ([`Engine::open_reader`]): nothing it does writes a file, and only the workspaces and what [`Engine::reload`] reads reach it.
     reader: bool,
+    /// Settles what a stopped engine left in a workspace's journal when it loads the workspace ([`Engine::recover`]): only the engine does; an editor ([`Engine::open_editor`]) leaves the journal as it found it.
+    recovers: bool,
+    /// A read-only copy's histories, read when it was made ([`Engine::open_replica`]): what its [`Engine::history`] answers, so that reading them never touches the disk.
+    histories: BTreeMap<String, (crate::store::FileSig, Vec<Run>)>,
 }
 
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
@@ -234,8 +238,16 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new() };
         engine.find_flagged();
+        engine
+    }
+
+    /// A writer that is not the engine, for a change made over the store while no engine runs ([`crate::edit::edit_store`]): it does what the command says and writes it, and settles nothing the engine
+    /// left in a journal (that is the next engine's, when it loads the workspace).
+    pub fn open_editor(store: Store, now: Ms, default_tz: Option<String>) -> Engine {
+        let mut engine = Engine::open(store, now, default_tz);
+        engine.recovers = false;
         engine
     }
 
@@ -244,6 +256,21 @@ impl Engine {
     pub fn open_reader(store: Store, now: Ms, default_tz: Option<String>) -> Engine {
         let mut engine = Engine::open(store, now, default_tz);
         engine.reader = true;
+        engine
+    }
+
+    /// A read-only copy over the store, made in one go where reading the files is allowed (a worker): the definitions, the workspaces given, each one's state and history, and what the running engine
+    /// says it knows. What a window shows is read from it and nothing it answers reads a file.
+    pub fn open_replica(store: Store, now: Ms, default_tz: Option<String>, list: Vec<Workspace>, live: &Live) -> Engine {
+        let mut engine = Engine::open_reader(store, now, default_tz);
+        engine.with_workspaces(list, now);
+        engine.apply_live(live);
+        for key in engine.slots.keys().cloned().collect::<Vec<_>>() {
+            let path = engine.store.history_path(&key);
+            let sig = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+            let runs = engine.store.load_history(&key, "").map(|h| h.runs).unwrap_or_default();
+            engine.histories.insert(key, (sig, runs));
+        }
         engine
     }
 
@@ -422,12 +449,18 @@ impl Engine {
 
     /// What the history file of `workspace` is now (its time and length, one `stat`): the same signature means the same runs, so a page that shows them reads the file only when it changed.
     pub fn history_signature(&self, workspace: &str) -> Option<(std::time::SystemTime, u64)> {
+        if self.reader {
+            return self.histories.get(workspace).and_then(|h| h.0);
+        }
         let meta = std::fs::metadata(self.store.history_path(workspace)).ok()?;
         Some((meta.modified().ok()?, meta.len()))
     }
 
     /// The runs a workspace's history keeps, oldest first; empty when it cannot be read.
     pub fn history(&self, workspace: &str) -> Vec<Run> {
+        if self.reader {
+            return self.histories.get(workspace).map(|h| h.1.clone()).unwrap_or_default();
+        }
         self.store.load_history(workspace, "").map(|h| h.runs).unwrap_or_default()
     }
 

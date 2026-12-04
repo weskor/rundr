@@ -1,8 +1,8 @@
 //! What a pointer at a point would drop on: a pure function of the geometry, as OpenCode's `drag/hit.rs` is. Returns the target's drawing, the
 //! intent a release would run and, for a tab, the tab it is held over that the dwell would arm (`CombineTabs`).
 
-use super::machine::{Geometry, Indicator, Intent, Rect, Source};
-use rundr_core::geometry::{drop_preview, drop_zone};
+use super::{Geometry, Indicator, Intent, Rect, Source};
+use crate::geometry::{drop_preview, drop_zone};
 
 pub struct Hit {
     pub indicator: Option<Indicator>,
@@ -41,9 +41,9 @@ pub fn hit_test(source: &Source, g: &Geometry, at: [f32; 2], armed: Option<&str>
 /// A space's row dragged over the rows of its list (`accepts`: the ones that take it, itself among them, top to bottom): the gap the pointer is nearest is where it would land,
 /// drawn as a line across the rows. Where it already is, a drop changes nothing: no line, no intent.
 fn hit_space(space: &str, g: &Geometry, at: [f32; 2]) -> Hit {
-    let rows: Vec<&super::machine::SpaceRow> = g.spaces.iter().filter(|r| r.accepts).collect();
+    let rows: Vec<&super::SpaceRow> = g.spaces.iter().filter(|r| r.accepts).collect();
     let (Some(me), Some(first), Some(last)) = (rows.iter().position(|r| r.space == space), rows.first(), rows.last()) else { return Hit::none() };
-    let wide = |r: &super::machine::SpaceRow| at[0] >= r.rect[0] - 8.0 && at[0] <= r.rect[0] + r.rect[2] + 8.0;
+    let wide = |r: &super::SpaceRow| at[0] >= r.rect[0] - 8.0 && at[0] <= r.rect[0] + r.rect[2] + 8.0;
     if !wide(first) || at[1] < first.rect[1] - 16.0 || at[1] > last.rect[1] + last.rect[3] + 16.0 {
         return Hit::none();
     }

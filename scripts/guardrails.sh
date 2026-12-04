@@ -11,6 +11,8 @@
 #   motion          the window is instant unless a place is listed: no commit is made animated by hand and no curve, spring or easing is written at a call site (zero); the elements that
 #                   animate (a transition, a motion, a flight, a track, a loop) and the commits that ask for it are a ratchet per file with the reason each moves, and only shrink
 #   no-direct-spawn a process is started only in the files that are a seam
+#   no-blocking-ui  what the window's thread runs (view builders, handlers, polls, hosts) never waits for a socket, herdr-core, a process or the disk except in a listed seam (a ratchet);
+#                   the engine's commands go through `autos_send` and come back as an event
 #   forbidden       todo!, unimplemented!, dbg!, #[ignore] without a reason, println! outside CLI code, personal paths, *.ts.net hostnames
 #   no-desk         nothing reads or names `.desk/` (git-excluded): a test's input is a fixture next to its code; documents that only mention it are listed
 #   machines        behaviour with phases is an explicit state machine: every module in machines.txt has a State, an Event, a step and a transition-table test, a module
@@ -36,7 +38,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens tokens motion no-direct-spawn forbidden no-desk machines arch contrast)
+all=(file-size dialog-size tables-check theme-tokens tokens motion no-direct-spawn no-blocking-ui forbidden no-desk machines arch contrast)
 
 flags=()
 chosen=()

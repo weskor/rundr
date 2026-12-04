@@ -13,6 +13,11 @@ use crate::state::{Host, Rundr};
 use rundr_automations::definition::OUTSIDE;
 use rundr_automations::model::{Mode, Status};
 
+/// The window's engine, for what a test does as the person would.
+fn engine(s: &mut Rundr) -> &mut rundr_automations::client::Client {
+    &mut s.automations.as_mut().expect("an engine").client
+}
+
 fn no_state() -> Rundr {
     unreachable!("the window under test is given its state")
 }
@@ -197,7 +202,7 @@ fn a_hand_edited_definitions_file_is_loaded_paused_with_its_reason_and_the_page_
     assert!(texts(&rt, "auto-banner-review").iter().any(|t| t.contains(OUTSIDE)), "{:?}", texts(&rt, "auto-banner-review"));
     // Nothing runs it meanwhile, and only the person's Resume lifts it.
     let key = rundr_feature_automations_ui::autos_workspaces(&rt.state)[0].0.clone();
-    let outs = rundr_feature_automations_ui::autos_engine_mut(&mut rt.state).unwrap().run_now(&id, &key, None, 0);
+    let outs = engine(&mut rt.state).run_now(&id, &key, None, 0);
     assert!(outs.is_err(), "a run by hand is refused too");
     tap(&mut rt, "auto-resume-review");
     assert_eq!(status_of(&rt.state, &id), Status::Active);

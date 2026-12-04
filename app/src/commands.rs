@@ -75,7 +75,8 @@ const COMMANDS: &[Command] = &[
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
     // The app.
     cmd("app.help", &[], "Show the keys."),
-    cmd("app.frame_times", &[], "Developer: show or hide the frame-time overlay (what the last second of frames cost on the CPU, how many built the view, what animated). In a debug build, or with RUNDR_DEVELOPER=1."),
+    #[cfg(feature = "dev")]
+    cmd("app.frame_times", &[], "Developer: show or hide the frame-time overlay (what the last second of frames cost on the CPU, how many built the view, what animated). With RUNDR_DEVELOPER=1, in a build with the `dev` feature."),
     internal("app.palette", &[], "Open the command palette: every command by name, with its key."),
     cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
     cmd("automations.open", &[opt("space")], "Open the Automations page: the list of what reacts to events and timers, its editor, and the history. With a space it opens on that workspace's own layer; pressed again with no space it goes back."),
@@ -250,6 +251,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
     add("Show the keys", "app.help");
+    #[cfg(feature = "dev")]
     add("Developer: frame times", "app.frame_times");
     add("Settings", "app.settings");
     add("Automations", "automations.open");

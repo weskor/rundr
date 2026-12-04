@@ -14,6 +14,7 @@ pub mod client;
 pub mod conditions;
 pub mod defaults;
 pub mod definition;
+pub mod edit;
 pub mod deliver;
 pub mod engine;
 pub mod events;

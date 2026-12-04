@@ -114,6 +114,26 @@ does not know types nothing and the message stays queued ("waiting: the agent ne
 workspace's memory: state, run count, handled event ids), `history/<…>.json` (the last 200 runs). Writes are atomic. A file that does not read, or is from a newer version, is an error shown and
 **never reset**. Defaults (seven, paused) are shipped once; a deleted one does not come back on its own, and the page's empty state offers them again ("Add the shipped automations": the ones that are missing, paused). The old "Tell the agent" switches become one automation per space once.
 
+## Who writes what (one writer per file)
+
+**The engine owns the store.** Every file below has one writer at a time, and a reader may assume what the "readers" column says. A window never writes an engine's file: it asks the engine (`rundr_automations::ipc`, a command on the socket, answered within two seconds or the row says so),
+and with no engine running a change is made over the store **under the lease's lock** (`rundr_automations::edit::edit_store`, `lease::Edit`): the lock `lease.lock` is taken (an engine that starts meanwhile waits on it, then loads the result), the lease is looked at (one that is held means the
+change is asked of the engine instead, and "the engine has just started" is the answer), and a writer engine over the files reads, does the command and writes, then lets go. The command line does the same. A writer of this kind settles nothing the engine left in a journal (that is the next engine's).
+
+| File (under `automations/`) | Writer | How | A reader may assume |
+|---|---|---|---|
+| `automations.json` (definitions, overrides, settings) | the engine, for every command it is sent; the window or the command line **under the lease's lock** when no engine runs; a person's editor (caught on the next read, see Trust) | read-modify-write from a copy read after the lock (`Engine::reload_if_changed` before each command), atomic replace | a whole, parseable file or a left-alone broken one; never a half-written one |
+| `state/<workspace>.json` (statuses, cursors, run counts, saved script state, held messages, queue gates, the journal) | the engine only; the lock-holding writer above for a per-workspace pause or a new automation's first state | the whole file from the writer's memory, atomic replace; the journal entry is written before a send and cleared by the commit after it | what a reader sees is a state the writer had; it never sees the engine's file changed by a window while the engine runs |
+| `history/<workspace>.json` | the engine (`append_history`: read, add one, write, capped); the lock-holding writer for `forget` | atomic replace | rows are oldest first and only ever appended; a window that does not run the engine reads it, never appends |
+| `live.json` in the engine's folder (why a message waits, the engine's build and core, a revision) | the engine | atomic replace, at most a few times a second | a signature that moves means "read me again"; it says nothing of an engine that is not running |
+| `requests.json` in the engine's folder (what the one forge poller found) | the engine | atomic replace | it is the facts of the engine whose pid and start it names; a window reads it only while that engine runs |
+| `lease.json` with `lease.lock`, in the engine's folder | whoever claims, renews or releases it, and the store-level editors | an exclusive `flock` around each read-decide-write step; atomic replace | a record whose heartbeat is older than 60 s, or whose process is gone, holds nothing |
+| `engine/session/<id>` | the engine makes it; the window that was told its name reads it once and deletes it | 0600 file in a 0700 folder | a hand-off of one token, gone after it is read |
+| `<repo snapshots>/sends.json` (the send records) | the window (a new record, "seen") and the engine (a delivery moves a record) | read, change and write **under `sends.lock`**, atomic replace | records are never lost to the other writer's write |
+
+Every write is "a temporary file in the same folder, synced, renamed over" (`store::write_atomic`; the temporary name carries the process and a counter, so two writers never share one): a reader sees the old file or the new one. A file that does not read is an error, shown, and never reset. Tests that hold it:
+`crates/rundr-automations/tests/all/one_writer.rs` runs an engine and a window at the same time over one store and loses nothing of a cursor, a run counter, a held message, a queue gate, a journal entry, a history row or the requests the engine wrote.
+
 ## Limits
 
 Script: 2 s wall time, 500,000 interrupt polls, 64 MiB, 512 KiB stack, 32 KiB output, 20 tool calls. Delivery: 60 s between messages, a refusal is looked at again after 5 s, a failed call is retried after 30 s, give up after 10 minutes. Held messages: 24 h by default.

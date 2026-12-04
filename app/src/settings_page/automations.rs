@@ -138,12 +138,15 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
 
 /// A switch row of the engine's settings: its press changes one and applies it.
 fn switch(s: &Rundr, k: &Kit, key: &'static str, title: &str, detail: &str, on: fn(&Auto) -> bool, flip: fn(&mut Auto)) -> Vec<El> {
-    let control = Switch::new(on(&rundr_feature_automations_ui::autos_settings(s))).label(title.to_owned()).hide_label().on_toggle(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, flip)).build(k);
+    let control = Switch::new(on(&rundr_feature_automations_ui::autos_settings(s))).label(title.to_owned()).hide_label().disabled(rundr_feature_automations_ui::autos_settings_busy(s)).on_toggle(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, flip)).build(k);
     vec![line(k, key, title, detail, control)]
 }
 
 fn run(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    switch(s, k, "automations-run", "Run automations", "The master switch: off, nothing fires, no timer is caught up and nothing is sent", |a| a.run, |a| a.run = !a.run)
+    // What the engine would not take of the settings, here where they are changed (with "Try again").
+    let mut rows = rundr_feature_automations_ui::failed::of_keys(s, rundr_ui::theme::pal(s.dark()), k, &[rundr_feature_automations_ui::calls::keys::settings()]);
+    rows.extend(switch(s, k, "automations-run", "Run automations", "The master switch: off, nothing fires, no timer is caught up and nothing is sent", |a| a.run, |a| a.run = !a.run));
+    rows
 }
 
 fn catch_up(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

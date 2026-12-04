@@ -1,7 +1,7 @@
 # module | its transition-table test | note: the state machines (docs/architecture.md, "Explicit state machines"). Each exports a State (or Phase, or Nav), a pub enum Event
 # and a pub fn step, and its table test lists every state against every event (crates/rundr-testkit/src/machine_table.rs). A module with an enum Event and a fn step that is not here fails.
 crates/rundr-core/src/nav.rs | crates/rundr-core/src/nav_tests.rs | the back and forward history (Nav)
-app/src/drag/machine.rs | app/src/drag/table_tests.rs | dragging a tab or a pane
+crates/rundr-core/src/drag/mod.rs | crates/rundr-core/src/drag/table_tests.rs | dragging a tab or a pane
 crates/features/tips/src/lib.rs | crates/features/tips/src/table_tests.rs | the tips' pacing (Phase and History)
 crates/features/dictation/src/machine.rs | crates/features/dictation/src/machine/table_tests.rs | dictation (Phase)
 crates/rundr-core/src/narrow.rs | crates/rundr-core/src/narrow_tests.rs | the narrow window and its sidebar drawer
@@ -36,3 +36,4 @@ crates/features/automations-ui/src/notice.rs | crates/features/automations-ui/sr
 crates/rundr-automations/src/sendrec.rs | crates/rundr-automations/src/sendrec_tests.rs | a send record (what a note or a question sent to an agent became): queued, sent, working, answered (only when the core's turn moved on), needs you, not started, gone, superseded, unknown
 crates/rundr-ui/src/loading.rs | crates/rundr-ui/src/loading_tests.rs | when a loading indicator is on screen: hidden, waiting (mounted, invisible for 0.25 s), holding (it showed: it stays 0.3 s from then)
 crates/rundr-core/src/boot.rs | crates/rundr-core/src/boot_tests.rs | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (it says Connecting… in the titlebar), live, failed (its card, over the dimmed preview when there is one)
+crates/features/automations-ui/src/calls.rs | crates/features/automations-ui/src/calls_tests.rs | one command to the automation engine: idle, pending (off the UI thread; 2 s to answer), failed (the row's error with Try again)

@@ -16,8 +16,12 @@
 //! pointer or a release over nothing is [`Effect::Cancelled`] or an uncommitted [`Event::Up`]: the state goes back to rest, no intent runs, and the
 //! drawing of the lifted tab and of the target goes with it.
 
-use super::hit::{Hit, hit_test};
-use rundr_core::layout::Edge;
+mod hit;
+#[cfg(test)]
+mod table_tests;
+
+use crate::layout::Edge;
+use hit::{Hit, hit_test};
 use std::time::Duration;
 
 /// `[x, y, w, h]` in layout points.
@@ -196,8 +200,7 @@ impl State {
     }
 }
 
-/// What the tests read of a state.
-#[cfg(test)]
+/// What a caller reads of a state.
 impl State {
     pub fn active(&self) -> bool {
         matches!(self, State::Dragging { .. })

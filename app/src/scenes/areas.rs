@@ -9,6 +9,7 @@ pub use rundr_kernel::registry::Area;
 
 /// The areas that come before the features' (a scene belongs to the first area that names it: the narrow ones first).
 const FIRST: &[Area] = &[
+    #[cfg(feature = "dev")]
     Area { name: "perf", about: "the stress scenes (`rundr --scene NAME --measure`, `scripts/perf.sh`): a diff of 10,000 lines, 5,000 files, 40 workspaces, a 200 by 60 terminal, 2,000 commands, 300 automations, 400 threads", paths: &["crates/rundr-perf/", "crates/rundr-service/examples/", "app/src/scenes/perf.rs", "crates/rundr-change/src/fixture_stress.rs", "scripts/perf"], scenes: &["perf-*"], stories: &[] },
     Area { name: "terminal", about: "the terminal: paste and link confirmations, find, prompt marks", paths: &["crates/rundr-term/", "crates/features/terminal-safety/", "app/src/term", "app/src/paste.rs"], scenes: &["term-*"], stories: &[] },
     Area {

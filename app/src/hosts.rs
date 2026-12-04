@@ -9,6 +9,8 @@ mod dictation;
 mod automations;
 #[cfg(test)]
 mod automations_tests;
+#[cfg(test)]
+mod automations_calls_tests;
 mod files;
 #[cfg(test)]
 mod files_tests;
@@ -59,6 +61,8 @@ pub fn registry() -> &'static Registry {
     static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
         let mut r = Registry::new();
         crate::scenes::register(&mut r);
+        #[cfg(feature = "dev")]
+        crate::scenes::perf::register(&mut r);
         crate::scenes::areas::register_first(&mut r);
         crate::stories::register(&mut r);
         rundr_feature_open_in::register(&mut r);

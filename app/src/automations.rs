@@ -12,13 +12,15 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use rundr_automations::client::{Client, News};
-use rundr_automations::engine::{Tell, live::EngineState};
+use rundr_automations::client::{Client, Done, Looked, News};
+use rundr_automations::engine::{Command, Reply, Tell, live::EngineState};
 use rundr_automations::model::{Ms, Outcome, Status};
 use rundr_automations::store::Store;
 use rundr_automations::workspace::Workspace;
-use rundr_feature_automations_ui::start;
+use rundr_feature_automations_ui::{calls, start};
 use rundr_service::ensure::Ensured;
+
+use rune::Tx;
 
 use crate::state::Rundr;
 
@@ -41,6 +43,10 @@ pub struct Delivery {
     /// The open dialog of the person's queue for one agent ([`QueueDialog`]).
     pub queue: Option<QueueDialog>,
     pub sent: crate::requests::tell::Teller,
+    /// The "Edit" of a held message that waits for the engine to say yes before its dialog opens: whose, and the one queued message, if it is one.
+    pub opening_edit: Option<(String, String, Option<rundr_automations::held::Item>)>,
+    /// Messages on their way into the queue that wait for the engine's answer, by the key of the command ([`Rundr::queue_to_agent`]).
+    pub queuing: HashMap<String, crate::requests::records::Queued>,
 }
 
 /// How often the engine is told the person is at the keyboard in a workspace: it only needs to know they were there lately.
@@ -85,19 +91,37 @@ impl Automations {
 }
 
 impl Rundr {
-    /// Opens the store for reading (the window calls this once the app is up): the shipped defaults (once, paused) where no engine runs to seed them, and a definitions file that does not read is said in a
-    /// toast and left alone.
+    /// Opens the store for reading (the window calls this once the app is up: the one bounded read of the engine's files at the start; every later look is a worker's). The shipped defaults (once,
+    /// paused) are seeded by a worker where no engine runs to seed them, and a definitions file that does not read is said in a toast and left alone.
     pub fn automations_open(&mut self) {
         let now = rundr_feature_automations_ui::autos_now(self);
         let mut client = Client::open(Store::at_home(&rundr_settings::home_dir()), now, Some(rundr_automations::time::system_zone()), cli::this_build());
-        if let Err(why) = client.seed_defaults(now) {
+        let seeded = if crate::scenes::requested() { client.seed_defaults(now) } else { Ok(()) };
+        if let Err(why) = seeded {
             self.toast("Automations", format!("The shipped automations could not be saved: {why}"), true, None);
         }
         if let Some(error) = client.error().map(str::to_owned) {
             self.toast("Automations", error, true, None);
         }
+        let call = client.call();
         self.automations = Some(Automations::new(client));
         self.autos.last_here = self.ui.autos_seen;
+        if !crate::scenes::requested() {
+            self.host.spawn("rundr-automations-seed", move |host| {
+                let seeded = call.seed_defaults(now);
+                host.post(move |s: &mut Rundr, _tx: &mut Tx| s.automations_seeded(seeded));
+            });
+        }
+    }
+
+    /// A worker seeded the shipped automations where no engine runs: the files are looked at again, and a refusal is said.
+    fn automations_seeded(&mut self, seeded: Result<(), String>) {
+        if let Some(a) = self.automations.as_mut() {
+            a.client.stale();
+        }
+        if let Err(why) = seeded {
+            self.toast("Automations", format!("The shipped automations could not be saved: {why}"), true, None);
+        }
     }
 
     /// Puts `client` in place of the one opened over the config folder: what a scene or a test seeds over a store of its own.
@@ -121,10 +145,13 @@ impl Rundr {
         }
     }
 
-    /// The migration of the old per-space "Tell the agent" switches (`ui.json`), once the spaces exist; and whether it is done.
+    /// The migration of the old per-space "Tell the agent" switches (`ui.json`), once the spaces exist and an engine of this build runs; and whether it is done. It is a command like any other: sent off the
+    /// UI thread, the page saying "Updating the automation engine\u{2026}" while it is out, and a refusal said once (it is not sent again until the person starts the engine again).
     fn auto_migrate(&mut self, now: Ms) {
         let Some(a) = self.automations.as_ref() else { return };
-        if a.client.migrated_tell() {
+        // Only an engine of this build knows the command: an older one is handed over from first (the page says it is updating while that happens).
+        let current = matches!(a.client.engine(), EngineState::Running { older: false, .. }) || a.client.is_local() || matches!(a.client.engine(), EngineState::NotRunning(_));
+        if a.client.migrated_tell() || !current || self.autos.calls.is_pending(&calls::keys::migrate()) || self.autos.calls.failure(&calls::keys::migrate()).is_some() {
             return;
         }
         let have: Vec<(String, bool, bool)> = self.ui.tell.iter().filter(|(_, s)| s.on).map(|(id, s)| (id.clone(), s.on, s.enter)).collect();
@@ -133,14 +160,12 @@ impl Rundr {
             return;
         }
         let tells: Vec<Tell> = have.into_iter().filter_map(|(id, on, enter)| self.model.space(&id).map(|sp| Tell { workspace: self.auto_workspace(sp), on, enter })).collect();
-        let Some(a) = self.automations.as_mut() else { return };
-        if let Err(why) = a.client.migrate_tell(tells, now) {
-            self.toast("Automations", format!("\"Tell the agent\" could not be carried over: {why}"), true, None);
-        }
+        let _ = now;
+        rundr_feature_automations_ui::autos_send(self, calls::keys::migrate(), Command::MigrateTell { tells });
     }
 
-    /// The window's turn for Automations (once a second): the spaces are given to the client, what the engine wrote since the last turn is read (a `stat` of two files and the lease), and what it did while
-    /// this window looked on is shown. True when what the lists show changed.
+    /// The window's turn for Automations (once a second): the spaces are given to the client, a worker is sent to look at what the engine wrote since the last turn (stats and reads happen there, never
+    /// here) and what it found earlier is shown. True when what the lists show changed.
     pub fn poll_automations(&mut self) -> bool {
         if self.automations.is_none() {
             return false;
@@ -163,13 +188,36 @@ impl Rundr {
             changed |= self.local_pump(now);
         }
         let Some(a) = self.automations.as_mut() else { return changed };
-        changed |= a.client.poll(now);
+        if let Some(look) = a.client.look_if_due(now) {
+            self.host.spawn("rundr-engine-look", move |host| {
+                let looked = look.run(now);
+                if looked.changed() {
+                    host.post(move |s: &mut Rundr, _tx: &mut Tx| s.automations_looked(looked));
+                }
+            });
+        }
+        changed |= self.automations_after();
+        changed
+    }
+
+    /// A worker's look found something: it is taken in, and what it means is shown.
+    fn automations_looked(&mut self, looked: Looked) {
+        if let Some(a) = self.automations.as_mut() {
+            a.client.adopt(looked);
+        }
+        self.automations_after();
+    }
+
+    /// What the engine's state and what it did mean for the window: the news, the engine that went, the first-quit notice, the engine this window asked for at launch. True when the lists changed.
+    fn automations_after(&mut self) -> bool {
+        let Some(a) = self.automations.as_mut() else { return false };
+        let mut changed = false;
         let news = a.client.take_news();
         let running = a.client.engine().is_running();
         let stopped = std::mem::replace(&mut a.was_running, running) && !running;
         let state = a.client.engine().clone();
         let notice = running && !std::mem::replace(&mut a.noticed, true);
-        let launch = !a.launched && self.core.is_some() && !crate::scenes::requested() && !rundr_perf::startup::measuring();
+        let launch = !a.launched && self.core.is_some() && !crate::scenes::requested() && !crate::dev::measuring();
         for n in news {
             changed |= self.auto_news(n);
         }
@@ -188,6 +236,38 @@ impl Rundr {
             changed = true;
         }
         changed
+    }
+
+    /// Sends `command` to the engine **off the UI thread**, as command `ticket` of the control `key`: a worker waits for the engine (two seconds at most) and posts the answer back
+    /// ([`Rundr::engine_answered_call`]). An engine of this process (a scene) answers at once.
+    pub(crate) fn engine_ask_send(&mut self, key: &str, ticket: u64, command: Command) {
+        let now = rundr_feature_automations_ui::autos_now(self);
+        let Some(a) = self.automations.as_mut() else {
+            return self.engine_answered(key, ticket, Err("automations are not open".to_owned()), &mut Tx::default());
+        };
+        if a.client.is_local() {
+            let result = a.client.run(command, now);
+            return self.engine_answered(key, ticket, result, &mut Tx::default());
+        }
+        let (call, key) = (a.client.call(), key.to_owned());
+        self.host.spawn("rundr-engine-ask", move |host| {
+            let done = call.run(command, now);
+            host.post(move |s: &mut Rundr, tx: &mut Tx| s.engine_answered_call(key, ticket, done, tx));
+        });
+    }
+
+    fn engine_answered_call(&mut self, key: String, ticket: u64, done: Done, tx: &mut Tx) {
+        let result = match self.automations.as_mut() {
+            Some(a) => a.client.answered(done),
+            None => Err("automations are not open".to_owned()),
+        };
+        self.engine_answered(&key, ticket, result, tx);
+    }
+
+    /// The answer to a command: the page's machine takes it (and does what follows a yes), then what the window sends for itself (a held message's Edit, a queued note) carries on.
+    fn engine_answered(&mut self, key: &str, ticket: u64, result: Result<Reply, String>, tx: &mut Tx) {
+        rundr_feature_automations_ui::autos_answered(self, key, ticket, result.clone(), tx);
+        self.engine_answered_here(key, result.map(|_| ()), tx);
     }
 
     /// The window's key of a workspace's space.
@@ -272,7 +352,7 @@ impl Rundr {
 
     fn engine_begin(&mut self) {
         let Some(core) = self.core.clone() else {
-            self.engine_answered(Err("herdr-core is not connected: the engine lives in it".to_owned()));
+            self.engine_started(Err("herdr-core is not connected: the engine lives in it".to_owned()));
             return;
         };
         self.host.spawn("rundr-engine-start", move |host: crate::state::Host| {
@@ -281,17 +361,16 @@ impl Rundr {
                 Ensured::Started { address } => format!("started in {address}"),
                 Ensured::Replaced { address, .. } => format!("replaced; started in {address}"),
             });
-            host.post(move |s: &mut Rundr, _tx: &mut rune::Tx| s.engine_answered(result));
+            host.post(move |s: &mut Rundr, _tx: &mut rune::Tx| s.engine_started(result));
         });
     }
 
     /// The worker's answer: the machine takes it, and the client looks at the lease at once.
-    fn engine_answered(&mut self, result: Result<String, String>) {
+    fn engine_started(&mut self, result: Result<String, String>) {
         let effects = start::step(&mut self.autos.start, start::Event::Answered(result));
         self.engine_effects(effects);
-        let now = rundr_feature_automations_ui::autos_now(self);
         if let Some(a) = self.automations.as_mut() {
-            a.client.poll(now);
+            a.client.stale();
         }
     }
 }

@@ -11,7 +11,7 @@ use rundr_ui::card;
 
 use super::mode::{self, State};
 use super::parts::{Reach as _, Tone, banner};
-use super::{Tab, dialogs, editor, history, list, model, detail};
+use super::{Tab, calls, dialogs, editor, failed, history, list, model, detail};
 use crate::*;
 
 /// The list's width where there is room for two columns, and the least width that has room.
@@ -45,6 +45,12 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     }
     // The engine is the first fact: whether it runs, and since when; the page says so before anything it lists.
     page = page.child(engine_row(s, p, k));
+    // The old "Tell the agent" switches are being carried over to an engine of this build: nothing else of the page waits for it.
+    let handing_over = s.autos().start.is_starting() && autos_engine(s).is_some_and(|e| matches!(e.engine(), rundr_automations::engine::live::EngineState::Running { older: true, .. }));
+    if s.autos().calls.is_pending(&calls::keys::migrate()) || handing_over {
+        page = page.child(row().key("autos-updating").w_full().px(16.0).pb(8.0).gap(8.0).center_y().children(failed::glyph(k, "migrate", true)).child(text("Updating the automation engine\u{2026}").font(parts::META).color(p.muted)));
+    }
+    page = page.children(failed::of_page(s, p, k));
     if let Some(since) = s.autos().since {
         page = page.child(row().key("autos-since").w_full().px(16.0).pb(8.0).child(text(format!("Since you were last here: {}", autos_since_words(since))).font(parts::META).color(p.muted)));
     }

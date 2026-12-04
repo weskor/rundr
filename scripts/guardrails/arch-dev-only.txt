@@ -1,0 +1,18 @@
+# What exists for tests and measurement and must not be in a release build (`cargo build --release -p rundr`): `scripts/guardrails.sh arch` ("dev-only") fails when a crate of the shipping
+# graph depends on it without a feature gate, when a feature that is not itself listed here (or `default`) enables it, or when a module listed here is declared without its `#[cfg]`.
+#   crate    | <name> | what it is
+#   feature  | <crate>:<feature> | what it turns on
+#   module   | <file> | <module> | <feature, or `test`> the declaration must be behind (a `#[cfg(feature = ".."` or `#[cfg(test` on its `mod` line)
+# The one feature a developer build turns on is `rundr`'s `dev` (the tests, `scripts/look.sh` and `scripts/perf.sh` build with it); scenes and stories ship in release too (rune's `tooling`), the stress scenes do not.
+crate | rundr-perf | what a frame costs and how long the start takes: `--measure`, `--measure-startup`, the ring of frame times (it links the fake core)
+feature | rundr:dev | the developer build
+feature | rundr-ui:dev | the frame-time overlay
+feature | rundr-feature-settings:dev | the title of the developer command in the shortcut editor
+feature | rundr-automations:dev | the history file of the stress scenes
+feature | rundr-core:fake | a core of our own in process: tests and the startup measurement
+feature | rundr-change:test-support | helpers and fixtures of tests and of the stress scenes
+module | crates/rundr-core/src/lib.rs | fake | fake
+module | crates/rundr-change/src/lib.rs | fixture_stress | test-support
+module | crates/rundr-ui/src/lib.rs | frame_times | dev
+module | app/src/scenes.rs | perf | dev
+module | app/src/dev/mod.rs | on | dev

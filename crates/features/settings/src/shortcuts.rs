@@ -18,13 +18,15 @@ pub struct State {
     pub filter: TextEdit,
     /// What the page is doing about a key and what it says about the last change: one machine ([`recorder`]).
     pub recorder: Recorder,
-    /// The person's keys file as the editor holds it; read when first needed and again when the file changes on disk.
+    /// The person's keys file as the editor holds it; read when the page opens and again when the file changes on disk ([`shortcuts_reload`]): a view reads nothing.
     pub editor: Option<Editor>,
+    /// Why the keys file does not read, while it does not: the page says so and changes nothing.
+    pub problem: Option<String>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { filter: TextEdit::new(""), recorder: Recorder::Idle, editor: None }
+        State { filter: TextEdit::new(""), recorder: Recorder::Idle, editor: None, problem: None }
     }
 }
 
@@ -39,13 +41,25 @@ impl State {
     }
 }
 
-/// The editor over the keys file: read now if it has not been.
-pub fn keys_editor<H: PageView>(s: &mut H) -> Result<&mut Editor, String> {
-    if s.page().shortcuts.editor.is_none() {
-        let text = std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default();
-        s.page_mut().shortcuts.editor = Some(Editor::new(&text)?);
+/// Reads the keys file into the editor (the page opened, or the file changed on disk): one small read of the person's own file, here and never in a view.
+pub fn shortcuts_reload<H: PageView>(s: &mut H) {
+    let text = std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default();
+    let shortcuts = &mut s.page_mut().shortcuts;
+    match Editor::new(&text) {
+        Ok(editor) => (shortcuts.editor, shortcuts.problem) = (Some(editor), None),
+        Err(why) => (shortcuts.editor, shortcuts.problem) = (None, Some(why)),
     }
-    Ok(s.page_mut().shortcuts.editor.as_mut().expect("just made"))
+}
+
+/// The editor over the keys file: the one [`shortcuts_reload`] made, or why the file does not read.
+pub fn keys_editor<H: PageView>(s: &mut H) -> Result<&mut Editor, String> {
+    if s.page().shortcuts.editor.is_none() && s.page().shortcuts.problem.is_none() {
+        shortcuts_reload(s);
+    }
+    match s.page().shortcuts.problem.clone() {
+        Some(why) => Err(why),
+        None => Ok(s.page_mut().shortcuts.editor.as_mut().expect("loaded")),
+    }
 }
 
 /// The editor's rows, or why there are none.
@@ -296,13 +310,10 @@ fn notice_row<H: PageView>(k: &Kit, notice: Notice<'_>) -> El {
 /// The page's own body: the search, then each group's card. A file that does not read says so instead.
 pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
     let c = &k.c;
-    let mut editor = s.page().shortcuts.editor.clone();
-    let loaded = match &mut editor {
-        Some(e) => Ok(e.rows()),
-        None => match Editor::new(&std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default()) {
-            Ok(e) => Ok(e.rows()),
-            Err(e) => Err(e),
-        },
+    let loaded = match (&s.page().shortcuts.editor, &s.page().shortcuts.problem) {
+        (Some(e), _) => Ok(e.clone().rows()),
+        (None, Some(why)) => Err(why.clone()),
+        (None, None) => Ok(Editor::new("").map(|e| e.rows()).unwrap_or_default()),
     };
     let all = match loaded {
         Ok(all) => all,
@@ -335,7 +346,7 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
 
 /// The search field and "Reset all", above the cards.
 pub fn head<H: PageView>(s: &H, k: &Kit) -> El {
-    let changed = s.page().shortcuts.editor.as_ref().map_or_else(|| std::fs::read_to_string(rundr_settings::file("keys.json")).ok().and_then(|t| Editor::new(&t).ok()).is_some_and(|e| !e.is_default()), |e| !e.is_default());
+    let changed = s.page().shortcuts.editor.as_ref().is_some_and(|e| !e.is_default());
     let search = TextInput::new(&s.page().shortcuts.filter)
         .placeholder("Search shortcuts")
         .label("Search shortcuts")

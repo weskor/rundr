@@ -3,7 +3,7 @@
 #
 #   scripts/perf.sh [options] [scene ...]     measure the stress scenes (all by default; `rundr --list-area --all | grep perf-`) and the startup, print the table, fail over budget
 #
-#   --no-build        use target/release/rundr as it is (otherwise `cargo build --release -p rundr`)
+#   --no-build        use target/release/rundr as it is (otherwise `cargo build --release -p rundr --features dev`: the measurement is a developer build's)
 #   --runs N          measure each scene N times and keep the lowest ratio of each figure (default 2: a preempted run is not the code's)
 #   --out DIR         keep the runs' JSON here (default a new /var/tmp/rundr-perf.* that is removed at the end)
 #   --update          lower the budgets that the numbers beat (a ratchet: only down); never raises. A scene newly over its target is added at its number only with --reason "why"
@@ -44,13 +44,13 @@ fi
 
 bin=${RUNDR_BIN:-$root/target/release/rundr}
 if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
-  cargo build --release -q -p rundr ${PERF_CARGO_ARGS:-} || { echo "perf: the release build failed" >&2; exit 2; }
+  cargo build --release -q -p rundr --features dev ${PERF_CARGO_ARGS:-} || { echo "perf: the release build failed" >&2; exit 2; }
 fi
 engine_bin=${RUNDR_ENGINE_BIN:-$root/target/release/examples/measure}
 if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
   cargo build --release -q -p rundr-service --example measure ${PERF_CARGO_ARGS:-} || { echo "perf: the engine measurement did not build" >&2; exit 2; }
 fi
-[ -x "$bin" ] || { echo "perf: $bin is not built (cargo build --release -p rundr)" >&2; exit 2; }
+[ -x "$bin" ] || { echo "perf: $bin is not built (cargo build --release -p rundr --features dev)" >&2; exit 2; }
 
 mine=0
 if [ -z "$out" ]; then

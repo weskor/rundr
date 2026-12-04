@@ -2,7 +2,8 @@
 //! (`Engine::held`); what the person does with them (Send, Edit, Discard) is [`rundr_automations::engine::Input::Held`]. This file is the small "Edit" dialog's state: the text of what is held, in
 //! a field, and Send (everything goes as one message) or Cancel (the messages stay held). Nothing is sent until its own Send.
 
-use rundr_automations::engine::HeldAction;
+use rundr_automations::engine::{Command, HeldAction};
+use rundr_feature_automations_ui::calls;
 use rune::{TextEdit, Tx};
 
 use crate::overlay::machine::Kind;
@@ -20,59 +21,77 @@ pub struct HeldEdit {
 }
 
 impl Rundr {
-    /// "Edit" on the messages held for `address`: the engine marks them as being edited (they are not sent or expired meanwhile), and the dialog opens on their text.
+    /// "Edit" on the messages held for `address`: the engine is asked to mark them as being edited (they are not sent or expired meanwhile); the dialog opens on their text when it says yes.
     pub fn held_edit_open(&mut self, workspace: &str, address: &str, _tx: &mut Tx) {
-        if let Err(why) = self.held_action(workspace, address, HeldAction::Edit) {
-            self.toast("Automations", why, true, None);
-            return;
-        }
-        let Some(held) = self.automations.as_ref().and_then(|a| a.client.held_for(address)) else { return };
-        let agent = self.live.get(address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
-        let mut field = TextEdit::new(held.text);
-        // At the start: the instruction first, the event's data after it.
-        field.anchor = 0;
-        field.focus = 0;
-        field.focused = true;
-        self.delivery.held_edit = Some(HeldEdit { workspace: workspace.to_owned(), terminal: address.to_owned(), agent, field, only: None });
-        self.open_overlay(Overlay::HeldEdit);
+        self.delivery.opening_edit = Some((workspace.to_owned(), address.to_owned(), None));
+        self.held_command(calls::keys::held_edit(address), workspace, address, HeldAction::Edit);
     }
 
-    /// "Edit" on one queued message: the engine marks it as being edited (it is not sent meanwhile), and the dialog opens on its text.
+    /// "Edit" on one queued message: the engine is asked to mark it as being edited (it is not sent meanwhile); the dialog opens on its text when it says yes.
     pub fn held_edit_open_one(&mut self, workspace: &str, address: &str, item: &rundr_automations::held::Item, _tx: &mut Tx) {
-        if let Err(why) = self.held_action(workspace, address, HeldAction::EditOne(item.uid.clone())) {
-            self.toast("Automations", why, true, None);
-            return;
-        }
-        let agent = self.live.get(address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
-        let mut field = TextEdit::new(item.text.clone());
+        self.delivery.opening_edit = Some((workspace.to_owned(), address.to_owned(), Some(item.clone())));
+        self.held_command(calls::keys::held_edit(address), workspace, address, HeldAction::EditOne(item.uid.clone()));
+    }
+
+    fn held_edit_opened(&mut self) {
+        let Some((workspace, address, one)) = self.delivery.opening_edit.take() else { return };
+        let agent = self.live.get(&address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
+        // At the start: the instruction first, the event's data after it.
+        let (text, only) = match one {
+            Some(item) => (item.text.clone(), Some(item.uid.clone())),
+            None => match self.automations.as_ref().and_then(|a| a.client.held_for(&address)) {
+                Some(held) => (held.text, None),
+                None => return,
+            },
+        };
+        let mut field = TextEdit::new(text);
         field.anchor = 0;
         field.focus = 0;
         field.focused = true;
-        self.delivery.held_edit = Some(HeldEdit { workspace: workspace.to_owned(), terminal: address.to_owned(), agent, field, only: Some(item.uid.clone()) });
+        self.delivery.held_edit = Some(HeldEdit { workspace, terminal: address, agent, field, only });
         self.open_overlay(Overlay::HeldEdit);
     }
 
-    /// The dialog's Send (or Return in its field): what it says is sent in place of what was held, as one message.
+    /// The dialog's Send (or Return in its field): the engine is asked to send what it says in place of what was held, as one message; the dialog closes when it says yes, and says why when it will not.
     pub fn held_edit_send(&mut self) {
-        let Some(edit) = self.delivery.held_edit.take() else { return };
-        self.finish_overlay(Kind::HeldEdit);
-        let text = edit.field.text.clone();
-        if let Err(why) = self.held_action(&edit.workspace, &edit.terminal, HeldAction::EditDone(text)) {
-            self.toast("Automations", why, true, None);
-        }
+        let Some(edit) = self.delivery.held_edit.as_ref() else { return };
+        let (workspace, terminal, text) = (edit.workspace.clone(), edit.terminal.clone(), edit.field.text.clone());
+        self.held_command(calls::keys::held_send(&terminal), &workspace, &terminal, HeldAction::EditDone(text));
     }
 
-    /// The dialog was closed any other way (Cancel, Escape, the scrim): the messages stay held, as they were.
+    /// The dialog was closed any other way (Cancel, Escape, the scrim): the messages stay held, as they were; the engine is asked to put them back.
     pub fn held_edit_cancel(&mut self) {
         let Some(edit) = self.delivery.held_edit.take() else { return };
         self.cancel_overlay(Kind::HeldEdit);
-        let _ = self.held_action(&edit.workspace, &edit.terminal, HeldAction::EditCancel);
+        self.held_command(calls::keys::held_cancel(&edit.terminal), &edit.workspace, &edit.terminal, HeldAction::EditCancel);
     }
 
-    /// What the person did with the messages held for a terminal: asked of the engine, which holds them.
-    pub(super) fn held_action(&mut self, workspace: &str, terminal: &str, action: HeldAction) -> Result<(), String> {
-        let now = rundr_feature_automations_ui::autos_now(self);
-        let Some(a) = self.automations.as_mut() else { return Err("automations are not open".to_owned()) };
-        a.client.held_action(workspace, terminal, action, now)
+    /// What the person did with the messages held for a terminal, asked of the engine **off the UI thread** ([`rundr_feature_automations_ui::autos_send`]).
+    pub(super) fn held_command(&mut self, key: String, workspace: &str, terminal: &str, action: HeldAction) {
+        rundr_feature_automations_ui::autos_send(self, key, Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action });
+    }
+
+    /// The engine's answer to a command the window sent for itself (the page's own are `autos_answered`'s): what a yes opens, closes or says, and what a refusal does.
+    pub(super) fn engine_answered_here(&mut self, key: &str, result: Result<(), String>, tx: &mut Tx) {
+        let kind = key.split_once(':').map_or(key, |(kind, _)| kind);
+        match (kind, result) {
+            ("held-edit", Ok(())) => self.held_edit_opened(),
+            ("held-edit", Err(why)) => {
+                self.delivery.opening_edit = None;
+                self.autos.calls.dismiss(key);
+                self.toast("Automations", why, true, None);
+            }
+            ("held-send", Ok(())) => {
+                if self.delivery.held_edit.take().is_some() {
+                    self.finish_overlay(Kind::HeldEdit);
+                }
+            }
+            ("held-cancel", Err(why)) => {
+                self.autos.calls.dismiss(key);
+                self.toast("Automations", why, true, None);
+            }
+            ("queue", result) => self.queued_to_agent_answered(key, result, tx),
+            _ => {}
+        }
     }
 }

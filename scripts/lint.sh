@@ -9,4 +9,6 @@
 # -p rundr-term -p rundr-explain -p rundr-automations -p rundr-kernel -p rundr-ui -p rundr-testkit -p rundr-feature-open-in -p rundr-feature-worktree --all-targets --target aarch64-apple-darwin`.
 set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-exec cargo clippy --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --no-deps --all-targets "$@" -- -D warnings
+# The developer build (`rundr`'s `dev` feature: the fake core, the measurement, the stress scenes), every target; then the build a person gets, which has none of it.
+cargo clippy --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --no-deps --all-targets --features rundr/dev "$@" -- -D warnings
+exec cargo clippy -p rundr --no-deps --bins "$@" -- -D warnings

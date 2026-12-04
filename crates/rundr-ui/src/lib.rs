@@ -28,6 +28,7 @@ pub mod caveat;
 pub mod card;
 pub mod dialog;
 pub mod empty;
+#[cfg(feature = "dev")]
 pub mod frame_times;
 pub mod fuzzy;
 pub mod icons;

@@ -240,6 +240,7 @@ pub fn title_of(action: &str) -> String {
         ("change.ask", _) => "Ask the agent about this selection".to_owned(),
         ("change.walk", to) => walk_title(to),
         ("app.help", _) => "Show the keys".to_owned(),
+        #[cfg(feature = "dev")]
         ("app.frame_times", _) => "Developer: frame times".to_owned(),
         // The palette does not list itself.
         ("app.palette", _) => "Command palette".to_owned(),

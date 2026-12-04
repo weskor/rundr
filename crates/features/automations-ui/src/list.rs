@@ -222,7 +222,16 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     });
     let quick = {
         let (id, resume) = (id.clone(), r.paused());
-        let label = if resume { "Resume" } else { "Pause" };
+        let calls = &s.autos().calls;
+        let label = if calls.pending_with(&format!("pause:{id}:")) {
+            "Pausing\u{2026}"
+        } else if calls.pending_with(&format!("resume:{id}:")) {
+            "Resuming\u{2026}"
+        } else if resume {
+            "Resume"
+        } else {
+            "Pause"
+        };
         rundr_ui::tokens::motion::reveal(row()
             .key("auto-quick")
             .role("button")
@@ -246,7 +255,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(format!("{} \u{b7} {}", words::capital(&r.trigger), r.scope), "auto-when")).child(line(r.delivery.clone(), "auto-how"));
     words = words.child(times(p, r, now));
     if let Some(h) = &r.held {
-        words = words.child(held_line::<H>(p, r, h));
+        words = words.child(held_line::<H>(s, p, r, h));
     } else if let Some(w) = &r.waiting {
         words = words.child(waiting_line::<H>(p, r, w));
     } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
@@ -317,7 +326,7 @@ fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
 
 /// A message held for the person (wait mode; nothing was typed): what it says, and what the person can do with it: Send (everything held for that terminal goes together, as one message), Edit (a small
 /// dialog with the text first) and Discard (recorded). While it is being sent there are no buttons; when the send failed the reason is shown and the message is kept.
-fn held_line<H: AutosView>(p: &Pal, r: &Row, h: &Held) -> El {
+fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
         row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().line(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
@@ -331,7 +340,11 @@ fn held_line<H: AutosView>(p: &Pal, r: &Row, h: &Held) -> El {
     if let Some(why) = &h.failure {
         words = words.child(line(format!("Not sent: {why}"), "auto-held-failed", p.danger));
     }
-    if h.phase == HeldPhase::Sending {
+    // What this window asked for a moment ago and the engine has not answered: no buttons, and what it said when it would not.
+    if let Some(why) = s.autos().calls.failure(&calls::keys::held(&h.terminal)) {
+        words = words.child(line(format!("Not sent: {why}"), "auto-held-call-failed", p.danger));
+    }
+    if h.phase == HeldPhase::Sending || s.autos().calls.is_pending(&calls::keys::held(&h.terminal)) {
         return words.child(line("Sending\u{2026}".to_owned(), "auto-held-sending", p.muted));
     }
     let (send, edit, discard) = ((h.workspace.clone(), h.terminal.clone()), (h.workspace.clone(), h.terminal.clone()), (h.workspace.clone(), h.terminal.clone()));

@@ -9,6 +9,7 @@ mod automations;
 mod change;
 mod commands;
 mod core_sync;
+mod dev;
 mod dispatch;
 mod drag;
 mod narrow;
@@ -49,13 +50,8 @@ mod views;
 
 use rundr_feature_walkthrough::traits::*;
 use rundr_core::{agents, process_cwd, programs, titles};
-use rundr_perf::{measure, startup};
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};
-
-/// Counts the allocations of each thread: `--measure` reads how many a frame made (`measure.rs`). One thread-local increment each.
-#[global_allocator]
-static ALLOC: procwatch::alloc::Counting = procwatch::alloc::Counting::system();
 
 /// The main window's handle, for the state `init` makes (work on other threads posts to it): known only once the app is made.
 static MAIN: std::sync::OnceLock<rune::AppHandle<Rundr>> = std::sync::OnceLock::new();
@@ -63,7 +59,7 @@ static MAIN: std::sync::OnceLock<rune::AppHandle<Rundr>> = std::sync::OnceLock::
 fn init() -> Rundr {
     let handle = MAIN.get().expect("the app handle is set before the window opens").clone();
     let mut s = Rundr::new(Host { handle });
-    startup::mark("state_read");
+    dev::mark("state_read");
     // A scene is its own state; it never meets a core.
     if !scenes::requested() {
         s.boot_restore();
@@ -92,11 +88,11 @@ fn poll(s: &mut Rundr, t: f64, tx: &mut Tx) -> bool {
     // Colours land with the frame as everything else does: a control's fill is the state it is in, not a fade towards it.
     rundr_ui::motion::colours_at_once(tx);
     let tools = toolbox::poll(s, tx);
-    let driven = scenes::perf::drive(s, t);
+    let driven = dev::drive(s, t);
     let hold_over = rundr_ui::loading::tick(t);
     let marked = s.boot_tick(t, tx);
     let changed = s.poll(tx) || tools || driven || hold_over || marked;
-    startup::complete(!s.terms.is_empty() && s.terms.values().all(|t| !t.attaching && t.channel.is_some() && t.term.screen_text().iter().any(|l| !l.trim().is_empty())));
+    dev::complete(|| !s.terms.is_empty() && s.terms.values().all(|t| !t.attaching && t.channel.is_some() && t.term.screen_text().iter().any(|l| !l.trim().is_empty())));
     changed
 }
 
@@ -153,7 +149,7 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
 }
 
 fn main() {
-    startup::begin(rundr_settings::file("boot.json").exists());
+    dev::begin(rundr_settings::file("boot.json").exists());
     // A scene is a fixture: it never writes a person's files.
     rundr_settings::set_fixture(scenes::requested());
     // `rundr explain …` is a command line, not a window: run it and leave before anything else (no GPU, no core
@@ -203,26 +199,11 @@ fn main() {
         }
         return;
     }
-    // `--scene NAME --print-workload` prints the script of a stress scene's workload and leaves (what `--measure` feeds it; `--script` with `--snap` shows where it ends).
-    if let Some(name) = argv.iter().position(|a| a == "--print-workload").and_then(|_| argv.iter().position(|a| a == "--scene")).and_then(|i| argv.get(i + 1)) {
-        match scenes::perf::workload(name) {
-            Some(w) => print!("{}", (w.script)(w.frames)),
-            None => {
-                eprintln!("{name} has no workload: the stress scenes are perf-… (rundr --list-area --all)");
-                std::process::exit(2);
-            }
-        }
+    // `--scene NAME --print-workload` prints the script of a stress scene's workload and leaves (what `--measure` feeds it; `--script` with `--snap` shows where it ends): a developer build's.
+    if dev::print_workload(&argv) {
         return;
     }
-    // `--scene NAME --measure` is a headless run that prints what a frame costs (`measure.rs`); it is rune's own headless run with a hook, so it takes rune's arguments.
-    let mut measuring = match measure::plan(&argv, scenes::perf::workload) {
-        Some(Ok(plan)) => Some(plan),
-        Some(Err(why)) => {
-            eprintln!("{why}");
-            std::process::exit(2);
-        }
-        None => None,
-    };
+    let mut measuring = dev::plan(&argv);
     let story_argv = match stories::rewrite(&argv) {
         Ok(argv) => argv,
         Err(why) => {
@@ -256,24 +237,7 @@ fn main() {
     if let Some(argv) = story_argv {
         app = app.args(argv);
     }
-    // What rune says of each frame: the developer overlay's graph (`devtools`). A hook that is not asked for costs a check of an option per frame; this one writes one record into a ring.
-    app = app.on_frame_encoded(rundr_perf::frames::record);
-    let mut report = None;
-    let startup_run = startup::measuring();
-    if startup_run {
-        match startup::plan(&argv) {
-            Ok(rune_args) => app = app.args(rune_args).on_frame_encoded(|_| startup::drawn()),
-            Err(why) => {
-                eprintln!("{why}");
-                std::process::exit(2);
-            }
-        }
-    }
-    if let Some(plan) = measuring.as_mut() {
-        let (hook, filled) = plan.hook();
-        app = app.args(plan.rune_args()).on_frame_encoded(hook);
-        report = Some(filled);
-    }
+    app = measuring.attach(app, &argv);
     if views::titlebar::emulates_lights() {
         app = app.chrome(views::titlebar::emulated_chrome());
     }
@@ -283,25 +247,5 @@ fn main() {
         app = app.keep_running();
     }
     let _ = MAIN.set(app.handle());
-    if startup_run {
-        let before = measure::calibrate();
-        match app.try_run() {
-            Ok(()) => startup::print(before.min(measure::calibrate()), startup::saved_window()),
-            Err(why) => {
-                eprintln!("{why}");
-                std::process::exit(2);
-            }
-        }
-        return;
-    }
-    match report {
-        Some(report) => match app.try_run() {
-            Ok(()) => report.print(),
-            Err(why) => {
-                eprintln!("{why}");
-                std::process::exit(2);
-            }
-        },
-        None => app.run(),
-    }
+    measuring.run(app);
 }

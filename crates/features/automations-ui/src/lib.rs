@@ -10,9 +10,11 @@
 #![forbid(unsafe_code)]
 
 pub mod actions;
+pub mod calls;
 pub mod dialogs;
 pub mod draft;
 pub mod editor;
+pub mod failed;
 pub mod history;
 pub mod list;
 pub mod mode;
@@ -29,6 +31,8 @@ pub mod words;
 pub use actions::*;
 
 #[cfg(test)]
+mod calls_tests;
+#[cfg(test)]
 mod draft_tests;
 #[cfg(test)]
 mod mode_tests;
@@ -43,6 +47,7 @@ use rundr_automations::model::{Event, Ms};
 use rundr_automations::preview::Preview;
 use opencode_ui::popup::{Menu, PopupHost};
 use rundr_automations::client::Client;
+use rundr_automations::engine::Command;
 use rundr_settings::SettingsHost;
 use rundr_ui::dialog::DialogHost;
 use rundr_ui::window::Commands;
@@ -65,7 +70,9 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
     /// The engine as the window has it (a read-only copy of the store and the way to ask for a change), once the window opened it (the page is empty before).
     fn engine(&self) -> Option<&Client>;
 
-    fn engine_mut(&mut self) -> Option<&mut Client>;
+    /// Sends `command` to the engine **off the UI thread** (the window's spawn seam) as command `ticket` of the machine `key` ([`calls`]): [`actions::autos_answered`] runs when the answer comes back. An
+    /// engine of this process (a scene, a test) answers where it is, before this returns.
+    fn engine_send(&mut self, key: &str, ticket: u64, command: Command);
 
     /// "Start the engine": starts it in herdr-core (it is not running, or an older build is).
     fn engine_start(&mut self, tx: &mut Tx);
@@ -158,6 +165,10 @@ pub struct Page {
     pub last_here: Ms,
     /// Starting the engine from the page (and at launch): [`start`].
     pub start: start::State,
+    /// The commands to the engine that wait for an answer or failed, by control ([`calls`]).
+    pub calls: calls::Calls<Command>,
+    /// An automation saved a moment ago `(id, name)`: once the engine's copy has it, a workspace it cannot work in is said ([`actions::autos_tick`]).
+    pub saved: Option<(String, String)>,
     /// "Since you were last here", from the moment the page was opened; none when nothing happened (or the page was never open before).
     pub since: Option<Since>,
     pub mode: mode::State,
@@ -208,6 +219,8 @@ impl Default for Page {
         Page {
             last_here: 0,
             start: start::State::Idle,
+            calls: calls::Calls::default(),
+            saved: None,
             since: None,
             mode: mode::State::Closed,
             query: TextEdit::new(""),

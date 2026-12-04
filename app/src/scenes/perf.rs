@@ -25,6 +25,13 @@ pub const SCENES: &[super::Scene] = &[
     ("perf-automations-history", super::automations::stress_history),
 ];
 
+/// Lists them in the window's tables (a developer build's: a release build has none of them).
+pub fn register(r: &mut crate::hosts::Registry) {
+    for (name, build) in SCENES {
+        r.scene(name, *build);
+    }
+}
+
 /// The workload of the stress scene `name`.
 pub fn workload(name: &str) -> Option<Workload> {
     Some(match name {

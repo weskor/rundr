@@ -293,7 +293,7 @@ pub fn open_settings<H: PageView>(s: &mut H, section: Option<&str>) {
     let settings = s.settings().clone();
     s.page_mut().sync_edits(&settings);
     s.page_mut().shortcuts.leave();
-    s.page_mut().shortcuts.editor = None;
+    shortcuts::shortcuts_reload(s);
     s.page_opened();
     // A reveal or a scroll asked for before is not wanted now.
     lit::step(&mut s.page_mut().lit, lit::Event::Leave);
@@ -424,10 +424,9 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
     ];
     out.extend(cards(s, k, layer, &hits, true));
     let shortcut_rows: Vec<El> = {
-        let mut editor = s.page().shortcuts.editor.clone();
-        let all = match &mut editor {
-            Some(e) => e.rows(),
-            None => crate::keyedit::Editor::new(&std::fs::read_to_string(rundr_settings::file("keys.json")).unwrap_or_default()).map(|e| e.rows()).unwrap_or_default(),
+        let all = match &s.page().shortcuts.editor {
+            Some(e) => e.clone().rows(),
+            None => crate::keyedit::Editor::new("").map(|e| e.rows()).unwrap_or_default(),
         };
         all.iter().filter(|r| r.keys.iter().any(|key| key.label.to_lowercase().contains(&query.to_lowercase())) || query.split_whitespace().all(|w| r.title.to_lowercase().contains(&w.to_lowercase()))).take(12).map(|r| shortcuts_row::<H>(k, r)).collect()
     };

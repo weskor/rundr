@@ -346,7 +346,7 @@ fn set_status(store: &Store, args: &[String], io: &mut Io, pause: bool) -> i32 {
         Err(e) => return usage(io, &e),
     };
     let Some(id) = f.positional.first() else { return usage(io, "an id is needed") };
-    let mut engine = Engine::open(store.clone(), io.now, None);
+    let engine = Engine::open(store.clone(), io.now, None);
     if let Some(e) = engine.error() {
         return fail(io, e);
     }
@@ -382,7 +382,7 @@ fn set_status(store: &Store, args: &[String], io: &mut Io, pause: bool) -> i32 {
     let changed = match via_engine(store, io, if pause { Command::Pause { id: id.clone(), workspace: None } } else { Command::Resume { id: id.clone(), workspace: None } }, confirmed) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) => Err(e),
-        None => (if pause { engine.pause(id, None, io.now) } else { engine.resume(id, None, io.now) }).map(|_| ()),
+        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| (if pause { writer.pause(id, None, io.now) } else { writer.resume(id, None, io.now) }).map(|_| ())),
     };
     match changed {
         Ok(()) => {
@@ -405,14 +405,14 @@ fn delete(store: &Store, args: &[String], io: &mut Io) -> i32 {
         Err(e) => return usage(io, &e),
     };
     let Some(id) = f.positional.first() else { return usage(io, "an id is needed") };
-    let mut engine = Engine::open(store.clone(), io.now, None);
+    let engine = Engine::open(store.clone(), io.now, None);
     if let Some(e) = engine.error() {
         return fail(io, e);
     }
     let deleted = match via_engine(store, io, Command::Delete { id: id.clone() }, false) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) => Err(e),
-        None => engine.delete(id, io.now).map(|_| ()),
+        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| writer.delete(id, io.now).map(|_| ())),
     };
     match deleted {
         Ok(()) => {
@@ -455,7 +455,7 @@ fn create(store: &Store, args: &[String], io: &mut Io) -> i32 {
     let terminal = io.env.get("HC_TERMINAL_ID").cloned().unwrap_or_default();
     let directory = f.values.get("directory").cloned().or_else(|| git_top(&io.cwd)).unwrap_or_else(|| io.cwd.to_string_lossy().into_owned());
     let name = std::path::Path::new(&directory).file_name().and_then(|n| n.to_str()).unwrap_or("").to_owned();
-    let mut engine = Engine::open(store.clone(), io.now, None);
+    let engine = Engine::open(store.clone(), io.now, None);
     if let Some(e) = engine.error() {
         return fail(io, e);
     }
@@ -465,7 +465,7 @@ fn create(store: &Store, args: &[String], io: &mut Io) -> i32 {
         Some(Ok(Reply::Created { definition })) => Ok(*definition),
         Some(Ok(_)) => Err("the engine did not say what it made".to_owned()),
         Some(Err(e)) => Err(e),
-        None => engine.create(request, source, Some(&directory), &name, false, io.now).map(|c| c.definition),
+        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| writer.create(request, source, Some(&directory), &name, false, io.now).map(|c| c.definition)),
     };
     match made {
         Ok(d) => {

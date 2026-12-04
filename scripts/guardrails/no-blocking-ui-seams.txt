@@ -1,0 +1,34 @@
+# path | sites | seam: what the window's thread does there and why it is bounded. A new site fails; so does a file not listed here; the numbers only shrink.
+# The engine's commands are never here: they go through `autos_send` and come back as an event. Refresh with scripts/guardrails.sh no-blocking-ui --update.
+app/src/alerts.rs | 3 | seam: the alert's sound and the test log: both run on the `play` thread (`alerts::play`) or behind the `RUNDR_NOTIFY_LOG` test seam; not the window's
+app/src/automations.rs | 1 | seam: an engine of this process (a scene's, `attach_local`) answers in memory without a socket or a lease; a window has none, its commands go through a worker (`engine_ask_send`)
+app/src/automations/cli.rs | 1 | seam: `rundr automation serve | engine ..`, a command line that runs before any window exists, and `ensure_over` on the `rundr-engine-start` worker
+app/src/automations/reach.rs | 1 | seam: `core_send`: a person's own send, called only from the `rundr-send` worker; one call, the core's own timeout
+app/src/boot/mod.rs | 1 | seam: `boot_restore` reads the small `boot.json` once, at the start, before the first frame (docs/architecture.md, "The window is there at once")
+app/src/core_sync.rs | 1 | seam: `view.json`: one small atomic write of rundr's own state when the layout changes (at most every few seconds, and at quit)
+app/src/dev/off.rs | 1 | seam: `connect()`: runs on the `rundr-connect` worker (`Rundr::connect`); the same call `rundr_perf::startup::connect` makes in a developer build
+app/src/dispatch.rs | 4 | seam: `spawn_with` starts a terminal through herdr-core: ONE synchronous call (`core.run`, the core's 10 s call timeout; a local core answers in milliseconds, a remote machine's may take longer); the new space, tab and split commands need its address to lay the pane out. NOT moved off the thread; and `app.reset`: three stats and renames of rundr's own files on the person's command
+app/src/hosts/open_in.rs | 2 | seam: one stat of the folder or file a menu row opens in, when the menu opens (a handler: the row says "not there" up front)
+app/src/keys.rs | 1 | seam: `keys::load`: the small `keys.json`, read at the start and again when its signature changed (`reload_keys`, once a second at most)
+app/src/launch.rs | 1 | seam: Windows only: looks for `pwsh.exe` on PATH once when an agent is launched
+app/src/machine_add.rs | 1 | seam: `hc machine add` through `git::capture`: runs on the `rundr-machine-add` worker, stopped at ADD_TIMEOUT
+app/src/main.rs | 1 | seam: one `exists()` of rundr's own `boot.json` at the start, before the first frame (`dev::begin`)
+app/src/space_colors.rs | 2 | seam: the colours of spaces: a stat and, when it changed, a small read of herdr-app's `shared.json`, and a small atomic write of rundr's own `space-colors.json` on change; once a second at most (`watch_files`)
+app/src/state.rs | 5 | seam: the start (`Ui::load`, `Rundr::new`: ui.json, view.json, agents.json, the keys and settings, read once before the first frame) and `save_ui`/`save_tracker`: one small atomic write of rundr's own state when it changed
+app/src/sync.rs | 2 | seam: `write_settings`: one small atomic write of `settings.json` when a setting changed (a stat first: a file that does not read is not written over)
+app/src/why.rs | 1 | seam: `rundr automation why`, a command line that runs before any window exists
+crates/features/dictation/src/hex.rs | 8 | seam: the Hex app's presence and its local socket: called only from the `rundr-dictation-hex` worker (`Real::presence`, `Real::dictate` inside `spawn`), 1 s connect timeout
+crates/features/files/src/command.rs | 1 | seam: one stat when a link in a file is pressed (is it a folder?), a handler
+crates/features/files/src/fresh.rs | 1 | seam: `look`: the stat of an open file, called only inside the `files_check` closure (a worker) every 2 s while a Files pane is open
+crates/features/files/src/lib.rs | 1 | seam: `files_folder`: one stat of a space's folder when its Files pane is made (once per pane)
+crates/features/files/src/list.rs | 9 | seam: the directory listings and the project index: called only inside `files_job` closures (workers); bounded by a cap on entries
+crates/features/files/src/load.rs | 1 | seam: `files_read`'s stat of the file being opened: called only inside its `files_job` worker
+crates/features/files/src/menu.rs | 2 | seam: `files_rel_of`: two `canonicalize` of a path the person pressed, when a file menu or link is opened (a handler)
+crates/features/files/src/safe.rs | 6 | seam: reading one file safely (`O_NOFOLLOW`, a size cap, never a pipe): called only inside `files_job` workers
+crates/features/open-in/src/lib.rs | 3 | seam: the editors found on PATH (`which`, `runs`): run once on the `rundr-open-in-detect` worker; the Recorder appends to a log only when `RUNDR_TEST_OPEN_IN_LOG` is set (tests)
+crates/features/open-in/src/menu.rs | 2 | seam: one stat of the folder or file each row of the Open in menu opens, when the menu opens (a handler)
+crates/features/review/src/layers.rs | 1 | seam: one small atomic write of the person's notes and coverage, debounced (a few seconds after the last change), and at quit
+crates/features/rewind/src/lib.rs | 3 | seam: Ctrl+S in the frame scrubber writes the frames it kept (three files, one a PNG of the window) and prunes beyond twenty folders: the person's own command, a developer tool
+crates/features/settings/src/shortcuts.rs | 5 | seam: the keys.json editor: one small read when the page opens or the file changed (`shortcuts_reload`), one small atomic write per edit, a rename for "Reset all": the person's own commands
+crates/features/tips/src/lib.rs | 1 | seam: `tips.json`: one small atomic write when a tip is shown or dismissed, and at quit
+crates/features/worktree/src/model.rs | 9 | seam: what git says of a repository, the folders a worktree would take and the `git worktree add` itself: called only from the `rundr-worktree-inspect` and `rundr-worktree-add` workers (`git::run`/`capture` with a deadline)

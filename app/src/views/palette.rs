@@ -157,6 +157,7 @@ pub fn entries(s: &Rundr) -> Vec<Entry> {
         out.push(Entry { title: format!("Agent {name} \u{b7} {space}"), kind: "Agent", about: "", pick: Pick::Agent(a) });
     }
     // A stress scene's own commands (`scenes::perf`): none in a window.
+    #[cfg(feature = "dev")]
     out.extend((0..crate::scenes::perf::palette_extra()).map(|i| Entry { title: format!("Go to space {i}: project {}", i * 7 % 1013), kind: "Command", about: "", pick: Pick::Action("space.next".to_owned()) }));
     // Every row of the Settings page, "Settings: <row>": it opens the page at the row, scrolled to it and lit.
     out.extend(rundr_feature_settings::reveal::palette_entries::<crate::state::Rundr>().into_iter().map(|(title, action)| Entry { title, kind: "Setting", about: "", pick: Pick::Action(action) }));

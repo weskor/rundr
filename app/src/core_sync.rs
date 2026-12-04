@@ -129,7 +129,7 @@ impl Rundr {
     pub fn connect(&mut self, now: f64) {
         self.boot_begin(now);
         self.host.spawn("rundr-connect", |host| {
-            let result = rundr_perf::startup::connect().map_err(|e| connect_failure(&e)).and_then(|core| match hc::check(&core.hello) {
+            let result = crate::dev::connect().map_err(|e| connect_failure(&e)).and_then(|core| match hc::check(&core.hello) {
                 Ok(()) => Ok(core),
                 Err(m) => Err(mismatch_failure(&m)),
             });
@@ -141,7 +141,7 @@ impl Rundr {
     }
 
     fn connected(&mut self, core: Arc<Core>, tx: &mut Tx) {
-        rundr_perf::startup::mark("connected");
+        crate::dev::mark("connected");
         let first = self.core.is_none();
         self.generation += 1;
         self.documents_watching = false;
@@ -420,7 +420,7 @@ impl Rundr {
             if replace {
                 let on = (!machine.is_empty()).then_some(machine.as_str());
                 document.replace(&mut self.model, on);
-                rundr_perf::startup::mark("layout_applied");
+                crate::dev::mark("layout_applied");
                 if first && let Some(view) = &self.initial_view {
                     view.apply_machine(&mut self.model, on);
                 }
@@ -559,7 +559,7 @@ impl Rundr {
     /// place one now), what they mean now (a finished agent you're looking at is no longer
     /// news), their folders and streams.
     pub fn terminals_listed(&mut self, v: Value, tx: &mut Tx) {
-        rundr_perf::startup::mark("terminals_listed");
+        crate::dev::mark("terminals_listed");
         self.live = shape_listing(&v);
         *self.live_addresses.borrow_mut() = self.live.keys().cloned().collect();
         self.tend_terminals(true, tx);

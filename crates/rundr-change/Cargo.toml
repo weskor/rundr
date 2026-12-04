@@ -27,6 +27,7 @@ tempfile.workspace = true
 [lib]
 doctest = false
 
-# Helpers the model's own tests use and the window's tests need too (`Cover::toggle_marked`, fixture constants): on for the app's tests only.
+# Helpers the model's own tests use and the window's tests need too (`Cover::toggle_marked`, fixture constants) and the fixtures of the stress scenes (`fixture_stress`): on for the app's tests and its
+# `dev` feature only, never in a release build.
 [features]
 test-support = []

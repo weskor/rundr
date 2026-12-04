@@ -20,6 +20,9 @@ use crate::*;
 pub fn inspector<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool) -> El {
     let now = autos_now(s);
     let mut article = col().key("auto-detail").role("article").w_full().gap(28.0).child(header(s, p, r));
+    for failure in failed::of_row(s, p, rundr_ui::theme::kit(s.dark()), &r.id) {
+        article = article.child(failure);
+    }
     if let Some(b) = notice::<H>(p, r) {
         article = article.child(b);
     }
@@ -63,11 +66,19 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let mut actions = row().key("auto-detail-actions").gap(8.0).center_y();
     if !r.finished() {
         let paused = r.paused();
-        let label = if paused { "Resume" } else { "Pause" };
+        // While the command waits the button says what is being done and is disabled; the busy glyph comes after the loading delay.
+        let waiting = [(true, "Pausing\u{2026}"), (false, "Resuming\u{2026}")].into_iter().find(|(pausing, _)| s.autos().calls.pending_with(&format!("{}:{id}:", if *pausing { "pause" } else { "resume" })));
+        let label = match waiting {
+            Some((_, doing)) => doing,
+            None if paused => "Resume",
+            None => "Pause",
+        };
         let id = id.clone();
+        actions = actions.children(failed::glyph(rundr_ui::theme::kit(s.dark()), &format!("pause:{id}"), waiting.is_some()));
         actions = actions.child(
             button(label, ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
+                .disabled(waiting.is_some())
                 .on_press_tx(move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
                 .build(rundr_ui::theme::kit(s.dark()))
                 .key("auto-pause-resume"),

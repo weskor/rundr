@@ -8,7 +8,7 @@ use crate::state::{Rundr, Ui};
 /// layout the core has delivered.
 pub(crate) fn base(s: &mut Rundr) {
     s.boot.state = rundr_core::boot::State::Live;
-    rundr_perf::frames::off();
+    crate::dev::frames_off();
     // The mono font the app ships, so a render never depends on the machine's fonts.
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
     // this is the one way to draw it both ways headless.

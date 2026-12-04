@@ -19,7 +19,7 @@ use serde_json::json;
 pub mod activity_scenes;
 pub mod areas;
 pub mod boot;
-pub mod perf;
+#[cfg(feature = "dev")] pub mod perf;
 
 mod term;
 
@@ -203,7 +203,7 @@ const SCENES: &[Scene] = &[
 
 /// Lists the window's own scenes (the features list theirs in their `register`).
 pub fn register(r: &mut crate::hosts::Registry) {
-    for (name, build) in SCENES.iter().chain(perf::SCENES).chain(boot::SCENES) {
+    for (name, build) in SCENES.iter().chain(boot::SCENES).chain(automations::SCENES) {
         r.scene(name, *build);
     }
 }

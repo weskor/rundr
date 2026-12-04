@@ -16,7 +16,8 @@ rundr-explain.workspace = true
 rundr-automations.workspace = true
 rundr-service.workspace = true
 rundr-kernel.workspace = true
-rundr-perf.workspace = true
+# What the window is measured with (`--measure`, `--measure-startup`, the frame-time overlay, a fake core to start against): optional, only in a developer build (`dev`).
+rundr-perf = { workspace = true, optional = true }
 rundr-ui.workspace = true
 rundr-settings.workspace = true
 rundr-change.workspace = true
@@ -36,8 +37,8 @@ rundr-feature-walkthrough.workspace = true
 rundr-feature-review.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
-# The counting allocator (`measure.rs`: allocations per frame) and the process's memory; the same crate and revision as rune's own `frame-profile`.
-procwatch = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+# The counting allocator (`dev/on.rs`: allocations per frame, for `--measure`): a developer build's (`dev`), the same crate and revision as rune's own `frame-profile`.
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421", optional = true }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 # OpenCode (Rune)'s design system and diff viewer, for the Changes view (`change/`). The viewer is vendored with patches
@@ -67,6 +68,11 @@ tempfile.workspace = true
 rundr-core = { workspace = true, features = ["fake"] }
 rundr-testkit.workspace = true
 rundr-change = { workspace = true, features = ["test-support"] }
+
+# A developer build: what exists to measure the window and to look at it with, and nothing a person's build has. `cargo build --release -p rundr` has none of it (the fake core, `rundr-perf`, the
+# stress scenes and their fixtures, the frame-time overlay); `scripts/look.sh` and `scripts/perf.sh` build with it.
+[features]
+dev = ["dep:rundr-perf", "dep:procwatch", "rundr-ui/dev", "rundr-feature-settings/dev", "rundr-core/fake", "rundr-change/test-support", "rundr-automations/dev"]
 
 # Narration speech (`src/speech`): the system's AVSpeechSynthesizer.
 [target.'cfg(target_os = "macos")'.dependencies]

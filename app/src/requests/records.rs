@@ -22,7 +22,7 @@ fn fact_of(live: &HashMap<String, Value>, address: &str) -> Option<TerminalFact>
 }
 
 /// A message on its way into the queue: what the record and the engine's command are made of.
-struct Queued {
+pub(crate) struct Queued {
     space: String,
     key: String,
     agent: rundr_automations::ask::Agent,
@@ -63,15 +63,26 @@ impl Rundr {
         });
     }
 
-    /// The record is written: the engine is asked to hold the message. Nothing is typed here.
-    fn queued_to_agent(&mut self, q: Queued, tx: &mut Tx) {
+    /// The record is written: the engine is asked to hold the message (off the UI thread; its answer is [`Rundr::queued_to_agent_answered`]). Nothing is typed here.
+    fn queued_to_agent(&mut self, q: Queued, _tx: &mut Tx) {
+        let record_id = q.record.as_ref().filter(|_| q.stored).map(|r| r.id.clone());
+        // One command each (a second message is not the first one's press): its own key.
+        let key = format!("queue:{}:{}", q.agent.address, self.delivery.queuing.len() as u64 + rundr_service::system_now() as u64);
+        let command = rundr_automations::engine::Command::Queue { workspace: q.key.clone(), terminal: q.agent.address.clone(), text: q.text.clone(), origin: q.payload.origin(), record: record_id };
+        self.delivery.queuing.insert(key.clone(), q);
+        rundr_feature_automations_ui::autos_send(self, key, command);
+    }
+
+    /// The engine said yes or no to a message for the queue: yes is the toast, the stamps and the record; no drops the record that waited for it and says why.
+    pub(crate) fn queued_to_agent_answered(&mut self, key: &str, result: Result<(), String>, tx: &mut Tx) {
+        self.autos.calls.dismiss(key);
+        let Some(q) = self.delivery.queuing.remove(key) else { return };
         let now = rundr_service::system_now();
         let record_id = q.record.as_ref().filter(|_| q.stored).map(|r| r.id.clone());
-        let told = self.automations.as_mut().map(|a| a.client.queue(&q.key, &q.agent.address, &q.text, q.payload.origin(), record_id.clone(), now)).unwrap_or_else(|| Err("automations are not open".to_owned()));
         if let (Some(dir), Some(applied)) = (q.dir.clone(), q.applied) {
             self.records_loaded(&q.space, Some(dir), applied, tx);
         }
-        match told {
+        match result {
             Ok(()) => {
                 if q.record.is_some() && !q.stored {
                     // No repository to keep it in: the window knows it for as long as it is open.
@@ -134,26 +145,37 @@ impl Rundr {
         self.records_follow(tx);
     }
 
-    /// The window's turn: a space's store that is not known is found and read (the first look is how a window that was closed meets what was going), one that changed on disk is read again.
+    /// The window's turn (once a second): a space's store that is not known is found and read (the first look is how a window that was closed meets what was going), and a worker looks at the ones that are
+    /// known for a change on disk and reads again the ones that changed: the window's thread stats nothing.
     pub fn poll_records(&mut self, tx: &mut Tx) {
         let (home, spaces) = (rundr_settings::home_dir(), self.model.spaces.iter().map(|sp| sp.id.clone()).collect::<Vec<_>>());
         for space in spaces {
-            if self.change_is_remote(&space) {
+            if self.change_is_remote(&space) || !self.sends.ledger.needs_dir(&space) {
                 continue;
             }
-            let (find, stale) = (self.sends.ledger.needs_dir(&space), self.sends.ledger.stale(&space));
-            if !(find || stale) {
-                continue;
-            }
-            let (folder, home, known) = (PathBuf::from(self.folder_for(&space)), home.clone(), self.sends.ledger.dir(&space).map(PathBuf::from));
+            let (folder, home) = (PathBuf::from(self.folder_for(&space)), home.clone());
             self.host.spawn("rundr-records", move |host| {
-                let dir = known.or_else(|| ledger::resolve(&folder, &home));
+                let dir = ledger::resolve(&folder, &home);
                 let applied = dir.as_ref().and_then(|d| ledger::apply(d, rundr_service::system_now(), Vec::new()).ok());
                 if let Some(applied) = applied {
                     host.post(move |s: &mut Rundr, tx: &mut Tx| s.records_loaded(&space, dir, applied, tx));
                 } else {
                     host.post(move |s: &mut Rundr, _: &mut Tx| s.sends.ledger.set_dir(&space, None));
                 }
+            });
+        }
+        if !self.sends.ledger.watched().is_empty() && !crate::scenes::requested() && let Some(ended) = self.sends.ledger.begin_check() {
+            let watched: Vec<(String, PathBuf, _)> = self.sends.ledger.watched().into_iter().filter(|(space, ..)| !self.change_is_remote(space)).collect();
+            self.host.spawn("rundr-records-look", move |host| {
+                for (space, dir, sig) in watched {
+                    if rundr_automations::sendstore::signature(&dir) == sig {
+                        continue;
+                    }
+                    if let Ok(applied) = ledger::apply(&dir, rundr_service::system_now(), Vec::new()) {
+                        host.post(move |s: &mut Rundr, tx: &mut Tx| s.records_loaded(&space, Some(dir), applied, tx));
+                    }
+                }
+                drop(ended);
             });
         }
         // An answer the person has had in front of them for a few seconds (the Changes panel shown, the window active) is seen: its dot goes and the Overview's list lets it go.

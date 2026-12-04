@@ -7,6 +7,9 @@
 //   unsafe     every crate of the kernel, ui, settings, model and feature layers has `#![forbid(unsafe_code)]` at the root of its `src/lib.rs`; the exceptions are listed with their reason
 //              in arch-exceptions.txt (`unsafe:<crate> | 1 | reason`)
 //   testkit    a crate of the testkit layer is reached only by dev-dependencies
+//   dev-only   what exists for tests and measurement (arch-dev-only.txt: crates, cargo features and modules) is not in a release build: no normal or build dependency on a dev-only crate unless it is
+//              `optional` (a feature turns it on), none turns on a dev-only feature of another crate outright, no feature but a dev-only one enables either, none is in `default`, and a dev-only
+//              module is declared behind its `#[cfg(feature = ..)]` (or `test`)
 //   lint       scripts/lint.sh lints every workspace crate: it runs clippy with `--workspace`, `--all-targets` and `-D warnings` (or names each crate with `-p`), and only a vendored OpenCode
 //              crate (layer vendor) may be left out with `--exclude`: a crate that is not linted fails here, so a new crate is never outside the gate
 //   hosts      the size of every host trait: a `pub trait` under crates/ with at least one required method (the traits a window implements for a feature, and the extension traits a feature
@@ -53,7 +56,8 @@ for (const p of meta.packages) {
   packages.set(p.name, { dir: rel, deps: [] });
 }
 for (const p of meta.packages) {
-  for (const d of p.dependencies) if (packages.has(d.name)) packages.get(p.name).deps.push({ name: d.name, kind: d.kind ?? "normal" });
+  for (const d of p.dependencies) if (packages.has(d.name)) packages.get(p.name).deps.push({ name: d.name, kind: d.kind ?? "normal", optional: !!d.optional, features: d.features ?? [] });
+  packages.get(p.name).features = p.features ?? {};
 }
 
 // ---- layers ------------------------------------------------------------------------------------------------------------------------------
@@ -90,6 +94,59 @@ for (const [name, p] of packages) {
     if (layerOf.get(name) === "testkit" || layerOf.get(name) === "vendor") continue;
     if (!(rank(d.name) < rank(name))) report.error(`${name} (${layerOf.get(name)}) depends on ${d.name} (${to}): layers only depend downward (${ORDER.join(" > ")})`);
   }
+}
+
+// ---- dev-only: what exists for tests and measurement is not in a release build ---------------------------------------------------------------
+
+const DEV_ONLY = "scripts/guardrails/arch-dev-only.txt";
+const devCrates = new Map(); // crate -> note
+const devFeatures = new Set(); // "crate:feature"
+const devModules = []; // { file, mod, gate }
+if (!exists(DEV_ONLY)) report.error(`${DEV_ONLY} is missing: it lists the crates, features and modules that exist for tests and measurement, which a release build must not have`);
+else {
+  for (const raw of text(DEV_ONLY).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const [kind, what, a, b] = line.split("|").map((s) => s.trim());
+    if (kind === "crate" && what) devCrates.set(what, a ?? "");
+    else if (kind === "feature" && what?.includes(":")) devFeatures.add(what);
+    else if (kind === "module" && what && a && b) devModules.push({ file: what, mod: a, gate: b });
+    else report.error(`${DEV_ONLY}: not a \`crate | <name> | note\`, \`feature | <crate>:<feature> | note\` or \`module | <file> | <module> | <feature>\` line: ${raw}`);
+  }
+}
+for (const name of devCrates.keys()) if (!packages.has(name)) report.error(`${DEV_ONLY} names crate ${name}, which is not a workspace crate`);
+const isDevFeature = (crate, feature) => devFeatures.has(`${crate}:${feature}`);
+for (const [name, p] of packages) {
+  if (devCrates.has(name)) continue;
+  for (const d of p.deps) {
+    if (d.kind === "dev") continue;
+    if (devCrates.has(d.name) && !d.optional) report.error(`${name} depends on ${d.name}, which exists for tests and measurement, without a feature gate: make it \`optional = true\` and turn it on from a dev-only feature (${DEV_ONLY})`);
+    for (const f of d.features) {
+      if (isDevFeature(d.name, f) && !d.optional) report.error(`${name} turns on ${d.name}'s dev-only feature \`${f}\` outright: a release build would have it; enable it from a dev-only feature of ${name} (${DEV_ONLY}) or as a dev-dependency`);
+    }
+  }
+  for (const [feature, list] of Object.entries(p.features ?? {})) {
+    const ownDev = isDevFeature(name, feature);
+    for (const item of list) {
+      const dep = item.startsWith("dep:") ? item.slice(4) : item.includes("/") ? item.split("/")[0].replace(/\?$/, "") : null;
+      const sub = item.includes("/") ? item.split("/")[1] : null;
+      const wakes = (dep && devCrates.has(dep)) || (dep && sub && isDevFeature(dep, sub)) || (!dep && isDevFeature(name, item));
+      if (!wakes) continue;
+      if (feature === "default") report.error(`${name}: the default feature enables ${item}, which exists for tests and measurement (${DEV_ONLY}): a release build has the defaults`);
+      else if (!ownDev) report.error(`${name}: feature \`${feature}\` enables ${item}, which exists for tests and measurement, and is not itself listed as dev-only in ${DEV_ONLY}`);
+    }
+  }
+}
+for (const m of devModules) {
+  if (!exists(m.file)) {
+    report.error(`${DEV_ONLY}: ${m.file} does not exist`);
+    continue;
+  }
+  const gate = m.gate === "test" ? "test" : `feature\\s*=\\s*"${m.gate}"`;
+  const declared = new RegExp(`((?:#\\[[^\\]\\n]*\\]\\s*)*)(?:pub(?:\\([a-z]+\\))?\\s+)?mod\\s+${m.mod}\\b\\s*[;{]`);
+  const at = declared.exec(text(m.file));
+  if (!at) report.error(`${DEV_ONLY}: ${m.file} declares no \`mod ${m.mod}\``);
+  else if (!new RegExp(`#\\[cfg\\([^\\]\\n]*\\b${gate}`).test(at[1])) report.error(`${m.file}: \`mod ${m.mod}\` exists for tests and measurement and must be declared behind \`#[cfg(... ${m.gate === "test" ? "test" : `feature = "${m.gate}"`} ...)]\` (${DEV_ONLY})`);
 }
 
 // ---- lint coverage -----------------------------------------------------------------------------------------------------------------------

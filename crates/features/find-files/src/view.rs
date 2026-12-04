@@ -162,8 +162,11 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
         }
     }
     if find.hits.is_empty() {
+        // The skeleton is a loading indicator like the others (`rundr_ui::loading`): it shows only after its delay and stays its hold once the search ended with nothing, so a quick "Nothing found" does not flash it.
+        let held = rundr_ui::loading::held("find-searching", matches!(find.run, Run::Searching));
         match &find.run {
             Run::Searching => list.other(rundr_ui::skeleton::list(p, "find-searching", 4, LIST.row_h, LIST.pad_l, false), LIST.row_h * 4.0),
+            Run::Done(_) if held => list.other(rundr_ui::skeleton::list(p, "find-searching", 4, LIST.row_h, LIST.pad_l, false), LIST.row_h * 4.0),
             Run::Done(_) => list.other(row().key("find-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing found.").font(UI).color(p.muted).key("empty-text")), LIST.row_h),
             _ => {}
         }

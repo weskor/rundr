@@ -17,6 +17,9 @@ use crate::model::{File, History, Run, TYPED_BEFORE, VERSION, WorkspaceState};
 use crate::workspace::file_id;
 
 
+/// What a file looked like at a look: its modification time and size (`None`: it is not there). The same signature means the same file.
+pub type FileSig = Option<(std::time::SystemTime, u64)>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreError(pub String);
 
@@ -33,11 +36,13 @@ pub struct Store {
     root: PathBuf,
 }
 
-/// Writes `text` to `path` atomically.
+/// Writes `text` to `path` atomically: a temporary file in the same folder, synced, renamed over. The temporary file's name is this process's and this write's own, so two writers (two processes, or two
+/// threads of one) never meet in one temporary file.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.tmp-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id()));
+    let tmp = dir.join(format!(".{}.tmp-{}-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id(), WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;

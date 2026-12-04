@@ -13,6 +13,7 @@ mod engine_review;
 mod engine_safety;
 mod forge_source;
 mod legacy_text;
+mod one_writer;
 mod prompt;
 mod script_limits;
 mod store_cli;

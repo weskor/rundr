@@ -1057,6 +1057,7 @@ impl Rundr {
                 self.narrow_effects(tx);
             }
             "app.help" => self.open_overlay(Overlay::Help),
+            #[cfg(feature = "dev")]
             "app.frame_times" => {
                 if let Err(why) = rundr_perf::frames::toggle() {
                     return self.fail(why);

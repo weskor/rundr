@@ -142,6 +142,7 @@ impl SceneAgent {
     }
 }
 
+#[cfg(feature = "dev")]
 /// A workspace's history file as an engine that had run for months would leave it, for the stress scenes: `count` runs, a minute apart, newest at `at`, of the automations `ids` in turn (`names[i]` is the name of `ids[i]`), their outcomes cycling.
 pub fn stress_history(workspace: &str, ids: &[String], names: &[String], count: usize, at: crate::model::Ms) -> crate::model::History {
     use crate::model::{History, Outcome, Run, VERSION};

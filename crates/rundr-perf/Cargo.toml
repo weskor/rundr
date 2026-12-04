@@ -9,7 +9,8 @@ publish.workspace = true
 # No window state: the app gives it what it measures.
 [dependencies]
 rundr-core = { workspace = true, features = ["fake"] }
-rune.workspace = true
+# `frame-profile`: the phase clocks (view, commit, layout, text, paint, apply) and the per-thread allocation count a measuring run reads. Only a developer build links this crate.
+rune = { workspace = true, features = ["frame-profile"] }
 procwatch = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 serde_json.workspace = true
 anyhow.workspace = true

@@ -428,7 +428,7 @@ fn a_persons_old_keys_file_loads_and_shows_in_the_editor_and_a_file_that_does_no
     assert!(has(&rt, "shortcut-tab.next-reset"), "a row the file changed can be reset");
     // A file that does not read is said, and not written over.
     std::fs::write(home.join("keys.json"), "{ nope").unwrap();
-    rt.update(|s, _| s.page.shortcuts.editor = None);
+    rt.update(|s, _| rundr_feature_settings::shortcuts_reload(s));
     frames(&mut rt, 3);
     assert!(has(&rt, "shortcuts-problem"), "said, not edited");
     assert_eq!(std::fs::read_to_string(home.join("keys.json")).unwrap(), "{ nope", "left alone");

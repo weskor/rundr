@@ -69,12 +69,24 @@ struct Slot {
     kept: std::collections::HashSet<String>,
 }
 
+/// A look at the stores that is out ([`Ledger::begin_check`]).
+#[derive(Debug)]
+pub struct Check(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Check {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// The records of every space.
 #[derive(Debug, Default)]
 pub struct Ledger {
     spaces: HashMap<String, Slot>,
     /// Goes up with every change to any record: a view copies the records when it moved.
     pub rev: u64,
+    /// A worker is looking at the stores for a change ([`Ledger::begin_check`]).
+    checking: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Ledger {
@@ -131,9 +143,18 @@ impl Ledger {
         slot.sig = None;
     }
 
-    /// The store changed on disk since it was read: a write of another process (the engine, a second window) or this one's.
-    pub fn stale(&self, space: &str) -> bool {
-        self.spaces.get(space).is_some_and(|s| matches!(&s.dir, Dir::At(d) if sendstore::signature(d) != s.sig))
+    /// Where each space's store is and what its file looked like when it was read: what a worker looks at again to find a store that changed on disk (a write of another process, the engine or a second
+    /// window, or this one's). The window's thread never stats it.
+    pub fn watched(&self) -> Vec<(String, PathBuf, crate::store::FileSig)> {
+        self.spaces.iter().filter_map(|(space, s)| match &s.dir {
+            Dir::At(d) => Some((space.clone(), d.clone(), s.sig)),
+            _ => None,
+        }).collect()
+    }
+
+    /// One look at the stores at a time: the guard the worker that makes it holds (dropping it, however the worker ends, lets the next begin), or none while one is out.
+    pub fn begin_check(&self) -> Option<Check> {
+        (!self.checking.swap(true, std::sync::atomic::Ordering::SeqCst)).then(|| Check(self.checking.clone()))
     }
 
     /// What a read of the store gave.

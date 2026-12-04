@@ -1,4 +1,4 @@
-//! The drags of tabs and of panes: [`machine`] is the state machine (OpenCode's drag machine, adapted: see its header), [`hit`] what a pointer is over,
+//! The drags of tabs and of panes: [`machine`] is the state machine (`rundr_core::drag`: OpenCode's drag machine, adapted: see its header, with what a pointer is over),
 //! [`commands`] the commands each result is (`tab.move`, `tab.to_space`, `tab.merge`, `pane.move`, `pane.to_tab`; their keyboard forms `tab.shift`,
 //! `pane.dock` and the rest), [`view`] the drawing of the lifted tab and of the target. This file wires the machine to the window: the handlers the tabs
 //! and pane headers carry, the geometry the last layout reported, the clock for the dwell and the commit.
@@ -8,13 +8,11 @@
 //! tab in its place and a copy that follows the pointer; both go with the state).
 
 pub mod commands;
-mod hit;
-pub mod machine;
+/// The machine and what a pointer is over (`rundr_core::drag`: pure, with its table test).
+pub use rundr_core::drag as machine;
 mod view;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod table_tests;
 #[cfg(test)]
 pub(crate) mod pointer_tests;
 

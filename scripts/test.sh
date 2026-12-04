@@ -44,7 +44,8 @@ for a in "$@"; do
   esac
 done
 
-packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit)
+# The tests run the developer build (`rundr`'s `dev` feature: the fake core, the measurement, the stress scenes); a release build has none of it.
+packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --features rundr/dev)
 base=${TEST_TMP_BASE:-/var/tmp}
 root=$(mktemp -d "$base/rundr-test.XXXXXX") || exit 2
 tmp=$root/tmp
