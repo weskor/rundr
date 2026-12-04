@@ -12,6 +12,8 @@ serde.workspace = true
 serde_json.workspace = true
 # `git::remote` reads a remote machine's `machine.exec` answer (base64).
 base64 = "0.22"
+# `process_cwd` asks macOS for a process's folder (`proc_pidinfo`).
+libc = "0.2"
 
 [features]
 # A core of our own (`fake`): the framed protocol served in process, for tests and for the app's `dev` feature (the startup measurement). Nothing a release build has turns it on
