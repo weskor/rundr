@@ -35,6 +35,20 @@ its scenes, its stories and the paths that select it. `rundr --story NAME` draws
 A scene or story that panics or draws an empty frame is caught by the one smoke test (`scripts/test.sh full`); how it looks, or that a key does what it did, is yours to look at.
 `scripts/test.sh perf` (`scripts/perf.sh`) is the one more check, for the cost of a frame: it measures the stress scenes (`perf-…`) headless and holds each to a budget stated as a ratio to a calibration loop in the same process (`scripts/perf/budgets.json`, `docs/architecture.md`, "Performance"). It needs a release build and takes about two minutes, so it is not part of `scripts/test.sh gate`.
 
+To see a UI change without retyping the command, leave this running in a terminal while you edit:
+
+```sh
+scripts/look.sh --watch settings   # or --all, --changed: renders once, then again after each save
+```
+
+It polls `git diff` and the untracked files each second and, after a save has settled, builds and renders the area again (one build and one render at a time). Each pass prints which renders changed since the last pass,
+compared by their bytes (`changed`, `new`, or "no render changed"); the folder it prints at the start (`--out DIR` picks it) always holds the latest of every image, so an image viewer open on it shows the result. A build that fails
+prints its errors and waits for the next save. Ctrl-C stops it.
+
+Other helpers for the loop: `scripts/test.sh changed` runs the fast tests of only the crates your diff touches and the crates that depend on them (it prints which and why; `--plan` only prints), and `scripts/tidy.sh` shows
+(dry run) what `target/` holds that no build has used for 7 days; `scripts/tidy.sh --yes` removes it (never while cargo is using the folder, never anything outside `target/`). `AGENTS.md` is the short map of the repository for
+an agent or a person arriving cold. The workflows in `.github/workflows/` (`gate.yml`, `mac.yml`) do nothing until they are enabled: the comment at the top of each says how, and what it costs.
+
 What is tested is harm, loss and silent wrong answers: what the model may see and do, what is sent and posted, what is written and where, what a script may do, what is sent to a terminal, whether a
 store survives a bad file; the state machines (every state against every event); the guardrails and their own tests; and pure logic with a rule. See `docs/architecture.md`, "Testing": a test of a position, a
 size, a colour or a label is not added back; contrast is held by the `contrast` guardrail over the theme tokens.

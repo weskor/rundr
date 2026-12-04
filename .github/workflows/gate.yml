@@ -1,0 +1,91 @@
+# The gate on Linux: `scripts/test.sh gate` (all tests with a fresh TMPDIR and the leak check, the tripwire, the guardrails and their self-test, clippy, and the macOS `cargo check`).
+#
+# NOTHING RUNS YET: this workflow starts only from the Actions tab ("Run workflow"). It was written without being run: expect to fix the system packages or the toolchain step on the first run.
+#
+# To switch it on for every push and pull request, replace the `on:` block below with
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#
+# What that costs (estimates, not measured): a Linux runner minute is one billed minute. A cold run builds every dependency with opt-level 2 on 4 vCPUs: plan on 25 to 40 minutes. With
+# the cache below warm, plan on 8 to 15. A private repository's free plan has 2,000 Linux-minutes a month, so about 150 warm runs; `concurrency` cancels a run a newer push makes useless.
+# The cache is limited to 10 GB per repository (the oldest entries go first): `target/` of this workspace is large, so `incremental/` is left out of it.
+name: gate
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "5"
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cargo fetches ghostty-sys from herdr-app and rune from GitHub. If those repositories are private, add a repository secret GIT_DEPS_TOKEN (a token that reads them); with none, this does nothing.
+      - name: Let git read private dependencies
+        env:
+          GIT_DEPS_TOKEN: ${{ secrets.GIT_DEPS_TOKEN }}
+        run: |
+          if [ -n "$GIT_DEPS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${GIT_DEPS_TOKEN}@github.com/".insteadOf "https://github.com/"
+            echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+          fi
+
+      # What the build and the headless renderer need: a C toolchain and libclang (ghostty-sys's bindgen), fontconfig, the window-system libraries rune's winit loads, and a software Vulkan
+      # (Mesa's lavapipe) for the headless frames the smoke test draws. Zig comes from mise.toml below.
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang libclang-dev git curl ca-certificates xz-utils \
+            libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1 libvulkan1 mesa-vulkan-drivers
+
+      - name: Zig (the version in mise.toml)
+        uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust (the channel in rust-toolchain.toml, and the macOS target the gate checks)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            !target/debug/incremental
+            !target/clippy/debug/incremental
+            !target/mac/aarch64-apple-darwin/debug/incremental
+          key: gate-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'mise.toml') }}
+          restore-keys: |
+            gate-${{ runner.os }}-
+
+      - name: Gate
+        run: scripts/test.sh gate -j 4
+
+      - name: Vendored OpenCode matches its revision
+        run: scripts/vendor-opencode.sh --check

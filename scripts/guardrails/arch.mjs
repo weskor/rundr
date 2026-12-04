@@ -15,7 +15,7 @@
 //   hosts      the size of every host trait: a `pub trait` under crates/ with at least one required method (the traits a window implements for a feature, and the extension traits a feature
 //              makes the window carry) is listed with its number of methods in arch-hosts.txt, which only shrinks; a trait that is not listed is new and may have at most HOST_CEILING (20)
 //              methods, and is listed with --update --allow-raise
-//   docs       every path a docs/*.md file names in backticks exists: with a slash and ending in a file extension (or a `/`), as a path of the repository or the tail of one; without a slash
+//   docs       every path a docs/*.md file or AGENTS.md names in backticks exists (in AGENTS.md a `{a,b}` group is each of its paths, and the script of a `scripts/x.sh args` command is a path too): with a slash and ending in a file extension (or a `/`), as a path of the repository or the tail of one; without a slash
 //              and ending in `.rs`, as the name of a file; `repo:path` (a path of another repository), `file:line` (a place in a reviewed repository), `<placeholders>` and `.desk/` are not paths of this one
 //   ratchets   three numbers that only shrink (arch-exceptions.txt): `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src)
 //              and `rundr-fields` (fields of `struct Rundr`, the state root): a move out of the app lowers them, nothing may raise them
@@ -343,18 +343,26 @@ const named = (token) => {
   return folders.has(t) || everyFile.some((f) => f === t || f.endsWith(`/${t}`) || f.includes(`/${t}/`) || f.startsWith(`${t}/`));
 };
 let docPaths = 0;
+/** `a/{b,c}/d` is two paths. */
+const expand = (t) => {
+  const m = t.match(/^(.*)\{([^{},]+(?:,[^{},]+)+)\}(.*)$/);
+  return m ? m[2].split(",").flatMap((x) => expand(`${m[1]}${x}${m[3]}`)) : [t];
+};
+function checkDocPath(f, n, raw) {
+  const token = raw.replace(/^\.\//, "").replace(/[,;.)]+$/, "");
+  // A `file:line` names a place in a repository that is being reviewed (a fixture's, an example's), not a file of this one.
+  if (/[*{}<>$~\u2026|=()\\"':]/.test(token) || !/^[A-Za-z0-9_.-]/.test(token) || token.startsWith(".desk/") || token.includes("..")) return;
+  const slash = token.includes("/");
+  if (slash ? !(new RegExp(`\\.(${EXT})$`).test(token) || token.endsWith("/")) : !token.endsWith(".rs") || token === ".rs") return;
+  docPaths++;
+  if (!(slash ? named(token) : basenames.has(token))) report.error(`${f}:${n + 1}: \`${token}\` is not a file or folder of the repository (the doc names a path that moved or never was; a path of another repository is written \`repo:path\`)`);
+}
 for (const f of everyFile) {
-  if (!/^docs\/[^/]+\.md$/.test(f)) continue;
+  const agents = f === "AGENTS.md"; // the entry file for agents also names commands (`scripts/test.sh fast`): the script must exist
+  if (!agents && !/^docs\/[^/]+\.md$/.test(f)) continue;
   text(f).split(/\r?\n/).forEach((line, n) => {
-    for (const m of line.matchAll(/`([^`\s]+)`/g)) {
-      const token = m[1].replace(/^\.\//, "").replace(/[,;.)]+$/, "");
-      // A `file:line` names a place in a repository that is being reviewed (a fixture's, an example's), not a file of this one.
-      if (/[*{}<>$~\u2026|=()\\"':]/.test(token) || !/^[A-Za-z0-9_.-]/.test(token) || token.startsWith(".desk/") || token.includes("..")) continue;
-      const slash = token.includes("/");
-      if (slash ? !(new RegExp(`\\.(${EXT})$`).test(token) || token.endsWith("/")) : !token.endsWith(".rs") || token === ".rs") continue;
-      docPaths++;
-      if (!(slash ? named(token) : basenames.has(token))) report.error(`${f}:${n + 1}: \`${token}\` is not a file or folder of the repository (the doc names a path that moved or never was; a path of another repository is written \`repo:path\`)`);
-    }
+    for (const m of line.matchAll(/`([^`\s]+)`/g)) for (const t of agents ? expand(m[1]) : [m[1]]) checkDocPath(f, n, t);
+    if (agents) for (const m of line.matchAll(/`(scripts\/[^`\s]+)\s[^`]*`/g)) checkDocPath(f, n, m[1]);
   });
 }
 

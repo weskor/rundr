@@ -1,0 +1,85 @@
+# The macOS build and the tests that need no window: `cargo build -p rundr`, then `scripts/test.sh fast`. A Mac-only break (a dependency missing for macOS, a `cfg(target_os = "macos")`
+# item that does not compile, code that only a Mac's own libraries run) is found here, on a real Mac, and not when the owner pulls. `scripts/test.sh mac` on Linux only checks.
+#
+# NOTHING RUNS YET: this workflow starts only from the Actions tab ("Run workflow"). It was written without being run: expect to fix the first run (most likely the bash version, Zig, or a test
+# that assumes Linux).
+#
+# To switch it on for every push to main and for pull requests, replace the `on:` block below with
+#
+#   on:
+#     push:
+#       branches: [main]
+#     pull_request:
+#
+# What that costs (estimates, not measured): GitHub bills a macOS minute as ten Linux minutes. A cold run (every dependency, then the tests' build) plan on 25 to 40 minutes, so 250 to 400
+# billed minutes; with the cache warm 10 to 15 (100 to 150 billed). On a private repository's free plan (2,000 Linux-minutes a month) that is a handful of runs: start with `push` to main only,
+# or keep `workflow_dispatch` and run it before a release. `concurrency` cancels a run a newer push makes useless.
+name: mac
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "5"
+
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # See gate.yml: only when ghostty-sys's or rune's repository is private; with no secret it does nothing.
+      - name: Let git read private dependencies
+        env:
+          GIT_DEPS_TOKEN: ${{ secrets.GIT_DEPS_TOKEN }}
+        run: |
+          if [ -n "$GIT_DEPS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${GIT_DEPS_TOKEN}@github.com/".insteadOf "https://github.com/"
+            echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+          fi
+
+      # The scripts are bash 4+ in spirit (arrays, `${arr[@]+...}`); /bin/bash on a Mac is 3.2. Homebrew's comes first on PATH after this.
+      - name: A bash that is not 3.2
+        run: |
+          brew install bash
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust (the channel in rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            !target/debug/incremental
+          key: mac-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'mise.toml') }}
+          restore-keys: |
+            mac-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build the app
+        run: cargo build -p rundr -j 3
+
+      - name: Tests that need no window
+        run: scripts/test.sh fast -j 3

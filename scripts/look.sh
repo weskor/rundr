@@ -2,6 +2,9 @@
 # Renders what an area of the window looks like, headless, so a UI change is checked by looking at it. This is the documented way to check one (README.md, "Checking a change").
 # The scenes and stories of an area (`rundr --list-areas`, the table in app/src/scenes/areas.rs) are drawn dark and light at 1280x800 into a folder under /var/tmp, with an
 # index.md that lists every image; the path of the folder is the last line printed.
+#   scripts/look.sh --watch <area>          (or --all, --changed) renders once, then again each time a file of the working tree changes (`git diff` and untracked files, polled each second, a
+#                                           save settled for a second): one build and one render at a time, and each pass prints which renders changed since the last, by comparing their bytes.
+#                                           The folder (--out, else a new one under /var/tmp) keeps the latest of every render, so one image viewer open on it shows the result. Ctrl-C stops it
 #
 #   scripts/look.sh <area> [<area> ...]     shell, changes, walkthrough, files, settings, automations, dialogs, terminal, ... (scripts/look.sh --areas)
 #   scripts/look.sh --all                   every scene and every story
@@ -15,6 +18,73 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 root=$PWD
+
+# --watch: the same command again each time a file of the working tree changes (below). Handled first, so a pass is just this script without --watch.
+watch=0 pass_args=() out_arg=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --watch) watch=1 ;;
+    --out) out_arg=${2:?--out DIR}; shift ;;
+    *) pass_args+=("$1") ;;
+  esac
+  shift
+done
+if [ "$watch" = 1 ]; then
+  case " ${pass_args[*]:-} " in *" --areas "* | *" -h "* | *" --help "*) echo "look: --watch renders; it does not go with --areas or --help" >&2; exit 2 ;; esac
+  [ ${#pass_args[@]} -gt 0 ] || { echo "look: --watch needs an area (scripts/look.sh --areas), --all or --changed" >&2; exit 2; }
+  out=${out_arg:-$(mktemp -d /var/tmp/rundr-look.XXXXXX)} || exit 2
+  mkdir -p "$out"
+  wk=$(mktemp -d /var/tmp/rundr-look-watch.XXXXXX) || exit 2
+  trap 'rm -rf "$wk"; exit 0' EXIT INT TERM
+  # What the working tree is: the changed and untracked files, each with its modification time and size. A signature unchanged for a second means a save has finished.
+  sig() {
+    { git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u | while IFS= read -r f; do
+      [ -e "$f" ] && { stat -c '%n %Y %s' "$f" 2>/dev/null || stat -f '%N %m %z' "$f"; } || echo "$f gone"
+    done | cksum
+  }
+  echo "look: watching the working tree every second (Ctrl-C stops); renders in $out" >&2
+  last="" n=0
+  while :; do
+    s=$(sig)
+    if [ "$s" != "$last" ]; then
+      while :; do sleep 1; s2=$(sig); [ "$s2" = "$s" ] && break; s=$s2; done
+      last=$s
+      n=$((n + 1))
+      pass=$wk/pass$n
+      echo "look: pass $n at $(date +%H:%M:%S): building and rendering" >&2
+      if bash "$0" ${pass_args[@]+"${pass_args[@]}"} --out "$pass" >/dev/null; then ok=1; else ok=0; fi
+      # Which renders are not what the last pass left: compared by their bytes, and only those are replaced.
+      changed=() same=0 total=0
+      for f in "$pass"/*.png; do
+        [ -e "$f" ] || continue
+        b=${f##*/}
+        total=$((total + 1))
+        if [ -f "$out/$b" ] && cmp -s "$f" "$out/$b"; then
+          same=$((same + 1))
+        else
+          if [ -f "$out/$b" ]; then changed+=("changed  $out/$b"); else changed+=("new      $out/$b"); fi
+          mv -f "$f" "$out/$b"
+        fi
+      done
+      [ ! -f "$pass/index.md" ] || cp -f "$pass/index.md" "$out/index.md"
+      rm -rf "$pass"
+      if [ "$total" = 0 ]; then
+        echo "look: pass $n drew nothing (the build failed, or no area covers the change: the messages are above); waiting for the next change" >&2
+      else
+        [ "$ok" = 1 ] || echo "look: pass $n: some renders failed (index.md lists them)" >&2
+        if [ ${#changed[@]} -eq 0 ]; then
+          echo "look: pass $n: no render changed ($same of $total identical)" >&2
+        else
+          echo "look: pass $n: ${#changed[@]} of $total renders changed:" >&2
+          printf '  %s\n' "${changed[@]}" >&2
+        fi
+      fi
+      last=$(sig)
+    fi
+    sleep 1
+  done
+fi
+set -- ${pass_args[@]+"${pass_args[@]}"} ${out_arg:+--out "$out_arg"}
 
 theme=both size=1280x800 at=2 out="" jobs=4 build=1 all=0 changed=0 list=0
 areas=()

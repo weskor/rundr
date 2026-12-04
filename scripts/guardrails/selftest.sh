@@ -1701,6 +1701,27 @@ run arch
 fails "arch: a bare file name that no file has fails" "docs/x.md:1: .gone.rs."
 fails "arch: a folder that does not exist fails" "docs/x.md:1: .nowhere/."
 
+# AGENTS.md at the root is held to the same: its paths (a {a,b} group is each of its paths) and the script of each `scripts/x.sh args` command exist.
+arch_tree
+put scripts/run.sh <<'EOF'
+#!/bin/sh
+EOF
+put AGENTS.md <<'EOF'
+The window is `app/src/{ok,state}.rs`. Run `scripts/run.sh fast` and `scripts/run.sh --watch <area>`. Not paths: `settings.json`, `<module>.rs`.
+EOF
+run arch
+passes "arch: AGENTS.md that names existing paths, a brace group and existing scripts passes"
+put AGENTS.md <<'EOF'
+The window is `app/src/{ok,gone}.rs`.
+EOF
+run arch
+fails "arch: AGENTS.md naming a path of a brace group that does not exist fails" "AGENTS.md:1: .app/src/gone.rs. is not a file or folder"
+put AGENTS.md <<'EOF'
+Run `scripts/gone.sh fast` first.
+EOF
+run arch
+fails "arch: AGENTS.md naming a script that does not exist as a command fails" "AGENTS.md:1: .scripts/gone.sh. is not a file or folder"
+
 # ---- contrast ---------------------------------------------------------------------------------------------------------------------------
 
 clean_tree

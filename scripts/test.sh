@@ -11,6 +11,11 @@
 #                                        Clippy runs at the same time as the tests on its own target folder (`target/clippy`) so it does not wait on their build; `--serial` (or
 #                                        TEST_GATE_SERIAL=1) runs it after them on the shared target folder instead, for a machine where only one cargo may run at a time
 #
+#   scripts/test.sh changed [cargo args] the fast tier's tests of only the crates the working tree's diff touches (`git diff HEAD` and untracked files) and of every crate that depends on them (all kinds of dependency,
+#                                        from `cargo metadata`), with what chose each printed first. `rundr` depends on everything, so the app's tests always run; what is saved is the sibling features and
+#                                        the crates below the change. Cargo.toml, Cargo.lock and rust-toolchain.toml choose every crate; docs and scripts choose none. `--plan` prints the choice and the cargo
+#                                        command and runs nothing; TEST_CHANGED_FILES="a b" chooses for those files instead of the diff. A quick check while working: `gate` is still what must pass before a push
+#
 #   scripts/test.sh mac   [cargo args]   `cargo check` of the whole workspace for macOS (aarch64-apple-darwin) from any host, on its own target folder (`target/mac`): a Mac-only build break
 #                                        (`process_cwd` moved to rundr-core without its `libc`) fails here, not on a Mac (`scripts/mac.sh` says how it is possible without Apple's SDK, and what is not
 #                                        seen: a check is not a link or a run). Cold about two minutes (Zig builds libghostty-vt for the Mac once), warm under ten seconds, so the gate runs it as its seventh part
@@ -31,14 +36,14 @@ tier=${1:-}
 case "$tier" in
   perf) shift; exec scripts/perf.sh "$@" ;;
   mac) shift; exec scripts/mac.sh "$@" ;;
-  fast | full | gate) shift ;;
+  fast | full | gate | changed) shift ;;
   -h | --help | "")
     sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
     [ -n "$tier" ] || exit 2
     exit 0
     ;;
   *)
-    echo "test.sh: the tier is fast, full, gate, perf or mac (not $tier)" >&2
+    echo "test.sh: the tier is fast, changed, full, gate, perf or mac (not $tier)" >&2
     exit 2
     ;;
 esac
@@ -51,8 +56,45 @@ for a in "$@"; do
   esac
 done
 
+# `changed`: the fast tier's tests of the crates the working tree's diff touches and of the crates that depend on them (scripts/changed-crates.mjs, from `cargo metadata`).
+plan=0
+if [ "$tier" = changed ]; then
+  args=()
+  for a in ${cargo_args[@]+"${cargo_args[@]}"}; do
+    case "$a" in --plan) plan=1 ;; *) args+=("$a") ;; esac
+  done
+  cargo_args=(${args[@]+"${args[@]}"})
+  command -v node >/dev/null || { echo "test.sh: changed needs node" >&2; exit 2; }
+  # shellcheck disable=SC2086
+  choice=$(node scripts/changed-crates.mjs ${TEST_CHANGED_FILES:-}) || { echo "test.sh: changed: could not read the workspace (cargo metadata)" >&2; exit 2; }
+  chosen=()
+  while IFS=$'\t' read -r crate kind reason; do
+    [ -n "$crate" ] || continue
+    if [ "$kind" = test ]; then
+      chosen+=("$crate")
+      printf 'changed: %-30s %s\n' "$crate" "$reason"
+    else
+      printf 'changed: %-30s %s (vendored: not a test target; the crates that use it are)\n' "$crate" "$reason"
+    fi
+  done <<<"$choice"
+  if [ ${#chosen[@]} -eq 0 ]; then
+    echo "changed: no crate's files changed (docs, scripts and tools/ have no crate tests: scripts/guardrails.sh checks them); nothing to run"
+    exit 0
+  fi
+  # `--features rundr/dev` (the developer build: the fake core and the rest) names a package that must be selected, and rundr depends on every crate, so it is always one.
+  case " ${chosen[*]} " in *" rundr "*) ;; *) chosen+=(rundr); echo "changed: rundr                          (selected for the developer build's features)" ;; esac
+  echo "changed: ${#chosen[@]} crates, the tests of the fast tier (scripts/test.sh fast runs every crate's)"
+  [ "$plan" = 0 ] || { echo "changed: plan only (--plan): cargo test$(printf ' -p %s' "${chosen[@]}") --features rundr/dev --lib --bins --tests -- --skip slow::"; exit 0; }
+fi
+
 # The tests run the developer build (`rundr`'s `dev` feature: the fake core, the measurement, the stress scenes); a release build has none of it.
-packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --features rundr/dev)
+if [ "$tier" = changed ]; then
+  packages=()
+  for c in "${chosen[@]}"; do packages+=(-p "$c"); done
+  packages+=(--features rundr/dev)
+else
+  packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --features rundr/dev)
+fi
 base=${TEST_TMP_BASE:-/var/tmp}
 root=$(mktemp -d "$base/rundr-test.XXXXXX") || exit 2
 tmp=$root/tmp
@@ -78,7 +120,7 @@ say() { # status name detail
   printf '%-4s  %-10s %s\n' "$1" "$2" "$3"
 }
 
-if [ "$tier" = fast ]; then
+if [ "$tier" = fast ] || [ "$tier" = changed ]; then
   select=(--lib --bins --tests)
   filter=(-- --skip slow::)
 else
