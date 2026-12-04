@@ -1,13 +1,13 @@
 //! A pane card's chrome: the 24 pt header and the seam between two cards (`docs/design-system.md`, "Pane chrome and seams"). The pieces that draw; what a press does, what the
 //! program's icon is and which pane has the keyboard are the window's.
 //!
-//! - The header has the card's own fill and a 0.5 pt `border_muted` rule under it. Its title is `UI_MED` in `text` on the focused pane and `UI` in `faint` on the others, and
+//! - The header has the card's own fill and a 0.5 pt `border` rule under it (OpenCode's `pane.rs`: `rune::rule(0.5, p.border)`). Its title is `UI_MED` in `text` on the focused pane and `UI` in `faint` on the others, and
 //!   fades out at the cut. Everything it reveals (zoom, split, menu, the dictation mic) fades in on `HOVER_FADE` while the pointer or the keyboard is in
 //!   the header; the close button is the one control that is always there.
 //! - The seam is `SEAM` of the deep ground between two cards. At rest nothing is drawn in it; after resting on it 0.2 s, OpenCode's resize pill (4 by 40, r2, `icon_muted`) fades in
-//!   (`PILL_IN`, out on `PILL_OUT`), and while it is dragged the pill is `icon` and a 2 pt `focus` line runs along it.
+//!   (`PILL_IN`, out on `PILL_OUT`), and while it is dragged the pill is `icon` and a 1 pt `focus` line runs along it.
 
-use crate::tokens::{border::Borders as _, elevation::Elevated as _, motion, radius, space, ty};
+use crate::tokens::{border::{self, Borders as _}, motion, radius, space, ty};
 use opencode_ui::palette::Pal;
 use rune::{Color, Cursor, El, col, el, row, text};
 use rune_kit::Kit;
@@ -27,7 +27,7 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, held: Opt
         .px(space::S4)
         .gap(space::S3)
         .center_y()
-        .rule_bottom(c.border_muted)
+        .rule_bottom(c.border_base)
         .child(lead)
         .child(text(title.to_owned()).key(format!("title-{id}")).font(font).color(ink).truncate_fade().grow(1.0).shrink().min_w(0.0))
         .children(held)
@@ -90,14 +90,26 @@ pub fn seam(p: &Pal, key: String, horizontal: bool, dragging: bool, resizable: b
     if !resizable {
         return hit;
     }
-    let line = el().fill(if dragging { opencode_ui::focus::color(p) } else { Color::TRANSPARENT }).a11y_hidden();
-    let line = if horizontal { line.w(space::S1).h_full() } else { line.h(space::S1).w_full() };
-    hit.cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).hover_group_pointer().hover_motion(crate::motion::curve(motion::PILL_IN), crate::motion::curve(motion::PILL_OUT)).child(line).child(pill(p, horizontal, dragging))
+    // While it is dragged the seam takes OpenCode's split-pane colour (`border_focus`, `split_pane.rs`), as a 1 pt rule down (or along) its middle.
+    let ink = if dragging { opencode_ui::focus::color(p) } else { Color::TRANSPARENT };
+    let line = if horizontal { border::line_v(ink) } else { border::line_h(ink) };
+    pilled(hit.cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).child(line), p, horizontal, dragging)
 }
 
-/// OpenCode's `resize_pill`: 4 by 40 across the seam's length, `icon_muted` after the pointer has rested on the seam, `icon` while it drags.
+/// OpenCode's `ResizeHandle` over the inner edge of a sidebar column (the review tree, the Files tree: `ui.panelSidebar`): `SEAM` wide, centred on the column's 1 pt edge at `edge` (the
+/// column's width), pinned over the content beside it, a resize cursor and the pill after the pointer has rested on it. The drag is the caller's.
+pub fn edge_handle(p: &Pal, key: &str, edge: f32, dragging: bool) -> El {
+    pilled(el().key(key.to_owned()).pin(Some(edge - space::SEAM / 2.0), Some(0.0), None, Some(0.0)).w(space::SEAM).cursor(Cursor::ResizeColumn), p, true, dragging)
+}
+
+/// `hit` with the pill that shows after the pointer has rested on it (`PILL_IN`, out on `PILL_OUT`).
+fn pilled(hit: El, p: &Pal, horizontal: bool, dragging: bool) -> El {
+    hit.hover_group_pointer().hover_motion(crate::motion::curve(motion::PILL_IN), crate::motion::curve(motion::PILL_OUT)).child(pill(p, horizontal, dragging))
+}
+
+/// OpenCode's `resize_pill`: 4 by 40 across the seam's length, `icon_muted` after the pointer has rested on the seam, `icon` while it drags. A plain fill: OpenCode draws no shadow on it.
 fn pill(p: &Pal, horizontal: bool, dragging: bool) -> El {
     let (w, h) = if horizontal { (4.0, 40.0) } else { (40.0, 4.0) };
-    let bar = el().key("seam-pill").size(w, h).radius(radius::MARK).fill(if dragging { p.icon } else { p.icon_muted }).raised(p).group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0);
+    let bar = el().key("seam-pill").size(w, h).radius(radius::MARK).fill(if dragging { p.icon } else { p.icon_muted }).group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0);
     row().absolute(0.0, 0.0).w_full().h_full().center().inert().a11y_hidden().child(bar)
 }

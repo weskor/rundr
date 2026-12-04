@@ -2,6 +2,7 @@
 //! (OpenCode's two columns: 256 or 360 for the list, the inspector at most 728 wide), the editor in the inspector's place while an automation is edited, a workspace's own view with its
 //! history, and the empty state. Under the narrow breakpoint the list and the inspector take turns.
 
+use rundr_ui::tokens::border::line_end;
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{BODY, BODY_MED, button};
 use rune::{Cx, El, Tx, col, el, icon, row, text};
@@ -169,7 +170,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, k: &Kit, narrow: bool, window: f32) -> E
         let search = TextInput::new(&s.autos().query).placeholder("Search").label("Search automations").leading_icon(&ic::MAGNIFYING_GLASS).spellcheck(false).width(None).height(28.0).on_edit(|s: &mut H| &mut s.autos_mut().query).build(k).key("autos-search");
         head = head.child(row().w_full().px(12.0).pb(8.0).child(search));
     }
-    head.child(el().key("autos-rule").w_full().h(0.5).fill(p.border_muted).a11y_hidden())
+    head.child(rundr_ui::tokens::border::rule_h(p.border).key("autos-rule"))
 }
 
 /// The empty state: nothing listed and nothing searched for.
@@ -208,8 +209,7 @@ fn split<H: AutosView>(s: &H, p: &'static Pal, groups: &std::rc::Rc<Vec<model::G
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(col().key("autos-sidebar").w(side_w).h_full().min_h(0.0).px(12.0).pt(12.0).child(list_el))
-            .child(el().key("autos-split-rule").w(0.5).h_full().fill(p.border_muted).a11y_hidden())
+            .child(line_end(col().key("autos-sidebar").w(side_w).h_full().min_h(0.0).px(12.0).pt(12.0), p.border).child(list_el))
             .child(scroll(inspector))
     } else if s.autos().show_detail && selected.is_some() {
         let back = row()

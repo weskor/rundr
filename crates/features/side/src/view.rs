@@ -153,7 +153,7 @@ pub fn card_of<H: SideHost>(p: &'static Pal, strip: El, content: El) -> El {
             }
         })
         .on_layout_tx(|h: &mut H, r: [f32; 4], _tx: &mut Tx| h.side_laid(r[2]))
-        .child(rundr_ui::motion::instant(card::clipped(col()).child(strip).child(border::rule_h(p.border_muted).key("side-strip-rule")).child(content)))
+        .child(rundr_ui::motion::instant(card::clipped(col()).child(strip).child(border::rule_h(p.border).key("side-strip-rule")).child(content)))
 }
 
 /// The panel with nothing beside it: the whole main area, `INSET` from the sidebar, the right edge and the bottom.

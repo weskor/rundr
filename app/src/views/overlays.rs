@@ -361,7 +361,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .px(space::S5)
         .gap(space::S4)
         .center_y()
-        .rule_bottom(c.border_muted)
+        .rule_bottom(c.border_base)
         .child(match prog.and_then(|p| p["icon"].as_str()) {
             Some(icon) => super::program_icon(s, k, icon, prog.is_none_or(|p| p["tint"] != false), 16.0, c.text_base),
             None => el().size(16.0, 16.0),

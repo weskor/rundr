@@ -17,7 +17,7 @@ use opencode_code_view::notes::{Handoff, LineNotes, LineRange};
 use opencode_ui::palette::Pal;
 use opencode_ui::style::INSTANT;
 use rune::{Color, El, Tx, col, el, icon, row, text};
-use rundr_ui::tokens::border::Borders as _;
+use rundr_ui::tokens::border::line_bottom;
 use rune_kit::diff::{Expand, FileStatus, Side};
 use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::coverage::Tick;
@@ -187,19 +187,20 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
         if viewed { b } else { rundr_ui::tokens::motion::reveal(b) }
     });
     let chevron = rundr_ui::tokens::motion::reveal(icon(if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }, 16.0).key("fold").color(p.icon_muted));
-    let mut bar = row()
-        .key("file-header")
-        .w_full()
-        // 16 at the left, and at the right the chevron's glyph is on the toolbar's viewed toggle's: its 36 pt button ends 12 from the pane's edge.
-        .pl(16.0)
-        .pr(22.0)
-        .h(opencode_code_view::HEADER_H)
-        .gap(8.0)
-        .center_y()
-        .fill(p.bg_base)
-        .rule_bottom(p.border_muted)
-        .border_layout()
-        .hover_group()
+    let mut bar = line_bottom(
+        row()
+            .key("file-header")
+            .w_full()
+            // 16 at the left, and at the right the chevron's glyph is on the toolbar's viewed toggle's: its 36 pt button ends 12 from the pane's edge.
+            .pl(16.0)
+            .pr(22.0)
+            .h(opencode_code_view::HEADER_H)
+            .gap(8.0)
+            .center_y()
+            .fill(p.bg_base),
+        p.border,
+    )
+    .hover_group()
         .child(title)
         .child(counts)
         .children(toggle)

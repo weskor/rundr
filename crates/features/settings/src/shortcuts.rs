@@ -329,10 +329,10 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
         }
         any = true;
         out.push(rundr_settings::rows::heading(k, format!("shortcuts-group-{}", group.title()), group.title()));
-        let mut card = col().key(format!("shortcuts-{}", group.title())).w_full().radius(rundr_ui::tokens::radius::CARD_INNER).fill(c.layer_01).clip_rounded(rundr_ui::tokens::radius::CARD_INNER);
+        let mut card = col().key(format!("shortcuts-{}", group.title())).w_full().radius(rundr_ui::tokens::radius::CARD_INNER).fill(c.layer_01).clip_rounded(rundr_ui::tokens::radius::CARD_INNER).box_shadow(rundr_ui::tokens::elevation::ring_in(c.border_muted));
         for (i, r) in rows.into_iter().enumerate() {
             if i > 0 {
-                card = card.child(rundr_ui::tokens::border::rule_h(c.border_muted));
+                card = card.child(col().w_full().px(16.0).child(rundr_ui::tokens::border::rule_h(c.border_base)));
             }
             card = card.child(command_row(s, k, r));
         }

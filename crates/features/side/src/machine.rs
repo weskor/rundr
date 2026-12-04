@@ -2,7 +2,7 @@
 //! narrow window folding it away). The region holds the Changes view and the Files pane beside the terminals; it belongs to the space, not to a terminal tab.
 //!
 //! It is **Closed**, **Open** (beside the terminals; the keyboard is in the terminals or in the panel) or **Maximised** (the panel takes the whole main area, the terminals are hidden and alive;
-//! by the person's press, or because the window is too narrow to give the terminals 80 columns and the panel its minimum). One answer says who has the keyboard ([`State::owner`]): a maximised
+//! by the person's press, or because the window is too narrow to give the terminals 60 columns and the panel its 480). One answer says who has the keyboard ([`State::owner`]): a maximised
 //! panel has it, an open region has it where `focus` says, a closed one has none. Which panels are open and which is in front is [`Tabs`]: data of the states that have a region, so a closed
 //! region holds no panel and a region cannot be open with none.
 //!

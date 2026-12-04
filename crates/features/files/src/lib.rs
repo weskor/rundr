@@ -223,8 +223,6 @@ pub struct FilesPane {
     pub ask: Option<rundr_automations::ask::Ask>,
     /// The file jump (`space f`), while it is open: its field and the row that is lit.
     pub jump: Option<jump::Jump>,
-    /// The tree's width when its hairline was pressed, while it is dragged.
-    pub drag_from: Option<f32>,
     /// When the next look at the disk begins: idle, due, or one out (`pass`).
     pub refresh: pass::State,
     /// The picture stage's measured size, for its fit.
@@ -249,7 +247,6 @@ impl FilesPane {
             goto_open: false,
             ask: None,
             jump: None,
-            drag_from: None,
             refresh: Default::default(),
             stage: Default::default(),
             narrow_tree: false,

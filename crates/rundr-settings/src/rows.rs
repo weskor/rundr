@@ -14,13 +14,14 @@ pub fn heading(k: &Kit, key: impl Into<String>, title: &str) -> El {
     row().key(key.into()).w_full().h(28.0).items_end().pb(6.0).mb(-18.0).child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_base))
 }
 
-/// A card of rows: `layer_01`, 8 pt corners (an inner card), a hairline between one row and the next.
+/// A card of rows: `layer_01`, 8 pt corners (an inner card) under a 0.5 pt `border_muted` ring inside, and between one row and the next a 0.5 pt `border` rule, inset as the rows' words are
+/// (OpenCode's `settings_card`: `ring_in(border_muted)`, `rule(0.5, border)` between the rows).
 pub fn card(k: &Kit, key: impl Into<String>, rows: Vec<El>) -> El {
     let key = key.into();
-    let mut card = col().key(key.clone()).w_full().radius(rundr_ui::tokens::radius::CARD_INNER).fill(k.c.layer_01).clip_rounded(rundr_ui::tokens::radius::CARD_INNER);
+    let mut card = col().key(key.clone()).w_full().radius(rundr_ui::tokens::radius::CARD_INNER).fill(k.c.layer_01).clip_rounded(rundr_ui::tokens::radius::CARD_INNER).box_shadow(rundr_ui::tokens::elevation::ring_in(k.c.border_muted));
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
-            card = card.child(rundr_ui::tokens::border::rule_h(k.c.border_muted).key(format!("{key}-rule-{i}")));
+            card = card.child(col().key(format!("{key}-rule-{i}")).w_full().px(16.0).child(rundr_ui::tokens::border::rule_h(k.c.border_base)));
         }
         card = card.child(r);
     }

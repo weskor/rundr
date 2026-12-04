@@ -54,7 +54,7 @@ pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     main = main.child(scroll);
     let mut body = row().key("walk").w_full().grow(1.0).min_h(0.0);
     if listed {
-        body = body.child(stepsview::column(s, v, p)).child(el().key("walk-rule").w(0.5).h_full().fill(p.border).a11y_hidden());
+        body = body.child(stepsview::column(s, v, p));
     }
     body.child(main)
 }

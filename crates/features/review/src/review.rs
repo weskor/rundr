@@ -32,7 +32,8 @@ pub fn tree_width<H: ReviewHost>(s: &H, v: &CV<H>, space: &str) -> Option<f32> {
     if narrow(s, v) {
         return None;
     }
-    s.change_tree_width(v, space).map(|w| if (w - rundr_change::tree::DEFAULT_W).abs() < 0.5 { TREE_W } else { w })
+    let dragged = s.change_ui(space).is_some_and(|c| c.tree_width.is_some());
+    s.change_tree_width(v, space).map(|w| if !dragged && (w - rundr_change::tree::DEFAULT_W).abs() < 0.5 { TREE_W } else { w })
 }
 
 /// The weight of the source menu's words ("All changes ▾"): OpenCode's medium, 530 (`plugins/review/panel.luau`: 13/16, `weight = "medium"`).
@@ -60,12 +61,30 @@ pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, _k: &Kit, v: &CV<H>, space: 
         body = body.child(crate::treeview::column(s, v, p, w));
     }
     body = body.child(crate::diff::column(s, v, space, p));
+    if let Some(w) = tree_w {
+        body = body.child(tree_handle::<H>(p, space, w));
+    }
     if sheet_open(s, v, space) {
         body = body.children(sheet(s, v, p, space));
     }
     // What became of the question just asked about lines (the notes carry their own status): one quiet line over the tree and the diff while it is going or unseen.
-    let asked = v.sends.ask_news().map(|r| row().key("change-ask-result").w_full().px(BAR_PAD).py(4.0).rule_bottom(p.border_muted).child(crate::sends::line::<H>(v, p, "ask-result", r)));
+    let asked = v.sends.ask_news().map(|r| row().key("change-ask-result").w_full().px(BAR_PAD).py(4.0).rule_bottom(p.border).child(crate::sends::line::<H>(v, p, "ask-result", r)));
     col().key("chg-review").w_full().grow(1.0).min_h(0.0).children(asked).child(body)
+}
+
+/// OpenCode's `ResizeHandle` over the tree column's edge (`ui.panelSidebar`): a drag sets the width, between the tree's least and most; a double press gives the default back.
+fn tree_handle<H: ReviewHost>(p: &'static Pal, space: &str, width: f32) -> El {
+    let (drag_space, reset_space) = (space.to_owned(), space.to_owned());
+    rundr_ui::pane::edge_handle(p, "change-tree-resize", width, false)
+        .on_drag(move |s: &mut H, d: &mut rune::Drag, _tx: &mut Tx| match d.phase {
+            rune::Phase::Down => d.data = width,
+            rune::Phase::Move => s.change_ui_mut(&drag_space).tree_width = Some(rundr_change::tree::clamp_width(d.data + d.dx)),
+            rune::Phase::Up => s.save_ui(),
+        })
+        .on_double_press_tx(move |s: &mut H, _tx: &mut Tx| {
+            s.change_ui_mut(&reset_space).tree_width = None;
+            s.save_ui();
+        })
 }
 
 /// The tree as a sheet over the diff's left edge, on a scrim that a press on closes it: the tree is the same column, 240 wide at most and never more
@@ -118,6 +137,7 @@ fn half<H: ReviewHost>(p: &Pal, key: &'static str, glyph: &'static rune::Icon, l
         .size(40.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
         .center()
         .fill(if on { p.bg_base } else { Color::TRANSPARENT })
+        .box_shadow(rundr_ui::tokens::elevation::ring_out(if on { p.q.border_strong } else { Color::TRANSPARENT }))
         .hover(if on { p.bg_base } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
         .role("button")
@@ -128,9 +148,9 @@ fn half<H: ReviewHost>(p: &Pal, key: &'static str, glyph: &'static rune::Icon, l
     rundr_ui::buttons::leaves_keys(b)
 }
 
-/// Two halves in one 80 pt group of `layer1`.
+/// Two halves in one 80 pt group of `layer1` under a 0.5 pt `border` ring outside it and, on the half that is on, a `border_strong` one (OpenCode's `ui.segmented`).
 fn group(p: &Pal, key: &'static str, label: &'static str, a: El, b: El) -> El {
-    row().key(key).size(80.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).role("group").label(label).child(a).child(b)
+    row().key(key).size(80.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_out(p.border)).role("group").label(label).child(a).child(b)
 }
 
 /// Expand all and collapse all: every range of unchanged lines open, or folded again (`z R`, `z M`).

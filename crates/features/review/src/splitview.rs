@@ -10,7 +10,7 @@
 use crate::prelude::*;
 use rune::Tx;
 pub trait SplitviewActs: ReviewHost {
-    /// The width of the diff column of the view of `space`: the Change view's card less its border and the file tree (0 while the card has not been laid
+    /// The width of the diff column of the view of `space`: the Change view's card less the file tree (0 while the card has not been laid
     /// out).
     fn change_diff_width(&self, space: &str) -> f32 {
         let Some(v) = self.view(space) else { return 0.0 };
@@ -18,7 +18,7 @@ pub trait SplitviewActs: ReviewHost {
             return 0.0;
         }
         let tree = self.change_tree_width(v, space).unwrap_or(0.0);
-        (v.browse.tree.card_w - 2.0 - tree).max(0.0)
+        (v.browse.tree.card_w - tree).max(0.0)
     }
 
     /// Every view takes the layout the choice and its width come to. True when one of them changed what it draws.

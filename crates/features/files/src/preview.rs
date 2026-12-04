@@ -208,10 +208,8 @@ fn table_row<H: FilesView>(p: &Pal, doc: &Arc<Table>, n: usize) -> El {
             .center_y()
             .hover_group_focus()
             .child(words)
-            .child(copy)
-            .child(el().pin(None, None, Some(0.0), Some(0.0)).w(0.5).h_full().fill(pal.border_muted))
-            .child(el().pin(Some(0.0), None, None, Some(0.0)).h(0.5).w_full().fill(pal.border_muted));
-        line.child(cell)
+            .child(copy);
+        line.child(rundr_ui::tokens::border::rule_cell(cell, pal.border_muted))
     })
 }
 

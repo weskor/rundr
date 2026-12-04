@@ -16,7 +16,6 @@ use crate::checks::{check_key, commit_key, grouped, took};
 use crate::keys::{press, toggle_checks};
 use crate::state::{Item, Section};
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::popover::divider;
 use opencode_ui::style::{CONTENT_W, H1, UI, UI_MED, markdown_style};
 use rundr_change::commitpick::Entry;
 use rundr_change::request::{Fetch, Watch};
@@ -62,10 +61,10 @@ fn section(p: &Pal, key: &'static str, head_key: &'static str, title: &str, note
         head = head.child(text(note).font(UI).color(tone).single_line().key("note").shrink().min_w(0.0));
     }
     head = head.children(mark);
-    let mut card = col().key(format!("{key}-card")).w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).clip_rounded(rundr_ui::tokens::radius::CONTROL);
+    let mut card = col().key(format!("{key}-card")).w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).clip_rounded(rundr_ui::tokens::radius::CONTROL).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted));
     for (n, r) in rows.into_iter().enumerate() {
         if n > 0 {
-            card = card.child(divider(p, &format!("{key}-rule-{n}")));
+            card = card.child(rundr_ui::tokens::border::rule_h(p.border).key(format!("{key}-rule-{n}")));
         }
         card = card.child(r);
     }

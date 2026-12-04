@@ -132,7 +132,7 @@ pub fn banner(p: &Pal, key: &'static str, tone: Tone, title: &str, body: &str, a
         .py(14.0)
         .gap(16.0)
         .items_start().radius(rundr_ui::tokens::radius::CARD_INNER)
-        .fill(p.layer1).edge(p.border_muted)
+        .fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted))
         .child(words)
         .child(row().gap(8.0).center_y().flex_wrap().children(actions))
 }
@@ -176,7 +176,7 @@ pub fn code_card<H: AutosView>(s: &H, p: &Pal, slot: &str, body: &str, style: Te
     } else {
         main = main.pb(2.0);
     }
-    row().key(slot.to_owned()).w_full().items_start().gap(8.0).padding(8.0).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).edge(p.border_muted).child(main).child(copy_button(s, p, slot, body))
+    row().key(slot.to_owned()).w_full().items_start().gap(8.0).padding(8.0).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted)).child(main).child(copy_button(s, p, slot, body))
 }
 
 /// The 24 pt copy button of a code card: the copy icon, and a check for a moment after it copied (`autos_tick` takes it back).

@@ -355,13 +355,13 @@ fn code_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
     if g.stacked { pane.w_full().h(g.code).rule_top(p.border_muted).border_layout() } else { pane.w(g.code).h_full() }
 }
 
-/// The divider between the panes: 9 pt to grab, a hairline in it, drawn in the accent while the pointer is on it or drags it. A double press gives the panes
+/// The divider between the panes: 9 pt to grab, a 1 pt rule in it, drawn in the accent while the pointer is on it or drags it. A double press gives the panes
 /// back to their default shares.
 fn divider<H: WalkHost>(s: &H, p: &Pal, g: &Geo) -> El {
     let dragging = s.walk().split_from.is_some();
     let (w, h, stacked, now) = (g.w, g.h, g.stacked, g.code);
-    let line = el().key("walk-split-line").fill(if dragging { p.accent } else { p.border }).inert().a11y_hidden();
-    let line = if stacked { line.h(0.5).w_full() } else { line.w(0.5).h_full() };
+    let ink = if dragging { p.accent } else { p.border };
+    let line = if stacked { rundr_ui::tokens::border::line_h(ink) } else { rundr_ui::tokens::border::line_v(ink) }.key("walk-split-line").inert();
     let hit = if stacked { col().w_full().h(9.0).justify_center() } else { row().h_full().w(9.0).justify_center() };
     let hit = hit
         .key("walk-split")

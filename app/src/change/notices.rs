@@ -14,13 +14,13 @@
 //! itself: `Refresh` is the ordinary `change.refresh` / `change.reload`, and `Regenerate walkthrough` is `change.generate`, which asks before it replaces a walkthrough;
 //! no key starts it (the button is out of the keyboard's reach, as the strip's was, and the palette has the command).
 
-use rundr_ui::buttons::leaves_keys;
+use rundr_ui::{buttons::leaves_keys, tokens::border};
 use rundr_ui::layout::{self, control, space};
 use super::ChangeView;
 use rundr_change::Mode;
 use crate::state::Rundr;
 use rundr_change::notices::popover;
-use rune::{Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
@@ -223,7 +223,7 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
     let mut list = col().key("change-notices-list").w_full().gap(space::MD);
     for (i, n) in notices.iter().enumerate() {
         if i > 0 {
-            list = list.child(el().key(format!("divider-{i}")).w_full().h(space::HAIR).fill(c.border_muted).a11y_hidden());
+            list = list.child(border::rule_h(c.border_muted).key(format!("divider-{i}")));
         }
         let mut one = col().key(format!("notice-{}", n.key)).w_full().gap(space::SM);
         one = one.child(text(n.title.clone()).font(k.ty.small_medium).color(c.text_base).key("title").wrap());

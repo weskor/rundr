@@ -38,7 +38,7 @@ pub fn overlay(p: &'static Pal, layer: &mut Vec<El>) {
         .collect();
     // The 4 ms line the CPU work is held to (half of a 120 Hz frame) is the graph's rule.
     let rule_y = GRAPH_H - (BUDGET_MS / 2.0 / GRAPH_MS) as f32 * GRAPH_H;
-    let graph = row().key("frame-graph").h(GRAPH_H).gap(0.0).items_end().children(bars).child(el().key("frame-budget").absolute(0.0, rule_y).w_full().h(0.5).fill(p.q.border_strong).a11y_hidden());
+    let graph = row().key("frame-graph").h(GRAPH_H).gap(0.0).items_end().children(bars).child(crate::tokens::border::rule_h(p.q.border_strong).key("frame-budget").absolute(0.0, rule_y));
     let card = col()
         .key("frame-times")
         .w(space::W_PREVIEW + 64.0)

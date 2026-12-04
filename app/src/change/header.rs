@@ -14,6 +14,7 @@ use rundr_ui::buttons::CONTROL_H;
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::Align;
+use rundr_ui::tokens::border::line_bottom;
 use rune::{El, col, el, row};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
@@ -94,7 +95,7 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
     let k = rundr_ui::theme::kit(s.dark());
     let mode = v.map_or(Mode::Review, |v| v.mode);
     let (plan, room) = plan_at(s, v, space, avail);
-    let mut bar = row().key("change-header").w_full().h(BAR_H).px(PAD).gap(GAP).center_y();
+    let mut bar = line_bottom(row().key("change-header").w_full().h(BAR_H).px(PAD).gap(GAP).center_y(), p.border);
     bar = bar.child(view_bar::switch::<Rundr>(p, items(v, mode), plan.level(Id::Switch), |s, mode, tx| s.run("change.mode", json!({ "mode": mode }), tx)));
     let mut trail = Vec::new();
     if let Some(v) = v.filter(|v| v.ready_to_read()) {

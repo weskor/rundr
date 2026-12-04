@@ -51,7 +51,7 @@ pub fn widths(items: &[Item]) -> [f32; 3] {
 /// The switch in form `form` (0 with counts, 1 in words, 2 as icons).
 pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S, &'static str, &mut Tx)) -> El {
     if form >= 2 {
-        let mut group = row().key("view-switch").h(CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).role("tablist").label("View");
+        let mut group = row().key("view-switch").h(CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).box_shadow(crate::tokens::elevation::ring_out(p.border)).role("tablist").label("View");
         for i in items {
             let ink = if i.active { p.icon } else { p.icon_muted };
             let half = el()
@@ -59,8 +59,9 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
                 .size(HALF_W, CONTROL_H)
                 .radius(crate::tokens::radius::CONTROL)
                 .center()
-                .fill(if i.active { p.layer2 } else { Color::TRANSPARENT })
-                .hover(if i.active { p.layer2 } else { p.hover })
+                .fill(if i.active { p.bg_base } else { Color::TRANSPARENT })
+                .box_shadow(crate::tokens::elevation::ring_out(if i.active { p.q.border_strong } else { Color::TRANSPARENT }))
+                .hover(if i.active { p.bg_base } else { p.hover })
                 .press(p.pressed)
                 .hover_motion(INSTANT, INSTANT)
                 .role("tab")

@@ -253,6 +253,9 @@ pub struct ChangeUi {
     /// Whether the file tree beside the diff was shown or hidden by hand (see `tree`); by default it shows where there is room.
     #[serde(skip_serializing_if = "crate::tree::Pref::is_auto")]
     pub tree: crate::tree::Pref,
+    /// The width the person dragged the tree's edge to (`tree::clamp_width`); none: the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree_width: Option<f32>,
 }
 
 /// The search: `/` opens its input, Enter keeps the query and Escape puts the cursor back.

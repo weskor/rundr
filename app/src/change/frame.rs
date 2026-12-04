@@ -13,7 +13,7 @@ use rune::{Cx, El, Tx, col, el, row};
 use rune_kit::Kit;
 use rundr_ui::buttons::{ghost_button, text_button};
 use rundr_ui::empty::state;
-use rundr_ui::tokens::border;
+use rundr_ui::tokens::border::line_end;
 
 /// The view for the selected space: what the side panel holds under its strip (`side::view`). `layer` takes what floats over it. `k` is the app's kit, for what the kit still draws.
 pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -68,7 +68,6 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
         .min_h(0.0)
         .on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx))
         .child(super::header::build(s, v, &space, layer))
-        .child(border::rule_h(p.border).key("change-rule"))
         .child(body);
     if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
         rundr_feature_review::pop::panels(s, v, k, layer);
@@ -99,8 +98,7 @@ pub fn loading(p: &Pal) -> El {
         .min_h(0.0)
         .role("status")
         .label("Loading the change")
-        .child(col().key("change-loading-tree").w(240.0).h_full().pt(8.0).child(rundr_ui::skeleton::list(p, "loading-rows", 7, 28.0, 10.0, true)))
-        .child(el().key("change-loading-rule").w(0.5).h_full().fill(p.border).a11y_hidden())
+        .child(line_end(col().key("change-loading-tree").w(240.0).h_full().pt(8.0), p.border).child(rundr_ui::skeleton::list(p, "loading-rows", 7, 28.0, 10.0, true)))
         .child(el().key("change-loading-code").grow(1.0).h_full().fill(p.code_bg).a11y_hidden())
 }
 

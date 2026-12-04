@@ -97,15 +97,16 @@ fn pane_body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str
     let show_tree = if narrow { pane.narrow_tree || pane.tabs.list.is_empty() } else { !hidden };
     let show_file = !(narrow && show_tree);
     let mut body = row().key("files-body").w_full().grow(1.0).min_h(0.0);
+    let width = if narrow { card_w } else { tree_width(s, space, card_w) };
     if show_tree {
-        let width = if narrow { card_w } else { tree_width(s, space, card_w) };
         body = body.child(super::treeview::column(s, pane, p, space, width, narrow));
-        if !narrow {
-            body = body.child(resize::<H>(space, width));
-        }
     }
     if show_file {
         body = body.child(viewer(s, pane, p, space));
+    }
+    // The resize handle lies over the tree's edge, above the content beside it.
+    if show_tree && !narrow {
+        body = body.child(resize::<H>(p, space, width));
     }
     if let Some(dialog) = super::ask::dialogs(s, pane, p, space) {
         layer.extend(dialog);
@@ -113,36 +114,27 @@ fn pane_body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str
     if pane.jump.is_some() {
         super::jump::palette(s, space, p, s.window_size(), layer);
     }
-    col().key("files-main").w_full().grow(1.0).min_h(0.0).child(strip(s, pane, p, space, narrow, show_tree)).child(rune::rule(0.5, p.border).w_full().key("files-rule").a11y_hidden()).child(body)
+    col().key("files-main").w_full().grow(1.0).min_h(0.0).child(strip(s, pane, p, space, narrow, show_tree)).child(rundr_ui::tokens::border::rule_h(p.border).key("files-rule")).child(body)
 }
 
-/// The grab handle between the tree and the file: a hairline with a 6 pt grab over it.
-fn resize<H: FilesView>(space: &str, width: f32) -> El {
-    let space = space.to_owned();
-    el()
-        .key("files-tree-resize")
-        .w(6.0)
-        .h_full()
-        .mx(-3.0)
-        .cursor(rune::Cursor::ResizeColumn)
+/// The grab handle over the tree's edge (OpenCode's `ResizeHandle`: a pill after the pointer rests on it). A drag sets the width, a double press gives the default back.
+fn resize<H: FilesView>(p: &'static Pal, space: &str, width: f32) -> El {
+    let (drag_space, reset_space) = (space.to_owned(), space.to_owned());
+    rundr_ui::pane::edge_handle(p, "files-tree-resize", width, false)
         .on_drag(move |s: &mut H, d: &mut Drag, _tx: &mut Tx| match d.phase {
-            Phase::Down => {
-                if let Some(p) = s.files_mut().panes.get_mut(&space) {
-                    p.drag_from = Some(width);
-                }
-            }
+            Phase::Down => d.data = width,
             Phase::Move => {
-                let from = s.files().panes.get(&space).and_then(|p| p.drag_from);
-                if let (Some(from), Some(ui)) = (from, s.ui_files_mut().get_mut(&space)) {
-                    ui.tree_width = Some((from + d.dx).clamp(TREE_MIN, TREE_MAX));
+                if let Some(ui) = s.ui_files_mut().get_mut(&drag_space) {
+                    ui.tree_width = Some((d.data + d.dx).clamp(TREE_MIN, TREE_MAX));
                 }
             }
-            Phase::Up => {
-                if let Some(p) = s.files_mut().panes.get_mut(&space) {
-                    p.drag_from = None;
-                }
-                s.save_ui();
+            Phase::Up => s.save_ui(),
+        })
+        .on_double_press_tx(move |s: &mut H, _tx: &mut Tx| {
+            if let Some(ui) = s.ui_files_mut().get_mut(&reset_space) {
+                ui.tree_width = None;
             }
+            s.save_ui();
         })
 }
 
@@ -236,7 +228,7 @@ fn viewer<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str) -
     let Some(tab) = pane.tabs.shown() else {
         return col_.child(empty(p));
     };
-    col_.child(head(s, pane, p, space, tab)).child(rune::rule(0.5, p.border_muted).w_full().key("files-head-rule").a11y_hidden()).child(body(s, pane, p, space, tab))
+    col_.child(head(s, pane, p, space, tab)).child(rundr_ui::tokens::border::rule_h(p.border).key("files-head-rule")).child(body(s, pane, p, space, tab))
 }
 
 /// With no file open: OpenCode's empty pane, a faint glyph over "Open a file" and what to do.

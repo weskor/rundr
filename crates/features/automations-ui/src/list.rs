@@ -294,7 +294,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
 /// (recorded as skipped, never delivered); "Why isn't it sending?" says what rundr sees.
 fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
-        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().line(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
     let offers = w.why.cause.offers();
     let key = w.key.clone();
@@ -328,7 +328,7 @@ fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
 /// dialog with the text first) and Discard (recorded). While it is being sent there are no buttons; when the send failed the reason is shown and the message is kept.
 fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
-        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().line(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
     let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
     // The instruction as it reads (its `[field]` references put as the values of the data block that follows them); the block itself is not repeated here: the Edit dialog has the whole text.

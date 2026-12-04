@@ -2,6 +2,7 @@
 //! four families of trigger with their fields), What to send (an instruction with its fields, simple conditions that write the script, or the script itself with live validation, or a shell
 //! command), Where it goes and how, Limits, and a Test panel that never sends. Saving validates everything; an invalid automation cannot be saved, so it cannot be active.
 
+use rundr_ui::tokens::border::Borders as _;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rundr_automations::model::{Mode, Scope};
 use rune::{Cx, El, Tx, col, el, row, text};
@@ -131,7 +132,7 @@ fn footer<H: AutosView>(s: &H, k: &Kit) -> El {
     }).build(k).key("editor-cancel");
     let saving = crate::failed::busy(s, &crate::calls::keys::save());
     let save = Button::new(if saving { "Saving\u{2026}" } else { "Save automation" }).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(!valid || saving).on_press_tx(|s: &mut H, tx: &mut Tx| autos_save(s, tx)).build(k).key("editor-save");
-    row().key("editor-footer").w_full().px(24.0).py(12.0).gap(8.0).center_y().child(el().key("editor-footer-rule").absolute(0.0, 0.0).w_full().h(0.5).fill(k.c.border_muted).a11y_hidden()).child(text(says).font(k.ty.small).color(ink).key("editor-says")).child(el().grow(1.0)).children(crate::failed::glyph(k, "save", saving)).child(cancel).child(save)
+    row().key("editor-footer").w_full().px(24.0).py(12.0).gap(8.0).center_y().rule_top(k.c.border_muted).child(text(says).font(k.ty.small).color(ink).key("editor-says")).child(el().grow(1.0)).children(crate::failed::glyph(k, "save", saving)).child(cancel).child(save)
 }
 
 // ---- General --------------------------------------------------------------------------------------------------------------------------------

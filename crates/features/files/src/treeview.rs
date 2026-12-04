@@ -13,6 +13,7 @@ use super::{FilesPane, Focus};
 use opencode_ui::panel_chrome::ROW_H;
 use crate::*;
 use opencode_ui::focus::FocusExt as _;
+use rundr_ui::tokens::border::line_end;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
 use opencode_ui::style::{INSTANT, UI_SMALL};
@@ -55,14 +56,12 @@ struct Decor {
 pub fn column<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, width: f32, narrow: bool) -> El {
     let nk = kit(p);
     let top = row().key("files-tree-top").w_full().h(40.0).px(8.0).pb(4.0).pt(8.0).gap(2.0).items_center().child(filter::<H>(pane, p, space).grow(1.0).min_w(0.0)).child(tools(s, pane, p, space));
-    let mut c = col().key("files-tree-col").w(if narrow { width } else { width - 0.5 }).h_full().fill(p.bg_base).child(top).child(rows(s, pane, p, nk));
+    let mut c = col().key("files-tree-col").w(width).h_full().fill(p.bg_base).child(top).child(rows(s, pane, p, nk));
     if let Some(more) = more(pane, p) {
         c = c.child(more);
     }
-    if narrow {
-        return c;
-    }
-    row().key("files-tree-wrap").w(width).h_full().child(c).child(el().key("files-tree-rule").w(0.5).h_full().fill(p.border_muted).a11y_hidden())
+    // Beside the file the column's inner edge is OpenCode's 1 pt `border` (`ui.panelSidebar`), the full height, taking its room from the contents.
+    if narrow { c } else { line_end(c, p.border) }
 }
 
 /// The filter: 28 pt, no fill until hovered or focused, a magnifier and "Filter files".
@@ -187,6 +186,9 @@ fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit
         .build(s, nk)
         .grow(1.0)
         .min_h(0.0)
+        // The rows stand 8 pt from the column's start and 14 from its end (8 and the bar's 6 pt gutter), as OpenCode's Pierre tree (`space::TREE_GUTTER`).
+        .pl(rundr_ui::tokens::space::INSET)
+        .pr(rundr_ui::tokens::space::INSET + rundr_ui::tokens::space::TREE_GUTTER)
         .focus_inset(p)
         // The kit's own handler is replaced: the arrows only move the row, Enter and a press select, and the leader keys work inside.
         .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| files_key(s, ev, tx, true))

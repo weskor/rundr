@@ -99,7 +99,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         }));
     });
     actions = actions.child(more);
-    col().key("auto-detail-header").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate_fade().dir(Direction::Auto)).child(sub)).child(actions)).child(el().w_full().h(0.5).fill(p.border).a11y_hidden())
+    col().key("auto-detail-header").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate_fade().dir(Direction::Auto)).child(sub)).child(actions)).child(rundr_ui::tokens::border::rule_h(p.border))
 }
 
 /// The banner for what waits for you, stopped by itself, or cannot work here.
@@ -293,5 +293,5 @@ fn footer(p: &Pal, r: &Row, now: i64) -> El {
     if r.last_outcome == Some(Outcome::Failed) && r.dot == Dot::Active {
         rows = rows.child(field(p, "auto-meta-failed", "Last run", value("failed: see the history".to_owned())));
     }
-    col().w_full().gap(20.0).child(el().w_full().h(0.5).fill(p.border).a11y_hidden()).child(rows)
+    col().w_full().gap(20.0).child(rundr_ui::tokens::border::rule_h(p.border)).child(rows)
 }

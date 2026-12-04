@@ -14,6 +14,9 @@ pub const S8: f32 = 32.0;
 pub const INSET: f32 = 8.0;
 /// The gap between two cards: space, not a line; it is also the resize hit area.
 pub const SEAM: f32 = 8.0;
+/// A file tree's rows stand `INSET` from the column's start and `INSET + TREE_GUTTER` from its end: OpenCode's Pierre tree (`apps/desktop/src/plugin_host/native/tree.rs:327` `px(8)`, the
+/// scroller's `TREE_GUTTER` 6 kept at the end whether or not the rows overflow, `crates/opencode-ui/src/scroller.rs:51,177`) measures 8 and 14.
+pub const TREE_GUTTER: f32 = 6.0;
 /// A 20 pt slot: a close button, the end-of-row status.
 pub const H_SLOT: f32 = 20.0;
 /// A small action, a toast button, a terminal pane's header.

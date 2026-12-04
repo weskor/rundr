@@ -5,7 +5,6 @@
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rundr_automations::preview::Verdict;
 use rune::{El, Tx, col, el, icon, row, text};
-use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 
@@ -86,7 +85,7 @@ fn outcome<H: AutosView>(s: &H, k: &Kit, r: &rundr_automations::preview::Preview
                     k,
                     "test-block",
                     "The event as data, labelled untrusted",
-                    row().key("test-block-box").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).line(k.c.border_strong).child(el().w(3.0).h_full().fill(rundr_ui::theme::status(k.dark).working).a11y_hidden()).child(
+                    row().key("test-block-box").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).box_shadow(rundr_ui::tokens::elevation::ring_in(k.c.border_muted)).child(el().w(3.0).h_full().fill(rundr_ui::theme::status(k.dark).working).a11y_hidden()).child(
                         col().grow(1.0).shrink().min_w(0.0).padding(8.0).gap(4.0).child(text(label.to_owned()).font(k.ty.mono).color(rundr_ui::theme::status(k.dark).working).wrap()).child(text(body.trim().to_owned()).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().selectable(true)),
                     ),
                 ));

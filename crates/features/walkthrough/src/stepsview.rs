@@ -2,6 +2,7 @@
 //! the same rows), the `Step 4 of 4 ▾` button of the bar, which stands for it where there is no room for the list, the popover that button opens, and the one 32 pt
 //! row a stale walkthrough puts at the top.
 
+use rundr_ui::tokens::border::line_end;
 use crate::prelude::*;
 use rundr_ui::caveat;
 use rundr_change::rest::{RailItem, rail_key};
@@ -319,7 +320,7 @@ pub fn column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     }
     rows = rows.children(rest_section::<H>(v, p));
     let scroll = rundr_ui::scrolls::area(p, "step-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).min_h(0.0), rows);
-    col().key("step-list").w(LIST_W).h_full().fill(p.bg_base).children((!v.steps().is_empty()).then(|| progress(v, p))).child(scroll)
+    line_end(col().key("step-list").w(LIST_W).h_full().fill(p.bg_base), p.border).children((!v.steps().is_empty()).then(|| progress(v, p))).child(scroll)
 }
 
 // ---- stale ---------------------------------------------------------------------------------------------------------------------------

@@ -26,14 +26,14 @@ pub struct FindBar<S: 'static> {
     pub target: String,
 }
 
-/// `--shadow-md`, and rundr's patch: the 0.5 pt ring of the palette's border (`Pal::ring_out`) in the fourth place, in the stead of the 1 pt border the bar had.
+/// `--shadow-md`, the palette's dark flag in the signature (rundr's patch).
 fn shadow_md(p: &Pal) -> [Shadow; 4] {
     let black = |light: f32, dark_a: f32| rune::Color::BLACK.alpha(if p.dark { dark_a } else { light });
     [
         Shadow { y: 6.0, blur: 12.0, spread: -2.0, color: black(0.075, 0.1), ..Shadow::default() },
         Shadow { y: 4.0, blur: 8.0, spread: -2.0, color: black(0.075, 0.15), ..Shadow::default() },
         Shadow { y: 1.0, blur: 2.0, color: black(0.1, 0.15), ..Shadow::default() },
-        Pal::ring_out(p.border),
+        Shadow::default(),
     ]
 }
 
@@ -72,11 +72,12 @@ fn find_bar_chrome(p: &Pal, key: &'static str, top: f32, count: usize, index: us
         .key(key)
         .pin(None, Some(top), Some(8.0), None)
         .h(32.0)
-        // px-3; the ring is a shadow, so it takes no room.
-        .px(12.0)
+        // px-3 inside the 1 pt border, which takes no room of its own here.
+        .px(13.0)
         .gap(8.0)
         .center_y()
         .radius(6.0)
+        .border(1.0, p.border)
         // rundr's patch: the raised fill of the palette (`layer1`, as a menu or a card has it), not the v1 `--background-base` literal the upstream bar paints.
         .fill(p.layer1)
         .elevate(shadow_md(p))

@@ -710,6 +710,64 @@ run tokens
 fails "tokens: a hex colour and a 0xRRGGBB number fail" "hex:app/src/view.rs"
 
 put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    el().key("seam").w_full().h(0.5).fill(p.border)
+}
+EOF
+run tokens
+fails "tokens: a rule drawn as a fill (a full-width box 0.5 pt thin) fails" "a rule drawn as a fill"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    el().key("seam").h_full().fill(p.border).w(1.0)
+}
+EOF
+run tokens
+fails "tokens: a full-height 1 pt box that is filled fails whichever order the calls come in" "rule_fill:app/src/view.rs"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    row().w_full().h(24.0).child(el().w(8.0).h(1.0).fill(p.layer2)).child(rundr_ui::tokens::border::rule_h(p.border)).child(el().size(1.0, 1.0))
+}
+EOF
+run tokens
+passes "tokens: a dash that is not full-width, the rule helpers and a 1 by 1 marker pass"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    rune::rule(0.5, p.border).w_full()
+}
+EOF
+run tokens
+fails "tokens: rune::rule with a width chosen at the call fails" "a rule with a width chosen at the call"
+
+put app/src/view.rs <<'EOF'
+pub fn draw(p: &Pal) -> El {
+    el().hairline().fill(p.border)
+}
+EOF
+run tokens
+fails "tokens: a hairline() box fails" "rule_literal:app/src/view.rs"
+
+put app/src/view.rs <<'EOF'
+use rundr_ui::tokens::border::Borders as _;
+pub fn draw(p: &Pal) -> El {
+    el().rule_bottom(p.text).edge(p.layer2)
+}
+EOF
+run tokens
+fails "tokens: a rule drawn in a text colour or an edge in a fill colour fails" "a rule drawn in a text, icon or fill colour"
+
+put app/src/view.rs <<'EOF'
+use rundr_ui::tokens::border::{self, Borders as _};
+pub fn draw(p: &Pal, k: &Kit) -> El {
+    el().rule_bottom(p.border_muted).line_end(p.border).edge(k.c.border_strong).rule_top(p.v2.border_focus).child(border::line_h(p.border_muted))
+}
+EOF
+run tokens
+passes "tokens: rules in border, border_muted, border_strong and focus pass"
+
+put app/src/view.rs <<'EOF'
 pub fn draw() -> El {
     el().radius(6.0).radius(4.0).radius(8.0)
 }

@@ -270,10 +270,10 @@ pub fn code_key(i: usize) -> String {
 pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, i: usize, cursor: bool, width: f32) -> El {
     let Some(ex) = v.views.walk().ex.list.get(i) else { return col() };
     let caption = (!ex.caption.is_empty()).then(|| text(ex.caption.clone()).font(UI).color(p.muted).wrap().w_full().key(format!("caption-{i}")));
-    let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).line(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.views.walk().read.frame.blocks[i.min(MAX - 1)]);
+    let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.views.walk().read.frame.blocks[i.min(MAX - 1)]);
     body = body.child(header::<H>(p, space, i, ex, cursor, width - 2.0));
     if !ex.is_empty() {
-        body = body.child(el().key(format!("read-rule-{i}")).w_full().h(0.5).fill(p.border).a11y_hidden());
+        body = body.child(rundr_ui::tokens::border::line_h(p.border).key(format!("read-rule-{i}")));
     }
     if ex.stale {
         body = body.child(stale_row::<H>(p, v, i));

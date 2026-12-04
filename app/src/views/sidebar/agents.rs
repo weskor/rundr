@@ -46,7 +46,7 @@ pub(super) fn section(cx: &Ctx) -> El {
             rows.extend(agent_row(cx, a, &labels[*i], details[*i].as_deref(), by_priority || pinned, &listed));
         }
     }
-    let rule = col().key("agents-rule").w_full().px(space::INSET).py(space::S3).child(tokens::border::rule_h(c.border_muted).key("agents-divider"));
+    let rule = col().key("agents-rule").w_full().px(space::INSET).py(space::S3).child(tokens::border::line_h(c.border_muted).key("agents-divider"));
     col().key("agents").w_full().h(cx.agents_height).min_h(0.0).child(rule).child(head).child(super::scroll_list(k, "agents-list", space::INSET, false, rows))
 }
 

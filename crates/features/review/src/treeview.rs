@@ -11,6 +11,7 @@ use rundr_explain::kinds::Kind;
 use rundr_ui::layout::bar::ROW_H;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::focus::FocusExt as _;
+use rundr_ui::tokens::border::line_end;
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Tree, TreeItem};
 use rune_theme_opencode::{icons as ic, tree_icons};
@@ -45,11 +46,12 @@ struct Decor {
     query: String,
 }
 
-/// The column at `width`: the filter and, at its end, the funnel; then the tree.
+/// The column at `width`: the filter and, at its end, the funnel; then the tree. Its inner edge is OpenCode's 1 pt `border` (`ui.panelSidebar`: `session-review-v2-sidebar`), the full
+/// height of the column, which takes its room from the contents (so the tree ends inside it); the rows stand 14 pt from it and 8 from the column's start (`border_layout`).
 pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, width: f32) -> El {
     let nk = kit(p);
     let top = row().key("change-tree-top").w_full().items_center().child(filter(s, p).grow(1.0).min_w(0.0)).child(funnel(s, v, p));
-    col().key("chg-tree").w(width).h_full().child(top).child(rows(s, v, p, nk))
+    line_end(col().key("chg-tree").w(width).h_full().fill(p.bg_base), p.border).child(top).child(rows(s, v, p, nk))
 }
 
 /// The funnel, 24 x 24 at the filter's end (STUDY 4.4): it opens the menu of what the tree lists, the scope and the kinds. Lit while the tree is narrowed.
@@ -176,6 +178,9 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
         .build(s, nk)
         .grow(1.0)
         .min_h(0.0)
+        // The rows stand 8 pt from the column's start and 14 from its end (8 and the bar's 6 pt gutter), as OpenCode's Pierre tree (`space::TREE_GUTTER`).
+        .pl(rundr_ui::tokens::space::INSET)
+        .pr(rundr_ui::tokens::space::INSET + rundr_ui::tokens::space::TREE_GUTTER)
         .focus_inset(p)
         // The kit's own handler is replaced: the arrows only move the row, Enter and a press select, and the leader keys work inside.
         .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| s.change_tree_key(ev, tx))

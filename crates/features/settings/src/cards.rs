@@ -135,7 +135,7 @@ fn window(k: &Kit, sketch: Sketch, checked: bool) -> El {
             let side = |rows: Vec<El>| col().grow(1.0).min_w(0.0).h_full().px(3.0).py(4.0).gap(2.0).children(rows);
             let left = side(vec![diff_row(None, 0.5), diff_row(Some(removed), 0.7), diff_row(None, 0.4), diff_row(None, 0.65), diff_row(None, 0.3)]);
             let right = side(vec![diff_row(None, 0.5), diff_row(Some(added), 0.6), diff_row(Some(added), 0.4), diff_row(None, 0.65), diff_row(None, 0.3)]);
-            frame(row()).child(left).child(el().w(0.5).h_full().fill(c.border_muted)).child(right)
+            frame(row()).child(left).child(rundr_ui::tokens::border::rule_v(c.border_muted)).child(right)
         }
         Sketch::Read => {
             // The steps at the left, the page: a heading, a paragraph and the step's code under it.

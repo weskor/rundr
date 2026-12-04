@@ -40,7 +40,7 @@ The vendored `opencode-ui` (drawn menus, toasts, the ring spinner, the odometer,
 
 ## Tokens
 
-Every value a design chose is in `rundr_ui::tokens`, named as OpenCode names it. A view says what a thing *is* (`radius::CARD`, `.raised(p)`, `.edge(c.border_muted)`, `motion::HOVER_FADE`), never a width, a radius, a
+Every value a design chose is in `rundr_ui::tokens`, named as OpenCode names it. A view says what a thing *is* (`radius::CARD`, `.raised(p)`, `.edge(c.border)`, `motion::HOVER_FADE`), never a width, a radius, a
 shadow stack, a duration or a hex of its own. `scripts/guardrails.sh tokens` counts those per file and kind (`scripts/guardrails/tokens-exceptions.txt`, only ever lowered), and `theme-tokens` bans a colour literal outside `theme.rs`
 and `look.rs`. A value a view needs that is not below is added here first, with its OpenCode name.
 
@@ -54,7 +54,7 @@ and `look.rs`. A value a view needs that is not below is added here first, with 
 | `layer2` | `layer2` | the one active panel tab (a titlebar button that is on), a launcher card's hover, the selected segment, a skeleton bar |
 | `layer3`, `layer4` | `layer3`, `q.layer4` | keycaps and progress tracks; the grey primary button |
 | `hover`, `pressed`, `row_active` | the same | alpha washes: a row, tab or button under the pointer; a press and the selected row; a keyboard-lit list row |
-| `border_muted`, `border`, `border_strong` | `border_muted`, `border`, `q.border_strong` | alpha hairlines at 8, 10 and 20 %, so they take the ground's hue: a rule under a header; an edge on an inner card; a hovered edge, a scroll thumb under the pointer |
+| `border_muted`, `border`, `border_strong` | `border_muted`, `border`, `q.border_strong` | alpha hairlines at 8, 10 and 20 %, so they take the ground's hue: a divider inside a list, an inner card's ring; a header's rule, a seam, an edge on a chip or a code block; a hovered edge, a scroll thumb under the pointer ("What gets a rule", below) |
 | `text`, `muted`, `faint` | the same | names and the focused thing; secondary words; dim words, counts, placeholders |
 | `icon`, `icon_muted`, `icon_faint` | the same | active, at-rest and disabled glyphs |
 | `accent`, `interactive`, `focus` | `accent`, `interactive`, `v2.border_focus` | links and the done mark; the drop line and a gutter `+`; the keyboard ring, never a selection |
@@ -65,16 +65,30 @@ There is no solid grey for a line: the kit's `border_weak` is mapped to `border_
 
 ### Borders (`tokens::border`)
 
-A rule or an edge is a 0.5 pt alpha hairline (rune snaps a border under one pixel to one: crisp at 2x and at 1x). The width and the colour are not chosen at the call site.
+A rule is a border of rune's, in an alpha token of the theme: `border_sides` + `border_layout`, as OpenCode's `rune::rule` is. rune snaps a border's width to whole device pixels as Chromium snaps a CSS border (a width under one pixel is one pixel, above that it floors), so a 0.5 pt rule is one crisp pixel at 1x, 1.25x, 1.5x and 2x and a 1 pt rule is one pixel up to 1.5x and two at 2x. The width and the colour are not chosen at the call site; the weights are two, 0.5 and 1.
 
 | Token | Width | For |
 |---|---|---|
-| `.edge(c)` / `HAIR` | 0.5 | an edge on an inner card (`border`), a ring on a launcher card |
-| `.rule_top(c)`, `.rule_bottom(c)`, `.rule_start(c)`, `.rule_end(c)` | 0.5 on one side | a rule under a header, over a footer, beside a rail (`border_muted`), drawn in the element's own box |
-| `rule_h(c)`, `rule_v(c)` | one device pixel | a rule that is an element of its own: between sidebar sections, in a settings card |
-| `.line(c)` / `LINE` | 1.0 | a field's edge while it has the keyboard, a mark's outline |
+| `.edge(c)` / `HAIR` | 0.5 | an edge on a chip, a badge, a code block, a launcher row (`border`) |
+| `.rule_top(c)`, `.rule_bottom(c)`, `.rule_start(c)`, `.rule_end(c)`, `.rule_cell(c)` | 0.5 on one side (a table cell's end and bottom) | a rule under a pane's header or a strip (`border`), over a footer (`border_muted`), between the rows of an inner card (`border`), drawn in the element's own box |
+| `rule_h(c)`, `rule_v(c)` | one device pixel | a 0.5 rule that is an element of its own: under a strip, between the rows of a card, between sidebar sections |
+| `line_top(e, c)`, `line_bottom(e, c)`, `line_start(e, c)`, `line_end(e, c)` | 1.0 on one side | the rule under a toolbar and under a file's header, and the inner edge of a sidebar column (`border`), drawn in the element's own box (`border_layout`: it takes its room from the contents) |
+| `line_h(c)`, `line_v(c)` | 1.0 | a 1 pt rule that is an element of its own: a divider between sidebar sections (`border_muted`), a Play pane's divider, the line along a seam that is dragged (`focus`) |
+| `.line(c)` / `LINE` | 1.0 all round | a field's edge while it has the keyboard, a mark's outline |
 | `.ring(c)` / `RING` | 1.5 | the ring of a status mark, an empty checkbox |
 | `.selected(c)` / `SELECTED` | 2.0 | the chosen picture card |
+| `ring_in(c)`, `ring_out(c)` (`tokens::elevation`) | a 0.5 pt shadow just inside, just outside the box | the outline of an inner card (`ring_in(border_muted)`), of a control group and a button's face (`ring_out(border)`, `ring_out(border_strong)`): a ring is not a rule, and at 1x it has half coverage, as Chromium draws a box-shadow |
+
+**What gets a rule** (OpenCode's, each read from its source):
+
+1. **A card is raised by ground and elevation, never by a border.** Panes, the Changes, Files, Settings and Automations cards, the side card, dialogs, menus and toasts take `raised`, `floating` or `overlay`, whose ring is part of the recipe. A card has no `edge`.
+2. **An inner card on a card** (a Settings group, an Overview section, an Automations banner or code card) is `layer1` under `ring_in(border_muted)`, its rows parted by a 0.5 `border` rule inset as their words are. A control group (a segmented switch) is `layer1` under `ring_out(border)`, the half that is on is `bg_base` under `ring_out(border_strong)`. A chip, a badge, a code block and a launcher row take a 0.5 `edge(border)`.
+3. **A header or a strip that holds controls has a rule under it**: 0.5 `border` for a pane's header, the side strip, the Files strip; 1 pt `border` inside the 48 of a toolbar (the Changes bar) and under a file's header (and over the next file's). A footer under a list that scrolls has a 0.5 `border_muted` rule over it.
+4. **Two regions side by side that scroll on their own are parted by a 1 pt `border` rule down the inner edge of the sidebar one**, the full height from under the strip, inside its box (the review tree, the Files tree, the Walkthrough's steps, the Automations list). The tree's rows stand 8 pt from the column's start and 14 from its end, as OpenCode's Pierre tree (8 and the bar's 6 pt gutter: `TREE_GUTTER`); the steps and the Automations list are not that tree, and keep the scroller's own gutter. The resize handle lies over it (the pill, after the pointer has rested) and draws no line of its own. Two cards parted by the window's ground (panes, the side region) need none.
+5. **A divider inside a list or a menu is `border_muted`**: 0.5 in a popover or a menu, 1 pt between sidebar sections, inset 8.
+6. **Rows are parted by space, not rules, and a selected row is a wash** (`pressed`), never a border.
+7. **Focus is the keyboard ring** (2 pt `focus`, outside or inset), or a 1 pt `focus` line on a field that has the keyboard; never a selection.
+8. **A rule is a border, not a fill, and its width and ink are the token's.** The `tokens` guardrail fails a fill 0.5 or 1 pt thin and full-width or full-height (a fill snaps its two edges to the pixel grid one by one, and a 0.5 pt one that lands on a half pixel at 1x is not drawn), `rune::rule(`, `.hairline(` and a rule or an edge drawn in a text, icon or fill colour.
 
 ### Elevation (`tokens::elevation`)
 
@@ -82,7 +96,7 @@ OpenCode's three stacks of four shadows (`Pal::raised`, `floating`, `overlay`), 
 
 | Token | Dark | Light | What gets it |
 |---|---|---|---|
-| `raised` | 2/4 and 1/2 drops at 30 %, a 0.5 ring at 16 % white, a lit top edge at 6 % white | 2/4 at 4 %, 1/2 (spread −1) at 8 %, a 0.5 ring at 12 % black | every card, the peek's inner card, the resize pill |
+| `raised` | 2/4 and 1/2 drops at 30 %, a 0.5 ring at 16 % white, a lit top edge at 6 % white | 2/4 at 4 %, 1/2 (spread −1) at 8 %, a 0.5 ring at 12 % black | every card, the peek's inner card |
 | `floating` | 8/16 and 4/8, ring, lit edge | 8/16 at 4 %, 4/8 at 8 %, ring | menus, popovers, toasts, the tab card, a dragged row or tab |
 | `overlay` | 16/32 and 8/16, ring, lit edge | 16/32 at 4 %, 8/16 at 8 %, ring | dialogs, the palette, sheets, the peek window, the drawer |
 | `lift` | 1/2 drop, ring, lit edge | 1/1.5 drop, ring | a neutral button |
@@ -113,6 +127,7 @@ Retired: 3, 3.5 (but for dots), 5, 7, 9 and 14.
 |---|---|---|
 | `S1` … `S8` | 2, 4, 6, 8, 12, 16, 24, 32 | gaps and paddings |
 | `INSET`, `SEAM` | 8, 8 | a card's distance from the window and the sidebar; the gap between two cards, which is also the resize hit area |
+| `TREE_GUTTER` | 6 | a file tree's bar gutter at its end, kept whether or not the rows overflow; the rows stand `INSET` + this (14) from the column's end and `INSET` from its start |
 | `H_SLOT`, `H_SMALL`, `H_CONTROL`, `H_LIST`, `H_SEARCH`, `H_BAR` | 20, 24, 28, 32, 36, 48 | a close and a row's end slot; a small action and a terminal pane's header; every button, tab, row and field; a palette row; a list's search row; a card header that holds controls |
 | `W_SIDEBAR` (`_MIN`, `_MAX`), `W_COLUMN` | 240 (136, 640), 696 | the sidebar; prose, an empty state and a settings column |
 | `ICON`, `ICON_ROW` | 16, 14 | a glyph and a mark (an avatar, a program icon) in a 28 pt slot; the lead of a nested row |
@@ -163,13 +178,13 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 - **Two elements.** `card::raised(p)` is the card (fill, radius, shadows; the key and the size are the caller's) and holds one child, `card::clipped(content)`, which cuts the content to the corners. A card that clipped itself would have no
   shadow, because `clip_rounded` clips "this element and its descendants". A card that flies (a pane a drag dropped: `matched_crop`) holds its content unclipped instead: a clip inside a flight takes the flight's landed rectangle and hides the
   header while it flies. The card then flies as a second matched element beside its content on the same spring.
-- **No bands.** A header, a peek bar, a toolbar or a footer has the card's own fill and a 0.5 pt rule against the content (`.rule_bottom(border_muted)`, `.rule_top(border_muted)`), never a grey of its own.
+- **No bands.** A header, a peek bar, a toolbar or a footer has the card's own fill and a rule against the content (`.rule_bottom(border)` for a header or a strip, `line_bottom(e, border)` for a toolbar, `.rule_top(border_muted)` for a footer: "What gets a rule", rule 3), never a grey of its own.
 - **Light.** The card is `#fff` on `#fafafa`; the rim (a 0.5 ring at 12 %) and the drops at 4 and 8 % are what make it one.
 - **Overlays** keep `floating` and `overlay`; the peek is an `overlay` window on the `deep` ground with a `raised` card inside it, 8 pt in.
 
 ## Pane chrome and seams
 
-**The header** (`rundr_ui::pane::header`, built by `views/main_area.rs`) is on every pane, single or split, 24 pt (`H_SMALL`) high, on the card's own fill with a 0.5 pt `border_muted` rule under it (key `header-<pane>`).
+**The header** (`rundr_ui::pane::header`, built by `views/main_area.rs`) is on every pane, single or split, 24 pt (`H_SMALL`) high, on the card's own fill with a 0.5 pt `border` rule under it (OpenCode's `pane.rs`: `rune::rule(0.5, p.border)`; key `header-<pane>`).
 
 | Part | Anatomy |
 |---|---|
@@ -183,7 +198,7 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 corners (`focus_visible_within_ring`; a click does not draw it). A single pane has no ring.
 
 **The seam** (`rundr_ui::pane::seam`, key `divider-<container>-<n>`): `SEAM` (8 pt) of the ground between two cards, nothing drawn in it at rest. The pointer over it is a resize cursor (`ResizeColumn` for cards side by side, `ResizeRow` one over the
-other). After resting 0.2 s OpenCode's resize pill fades in on it (4 by 40, `radius::MARK`, `icon_muted`, `raised`; `PILL_IN` 0.15 s, out in `PILL_OUT` 0.11 s; `seam-pill`); while the seam is dragged the pill is `icon` and a 2 pt `focus` line runs along
+other). After resting 0.2 s OpenCode's resize pill fades in on it (4 by 40, `radius::MARK`, `icon_muted`, a plain fill: OpenCode draws no shadow on it; `PILL_IN` 0.15 s, out in `PILL_OUT` 0.11 s; `seam-pill`); while the seam is dragged the pill is `icon` and a 1 pt `focus` line runs along
 it. The drag resizes the two siblings as before (`geometry::resize_pair`), the keyboard's resize is unchanged, and a split whose container is not resizable has neither cursor nor pill. Every fade settles: an idle window draws no frame
 (`app/tests/all/slow/idle.rs`).
 
@@ -214,13 +229,13 @@ The Changes view and the Files pane are panels of a **side region** to the right
 
 | Part | Anatomy |
 |---|---|
-| Strip | `H_BAR` 48, 12 in from each side, a 0.5 `border_muted` rule under it. A tab for each open panel: 28 high, `radius::CONTROL`, padding 10/4, an icon, the name in `UI_MED` (the base ink while the panel has the keyboard, `muted` while not: OpenCode's resting label), a `COUNT` faint count, a 20×20 cross (always on the front tab, on `HOVER_FADE` on the other); the front tab is `layer2`. `+` (28×28 ghost) only while a panel is closed |
+| Strip | `H_BAR` 48, 12 in from each side, a 0.5 `border` rule under it. A tab for each open panel: 28 high, `radius::CONTROL`, padding 10/4, an icon, the name in `UI_MED` (the base ink while the panel has the keyboard, `muted` while not: OpenCode's resting label), a `COUNT` faint count, a 20×20 cross (always on the front tab, on `HOVER_FADE` on the other); the front tab is `layer2`. `+` (28×28 ghost) only while a panel is closed |
 | End of the strip | the maximise or restore button (`ic::EXPAND`/`COLLAPSE`, as a pane's zoom; no restore button while a narrow window keeps it maximised) and the close button (`icons::PANEL_RIGHT`), both 28×28 ghost with their keys in the tooltip |
-| Divider | `SEAM` 8 in the gap, `ResizeColumn`; the pill (4×40, `radius::MARK`, `icon_muted`, `raised`) fades in after `PILL_DELAY` 0.2 s over `PILL_IN` 0.15 s and out over `PILL_OUT` 0.11 s; while dragged it is `icon` with a 2 pt `focus` line; a double press resets the width |
-| Focus | the focused terminal's header is in the base ink (`UI_MED`) and the others faint, **also beside a single pane**; the panel's front tab label is the base ink while it has the keyboard; the keyboard ring (2 pt `focus`, inside the corners, an overlay after the content, keyboard-only) is drawn on the card (`side-ring`) and on a pane card that a key focused, beside a panel or in a split |
+| Divider | `SEAM` 8 in the gap, `ResizeColumn`; the pill (4×40, `radius::MARK`, `icon_muted`) fades in after `PILL_DELAY` 0.2 s over `PILL_IN` 0.15 s and out over `PILL_OUT` 0.11 s; while dragged it is `icon` with a 1 pt `focus` line; a double press resets the width |
+| Focus | the focused terminal's header is in the base ink (`UI_MED`) and the others faint, **also beside a single pane**; the panel's front tab label is the base ink while it has the keyboard; the keyboard ring (2 pt `focus`, inside the corners, an overlay after the content, keyboard-only) is drawn on a pane card that a key focused, beside a panel or in a split; the panel's card draws none (OpenCode's `#review-panel` opts out: `no_focus_ring`): its content takes the focus itself |
 | Motion | the card comes in on `PANEL` (spring 0.3, opacity) and goes the same way, what it shows lands at once; the terminals' column lands at once so each program gets one resize, and the divider is `tx.instant()` while dragged |
 
-Numbers (`crates/features/side/src/width.rs`, layout points): the panel is at least **320**; it wants **480** (unified diff, a file, the Overview), **840** (a split diff: two halves of 420), **1 000** (the Walkthrough's Play); the terminals' floor is **80 columns** (their drag floor 40), their default **100**; a column is 8 pt at the default 13 pt font (the cell is the advance rounded to a device pixel), a card adds the 12 pt inset each side, so 80 columns are 664 pt, 100 are 824 pt. The terminals' card keeps its width and the panel takes the rest.
+Numbers (`crates/features/side/src/width.rs`, layout points): **the panel gets what it wants for what it shows first, the terminals the rest.** It wants **480** (unified diff, a file, the Overview, Read: OpenCode's `REVIEW_FIT_W`), **840** (a split diff: two halves of 420) and **1 000** (the Walkthrough's Play). The terminals keep **80 columns** (`COMFORT_COLUMNS`), so the last two take only what is left after them, and never less than 480; **only to bring the panel up to 480 do the terminals give up columns below 80**, down to their floor of **60** (`FLOOR_COLUMNS`; OpenCode's chat beside a review gives way to 450), whatever the panel shows. Their drag floor is 40, their default **100**; the panel's drag minimum is **320**. A column is 8 pt at the default 13 pt font (the cell is the advance rounded to a device pixel), a card adds the 12 pt inset each side, so 60 columns are 504 pt, 80 are 664 pt, 100 are 824 pt. So: a unified diff has 480 while the terminals grow with the window from 504 to 824 pt, then the terminals stay and the panel grows; a split diff or Play has what is left after 664 pt (never under 480) until the terminals reach 824. At 1280 with the sidebar open every want gets 480 and the terminals 536 (64 columns), where 80 columns would leave 352. A window that cannot give the terminals 60 columns **and** the panel 480 (under 1 248 with the sidebar open, 1 060 with the rail) opens the panel maximised. A width the person dragged is kept and never replaced by the default: `terminal_width` is written only by a drag, so there is no stored default to mistake for one.
 
 Breakpoints are measured on the **panel**, never the window: under 768 the Changes tree is a sheet and the Files tree and file take turns; under 900 the Walkthrough's rail folds; under 1 000 Play stacks; the Changes bar's mode switch is three icons under 640 and has its counts from 840 ("The Changes view's bar", below).
 
@@ -242,7 +257,7 @@ name, the tab's title and a line per pane. It is never a target, draws no transi
 ### Sidebar (240; 136 to 640; under 136 a 52 pt rail)
 
 - **Top strip** (44): the toggle, 28×28, at its end.
-- **Sections**: a 28 pt head (`SECTION` `muted`, its count in the same run) with its one action (`+`, sort) as a 20×20 ghost shown on hover; sections are separated by a 0.5 pt `border_muted` rule inset 8.
+- **Sections**: a 28 pt head (`SECTION` `muted`, its count in the same run) with its one action (`+`, sort) as a 20×20 ghost shown on hover; sections are separated by a 1 pt `border_muted` rule inset 8 (OpenCode's `opencode-rune:apps/desktop/src/shell/view/sidebar/auto_sections.rs`: `mx(8)`, `h(1.0)`).
 - **Row** (`rundr_ui::rows::Row`): 28 high, `radius::CONTROL`, padding 8, gap 8; a 16 pt lead (the space's avatar, a program icon, or the branch glyph on a nested worktree); the name `UI` (`UI_MED` in `text` on the shown row, `muted`
   otherwise) that fades at the cut, then the program or what an agent does as a faint span in the same run **and nothing else** (the row is a name and a faint program); and ONE trailing mark in a 20 pt slot: an agent's state (a danger dot for
   needs-you, the ring spinner working, an accent dot done), else an automation's waiting clock, else the ahead/behind count (`↑3`). The where-words, request, age, "asleep" and "Not connected" are the row's tooltip; the change chip, the age and the
@@ -251,7 +266,7 @@ name, the tab's title and a line per pane. It is never a target, draws no transi
   no input caused, so there is nothing to carry the press across; see "Motion policy").
 - **Agent activity**: a disclosure chevron (hover/focus, and while open) unfolds a `layer1` `CARD_INNER` card of 24 pt `UI` `muted` rows (the last activity and sub-agents).
 - **Avatar**: a 16 pt tile, `radius::SMALL`, the space's colour (`Pal::avatars`, herdr's six hue names map onto six of them) with its initial in `COUNT`; black or white by whichever reads 4.5:1.
-- **Footer**: Automations, Settings and Add machine as three 28 pt rows after a 0.5 pt rule. **Collapsed rail**: a 28×28 `rows::cell` per space with its avatar and a top-end dot; the pointer on the rail's edge (a 15 pt corridor) peeks the
+- **Footer**: Automations, Settings and Add machine as three 28 pt rows after a 0.5 pt `border_muted` rule (a footer under a scrolling list). **Collapsed rail**: a 28×28 `rows::cell` per space with its avatar and a top-end dot; the pointer on the rail's edge (a 15 pt corridor) peeks the
   sidebar after 0.08 s (`PEEK_*`). With nothing to show a list shows nothing: the empty window's card says it.
 
 ### Empty window and new tab
@@ -262,7 +277,7 @@ Automations. There is no filled button. An empty pane (a terminal attaching) is 
 
 ### Peek
 
-An `overlay` window on the `deep` ground, `radius::CARD`, padding 8, holding a `raised` `radius::CARD` card with a live terminal under a 36 pt header on the card's fill with a 0.5 pt rule (program icon 16, the name `UI_MED`, a 7×7 state dot and its word, "from
+An `overlay` window on the `deep` ground, `radius::CARD`, padding 8, holding a `raised` `radius::CARD` card with a live terminal under a 36 pt header on the card's fill with a 0.5 pt `border` rule (program icon 16, the name `UI_MED`, a 7×7 state dot and its word, "from
 parent" faded; Keep and ×). It opens and closes at once.
 
 ### Palette, menus, dialogs, toasts
@@ -285,13 +300,13 @@ In a row of a list the words are one line that fades at the cut and the actions 
 
 ### Pages in cards
 
-Settings, Automations, Files and the Changes view are cards (`card::area` + `card::raised`) with a header of `H_BAR` (48) that holds controls, a 0.5 pt rule under it and a content column at most `W_COLUMN` (696; 720 for Settings) wide. Settings groups are
-`layer1` `CARD_INNER` cards with a 0.5 `border_muted` rule between rows (a row at least 48 high); controls are the kit's. The Changes view is the same card under the same tokens, drawn with OpenCode's `opencode-ui` and `opencode-code-view`; its code view keeps its own greys (the diff's gutters and tints),
+Settings, Automations, Files and the Changes view are cards (`card::area` + `card::raised`) with a header of `H_BAR` (48) that holds controls, a rule under it ("What gets a rule", rule 3) and a content column at most `W_COLUMN` (696; 720 for Settings) wide. Settings groups are
+`layer1` `CARD_INNER` cards under a 0.5 `ring_in(border_muted)` with a 0.5 `border` rule between rows, inset 16 (a row at least 48 high); controls are the kit's. The Changes view is the same card under the same tokens, drawn with OpenCode's `opencode-ui` and `opencode-code-view`; its code view keeps its own greys (the diff's gutters and tints),
 which are the diff's, not chrome.
 
 ### The Changes view's bar
 
-Under the side panel's strip (48) there is **one** bar (48, `H_BAR`, 12 in, a 0.5 `border_muted` rule under it) for all three modes: two bars of chrome above the code, as OpenCode has (its strip, then one toolbar), not three. The same height in the same place in every mode, so switching modes does not move it. Anatomy, left to right: the **mode switch** (`rundr_ui::view_bar`), the mode's own controls (Review: the tree toggle, the source and its totals, the arrows and the index, the chips; Walkthrough: the steps button, the arrows, the speaker; Overview: the request's number), a space, the mode's controls at the right (Review: expand/collapse, the layout pair, viewed; Walkthrough: Open in Review and the Read | Play pair), then the notices' chips, the spinner and `⋯`. Controls are the 28 pt ghost icon buttons of the system, a pair is a 80 pt `layer1` group with the half that is on in `bg_base`; every control has a tooltip with its key.
+Under the side panel's strip (48) there is **one** bar (48, `H_BAR`, 12 in, a 1 pt `border` rule inside its 48: OpenCode's toolbar) for all three modes: two bars of chrome above the code, as OpenCode has (its strip, then one toolbar), not three. The same height in the same place in every mode, so switching modes does not move it. Anatomy, left to right: the **mode switch** (`rundr_ui::view_bar`), the mode's own controls (Review: the tree toggle, the source and its totals, the arrows and the index, the chips; Walkthrough: the steps button, the arrows, the speaker; Overview: the request's number), a space, the mode's controls at the right (Review: expand/collapse, the layout pair, viewed; Walkthrough: Open in Review and the Read | Play pair), then the notices' chips, the spinner and `⋯`. Controls are the 28 pt ghost icon buttons of the system, a pair is a 80 pt `layer1` group with the half that is on in `bg_base`; every control has a tooltip with its key.
 
 **The switch** has three forms chosen by the panel's width alone (`rundr_change::bar::switch_form`): from 840 the three tabs in words with their counts, from 640 in words, below 640 a segmented control of three icons (a 96 pt `layer1` track, the half that is on in `layer2`, the system's selected segment). A mode never changes it. **What gives way** around it, in a fixed order per mode (`rundr_change::bar::order`, table-tested at each width): Review: the request's number; the faint counts; the hidden-tests words; the way back; the index `1/4`; the totals; expand/collapse; the layout pair; the source's name (it is its icon); the viewed toggle; previous and next file. Walkthrough: the request's number; Open in Review to its icon; the speaker; `Step 2 of 4` to `2/4`; the arrows; Open in Review; Read | Play to one button. Overview: the request's number. A control that has gone is an item of `⋯` or has its key; nothing overlaps or is cut mid-glyph; the tree toggle, the steps button and the source's icon never go. The change's title is the Overview's page title and the panel tab's tooltip, not in the bar.
 
