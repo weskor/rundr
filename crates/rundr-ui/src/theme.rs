@@ -33,13 +33,15 @@ struct Chosen {
     preview: Option<String>,
     /// Moves whenever what is in force changes, so a thread that has set it on `opencode_ui::themes` knows to do it again.
     version: u64,
+    /// Code and diffs are drawn in Pierre's colours (`Settings::code_colors`), not the theme's own.
+    pierre: bool,
 }
 
 thread_local! {
     /// The theme in force on this thread: the window's thread keeps it, as it keeps the accent below and as `opencode_ui::themes` keeps its active theme
     /// (that one is per thread, so a theme kept anywhere else would still be drawn with whatever each thread last set). The settings are applied on the
     /// thread that builds the window's views, so a window (or a test's, each on its own thread) has its own theme and no other can change it.
-    static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { saved: String::new(), preview: None, version: 1 }) };
+    static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { saved: String::new(), preview: None, version: 1, pierre: true }) };
 }
 
 /// The two neutral inks a lift is drawn with: a lit edge and a hover wash in white, a drop shadow and a press in black. OpenCode's `submit_surface` and its shadows use them as they are, whatever the theme.
@@ -114,6 +116,21 @@ pub fn preview_color_theme(id: Option<&str>) {
             c.version += 1;
         }
     });
+}
+
+/// Draws code and diffs in Pierre's colours (`true`, the default) or in the colour theme's own (`Settings::code_colors`).
+pub fn set_code_colors(pierre: bool) {
+    CHOSEN.with_borrow_mut(|c| {
+        if c.pierre != pierre {
+            c.pierre = pierre;
+            c.version += 1;
+        }
+    });
+}
+
+/// Whether code and diffs are drawn in Pierre's colours.
+pub fn code_pierre() -> bool {
+    CHOSEN.with_borrow(|c| c.pierre)
 }
 
 /// The id of the theme in force.
@@ -195,10 +212,25 @@ fn sync() {
 pub fn pal(dark: bool) -> &'static Pal {
     sync();
     let base = palette::pal(dark);
+    let base = if code_pierre() { pierre::pal(base) } else { base };
     match accent() {
         Some(accent) => tinted_pal(base, accent),
         None => base,
     }
+}
+
+/// The colours a file's status is marked in (the Review tree's letters): Pierre's own (`@pierre/theme`'s git decoration) or, from the theme, its success,
+/// info and danger.
+#[derive(Clone, Copy)]
+pub struct FileMarks {
+    pub added: Color,
+    pub modified: Color,
+    pub deleted: Color,
+}
+
+pub fn file_marks(dark: bool) -> FileMarks {
+    let p = pal(dark);
+    if code_pierre() { pierre::marks(dark) } else { FileMarks { added: p.success, modified: p.info, deleted: p.danger } }
 }
 
 /// The accent as text and as a ring on the theme's ground: itself where it reads at 4.5:1, else mixed towards the theme's ink until it does.
@@ -382,6 +414,145 @@ pub fn luminance([r, g, b]: [u8; 3]) -> f64 {
     0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
+/// Pierre's colours for code and diffs (`@pierre/theme` 2.1.0 `pierre-dark` and `pierre-light`, `@pierre/diffs` 1.7.2 `style.js`, Apache-2.0, The Pierre Computer Company:
+/// THIRD_PARTY_NOTICES.md), laid over the colour theme's palette when `Settings::code_colors` says `pierre`: the code's ground and text, the syntax, the line
+/// numbers, and the whole of the changed-line colours with Pierre's formulas (a row is the ground mixed in Lab toward the added or removed colour: 20 % in dark, 12 %
+/// in light; a changed word is that colour at alpha 0.20 or 0.15 over the row; a separator is the ground 15 % toward white or 4 % toward black). Everything around the
+/// code (cards, bars, the tree) keeps the colour theme's.
+mod pierre {
+    use super::{Pal, color_u32};
+    use opencode_ui::palette::{Code, mix_lab, over};
+    use rune::Color;
+
+    /// A palette's Pierre twin, made once for each palette (the key is the palette's address: they live for the run) and told from it by its `generation`, so what the
+    /// code keeps by `(theme, generation)` (the kit, the code view's look) is not shared between the two.
+    pub(super) fn pal(base: &'static Pal) -> &'static Pal {
+        static CACHE: std::sync::Mutex<Vec<(usize, &'static Pal)>> = std::sync::Mutex::new(Vec::new());
+        let key = base as *const Pal as usize;
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, p)) = cache.iter().find(|(k, _)| *k == key) {
+            return p;
+        }
+        let p: &'static Pal = Box::leak(Box::new(laid_over(base)));
+        cache.push((key, p));
+        p
+    }
+
+    /// Pierre's ground, text, added and removed colours in an appearance.
+    pub(super) struct Base {
+        pub ground: Color,
+        pub fg: Color,
+        pub add: Color,
+        pub del: Color,
+    }
+
+    pub(super) fn base(dark: bool) -> Base {
+        let c = color_u32;
+        if dark {
+            Base { ground: c(0x0a0a0a), fg: c(0xfafafa), add: c(0x5ecc71), del: c(0xff6762) }
+        } else {
+            Base { ground: c(0xffffff), fg: c(0x0a0a0a), add: c(0x0dbe4e), del: c(0xff2e3f) }
+        }
+    }
+
+    /// The share of the base colour in a changed row, and the alpha of a changed word over it (dark, light).
+    pub(super) const ROW: (f32, f32) = (0.20, 0.12);
+    pub(super) const WORD: (f32, f32) = (0.20, 0.15);
+
+    /// What a changed line is drawn in: the row and the word's fill, for the base colour `hue` over `ground`.
+    pub(super) fn row(ground: Color, hue: Color, dark: bool) -> Color {
+        mix_lab(ground, hue, if dark { ROW.0 } else { ROW.1 })
+    }
+
+    pub(super) fn marks(dark: bool) -> super::FileMarks {
+        let c = color_u32;
+        if dark {
+            super::FileMarks { added: c(0x07c480), modified: c(0x009fff), deleted: c(0xff2e3f) }
+        } else {
+            super::FileMarks { added: c(0x18a46c), modified: c(0x009fff), deleted: c(0xd52c36) }
+        }
+    }
+
+    fn syntax(dark: bool) -> Code {
+        let c = color_u32;
+        if dark {
+            Code {
+                comment: c(0x737373),
+                string: c(0x5ecc71),
+                keyword: c(0xff678d),
+                primitive: c(0x9d6afb),
+                property: c(0x60d199),
+                ty: c(0xd568ea),
+                constant: c(0x68cdf2),
+                punctuation: c(0x636363),
+                variable: c(0xffa359),
+                parameter: c(0xa3a3a3),
+                plain: c(0xfafafa),
+                info: c(0x69b1ff),
+                operator: c(0x08c0ef),
+                regexp: c(0x64d1db),
+            }
+        } else {
+            Code {
+                comment: c(0x737373),
+                string: c(0x199f43),
+                keyword: c(0xd32a61),
+                primitive: c(0x693acf),
+                property: c(0x18a46c),
+                ty: c(0xa631be),
+                constant: c(0x1ca1c7),
+                punctuation: c(0x636363),
+                variable: c(0xd47628),
+                parameter: c(0x636363),
+                plain: c(0x0a0a0a),
+                info: c(0x1a85d4),
+                operator: c(0x08c0ef),
+                regexp: c(0x17a5af),
+            }
+        }
+    }
+
+    fn laid_over(base_pal: &Pal) -> Pal {
+        let dark = base_pal.dark;
+        let Base { ground, fg, add, del } = base(dark);
+        let mixer = if dark { Color::WHITE } else { Color::BLACK };
+        let (word, selection) = (if dark { WORD.0 } else { WORD.1 }, color_u32(0x009fff));
+        let (add_row, del_row) = (row(ground, add, dark), row(ground, del, dark));
+        let code = syntax(dark);
+        let mut p = *base_pal;
+        p.generation ^= 1 << 63;
+        p.code_bg = ground;
+        p.diff_add = add;
+        p.diff_del = del;
+        p.syntax = code;
+        p.code = Some(code);
+        p.diff = opencode_ui::palette::DiffInk {
+            add_text: add,
+            del_text: del,
+            add_icon: add,
+            del_icon: del,
+            add_line: add_row,
+            del_line: del_row,
+            add_row,
+            del_row,
+            add_word: add.alpha(word),
+            del_word: del.alpha(word),
+            add_word_text: fg,
+            del_word_text: fg,
+            add_bar: add,
+            del_bar: del,
+            // `--diffs-fg-number`: the text 65 % toward the ground's opposite in Lab.
+            number: mix_lab(ground, fg, 0.65),
+            separator: mix_lab(ground, mixer, if dark { 0.15 } else { 0.04 }),
+            hover: mix_lab(ground, mixer, if dark { 0.09 } else { 0.03 }),
+            selected: over(ground, selection, 0.2),
+            // `--diffs-bg-context` (the ground 7.5 % toward the mixer, 1.5 % in light) mixed 45 % (90 %) into the ground, as Pierre's empty side of a split row.
+            empty: mix_lab(ground, mixer, if dark { 0.075 * 0.45 } else { 0.015 * 0.9 }),
+        };
+        p
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,6 +586,23 @@ mod tests {
         .unwrap();
         assert_eq!(elsewhere, ((themes::DEFAULT.to_owned(), themes::DEFAULT.to_owned()), "gruvbox".to_owned()));
         assert_eq!((color_theme(), saved_color_theme()), ("dracula".to_owned(), "nord".to_owned()), "this thread's theme did not move");
+    }
+
+    /// Pierre's changed rows are the ground mixed in Lab 20 % (dark) and 12 % (light) toward the added and removed colour, and the other way (the theme's) leaves
+    /// the vendored palette's as it was: this pins the percentages, `mix_lab` is the arithmetic.
+    #[test]
+    fn pierres_changed_rows_are_lab_mixes_of_the_ground_toward_the_base_at_20_and_12_percent() {
+        use palette::mix_lab;
+        set_code_colors(true);
+        for (dark, share) in [(true, 0.20), (false, 0.12)] {
+            let (p, b) = (pal(dark), pierre::base(dark));
+            assert_eq!(p.code_bg.hex(), b.ground.hex());
+            assert_eq!(p.diff.add_row.hex(), mix_lab(b.ground, b.add, share).hex(), "added, dark {dark}");
+            assert_eq!(p.diff.del_row.hex(), mix_lab(b.ground, b.del, share).hex(), "removed, dark {dark}");
+        }
+        set_code_colors(false);
+        assert_eq!(pal(true).code_bg.hex(), palette::pal(true).code_bg.hex(), "from the theme: its own ground");
+        set_code_colors(true);
     }
 
 }

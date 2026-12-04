@@ -79,7 +79,7 @@ Changes, Requests, Walkthrough, Notifications, Shortcuts, Machines) with a searc
 of rows (the words at the left, the control at the right). Escape (the search first), **Back to app**, or any tab, space or pane command returns. Every row
 edits `settings.json` at once and every field of it has a row (a test holds that); there is no separate Settings page. **Appearance** has the 47 colour
 themes as cards (searchable, with System/Light/Dark), the accent (the theme's own, or one of eight, which tints links, focus rings, selection and the primary
-button), zoom, the code font, the terminal font and size and coloured file icons. **Shortcuts** lists every command with
+button), zoom, the code colours (Pierre's, or the theme's own), the code font, the terminal font and size and coloured file icons. **Shortcuts** lists every command with
 its keys, records a key when you press a row's key and then the new one (Escape cancels, Backspace takes a key off; a Changes-view sequence such as `space f`
 or `] l` is recorded key by key), says which command has a key you press and offers to reassign it, resets one command or all of them, and refuses a key that
 would give the Changes view two meanings for one key, saying so. It writes `keys.json` in the format rundr loads (an action named `none` takes a key away,

@@ -1,6 +1,5 @@
-//! What the settings and the terminal make of the foundation's tokens (`rundr_ui::theme`): [`apply`] hands the colour theme, the accent and the file badges' colour to
-//! the process-wide places that keep them, and the terminal's colours and configuration are read from the theme in force here, because they name `Settings` and
-//! `rundr-term`, which the foundation does not know.
+//! What the settings and the terminal make of the foundation's tokens (`rundr_ui::theme`): [`apply`] hands the colour theme, the accent, the code colours and the file badges'
+//! colour to the process-wide places that keep them; the terminal's colours and configuration are read from the theme here, as they name `Settings` and `rundr-term`.
 
 use rundr_settings::Settings;
 use opencode_ui::palette::{self, Pal};
@@ -12,6 +11,7 @@ use rundr_ui::theme::{self, ansi_set, pal};
 pub fn apply(settings: &Settings) {
     theme::set_color_theme(&settings.color_theme);
     theme::set_accent(&settings.accent);
+    theme::set_code_colors(settings.code_colors == rundr_settings::CodeColors::Pierre);
     rundr_ui::icons::set_coloured_files(settings.coloured_file_icons);
 }
 

@@ -8,7 +8,7 @@ use rundr_settings::rendering::{Facts, TextRenderer};
 use rundr_settings::{DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, ReduceMotion};
 use rune::SmoothingSupport;
 use crate::*;
-use rune::{El, KeyEvent, Tx, col, el, row, text};
+use rune::{El, KeyEvent, Span, Tx, col, el, rich, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Combobox, ComboboxOption, Kit, SegmentedControl, TextInput};
 
@@ -24,6 +24,17 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         find: "colour color scheme light dark system appearance palette",
         shown: always,
         build: super::themes::build::<H>,
+    },
+    Entry {
+        key: "code-colors",
+        section: Section::Appearance,
+        group: "Theme",
+        title: "Code colours",
+        detail: "The colours of code and diffs: Pierre's (diffs.com), or the colour theme's own",
+        fields: &["code_colors"],
+        find: "colour color diff syntax highlight pierre opencode theme",
+        shown: always,
+        build: code_colors,
     },
     Entry {
         key: "accent",
@@ -137,6 +148,56 @@ fn coloured_icons<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> 
     vec![switch::<H>(k, "coloured-file-icons", "Coloured file icons", "File-type badges in colour in lists, headers and the file palette; trees stay grey", s.settings().coloured_file_icons, |st| {
         st.coloured_file_icons = !st.coloured_file_icons;
     })]
+}
+
+/// Code colours: Pierre's or the theme's as a segmented control, and a diff in the colours in force (a context line, a removed one and an added one with its changed word),
+/// so what a choice looks like is seen where it is made.
+fn code_colors<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
+    use rundr_settings::CodeColors;
+    const LABELS: [&str; 2] = ["Pierre", "From the theme"];
+    let chosen = CodeColors::ALL.iter().position(|c| *c == s.settings().code_colors);
+    let choices = SegmentedControl::new(&LABELS, chosen).label("Code colours").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| {
+        s.settings_mut().code_colors = CodeColors::ALL[i.min(1)];
+        s.settings_changed();
+    });
+    let p = rundr_ui::theme::pal(k.dark);
+    let (plain, d) = (p.syntax.plain, &p.diff);
+    // One line: its row's fill, its number, and its pieces (text, colour) with the one that is the changed word.
+    let line = |key: &'static str, fill: rune::Color, number: (&str, rune::Color), pieces: &[(&str, rune::Color)], word: Option<(usize, rune::Color, rune::Color)>| -> El {
+        let (mut shown, mut spans) = (String::new(), Vec::new());
+        for (i, (piece, ink)) in pieces.iter().enumerate() {
+            let at = shown.len();
+            shown.push_str(piece);
+            let mut span = Span::new(at, shown.len()).color(*ink);
+            if let Some((_, fill, ink)) = word.filter(|(w, ..)| *w == i) {
+                span.bg = Some(fill);
+                span.color = Some(ink);
+            }
+            spans.push(span);
+        }
+        row()
+            .key(key)
+            .w_full()
+            .px(12.0)
+            .gap(12.0)
+            .fill(fill)
+            .child(text(number.0).font(rundr_ui::tokens::ty::CODE).color(number.1))
+            .child(rich(shown, spans).font(rundr_ui::tokens::ty::CODE).single_line().grow(1.0).min_w(0.0))
+    };
+    let c = &p.syntax;
+    let sample = col()
+        .key("code-colors-sample")
+        .w_full()
+        .py(4.0)
+        .radius(rundr_ui::tokens::radius::CONTROL)
+        .clip_rounded(rundr_ui::tokens::radius::CONTROL)
+        .fill(p.code_bg)
+        .child(line("code-colors-context", p.code_bg, ("41", d.number), &[("fn ", c.keyword), ("total", c.primitive), ("(rows: ", plain), ("&[Row]", c.ty), (") {", c.punctuation)], None))
+        .child(line("code-colors-removed", d.del_row, ("42", d.del_bar), &[("    ", plain), ("let", c.keyword), (" n ", c.variable), ("= ", c.operator), ("count", c.primitive), ("(rows) + ", plain), ("1", c.constant), (";", c.punctuation)], Some((6, d.del_word, d.del_word_text))))
+        .child(line("code-colors-added", d.add_row, ("42", d.add_bar), &[("    ", plain), ("let", c.keyword), (" n ", c.variable), ("= ", c.operator), ("count", c.primitive), ("(rows) + ", plain), ("2", c.constant), (";", c.punctuation)], Some((6, d.add_word, d.add_word_text))))
+        .child(line("code-colors-comment", p.code_bg, ("43", d.number), &[("    ", plain), ("// \"done\"", c.comment), (" ", plain), ("'a'", c.string)], None));
+    let control = col().key("code-colors-control").w_full().gap(8.0).items_start().child(choices.build(k)).child(sample);
+    vec![stacked(k, "code-colors", "Code colours", "The colours of code and diffs: Pierre's (diffs.com), or the colour theme's own", control)]
 }
 
 /// The code font: the three choices as a segmented control, an installed family typed beside them, and a line of code in the font in force, so what a choice looks like is

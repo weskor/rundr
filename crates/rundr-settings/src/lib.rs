@@ -239,6 +239,27 @@ impl ChangeLayout {
     }
 }
 
+/// Which colours code and diffs are drawn in (`settings.json`'s `code_colors`): `pierre` (the default: Pierre's own, the ground, the syntax, the changed rows and
+/// the line numbers of diffs.com) or `theme` (the colour theme's own, OpenCode's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeColors {
+    #[default]
+    Pierre,
+    Theme,
+}
+
+impl CodeColors {
+    pub const ALL: [CodeColors; 2] = [CodeColors::Pierre, CodeColors::Theme];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CodeColors::Pierre => "Pierre",
+            CodeColors::Theme => "From the theme",
+        }
+    }
+}
+
 /// How Walkthrough mode lays a step out (`settings.json`'s `walk_layout`): `read` (default) is a reading page per step, scrolling vertically,
 /// `play` is the player (diagram stage, caption band, transport, code panel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -398,6 +419,8 @@ pub struct Settings {
     /// Ask before text that would run commands is pasted into a terminal (several lines, or control characters, into a program that did not ask for
     /// bracketed paste): the question shows the text. "Don't ask again" in it turns this off.
     pub terminal_paste_warning: bool,
+    /// The colours of code and diffs: Pierre's (default) or the colour theme's own. Appearance › Code colours.
+    pub code_colors: CodeColors,
     /// The font of the code and every other monospace text of the windows, by name (`code_font`): `OpenMono` (the default, with its icons), `IBM Plex Mono`,
     /// `System monospace`, or an installed family typed by name. A file from before the list says `""`, which is the default.
     pub code_font: String,
@@ -521,6 +544,7 @@ impl Default for Settings {
             terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
             code_font: code_font::OPEN_MONO.to_owned(),
+            code_colors: CodeColors::Pierre,
             text_renderer: rendering::TextRenderer::Default,
             coloured_file_icons: true,
             change_hide_whitespace: false,
@@ -689,6 +713,16 @@ mod tests {
         assert_eq!(s.theme, Theme::System);
         assert!(s.sounds && s.notifications);
         assert_eq!(Settings::parse("{}").unwrap(), Settings::default());
+    }
+
+    /// Pierre's colours are the default, for a file with no `code_colors` too; `"theme"` is the theme's own.
+    #[test]
+    fn code_colors_default_to_pierre_and_read_theme() {
+        assert_eq!(Settings::default().code_colors, CodeColors::Pierre);
+        assert_eq!(Settings::parse("{}").unwrap().code_colors, CodeColors::Pierre);
+        assert_eq!(Settings::parse(r#"{"font_size": 15}"#).unwrap().code_colors, CodeColors::Pierre);
+        assert_eq!(Settings::parse(r#"{"code_colors": "theme"}"#).unwrap().code_colors, CodeColors::Theme);
+        assert_eq!(Settings::parse(r#"{"code_colors": "pierre"}"#).unwrap().code_colors, CodeColors::Pierre);
     }
 
     #[test]

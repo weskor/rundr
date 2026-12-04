@@ -15,11 +15,11 @@ pub(crate) fn base(s: &mut Rundr) {
     // `RUNDR_TERM_SMOOTHING=auto|on|off` renders the terminals' text with that smoothing: a scene ignores settings.json, so
     // this is the one way to draw it both ways headless.
     let smoothing = std::env::var("RUNDR_TERM_SMOOTHING").ok().and_then(|v| rundr_settings::TextSmoothing::parse(&v)).unwrap_or_default();
-    // `RUNDR_FONT` and `RUNDR_CODE_FONT` put another terminal font and code font in the scene (`IBM Plex Mono`, `System monospace`, a family), for the proofs of the fonts;
+    // `RUNDR_CODE_COLORS=theme` draws the code in the theme's own colours (Pierre's is the default). `RUNDR_FONT` and `RUNDR_CODE_FONT` put another terminal font and code font in the scene (`IBM Plex Mono`, `System monospace`, a family), for the proofs of the fonts;
     // the terminal's own font is the shipped IBM Plex Mono, so a render never depends on the machine's fonts.
     let font = seam("RUNDR_FONT").unwrap_or_else(|| crate::look::SHIPPED_MONO.into());
     let code_font = seam("RUNDR_CODE_FONT").map_or_else(|| Settings::default().code_font, |name| rundr_settings::code_font::normalized(&name));
-    s.settings = Settings { font, code_font, terminal_smoothing: smoothing, ..Settings::default() };
+    s.settings = Settings { font, code_font, code_colors: if seam("RUNDR_CODE_COLORS").as_deref() == Some("theme") { rundr_settings::CodeColors::Theme } else { rundr_settings::CodeColors::Pierre }, terminal_smoothing: smoothing, ..Settings::default() };
     // `--theme dracula` draws OpenCode's theme of that id (dark, as a headless run is); `dracula:light` and `dracula:dark` force the appearance; `dark` and `light`
     // are rune's own (the default theme in that appearance).
     let (color, appearance) = theme_arg(std::env::args().skip_while(|a| a != "--theme").nth(1).as_deref());

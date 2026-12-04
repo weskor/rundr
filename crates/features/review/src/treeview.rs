@@ -1,7 +1,8 @@
 //! The file tree of the Changes view, as OpenCode draws its Review tree (`rune_theme_opencode::tree_icons`, the kit's `Tree` in its style): 28 pt rows,
 //! 21.5 per level, folders as a chevron alone, a grey badge for the file's type, the name in 12/500, the pressed overlay on the selected row. Under
-//! a 28 pt filter that has no fill until it is used. Nothing but what a file is: no counts (they are in the row's tooltip), a letter only for a
-//! file added, deleted or renamed, and a viewed file has its badge faint and a check where the letter would be (the name is `PIERRE`'s 12/500 in the muted ink).
+//! a 28 pt filter that has no fill until it is used. A file's row ends in its counts, `+N −M` in tabular figures (a side that is 0 is left out), and its status letter
+//! (A, M, D, R) in Pierre's status colours (the theme's success, info and danger with Code colours "From the theme"); a viewed file has its badge faint and a check where the
+//! letter would be (the name is `PIERRE`'s 12/500 in the muted ink).
 
 use crate::OpenSpot;
 use crate::prelude::*;
@@ -39,8 +40,13 @@ struct Decor {
     dark: bool,
     faint: rune::Color,
     success: rune::Color,
-    danger: rune::Color,
     warning: rune::Color,
+    /// The status letters' colours and the counts' (Pierre's, or the theme's), each made legible on the tree's ground.
+    added: rune::Color,
+    modified: rune::Color,
+    deleted: rune::Color,
+    adds: rune::Color,
+    dels: rune::Color,
     muted: rune::Color,
     ticks: HashMap<String, Tick>,
     query: String,
@@ -165,7 +171,21 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
             ticks.insert(file.path().to_owned(), tick);
         }
     }
-    let decor = Rc::new(Decor { dark: p.dark, faint: p.faint, success: p.success, danger: p.danger, warning: p.warning, muted: p.muted, ticks, query: v.browse.tree.query.clone() });
+    let (marks, on) = (rundr_ui::theme::file_marks(p.dark), |c| rundr_ui::theme::legible(c, p.bg_base, p.dark, 3.0));
+    let decor = Rc::new(Decor {
+        dark: p.dark,
+        faint: p.faint,
+        success: p.success,
+        warning: p.warning,
+        added: on(marks.added),
+        modified: on(marks.modified),
+        deleted: on(marks.deleted),
+        adds: on(p.diff.add_text),
+        dels: on(p.diff.del_text),
+        muted: p.muted,
+        ticks,
+        query: v.browse.tree.query.clone(),
+    });
     let mut style = tree_icons::style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref, model_mut, Node::label)
@@ -189,7 +209,11 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
 /// One row: a folder is its name behind a chevron, a file its badge and name and a slot at the end for what is notable.
 fn item(d: &Decor, n: &Node) -> TreeItem {
     if n.dir {
-        return tree_icons::item(&n.name, &n.path, true, false, d.dark);
+        let folder = tree_icons::item(&n.name, &n.path, true, false, d.dark);
+        // A folder with changes in it has a dot at its end (Pierre's tree), in the modified colour.
+        let changed = n.data.as_ref().map_or(0, |e| e.changed_files);
+        let dot = el().key("changed-dot").size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(d.modified);
+        return if changed > 0 { folder.trailing(row().key("tail").size(16.0, 16.0).center().help(format!("{changed} changed")).child(dot)) } else { folder };
     }
     let e = n.data.clone().unwrap_or_default();
     let viewed = d.ticks.get(&n.path) == Some(&Tick::Viewed);
@@ -204,8 +228,9 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     }
     let counts = format!("+{} \u{2212}{}", e.added, e.removed);
     let (letter, ink) = match e.mark {
-        Some(Mark::Added) => (Some("A"), d.success),
-        Some(Mark::Deleted) => (Some("D"), d.danger),
+        Some(Mark::Added) => (Some("A"), d.added),
+        Some(Mark::Modified) => (Some("M"), d.modified),
+        Some(Mark::Deleted) => (Some("D"), d.deleted),
         Some(Mark::Renamed) => (Some("R"), d.muted),
         _ => (None, d.muted),
     };
@@ -226,7 +251,11 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     } else {
         slot.child(el().size(16.0, 16.0))
     };
-    item.trailing(slot)
+    // The counts, `+N \u{2212}M` (a side that is 0 is left out), in tabular figures that end where the letter's slot begins: the same figures stand under each other.
+    let figures = rune::TextStyle::new(11.0, 450.0).lh(14.0).features("'tnum' 1");
+    let count = |key: &'static str, sign: &str, n: u32, ink: rune::Color| (n > 0).then(|| text(format!("{sign}{n}")).font(figures).color(ink).single_line().key(key));
+    let tail = row().key("tail-counts").items_center().gap(6.0).children(count("adds", "+", e.added, d.adds)).children(count("dels", "\u{2212}", e.removed, d.dels)).child(slot);
+    item.trailing(tail)
 }
 
 /// The filter's text, after a key: the tree narrows to it (the field cannot say it changed, so the window looks, see `Rundr::filter_sync`).

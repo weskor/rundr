@@ -103,6 +103,39 @@ SOFTWARE.
 The same icons ship in `@pierre/trees` under the Apache License, Version 2.0
 (<https://www.apache.org/licenses/LICENSE-2.0>); rundr offers them under the MIT terms above.
 
+## Pierre's code and diff colours (`@pierre/theme`, `@pierre/diffs`)
+
+The colours rundr draws code and diffs in by default (Settings › Appearance › Code colours: `rundr_ui::theme`, the `pierre` module; the Review tree's status colours)
+are those of [`@pierre/theme`](https://www.npmjs.com/package/@pierre/theme) `2.1.0` (`pierre-dark` and `pierre-light`: the ground and text, the syntax colours, the git status
+colours) and the rules of [`@pierre/diffs`](https://www.npmjs.com/package/@pierre/diffs) `1.7.2` (`dist/style.js`: how much of the added or removed colour a changed row,
+its word and a separator are mixed with, and the line numbers' ink). Both are licensed under the Apache License, Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>),
+"Copyright 2025 Pierre Computer Company" (The Pierre Computer Company). rundr takes the values, not the code. `@pierre/theme` was built on top of Primer's
+[GitHub VS Code theme](https://github.com/primer/github-vscode-theme), whose licence it carries (MIT):
+
+```
+MIT License
+
+Copyright (c) 2020 Primer
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## OpenCode: Automations
 
 `crates/rundr-automations` follows the design of OpenCode's automations ([anomalyco/opencode](https://github.com/anomalyco/opencode) at revision `db1d557f`, MIT): the model (`packages/schema/src/automation.ts`),

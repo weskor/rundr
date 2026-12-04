@@ -152,6 +152,8 @@ palenight dark text/hit-wash | 1 | found by the token run
 palenight dark text/selection | 1 | found by the token run
 palenight light number/diff-context | 1 | seeded from themes_known.txt: a line number
 palenight light on-fill/interactive | 1 | found by the token run
+pierre light number/diff-add | 1 | Pierre's theme, code line numbers: its added green on its own light row
+pierre light wash/find-match | 1 | Pierre's theme, code: its white ground, which the find wash (the theme's warning at 22 %) hardly tells apart, as oc-2 light's
 poimandres dark on-fill/interactive | 1 | found by the token run
 poimandres light accent/layer1 | 1 | found by the token run
 rosepine dark muted/palette-lit-row | 1 | seeded from themes_known.txt: a command's description

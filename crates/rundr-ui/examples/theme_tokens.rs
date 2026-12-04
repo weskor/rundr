@@ -13,8 +13,13 @@ fn hex(c: Color) -> String {
 
 fn main() {
     let mut themes = Vec::new();
-    for t in opencode_ui::themes::all().iter() {
-        theme::set_color_theme(&t.id);
+    // The 47 themes with their own code colours (Code colours "From the theme"), then Pierre's, which every theme shares, as one more theme: `pierre`, in the default
+    // theme's window. The diff checks draw code in the code's own ink (`code_text`: Pierre's, the theme's text for the rest, as the checks always read it).
+    let pierre = |on: bool| theme::set_code_colors(on);
+    let ids: Vec<(String, bool)> = opencode_ui::themes::all().iter().map(|t| (t.id.to_string(), false)).chain(std::iter::once(("pierre".to_owned(), true))).collect();
+    for (id, is_pierre) in &ids {
+        theme::set_color_theme(if *is_pierre { opencode_ui::themes::DEFAULT } else { id });
+        pierre(*is_pierre);
         for dark in [true, false] {
             let p = theme::pal(dark);
             let look = CodeLook::new(p);
@@ -25,6 +30,8 @@ fn main() {
                 ("layer1", c.layer1),
                 ("layer2", c.layer2),
                 ("text", c.text),
+                ("code_text", if *is_pierre { look.plain } else { c.text }),
+                ("code_number", look.faint),
                 ("muted", c.muted),
                 ("faint", c.faint),
                 ("accent", c.accent),
@@ -53,7 +60,7 @@ fn main() {
                 ("hit_wash", theme::hit_wash(p)),
             ];
             let body: Vec<String> = colours.iter().map(|(name, c)| format!("\"{name}\":\"{}\"", hex(*c))).collect();
-            themes.push(format!("{{\"id\":\"{}\",\"appearance\":\"{}\",\"c\":{{{}}}}}", t.id, if dark { "dark" } else { "light" }, body.join(",")));
+            themes.push(format!("{{\"id\":\"{}\",\"appearance\":\"{}\",\"c\":{{{}}}}}", id, if dark { "dark" } else { "light" }, body.join(",")));
         }
     }
     println!("{{\"themes\":[{}]}}", themes.join(",\n"));

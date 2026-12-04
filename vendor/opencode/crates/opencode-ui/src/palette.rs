@@ -188,6 +188,8 @@ pub struct DiffInk {
     /// A changed line's 2 pt bar and number.
     pub add_bar: Color,
     pub del_bar: Color,
+    /// A context line's number (Pierre's `--diffs-fg-number`); the theme's faint ink by default.
+    pub number: Color,
     /// The quiet row between hunks.
     pub separator: Color,
     /// An unchanged line under the pointer (Pierre's `lineHoverHighlight`: the diff's
@@ -229,6 +231,8 @@ pub struct Code {
     pub constant: Color,
     pub punctuation: Color,
     pub variable: Color,
+    /// Code no token colours (`editor.foreground`): `parameter` by default.
+    pub plain: Color,
     /// `variable.parameter`: the v1 `text-base`.
     pub parameter: Color,
     /// `link_text` in Markdown.
@@ -349,6 +353,7 @@ fn build(theme: usize, dark: bool, raised: bool) -> Pal {
         punctuation: c("syntax-punctuation"),
         variable: c("syntax-variable"),
         parameter: code_text_base,
+        plain: code_text_base,
         // The default theme names no `syntax-info`; Desktop's resolves it to these.
         info: t.try_color("syntax-info").unwrap_or_else(|| rune::color::hex(if dark { "#facffe" } else { "#8c1896" }).unwrap_or(text)),
         operator: c("syntax-operator"),
@@ -377,7 +382,7 @@ fn build(theme: usize, dark: bool, raised: bool) -> Pal {
         code_bg,
         danger_bg: c("state-bg-danger"),
         danger_border: c("state-border-danger"),
-        diff: diff_ink(&t, themed, dark, diff_add, diff_del, text, code_bg),
+        diff: diff_ink(&t, themed, dark, diff_add, diff_del, text, code_bg, c("text-text-faint")),
         v2: {
             let state = |n: &str| {
                 let fg = c(&format!("state-fg-{n}"));
@@ -551,7 +556,7 @@ fn elevation(t: &Theme, dark: bool, far: f32) -> [Shadow; 4] {
 /// Pierre's diff colours over Desktop's v2 green and red ramps; a theme without those ramps
 /// tints with its own diff colours instead.
 #[allow(clippy::too_many_arguments)]
-fn diff_ink(t: &Theme, themed: bool, dark: bool, add: Color, del: Color, text: Color, bg: Color) -> DiffInk {
+fn diff_ink(t: &Theme, themed: bool, dark: bool, add: Color, del: Color, text: Color, bg: Color, number: Color) -> DiffInk {
     let ramp = |name: &str, or: Color| if themed { or } else { t.try_color(name).unwrap_or(or) };
     let hex = |s: &str, or: Color| if themed { or } else { rune::color::hex(s).unwrap_or(or) };
     let (green, red) = (ramp("green-600", add), ramp("red-600", del));
@@ -574,6 +579,7 @@ fn diff_ink(t: &Theme, themed: bool, dark: bool, add: Color, del: Color, text: C
         del_word_text: if dark { text } else { ramp("red-1200", text) },
         add_bar: if dark { ramp("green-400", add) } else { ramp("green-900", add) },
         del_bar: if dark { ramp("red-500", del) } else { ramp("red-800", del) },
+        number,
         separator: mix_lab(bg, mixer, if dark { 0.05 } else { 0.02 }),
         hover: mix_lab(bg, mixer, if dark { 0.09 } else { 0.03 }),
         selected: over(bg, t.color("background-bg-accent"), 0.2),
@@ -606,7 +612,7 @@ pub fn flat(top: Color, bottom: Color) -> Color {
 
 /// `t` of the way from `a` to `b` in CIE Lab, as CSS `color-mix(in lab, a, b t)` mixes:
 /// session-ui's `--diffs-bg-separator-override`.
-pub(crate) fn mix_lab(a: Color, b: Color, t: f32) -> Color {
+pub fn mix_lab(a: Color, b: Color, t: f32) -> Color {
     const M: [[f32; 3]; 3] = [[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]];
     const INV: [[f32; 3]; 3] = [[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]];
     const WHITE: [f32; 3] = [0.9505, 1.0, 1.089];

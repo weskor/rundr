@@ -96,18 +96,18 @@ export function checks(c) {
   for (const kind of ["add", "del"]) {
     const line = over(c[`${kind}_line`], code);
     const word = over(c[`${kind}_word`], code);
-    add(`text/diff-${kind}-line`, BODY, flat("text", line), line);
+    add(`text/diff-${kind}-line`, BODY, flat("code_text", line), line);
     add(`text/diff-${kind}-word`, BODY, over(c[`${kind}_word_text`], word), word);
     add(`number/diff-${kind}`, MUTED, over(c[`${kind}_number`], line), line);
   }
-  add("number/diff-context", MUTED, flat("faint", code), code);
+  add("number/diff-context", MUTED, flat("code_number", code), code);
   for (const [id, name] of [["find-match", "match_bg"], ["find-current", "active_match_bg"]]) {
     const wash = over(c[name], code);
-    add(`text/${id}`, BODY, flat("text", wash), wash);
+    add(`text/${id}`, BODY, flat("code_text", wash), wash);
     add(`wash/${id}`, WASH_SEEN, wash, code);
   }
   const picked = over(c.selected_row, code);
-  add("text/diff-selected-row", BODY, flat("text", picked), picked);
+  add("text/diff-selected-row", BODY, flat("code_text", picked), picked);
   const wash = over(c.hit_wash, c.layer1);
   add("text/hit-wash", BODY, flat("text", wash), wash);
   add("wash/hit-wash", WASH_SEEN, wash, c.layer1);
@@ -118,6 +118,8 @@ export function checks(c) {
 
 // ---- the tokens --------------------------------------------------------------------------------------------------------------------------
 
+/** The roles of the code view (`checks`): what Pierre's colours are held to. */
+const CODE_ROLES = /^(text\/diff-|number\/|text\/find-|wash\/find-)/;
 const COLOURS = ["deep", "base", "layer1", "layer2", "text", "muted", "faint", "accent", "success", "warning", "danger", "info", "selection", "on_fill", "interactive", "row_active", "code_bg", "add_line", "add_word", "add_word_text", "add_number", "del_line", "del_word", "del_word_text", "del_number", "selected_row", "match_bg", "active_match_bg", "hit_wash", "border_muted", "border"];
 
 function tokens() {
@@ -149,7 +151,11 @@ for (const t of data.themes) {
     else c[name] = parse(t.c[name]);
   }
   if (COLOURS.some((n) => !(n in c))) continue;
-  for (const k of checks(c)) {
+  // The code's own text and line-number ink (the tokens print them; a file of tokens from before does not): the text and the faint ink, as the checks always read them.
+  c.code_text = "code_text" in t.c ? parse(t.c.code_text) : c.text;
+  c.code_number = "code_number" in t.c ? parse(t.c.code_number) : c.faint;
+  // Pierre's colours are checked as code only (the roles of the code view): the window around them is the default theme's, which is listed under its own name.
+  for (const k of checks(c).filter((k) => t.id !== "pierre" || CODE_ROLES.test(k.id))) {
     measured++;
     roles.add(k.id);
     const got = ratio(k.fg, k.bg);
