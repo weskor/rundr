@@ -357,18 +357,18 @@ impl<V: WalkViews> PanExt for Change<V> {
         if !self.walk_ready() {
             return None;
         }
-        let p = self.placed(self.views.walk().stage)?;
+        let p = self.placed(self.views.walk().stage, crate::layout::PLAY_UPSCALE_MAX)?;
         self.views.walk().pan.due(self.lesson.walk.step, p.size, p.extent)
     }
 
     /// Whether the diagram has to be put at its step's focus now it has been laid out in the stage.
     fn pan_needs_place(&self) -> bool {
-        self.walk_ready() && self.placed(self.views.walk().stage).is_some_and(|p| self.views.walk().pan.needs_place(p.extent))
+        self.walk_ready() && self.placed(self.views.walk().stage, crate::layout::PLAY_UPSCALE_MAX).is_some_and(|p| self.views.walk().pan.needs_place(p.extent))
     }
 
     /// Puts the stage at the current step's focus. What to ask rune for.
     fn pan_align(&mut self, how: Align, now: f64) -> Move {
-        let Some(p) = self.placed(self.views.walk().stage) else { return Move::Stay };
+        let Some(p) = self.placed(self.views.walk().stage, crate::layout::PLAY_UPSCALE_MAX) else { return Move::Stay };
         let (focus, target) = match self.frame() {
             Some(f) => (diagram::focus_of(&p, &f), diagram::pan_of(&p, &f)),
             None => return Move::Stay,

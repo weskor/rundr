@@ -1,13 +1,15 @@
 //! Walkthrough · Play in the Changes view (STUDY 4.6, alternative A): the card splits into two panes the way OpenCode's session and side panels do.
 //!
-//! - **Left** (at least 400): a 48 pt header with the steps as a `Step 2 of 3 ▾` button, the arrows and the Read | Play pair; the diagram's stage on the pane's
-//!   own fill; the narration under it, 14/440 on 22.4 within 696 and centred, the word being said lit; and at the bottom the transport as OpenCode's composer
-//!   is built: a capsule of 10 pt corners on `layer1`, 12 from the pane's edges, with the play button (the one filled 28 pt button, in the look of the
-//!   composer's send button), a scrub line with a dot at each step, the time, `1x ▾` and, where the system speaks, the speaker.
+//! - **Left** (at least 400): a 48 pt header with the steps as a `Step 2 of 3 ▾` button, the arrows and the Read | Play pair; then one group, centred in the pane's
+//!   height: the diagram's stage on the pane's own fill (at most [`layout::STAGE_MAX_H`] tall, its drawing up to [`layout::PLAY_UPSCALE_MAX`] times its size), the
+//!   narration under it, 14/440 on 22.4 within 720 and centred, the word being said lit; and the transport as OpenCode's composer is built, as wide as the
+//!   narration at most: a capsule of 10 pt corners on `layer1`, with the play button (the one filled 28 pt button, in the look of the composer's send button),
+//!   a scrub line with a dot at each step, the time, `1x ▾` and, where the system speaks, the speaker.
 //! - **Right**: the step's excerpts as the code view draws them ([`crate::excerpt`]), under a header of its own, `Step 2 · parse.rs`, with `Open in Review`.
 //!   The lines the narration has reached are washed and scrolled to.
 //!
-//! The divider between the panes drags, and where it was left is remembered (`ui.json`'s `walk_split`, the code pane's share of the card). Under 1000
+//! The divider between the panes drags, and where it was left is remembered (`ui.json`'s `walk_split`, the code pane's share of the pair). How the room is shared
+//! is [`layout::play`], a pure function of the card's size: wider than [`layout::PAIR_MAX`] the pair is centred rather than stretched. Under 1000
 //! points the panes stack: the stage, the narration and the transport above, the code below, the divider horizontal. At 1000x700 both are on screen: the stage
 //! keeps at least 150 pt, the narration is cut to three lines (two under 640 pt of height) that scroll with the word, and the code has about 40 % of the height.
 
@@ -17,9 +19,10 @@ use rundr_change::walk;
 use rundr_ui::buttons::leaves_keys;
 use rundr_ui::layout::bar::BAR_PAD;
 use rundr_ui::buttons::{CONTROL_H, icon_button};
-use super::{excerpt, stepsview};
+use super::{excerpt, layout, stepsview};
+use layout::{CAPSULE_H, LINE, NARRATION_PAD, STAGE_MAX_H};
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{COMPOSER_RADIUS, CONTENT_W, INSTANT, MD, UI_MED, composer_fill};
+use opencode_ui::style::{COMPOSER_RADIUS, INSTANT, MD, UI_MED, composer_fill};
 use rune::{Color, Cursor, Drag, El, Phase, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use opencode_ui::popup::MenuButton as _;
@@ -29,26 +32,12 @@ use serde_json::json;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// The left pane's least width, the code pane's least width, and the card's width under which the panes stack.
-pub const LEFT_MIN: f32 = 400.0;
-pub const RIGHT_MIN: f32 = 320.0;
-pub const STACK_BELOW: f32 = 1000.0;
-/// The code pane's share of the card until the divider is dragged: side by side, and stacked.
-pub const SHARE: f32 = 0.42;
-pub const SHARE_STACKED: f32 = 0.40;
-/// The narration's line, and the room above and below it.
-const LINE: f32 = 22.4;
-const NARRATION_PAD: f32 = 12.0;
-/// What the stage keeps, however much the code takes.
-const STAGE_MIN: f32 = 150.0;
-/// The capsule's height: 8 around a 28 pt control.
-const CAPSULE_H: f32 = 44.0;
-
 const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
 
 /// What the panes' sizes come to for the card as the last layout reported it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geo {
+    /// The width of the pair of panes (the card's, up to [`layout::PAIR_MAX`]) and the height of the column.
     pub w: f32,
     pub h: f32,
     pub stacked: bool,
@@ -59,9 +48,16 @@ pub struct Geo {
     pub lines_shown: usize,
 }
 
-/// Whether the panes stack: the card is laid out and is under [`STACK_BELOW`] wide.
+/// Whether the panes stack: the card is laid out and is under [`layout::STACK_BELOW`] wide.
 pub fn stacked<V: WalkViews>(v: &Change<V>) -> bool {
-    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w < STACK_BELOW
+    v.browse.tree.card_w > 0.0 && v.browse.tree.card_w < layout::STACK_BELOW
+}
+
+/// The room Play has as the last layout reported it: the width and height of its column (what is laid out is 1000 x 600 before the first layout).
+pub fn room<V: WalkViews>(v: &Change<V>) -> [f32; 2] {
+    let w = if v.views.walk().main_w > 0.0 { v.views.walk().main_w } else if v.browse.tree.card_w > 0.0 { v.browse.tree.card_w } else { 1000.0 };
+    let h = if v.views.walk().main_h > 0.0 { v.views.walk().main_h } else { 600.0 };
+    [w, h]
 }
 
 /// How many lines `words` take at `width` of the narration's type.
@@ -72,26 +68,10 @@ fn lines_of(words: &str, width: f32) -> usize {
 
 /// The panes' sizes for step `n`.
 pub fn geo<H: WalkHost>(s: &H, v: &CV<H>, n: usize) -> Geo {
-    let w = if v.views.walk().main_w > 0.0 { v.views.walk().main_w } else if v.browse.tree.card_w > 0.0 { v.browse.tree.card_w } else { 1000.0 };
-    let h = if v.views.walk().main_h > 0.0 { v.views.walk().main_h } else { 600.0 };
-    let stacked = stacked(v);
-    let share = s.around().walk_split.unwrap_or(if stacked { SHARE_STACKED } else { SHARE });
+    let [w, h] = room(v);
     let words = v.steps().get(n).map_or("", |st| st.narration.as_str());
-    // Side by side the left pane is what the code leaves; stacked it is the card's width.
-    let side_code = (share * w).clamp(RIGHT_MIN, (w - LEFT_MIN).max(RIGHT_MIN));
-    let left = if stacked { w } else { w - side_code };
-    let narration_w = (left - 2.0 * 24.0).clamp(160.0, CONTENT_W);
-    let lines = lines_of(words, narration_w);
-    // Stacked, in a short card the narration gives up a line before the stage or the code does.
-    let lines_shown = lines.min(if !stacked { 4 } else if h < 640.0 { 2 } else { 3 });
-    let code = if stacked {
-        // What leaves the stage its least with the narration and the capsule above, and the code at least 140.
-        let most = (h - STAGE_MIN - lines_shown as f32 * LINE - 2.0 * NARRATION_PAD - CAPSULE_H - 24.0).max(140.0);
-        (share * h).clamp(140.0_f32.min(most), most)
-    } else {
-        side_code
-    };
-    Geo { w, h, stacked, code, narration_w, lines, lines_shown }
+    let p = layout::play(stacked(v), w, h, s.around().walk_split, |measure| lines_of(words, measure));
+    Geo { w: p.pair, h, stacked: p.stacked, code: p.code, narration_w: p.measure, lines: p.lines, lines_shown: p.lines_shown }
 }
 
 /// What a view keeps of the code pane's scroll: its offset, its end and its viewport's height, as the last frame laid them out.
@@ -118,9 +98,9 @@ pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     let left = left_pane(s, v, p, space, n, &g);
     let right = code_pane(s, v, p, space, n, &g);
     let divider = divider(s, p, &g);
-    let mut body = if g.stacked { col() } else { row() };
-    body = body.key("walk").w_full().grow(1.0).min_h(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]]));
-    body.child(left).child(divider).child(right)
+    // The pair is centred in the card; beyond `layout::PAIR_MAX` the rest is margin on the pane's own fill.
+    let pair = if g.stacked { col() } else { row() }.key("walk-pair").w(g.w).h_full().min_h(0.0).child(left).child(divider).child(right);
+    row().key("walk").w_full().grow(1.0).min_h(0.0).justify_center().fill(p.bg_base).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_main_box(&key, [r[2], r[3]])).child(pair)
 }
 
 /// The left pane.
@@ -128,7 +108,9 @@ fn left_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
     let mut pane = col().key("walk-left").grow(1.0).min_w(0.0).min_h(0.0).fill(p.bg_base);
     pane = pane.child(col().key("walk-notes-bar").w_full().px(BAR_PAD).children(stepsview::notes(s, v, p)));
     let step = &v.steps()[n];
-    pane.child(stage(s, v, p, space)).child(narration(v, p, step, g)).child(capsule(s, v, p, n))
+    // The stage, the narration and the transport are one group, centred in what the header leaves: a tall column is room above and under them, not between them.
+    let group = col().key("walk-group").w_full().grow(1.0).min_h(0.0).justify_center().child(stage(s, v, p, space)).child(narration(v, p, step, g)).child(capsule(s, v, p, n));
+    pane.child(group)
 }
 
 /// The stage: the diagram of the walkthrough in the room there is, on the pane's own fill. One that does not fit at the scale its text reads at is larger than
@@ -137,10 +119,10 @@ fn left_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
 fn stage<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
     let nk = kit(p);
     let (at, laid) = (space.to_owned(), space.to_owned());
-    let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_stage(&laid, r));
+    let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).max_h(STAGE_MAX_H).fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_stage(&laid, r));
     let h = if v.views.walk().stage[1] > 0.0 { v.views.walk().stage[1] } else { 240.0 };
     let w = if v.views.walk().stage[0] > 0.0 { v.views.walk().stage[0] } else { 480.0 };
-    let (Some(placed), Some(frame)) = (v.placed([w, h]), v.frame()) else { return stage };
+    let (Some(placed), Some(frame)) = (v.placed([w, h], layout::PLAY_UPSCALE_MAX), v.frame()) else { return stage };
     let drawing = diagram::draw(&placed, &frame, nk).on_layout_tx(move |s: &mut H, r: [f32; 4], tx: &mut Tx| s.walk_diagram(&at, r, tx));
     if !placed.scrolls() {
         return stage.child(drawing);
@@ -177,7 +159,7 @@ fn narration<V: WalkViews>(v: &Change<V>, p: &Pal, step: &Step, g: &Geo) -> El {
         *cache = Some(Spans { key, spans, built });
     }
     let spans = cache.as_ref().map(|c| c.spans.clone()).unwrap_or_default();
-    let mut words = rich(step.narration.clone(), spans).font(MD).color(p.muted).key("narration").w_full().max_w(CONTENT_W);
+    let mut words = rich(step.narration.clone(), spans).font(MD).color(p.muted).key("narration").w_full().max_w(g.narration_w);
     if let Some(w) = usize::try_from(word).ok().and_then(|i| schedule.words.get(i)) {
         let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
         words = words.text_highlight(TextHighlight::new(w.range.clone(), wash).color(nk.c.text_accent).key(WORD_KEY));
@@ -316,6 +298,7 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
     let mut bar = row()
         .key("walk-transport")
         .w_full()
+        .max_w(layout::MEASURE)
         .h(CAPSULE_H)
         .px(8.0)
         .gap(8.0)
@@ -336,7 +319,7 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
         });
         bar = bar.child(rundr_ui::widgets::tip(b, tip).help_keys(["space", "u"]));
     }
-    col().key("walk-transport-bar").w_full().padding(12.0).child(bar)
+    col().key("walk-transport-bar").w_full().padding(12.0).items_center().child(bar)
 }
 
 // ---- the code pane and the divider ---------------------------------------------------------------------------------------------

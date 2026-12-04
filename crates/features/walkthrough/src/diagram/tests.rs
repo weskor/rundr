@@ -29,7 +29,7 @@ fn shrink(r: Rect, by: f32) -> Rect {
 /// What every drawing must hold, in `size`: the scale in its limits, boxes inside the drawing with the padding, none on another, labels
 /// inside and clear of every box, and each edge's line from the edge of its source box to the edge of its target's.
 fn holds(p: &Placed, size: [f32; 2], what: &str) {
-    assert!((MIN_SCALE..=UPSCALE_MAX).contains(&p.scale), "{what}: scale {}", p.scale);
+    assert!((MIN_SCALE..=p.max).contains(&p.scale), "{what}: scale {}", p.scale);
     assert_eq!(p.size, size, "{what}: placed in the box it was given");
     assert!(p.extent[0] >= size[0] && p.extent[1] >= size[1], "{what}: the drawing {:?} is at least the box {size:?}", p.extent);
     let extent = p.extent;
@@ -168,16 +168,16 @@ fn busy() -> (Vec<WNode>, Vec<WEdge>) {
 #[test]
 fn the_same_graph_in_the_same_box_is_laid_out_the_same_every_time_and_a_node_named_twice_is_placed_once() {
     let (nodes, edges) = busy();
-    let a = layout(&nodes, &edges, [1000.0, 420.0]);
+    let a = layout(&nodes, &edges, [1000.0, 420.0], UPSCALE_MAX);
     for _ in 0..5 {
-        assert_eq!(layout(&nodes, &edges, [1000.0, 420.0]), a);
+        assert_eq!(layout(&nodes, &edges, [1000.0, 420.0], UPSCALE_MAX), a);
     }
     let mut twice = nodes.clone();
     twice.push(node("n3", "a copy", NodeKind::File));
-    let b = layout(&twice, &edges, [1000.0, 420.0]);
+    let b = layout(&twice, &edges, [1000.0, 420.0], UPSCALE_MAX);
     assert_eq!(b.nodes.len(), 12, "the first of two nodes with one id wins");
     assert_eq!(b, a);
-    assert_eq!(layout(&[], &[], [500.0, 300.0]).nodes.len(), 0);
+    assert_eq!(layout(&[], &[], [500.0, 300.0], UPSCALE_MAX).nodes.len(), 0);
 }
 
 /// The three walkthroughs the generator wrote for rundr and nudge (`app/tests/fixtures/sessions`): 10 to 11 nodes and 9 to 14 edges each.
@@ -205,14 +205,14 @@ fn the_three_walkthroughs_a_model_wrote_and_the_fixture_read_in_every_stage_labe
     assert_eq!(all.len(), 3, "three real walkthroughs");
     all.push(("fixture".to_owned(), fixture::walkthrough()));
     for (name, w) in &all {
-        for size in STAGES {
-            let p = layout(&w.nodes, &w.edges, size);
-            let what = format!("{name} {size:?}");
+        for (size, max) in STAGES.into_iter().flat_map(|size| [(size, UPSCALE_MAX), (size, crate::layout::PLAY_UPSCALE_MAX)]) {
+            let p = layout(&w.nodes, &w.edges, size, max);
+            let what = format!("{name} {size:?} up to {max}");
             assert_eq!(p.nodes.len(), w.nodes.len(), "{what}: every node");
             assert_eq!(p.edges.len(), w.edges.len(), "{what}: every edge");
             holds(&p, size, &what);
             reads(&p, &w.edges, &what);
-            assert_eq!(layout(&w.nodes, &w.edges, size), p, "{what}: deterministic");
+            assert_eq!(layout(&w.nodes, &w.edges, size, max), p, "{what}: deterministic");
             assert_eq!(p.edges.iter().filter(|e| e.label.is_some()).count(), w.edges.iter().filter(|e| e.label.as_deref().is_some_and(|l| !l.trim().is_empty())).count(), "{what}: every labelled edge has its chip");
         }
     }

@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// What the Walkthrough's Play wants (`play::STACK_BELOW`).
+/// What the Walkthrough's Play wants (`layout::STACK_BELOW`).
 const WANT_PLAY: f32 = 1000.0;
 
 fn at(window: f32, sidebar: f32) -> Measure {

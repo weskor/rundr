@@ -63,7 +63,7 @@ impl Rundr {
         use rundr_change::Mode;
         let Some(id) = self.model.active.as_deref() else { return width::WANT_UNIFIED };
         match (self.side_state().front(), self.ui.change.get(id).map(|c| c.mode)) {
-            (Some(Panel::Changes), Some(Mode::Walkthrough)) if !self.walk_is_read() => rundr_feature_walkthrough::play::STACK_BELOW,
+            (Some(Panel::Changes), Some(Mode::Walkthrough)) if !self.walk_is_read() => rundr_feature_walkthrough::layout::STACK_BELOW,
             (Some(Panel::Changes), Some(Mode::Review)) if self.settings.change_layout == rundr_settings::ChangeLayout::Split => width::WANT_SPLIT,
             _ => width::WANT_UNIFIED,
         }

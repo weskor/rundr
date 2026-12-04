@@ -11,7 +11,7 @@ use rundr_ui::tokens::space;
 /// The panel's least width (`SIDE_PANE_WIDTH_MIN`).
 pub const PANEL_MIN: f32 = 320.0;
 /// What the panel wants of the row, by what it shows: a unified diff, a file, the Overview, the Walkthrough's Read (`REVIEW_PANE_WIDTH_FIT`); a split diff, which needs two halves
-/// (`rundr_change::layout::MIN_HALF`, OpenCode's `_SPLIT` 800). The Walkthrough's Play wants the width at which it stops stacking its two halves (`play::STACK_BELOW`): the window passes it.
+/// (`rundr_change::layout::MIN_HALF`, OpenCode's `_SPLIT` 800). The Walkthrough's Play wants the width at which it stops stacking its two halves (`layout::STACK_BELOW`): the window passes it.
 pub const WANT_UNIFIED: f32 = 480.0;
 pub const WANT_SPLIT: f32 = 2.0 * rundr_change::layout::MIN_HALF;
 /// The terminals' comfortable floor: what they keep while the panel takes only what is left (a split diff, Play). 80 columns are 664 pt at the default 13 pt font (an 8 pt column and the

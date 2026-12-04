@@ -291,8 +291,8 @@ pub trait PlaybackActs: WalkHost {
     /// to auto. From what the last layout shared out, so what is on screen is what moves.
     fn walk_code_key(&mut self, size: CodeSize) {
         // The two panes: `=` and `-` move the divider by a twentieth of the card, `\` gives the shares back.
-        let stacked = self.change_front().and_then(|id| self.view(id)).is_some_and(crate::play::stacked);
-        let now = self.around().walk_split.unwrap_or(if stacked { crate::play::SHARE_STACKED } else { crate::play::SHARE });
+        let (stacked, w) = self.change_front().and_then(|id| self.view(id)).map_or((false, 1000.0), |v| (crate::play::stacked(v), crate::play::room(v)[0]));
+        let now = self.around().walk_split.unwrap_or(crate::layout::default_share(stacked, w));
         self.set_walk_split(match size {
             CodeSize::Grow => Some((now + 0.05).min(0.9)),
             CodeSize::Shrink => Some((now - 0.05).max(0.1)),
@@ -311,8 +311,8 @@ pub trait PlaybackExt {
     /// How tall the stage has to be for the diagram when the stage is `width` points wide in a column `column` high (see [`diagram::needs`]):
     /// computed once per walkthrough, width and column, kept until any of them changes.
     fn need(&self, width: f32, column: f32) -> Need;
-    /// The diagram placed in a stage `size` points: computed once per walkthrough and stage size, kept until either changes.
-    fn placed(&self, size: [f32; 2]) -> Option<Rc<Placed>>;
+    /// The diagram placed in a stage `size` points, drawn at most `max` times its size: computed once per walkthrough, stage size and `max`, kept until any changes.
+    fn placed(&self, size: [f32; 2], max: f32) -> Option<Rc<Placed>>;
     /// What the poll does for the player at `now`: plays on, rests, moves on, counts a manual step as seen once its dwell is over (`active`:
     /// the window is active and nothing floats over the view), and asks for the next frame while it plays. True when what is drawn changed.
     /// `read`: the Read layout is showing: the step does not move on by itself, and what is counted is each excerpt's own dwell (see
@@ -350,20 +350,19 @@ impl<V: WalkViews> PlaybackExt for Change<V> {
         need
     }
 
-    /// The diagram placed in a stage `size` points: computed once per walkthrough and stage size, kept until either changes.
-    fn placed(&self, size: [f32; 2]) -> Option<Rc<Placed>> {
+    fn placed(&self, size: [f32; 2], max: f32) -> Option<Rc<Placed>> {
         let w = self.lesson.walkthrough.as_ref().filter(|_| !self.steps().is_empty())?;
         if size[0] < 1.0 || size[1] < 1.0 {
             return None;
         }
-        let key = [size[0].round() as i32, size[1].round() as i32];
+        let key = [size[0].round() as i32, size[1].round() as i32, (max * 100.0).round() as i32];
         let mut cache = self.views.walk().placed.borrow_mut();
         if let Some((at, p)) = cache.as_ref()
             && *at == key
         {
             return Some(p.clone());
         }
-        let p = Rc::new(diagram::layout(&w.nodes, &w.edges, [key[0] as f32, key[1] as f32]));
+        let p = Rc::new(diagram::layout(&w.nodes, &w.edges, [key[0] as f32, key[1] as f32], max));
         *cache = Some((key, p.clone()));
         Some(p)
     }

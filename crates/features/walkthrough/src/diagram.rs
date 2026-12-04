@@ -139,8 +139,10 @@ pub struct PlacedEdge {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
     pub dir: Dir,
-    /// How many times its full size the drawing is drawn: [`MIN_SCALE`] to [`UPSCALE_MAX`].
+    /// How many times its full size the drawing is drawn: [`MIN_SCALE`] to `max`.
     pub scale: f32,
+    /// The most it was allowed to be drawn at ([`UPSCALE_MAX`] on the Read page's Map, the Play layout's own on its stage), which [`framing`] counts from too.
+    pub max: f32,
     /// The box it was placed in.
     pub size: [f32; 2],
     /// The drawing's own size, with its padding: `size` when it fits, larger on an axis where it does not (the stage then shows a
@@ -897,19 +899,19 @@ fn prepare(nodes: &[WNode], edges: &[WEdge]) -> Option<Prepared> {
 pub fn needs(nodes: &[WNode], edges: &[WEdge], width: f32, cap: f32) -> Need {
     let Some(p) = prepare(nodes, edges) else { return Need::default() };
     let (fit, d) = choose(&p, [width, cap]);
-    let scale = scale_in(fit, d.size, [width, cap]);
+    let scale = scale_in(fit, d.size, [width, cap], UPSCALE_MAX);
     let padding = 2.0 * (PAD + 1.0);
     Need { full: d.size[1] * scale.min(1.0) + padding }
 }
 
 /// How many times its natural size a drawing `natural` points big is drawn in a stage `size`, `fit` being how many times it fits the room inside the padding:
-/// one that has to shrink goes down to [`MIN_SCALE`] (and pans from there); one that fits is drawn up to [`UPSCALE_MAX`] times, never so large that it is more than
+/// one that has to shrink goes down to [`MIN_SCALE`] (and pans from there); one that fits is drawn up to `max` times, never so large that it is more than
 /// [`FILL`] of the stage across or down, and never under 1 (a drawing that already fills the stage is drawn as it is).
-fn scale_in(fit: f32, natural: [f32; 2], size: [f32; 2]) -> f32 {
+fn scale_in(fit: f32, natural: [f32; 2], size: [f32; 2], max: f32) -> f32 {
     if fit < 1.0 {
         return fit.max(MIN_SCALE);
     }
-    UPSCALE_MAX.min(FILL * size[0] / natural[0].max(1.0)).min(FILL * size[1] / natural[1].max(1.0)).max(1.0)
+    max.min(FILL * size[0] / natural[0].max(1.0)).min(FILL * size[1] / natural[1].max(1.0)).max(1.0)
 }
 
 /// The arrangement that suits a stage `size`: the first that fits at its own size, else the one that fits best, and how well it fits.
@@ -931,16 +933,16 @@ fn choose(p: &Prepared, size: [f32; 2]) -> (f32, Drawing) {
 }
 
 /// Places every node and edge of a walkthrough in `size` (`[width, height]`, in points), with [`PAD`] of padding: left to
-/// right, or top to bottom when that fits better; a drawing that fits is drawn up to [`UPSCALE_MAX`] times its size, one that does
+/// right, or top to bottom when that fits better; a drawing that fits is drawn up to `max` times its size, one that does
 /// not shrinks to [`MIN_SCALE`] and no further (see [`Placed::extent`]). Edges to a node that does not exist are left out, and a
 /// node named twice is placed once (the first).
-pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
+pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2], max: f32) -> Placed {
     let Some(prepared) = prepare(nodes, edges) else {
-        return Placed { dir: Dir::LeftRight, scale: 1.0, size, extent: size, nodes: Vec::new(), edges: Vec::new() };
+        return Placed { dir: Dir::LeftRight, scale: 1.0, max, size, extent: size, nodes: Vec::new(), edges: Vec::new() };
     };
     let (fit, d) = choose(&prepared, size);
     let Prepared { kept, boxes, graph, .. } = prepared;
-    let scale = scale_in(fit, d.size, size);
+    let scale = scale_in(fit, d.size, size, max);
     // Centred where it fits; where it does not the padding is all round it and the stage shows a window of it.
     let drawn = [d.size[0] * scale, d.size[1] * scale];
     let extent = [size[0].max(drawn[0] + 2.0 * (PAD + 1.0)), size[1].max(drawn[1] + 2.0 * (PAD + 1.0))];
@@ -965,7 +967,7 @@ pub fn layout(nodes: &[WNode], edges: &[WEdge], size: [f32; 2]) -> Placed {
             Some(PlacedEdge { index, from, to, points, head, label })
         })
         .collect();
-    Placed { dir: d.dir, scale, size, extent, nodes: placed, edges: placed_edges }
+    Placed { dir: d.dir, scale, max, size, extent, nodes: placed, edges: placed_edges }
 }
 
 // ---- drawing a step ----------------------------------------------------------------------------------------------------
@@ -1049,7 +1051,7 @@ fn placed(e: El, rect: Rect, size: [f32; 2], scale: f32) -> El {
 
 /// How the stage frames a step of a drawing that fits it: the drawing is placed once for the whole walkthrough, so at an early step the nodes that have
 /// come in are a part of it, with the room of the ones that have not. The stage draws the whole `zoom` times larger (about its middle) and moves it by
-/// `shift` points, so that what is shown is centred, and as large as [`UPSCALE_MAX`] (counted from the scale it is placed at) and [`FILL`] of the stage allow.
+/// `shift` points, so that what is shown is centred, and as large as `max` (counted from the scale it is placed at) and [`FILL`] of the stage allow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Framing {
     pub zoom: f32,
@@ -1084,7 +1086,7 @@ pub fn shown(p: &Placed, f: &Frame) -> Option<Rect> {
 /// The framing of step `f.step` in `p`: none where the drawing is larger than the stage (it scrolls then, see [`crate::pan`]) or nothing is shown.
 pub fn framing(p: &Placed, f: &Frame) -> Framing {
     let Some(b) = shown(p, f).filter(|_| !p.scrolls()) else { return Framing::NONE };
-    let most = (UPSCALE_MAX / p.scale).max(1.0);
+    let most = (p.max / p.scale).max(1.0);
     let zoom = most.min(FILL * p.size[0] / b[2].max(1.0)).min(FILL * p.size[1] / b[3].max(1.0)).max(1.0);
     let shift = [0, 1].map(|a| (-zoom * (b[a] + b[a + 2] / 2.0 - p.extent[a] / 2.0)).round());
     Framing { zoom, shift }

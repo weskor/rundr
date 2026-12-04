@@ -9,7 +9,7 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct View {
     /// The diagram placed in the stage, for the stage's size when it was last laid out (see `playback::PlaybackExt::placed`).
-    pub placed: RefCell<Option<([i32; 2], Rc<diagram::Placed>)>>,
+    pub placed: RefCell<Option<([i32; 3], Rc<diagram::Placed>)>>,
     /// Where the stage is scrolled over a diagram larger than it, and what moves it (see `pan`).
     pub pan: pan::Pan,
     /// The size of the diagram's stage as the last layout reported it.

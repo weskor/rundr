@@ -267,7 +267,7 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
         let need = v.need(width, column);
         // Sized to its drawing: no taller than it needs, and never a sliver.
         let height = need.full.clamp(160.0, max_h);
-        if let (Some(placed), Some(total)) = (v.placed([width, height]), v.lesson.walk.schedule().map(|sc| sc.total)) {
+        if let (Some(placed), Some(total)) = (v.placed([width, height], diagram::UPSCALE_MAX), v.lesson.walk.schedule().map(|sc| sc.total)) {
             // At rest at the start of the step, its edges are whole, and the step's nodes are the lit ones.
             let frame = Frame { walkthrough: w, plan: &v.lesson.plan, step: n, t: 0.0, total, playing: false };
             let drawing = diagram::draw(&placed, &frame, nk);
