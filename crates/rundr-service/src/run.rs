@@ -3,7 +3,7 @@
 //! `live.json` write that is owed, the drain's end; or until a message comes. Nothing polls faster than something is due, so an idle engine wakes a few times a minute.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -110,6 +110,8 @@ pub(crate) struct Host {
     said_status: BTreeMap<String, String>,
     said_waiting: BTreeMap<(String, String), String>,
     pub(crate) closing: Arc<AtomicBool>,
+    /// The clock of the last turn that ended with no poll of a forge in flight ([`Handle::settled`]).
+    settled: Arc<AtomicI64>,
 }
 
 /// A running engine in a thread of this process: what a test and the headless command hold.
@@ -117,6 +119,7 @@ pub struct Handle {
     tx: Sender<Msg>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<Outcome>>,
+    settled: Arc<AtomicI64>,
 }
 
 impl Handle {
@@ -129,6 +132,12 @@ impl Handle {
     /// Says the machine woke from sleep, as the system's power notification does ([`rundr_power`]).
     pub fn woke(&self) {
         let _ = self.tx.send(Msg::Woke);
+    }
+
+    /// The clock of the last turn the engine finished with no poll of a forge in flight: a test that moves a pinned clock waits for this to reach it before it moves the clock again, so a slow machine
+    /// does not make the engine miss a step.
+    pub fn settled(&self) -> Ms {
+        self.settled.load(Ordering::SeqCst)
     }
 
     pub fn stop(&self) {
@@ -147,8 +156,10 @@ pub fn start(config: Config) -> Handle {
     let (tx, rx) = mpsc::channel();
     let stop = config.stop.clone();
     let own = tx.clone();
-    let thread = std::thread::Builder::new().name("rundr-engine".into()).spawn(move || run_with(config, tx, rx)).ok();
-    Handle { tx: own, stop, thread }
+    let settled = Arc::new(AtomicI64::new(Ms::MIN));
+    let seen = settled.clone();
+    let thread = std::thread::Builder::new().name("rundr-engine".into()).spawn(move || run_with(config, tx, rx, seen)).ok();
+    Handle { tx: own, stop, thread, settled }
 }
 
 /// Runs the engine on this thread until it ends.
@@ -159,10 +170,10 @@ pub fn run(config: Config) -> Outcome {
         Ok(()) => config.log.line("engine", "watching the machine's sleep and wake"),
         Err(why) => config.log.line("error", &format!("the machine's wake cannot be watched, so the lease is renewed late after a sleep: {why}")),
     }
-    run_with(config, tx, rx)
+    run_with(config, tx, rx, Arc::new(AtomicI64::new(Ms::MIN)))
 }
 
-fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>) -> Outcome {
+fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<AtomicI64>) -> Outcome {
     let now = (*cfg.now)();
     let store = Store::at_home(&cfg.home);
     let dir = lease::dir_of(store.root());
@@ -229,6 +240,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>) -> Outcome {
         said_status: BTreeMap::new(),
         said_waiting: BTreeMap::new(),
         closing,
+        settled,
         cfg,
     };
     host.said("engine", &format!("started: pid {}, version {}, store {}", std::process::id(), host.cfg.version.words(), host.store.root().display()));
@@ -254,6 +266,9 @@ impl Host {
                 self.phase_effects(effects, now);
             }
             self.turn(now);
+            if self.forge.running() == 0 {
+                self.settled.store(now, Ordering::SeqCst);
+            }
             if let Some(exit) = self.phase.exit() {
                 return exit;
             }

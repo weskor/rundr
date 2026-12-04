@@ -266,6 +266,17 @@ impl Lab {
         self.nudge();
     }
 
+    /// The clock goes on by `ms`, and this waits until the engine finished a turn at the new time with no poll in flight: a test that counts what an hour of small steps does must not depend on how
+    /// fast the engine's thread gets a turn on a busy machine.
+    pub fn step(&self, ms: Ms) {
+        self.advance(ms);
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.handle.as_ref().is_some_and(|h| h.settled() < self.now()) {
+            assert!(Instant::now() < end, "the engine did not finish a turn at {} within 20 s", self.now());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     pub fn stop(&mut self) -> Option<rundr_service::Outcome> {
         let handle = self.handle.take()?;
         handle.stop();

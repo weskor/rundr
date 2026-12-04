@@ -114,6 +114,11 @@ pub struct Poller {
 }
 
 impl Poller {
+    /// How many polls are in flight.
+    pub fn running(&self) -> usize {
+        self.running
+    }
+
     /// `refresh`: every workspace is polled now, in full, and a forge that was given up on, a host that was paused and a request that was given up on are asked again.
     pub fn refresh(&mut self) {
         self.stopped.clear();

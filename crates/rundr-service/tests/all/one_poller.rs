@@ -91,19 +91,17 @@ fn the_engine_is_the_one_poller_for_a_window_and_the_window_reads_what_it_found(
     assert!(facts.workspaces[&key].polled_at.is_some() && facts.workspaces[&key].known.is_some(), "how fresh it is, and where it is");
     // An hour, the window saying every minute that it shows the workspace.
     for step in 1..=240 {
-        lab.advance(15_000);
+        lab.step(15_000);
         if step % 4 == 0 {
             say(&lab);
         }
-        std::thread::sleep(Duration::from_millis(8));
     }
     lab.quiet(200);
     let hour = calls.load(Ordering::SeqCst);
     assert!((39..=42).contains(&hour), "one poll every 90 s: {hour} in an hour");
     // The window is gone: nothing says it shows the workspace, and the polls stop within the three minutes it is heard for.
     for _ in 0..40 {
-        lab.advance(15_000);
-        std::thread::sleep(Duration::from_millis(8));
+        lab.step(15_000);
     }
     lab.quiet(200);
     let after = calls.load(Ordering::SeqCst);
