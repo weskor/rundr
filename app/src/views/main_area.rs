@@ -283,7 +283,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
     let mic = rundr_feature_dictation::mic(s, k, focused);
-    let actions = row()
+    let actions = row().key(format!("actions-{id}"))
         .gap(0.0)
         .center_y()
         .children(mic)
@@ -299,7 +299,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         None => el().size(space::ICON, space::ICON),
     };
     let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.waiting_ticket(address).map(|_| waiting_strip(k, &id, address))).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
-    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address));
+    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address, rune::memo::layout_size(&format!("header-{id}")).zip(rune::memo::layout_size(&format!("actions-{id}"))).map(|(h, a)| pane::chip_room(h[0], a[0]))));
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked.into_iter().chain(ports).collect(), actions)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));

@@ -7,14 +7,44 @@ use rune::{El, Tx, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 
-/// The chip of the pane `pane` that shows the terminal at `address`: its first port and "+n" for the rest. None while the terminal listens on nothing shown.
-pub fn chip<H: PortsHost>(s: &H, k: &Kit, pane: &str, address: &str) -> Option<El> {
+/// How the chip is drawn in a header with `room` for it: whole ("localhost:5173 +2"), short (":5173 +2") or not at all. `room` of None: the header is not laid out yet, whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    Full,
+    Short,
+    Hidden,
+}
+
+/// The form for `room`, from the width the chip takes whole (`full`) and short (`short`): the title keeps its room first, so the chip shortens, then goes.
+pub(crate) fn form(room: Option<f32>, full: f32, short: f32) -> Form {
+    match room {
+        None => Form::Full,
+        Some(room) if full <= room => Form::Full,
+        Some(room) if short <= room => Form::Short,
+        Some(_) => Form::Hidden,
+    }
+}
+
+/// What the chip says of `ports` (never empty) in each form: the first port and "+n" for the rest, with its host or without.
+fn words(ports: &[Port]) -> (String, String) {
+    let rest = |first: String| if ports.len() == 1 { first } else { format!("{first} +{}", ports.len() - 1) };
+    (rest(ports[0].address()), rest(format!(":{}", ports[0].port)))
+}
+
+fn measure(words: &str) -> f32 {
+    rune::text::measure(words, &[], ty::UI, None).0 + 2.0 * space::S3
+}
+
+/// The chip of the pane `pane` that shows the terminal at `address`, in a header with `room` for it ([`rundr_ui::pane::chip_room`]; None: not laid out yet): its first port and "+n" for the rest, shortened to ":port" where the whole does not fit. None while the terminal listens on nothing shown, or where not even the short one fits.
+pub fn chip<H: PortsHost>(s: &H, k: &Kit, pane: &str, address: &str, room: Option<f32>) -> Option<El> {
     let ports = s.ports().shown(address);
     let first = ports.first()?;
     let c = &k.c;
-    let words = match ports.len() {
-        1 => first.address(),
-        n => format!("{} +{}", first.address(), n - 1),
+    let (full, short) = words(ports);
+    let words = match form(room, measure(&full), measure(&short)) {
+        Form::Full => full,
+        Form::Short => short,
+        Form::Hidden => return None,
     };
     let tip = if ports.len() == 1 { format!("{} ({}): open in the browser", first.address(), first.process) } else { ports.iter().map(|p| format!("{} ({})", p.address(), p.process)).collect::<Vec<_>>().join("\n") };
     let (press_pane, press_address, context_pane, context_address) = (pane.to_owned(), address.to_owned(), pane.to_owned(), address.to_owned());

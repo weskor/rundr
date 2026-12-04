@@ -143,6 +143,9 @@ pub fn register<H: PortsHost + SceneHost + 'static>(r: &mut Registry<H>) {
 mod poll_tests;
 
 #[cfg(test)]
+mod view_tests;
+
+#[cfg(test)]
 mod tests {
     use super::targets;
 

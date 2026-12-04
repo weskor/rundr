@@ -14,6 +14,14 @@ use rune_kit::Kit;
 
 /// A pane header's height: the 24 pt step (`space::H_SMALL`).
 pub const HEADER: f32 = space::H_SMALL;
+/// The least width the title keeps in a header that also has a chip: under it the chip gives way (a title shorter than this is cut with its fade, as it is without a chip).
+pub const TITLE_MIN: f32 = 64.0;
+
+/// The width a chip may take in a header `width` wide whose actions (the row keyed `actions-<pane>`) are `actions` wide, both as of the last layout (the first frame draws the chip whole; the view runs again when they change): what is left once the padding, the lead, the title's [`TITLE_MIN`], the actions and the gaps between those and the chip are taken (negative: no room at all).
+pub fn chip_room(width: f32, actions: f32) -> f32 {
+    width - 2.0 * space::S4 - space::ICON - TITLE_MIN - actions - 3.0 * space::S3
+}
+
 /// The size of the 7 by 7 status dot of a mark (OpenCode's `sections/row.rs`).
 const DOT: f32 = 7.0;
 

@@ -142,6 +142,8 @@ struct Inner {
     scrolled: f32,
     /// The pointer over the view, in grid pixels.
     hover: Option<(f32, f32)>,
+    /// The cell whose path (if it is on one) was last handed to the looker without the link modifier held ([`Terminal::hover`]).
+    warmed: Option<(u16, u16)>,
     link: Option<LinkTarget>,
     link_spans: Spans,
     /// Text an input method is still composing, drawn at the cursor.
@@ -204,6 +206,7 @@ impl Terminal {
             right_click_to_program: false,
             scrolled: 0.0,
             hover: None,
+            warmed: None,
             link: None,
             link_spans: Vec::new(),
             marked: None,
@@ -630,6 +633,13 @@ impl Terminal {
     pub fn hover(&self, at: Option<Point>, link_modifier: bool) -> bool {
         let mut i = self.inner.borrow_mut();
         i.hover = at.map(|p| i.grid_px(p));
+        // Without the modifier nothing is underlined, but the path under the pointer is looked at all the same (a worker's look, never waited for): a right press on it
+        // finds the answer in, and its menu has the rows of a file.
+        match (i.hover, link_modifier) {
+            (Some((x, y)), false) => i.warm_path(x, y),
+            (None, _) => i.warmed = None,
+            _ => {}
+        }
         let found = match (i.hover, link_modifier) {
             (Some((x, y)), true) => i.link_at_px(x, y),
             _ => None,
@@ -881,6 +891,18 @@ impl Inner {
         // OSC 8 links bypass text detection.
         let target = target.or_else(|| links::url(&hit.target).map(LinkTarget::External))?;
         Some((target, hit.spans, hit.shown))
+    }
+
+    /// Hands the path under the pixel to the looker (once per cell), so that its look is under way before anything asks for the link.
+    fn warm_path(&mut self, x: f32, y: f32) {
+        let (col, row) = ((x / self.geo.cell_w as f32) as u16, (y / self.geo.cell_h as f32) as u16);
+        if self.warmed.replace((col, row)) == Some((col, row)) {
+            return;
+        }
+        self.vt.link_at(col, row, |text, at| {
+            self.path_at(text, at);
+            None
+        });
     }
 
     /// The path under `at` of `text`, if the disk (as a look has found it) says it is a file. Looks at nothing itself: a path nobody has looked at is handed to the looker.

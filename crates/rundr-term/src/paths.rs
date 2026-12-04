@@ -3,7 +3,8 @@
 //! A token is a path to be looked at when it has a `/` or a dot or names a place (`:42`), after the quotes, brackets and punctuation around it, a place
 //! after it (`:42`, `:42:7`, `:42-50`, `(42,7)`) and a diff's `a/` and `b/` are taken off. It is a link only when the file exists, resolved against the
 //! terminal's folder and, failing that, against the space's folder; a folder is a link only when the token ends in `/`.
-//! The look at the disk is made by a job the window hands to a thread ([`Looks::ask`]): hovering finds nothing until the answer is in, and never waits for it.
+//! The look at the disk is made by a job the window hands to a thread ([`Looks::ask`]): hovering finds nothing until the answer is in, and never waits for it. The pointer resting on a path starts its
+//! look even without the link modifier (nothing is underlined then), so a right press on it, which asks the same question, finds the answer in.
 
 use std::collections::HashMap;
 use std::ops::Range;
