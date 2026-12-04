@@ -152,7 +152,30 @@ palenight dark text/hit-wash | 1 | found by the token run
 palenight dark text/selection | 1 | found by the token run
 palenight light number/diff-context | 1 | seeded from themes_known.txt: a line number
 palenight light on-fill/interactive | 1 | found by the token run
+pierre dark syntax/diff-add-word-comment | 1 | 1.99:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre dark syntax/diff-add-word-primitive | 1 | 2.65:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre dark syntax/diff-add-word-punctuation | 1 | 1.57:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre dark syntax/diff-del-word-comment | 1 | 2.33:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre dark syntax/diff-del-word-punctuation | 1 | 1.84:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre dark tree-name/deleted-selected | 1 | 3.71:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
 pierre light number/diff-add | 1 | Pierre's theme, code line numbers: its added green on its own light row
+pierre light syntax/diff-add-word-constant | 1 | 2.41:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-add-word-operator | 1 | 1.71:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-add-word-property | 1 | 2.56:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-add-word-regexp | 1 | 2.38:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-add-word-string | 1 | 2.76:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-add-word-variable | 1 | 2.61:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-del-word-constant | 1 | 2.15:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-del-word-operator | 1 | 1.53:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-del-word-property | 1 | 2.28:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-del-word-regexp | 1 | 2.13:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-del-word-string | 1 | 2.46:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light syntax/diff-del-word-variable | 1 | 2.33:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
+pierre light tree-name/added-row | 1 | 3.20:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
+pierre light tree-name/added-selected | 1 | 2.68:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
+pierre light tree-name/deleted-selected | 1 | 4.15:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
+pierre light tree-name/modified-row | 1 | 2.84:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
+pierre light tree-name/modified-selected | 1 | 2.38:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
 pierre light wash/find-match | 1 | Pierre's theme, code: its white ground, which the find wash (the theme's warning at 22 %) hardly tells apart, as oc-2 light's
 poimandres dark on-fill/interactive | 1 | found by the token run
 poimandres light accent/layer1 | 1 | found by the token run

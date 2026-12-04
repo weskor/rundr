@@ -185,6 +185,8 @@ pub struct DiffInk {
     /// A changed word's text.
     pub add_word_text: Color,
     pub del_word_text: Color,
+    /// rundr's patch: a changed word keeps its syntax colour (Pierre's) instead of taking `*_word_text`.
+    pub word_syntax: bool,
     /// A changed line's 2 pt bar and number.
     pub add_bar: Color,
     pub del_bar: Color,
@@ -577,6 +579,7 @@ fn diff_ink(t: &Theme, themed: bool, dark: bool, add: Color, del: Color, text: C
         del_word: t.alpha(red, word),
         add_word_text: if dark { text } else { ramp("green-1200", text) },
         del_word_text: if dark { text } else { ramp("red-1200", text) },
+        word_syntax: false,
         add_bar: if dark { ramp("green-400", add) } else { ramp("green-900", add) },
         del_bar: if dark { ramp("red-500", del) } else { ramp("red-800", del) },
         number,

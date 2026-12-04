@@ -1,0 +1,62 @@
+--- a/crates/opencode-ui/src/palette.rs
++++ b/crates/opencode-ui/src/palette.rs
+@@ -185,6 +185,8 @@
+     /// A changed word's text.
+     pub add_word_text: Color,
+     pub del_word_text: Color,
++    /// rundr's patch: a changed word keeps its syntax colour (Pierre's) instead of taking `*_word_text`.
++    pub word_syntax: bool,
+     /// A changed line's 2 pt bar and number.
+     pub add_bar: Color,
+     pub del_bar: Color,
+@@ -577,6 +579,7 @@
+         del_word: t.alpha(red, word),
+         add_word_text: if dark { text } else { ramp("green-1200", text) },
+         del_word_text: if dark { text } else { ramp("red-1200", text) },
++        word_syntax: false,
+         add_bar: if dark { ramp("green-400", add) } else { ramp("green-900", add) },
+         del_bar: if dark { ramp("red-500", del) } else { ramp("red-800", del) },
+         number,
+--- a/crates/opencode-code-view/src/lib.rs
++++ b/crates/opencode-code-view/src/lib.rs
+@@ -107,6 +107,8 @@
+     /// A changed word's fill and text.
+     pub word: Color,
+     pub word_text: Color,
++    /// rundr's patch: the word keeps its syntax colour (Pierre's) and `word_text` is not used.
++    pub word_syntax: bool,
+     pub number: Color,
+     pub bar: Color,
+ }
+@@ -206,8 +208,8 @@
+             border: p.border,
+             border_muted: p.border_muted,
+             hover: d.hover,
+-            add: DiffTints { line: d.add_row, word: d.add_word, word_text: d.add_word_text, number: d.add_bar, bar: d.add_bar },
+-            del: DiffTints { line: d.del_row, word: d.del_word, word_text: d.del_word_text, number: d.del_bar, bar: d.del_bar },
++            add: DiffTints { line: d.add_row, word: d.add_word, word_text: d.add_word_text, word_syntax: d.word_syntax, number: d.add_bar, bar: d.add_bar },
++            del: DiffTints { line: d.del_row, word: d.del_word, word_text: d.del_word_text, word_syntax: d.word_syntax, number: d.del_bar, bar: d.del_bar },
+             empty_bg: d.empty,
+             selected: d.selected,
+             selected_number: p.accent,
+@@ -235,7 +237,8 @@
+     /// `highlights` coloured, with `bgs` (word changes, find matches) under them: a Markdown
+     /// heading in Desktop's bold mono (its highlight theme's `title`, weight 700). A changed
+     /// word (`word`, its fill and text colour) takes that colour over its syntax colour, as
+-    /// session-ui's `[data-diff-span] { color: … !important }` does (`index.ts:148-157`).
++    /// session-ui's `[data-diff-span] { color: … !important }` does (`index.ts:148-157`); rundr's patch: `None` when the host's
++    /// colours keep the syntax colour in a changed word (Pierre's: `DiffInk::word_syntax`).
+     pub fn spans(&self, len: usize, highlights: &[(Range<usize>, Paint)], bgs: &[(Range<usize>, Color)], word: Option<(Color, Color)>) -> Vec<Span> {
+         let syntax: Vec<(Range<usize>, Color)> = highlights.iter().map(|(r, p)| (r.clone(), self.syntax.paint(*p))).collect();
+         let mut spans = layer_spans(len, &syntax, bgs);
+--- a/crates/opencode-code-view/src/diff/chrome.rs
++++ b/crates/opencode-code-view/src/diff/chrome.rs
+@@ -156,7 +156,7 @@
+             .iter()
+             .map(|(r, active)| (r.clone(), if *active { l.active_match_bg } else { l.match_bg })),
+     );
+-    let spans = l.spans(c.text.len(), &st.highlights(f, src_side, n), &word_bgs, line_tints.map(|t| (t.word, t.word_text)));
++    let spans = l.spans(c.text.len(), &st.highlights(f, src_side, n), &word_bgs, line_tints.filter(|t| !t.word_syntax).map(|t| (t.word, t.word_text)));
+     let (shown, spans) = expand_tabs(c.text, spans);
+     let ink = l.plain;
+     // Pierre's `[data-diff-span] { border-radius: 3px }` (`@pierre/diffs` `dist/style.js`).

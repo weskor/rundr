@@ -233,6 +233,12 @@ pub fn file_marks(dark: bool) -> FileMarks {
     if code_pierre() { pierre::marks(dark) } else { FileMarks { added: p.success, modified: p.info, deleted: p.danger } }
 }
 
+/// The colours a file's NAME is tinted in, in the Review tree (Pierre tints the name as well as the letter): the same [`file_marks`], only with Pierre's code
+/// colours; from the theme a name keeps the tree's own ink.
+pub fn name_marks(dark: bool) -> Option<FileMarks> {
+    code_pierre().then(|| file_marks(dark))
+}
+
 /// The accent as text and as a ring on the theme's ground: itself where it reads at 4.5:1, else mixed towards the theme's ink until it does.
 fn reading(accent: Color, base: &Pal) -> Color {
     (0..=10).map(|i| palette::over(accent, base.text, i as f32 / 10.0)).find(|c| contrast(*c, base.bg_base) >= 4.5).unwrap_or(base.text)
@@ -539,6 +545,8 @@ mod pierre {
             del_word: del.alpha(word),
             add_word_text: fg,
             del_word_text: fg,
+            // Pierre's changed word keeps its syntax colour and only has the fill behind it (vendor patch 0019).
+            word_syntax: true,
             add_bar: add,
             del_bar: del,
             // `--diffs-fg-number`: the text 65 % toward the ground's opposite in Lab.
@@ -599,9 +607,16 @@ mod tests {
             assert_eq!(p.code_bg.hex(), b.ground.hex());
             assert_eq!(p.diff.add_row.hex(), mix_lab(b.ground, b.add, share).hex(), "added, dark {dark}");
             assert_eq!(p.diff.del_row.hex(), mix_lab(b.ground, b.del, share).hex(), "removed, dark {dark}");
+            assert!(p.diff.word_syntax, "Pierre's changed word keeps its syntax colour, dark {dark}");
+            // A file's name in the Review tree is tinted with the marks the letter has.
+            let names = name_marks(dark).expect("Pierre tints the name");
+            let marks = file_marks(dark);
+            assert_eq!((names.added.hex(), names.modified.hex(), names.deleted.hex()), (marks.added.hex(), marks.modified.hex(), marks.deleted.hex()), "dark {dark}");
         }
         set_code_colors(false);
         assert_eq!(pal(true).code_bg.hex(), palette::pal(true).code_bg.hex(), "from the theme: its own ground");
+        assert!(!pal(true).diff.word_syntax && !pal(false).diff.word_syntax, "from the theme: the word takes its text colour");
+        assert!(name_marks(true).is_none() && name_marks(false).is_none(), "from the theme: the name keeps the tree's ink");
         set_code_colors(true);
     }
 

@@ -24,7 +24,7 @@ fn main() {
             let p = theme::pal(dark);
             let look = CodeLook::new(p);
             let c = tokens::colors(dark);
-            let colours = [
+            let mut colours = vec![
                 ("deep", c.deep),
                 ("base", c.base),
                 ("layer1", c.layer1),
@@ -59,6 +59,27 @@ fn main() {
                 ("active_match_bg", look.active_match_bg),
                 ("hit_wash", theme::hit_wash(p)),
             ];
+            if *is_pierre {
+                // What only Pierre's colours need: the syntax inks on a changed word's ground (a word keeps its colour) and the status inks of a file's name in the Review tree, on a
+                // row and on the selected row (the kit's pressed wash).
+                let s = p.syntax;
+                colours.extend([
+                    ("syn_comment", s.comment),
+                    ("syn_string", s.string),
+                    ("syn_keyword", s.keyword),
+                    ("syn_primitive", s.primitive),
+                    ("syn_property", s.property),
+                    ("syn_ty", s.ty),
+                    ("syn_constant", s.constant),
+                    ("syn_punctuation", s.punctuation),
+                    ("syn_variable", s.variable),
+                    ("syn_parameter", s.parameter),
+                    ("syn_operator", s.operator),
+                    ("syn_regexp", s.regexp),
+                ]);
+                let marks = theme::file_marks(dark);
+                colours.extend([("mark_added", marks.added), ("mark_modified", marks.modified), ("mark_deleted", marks.deleted), ("tree_pressed", c.pressed)]);
+            }
             let body: Vec<String> = colours.iter().map(|(name, c)| format!("\"{name}\":\"{}\"", hex(*c))).collect();
             themes.push(format!("{{\"id\":\"{}\",\"appearance\":\"{}\",\"c\":{{{}}}}}", id, if dark { "dark" } else { "light" }, body.join(",")));
         }

@@ -107,6 +107,8 @@ pub struct DiffTints {
     /// A changed word's fill and text.
     pub word: Color,
     pub word_text: Color,
+    /// rundr's patch: the word keeps its syntax colour (Pierre's) and `word_text` is not used.
+    pub word_syntax: bool,
     pub number: Color,
     pub bar: Color,
 }
@@ -206,8 +208,8 @@ impl CodeLook {
             border: p.border,
             border_muted: p.border_muted,
             hover: d.hover,
-            add: DiffTints { line: d.add_row, word: d.add_word, word_text: d.add_word_text, number: d.add_bar, bar: d.add_bar },
-            del: DiffTints { line: d.del_row, word: d.del_word, word_text: d.del_word_text, number: d.del_bar, bar: d.del_bar },
+            add: DiffTints { line: d.add_row, word: d.add_word, word_text: d.add_word_text, word_syntax: d.word_syntax, number: d.add_bar, bar: d.add_bar },
+            del: DiffTints { line: d.del_row, word: d.del_word, word_text: d.del_word_text, word_syntax: d.word_syntax, number: d.del_bar, bar: d.del_bar },
             empty_bg: d.empty,
             selected: d.selected,
             selected_number: p.accent,
@@ -235,7 +237,8 @@ impl CodeLook {
     /// `highlights` coloured, with `bgs` (word changes, find matches) under them: a Markdown
     /// heading in Desktop's bold mono (its highlight theme's `title`, weight 700). A changed
     /// word (`word`, its fill and text colour) takes that colour over its syntax colour, as
-    /// session-ui's `[data-diff-span] { color: … !important }` does (`index.ts:148-157`).
+    /// session-ui's `[data-diff-span] { color: … !important }` does (`index.ts:148-157`); rundr's patch: `None` when the host's
+    /// colours keep the syntax colour in a changed word (Pierre's: `DiffInk::word_syntax`).
     pub fn spans(&self, len: usize, highlights: &[(Range<usize>, Paint)], bgs: &[(Range<usize>, Color)], word: Option<(Color, Color)>) -> Vec<Span> {
         let syntax: Vec<(Range<usize>, Color)> = highlights.iter().map(|(r, p)| (r.clone(), self.syntax.paint(*p))).collect();
         let mut spans = layer_spans(len, &syntax, bgs);

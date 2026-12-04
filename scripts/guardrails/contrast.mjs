@@ -15,6 +15,8 @@
 //   diff        what the Changes view's code view draws (`opencode-code-view`'s `CodeLook`, the real values): `text` on a changed line's row and `word_text` on its
 //               word fill (added and removed) >= 4.5; the line number's ink on the row it sits in >= 3.0; a find match and the current match: `text` on the wash
 //               >= 4.5 and the wash told from the code ground by 1.25:1 (the same bug as the hit wash below); `text` on the selected row >= 4.5
+//   syntax      (Pierre's colours) each syntax ink on a changed word's ground (a word keeps its syntax colour)                                      >= 3.0
+//   tree-name   (Pierre's colours) a file's name in the Review tree, tinted by its status, on the row and on the selected row                   >= 4.5
 //   hit         `text` on the wash behind a search hit over the dialog surface                                     >= 4.5, and the wash itself is told from
 //               the surface by at least 1.25:1 (the bug that happened: `search_bg`, a wash of layer2, was the surface itself in the light themes)
 //   hairline    `border_muted` against base, layer1 and deep >= 1.04; `border` against base and layer1 >= 1.06 (what tells a card from its ground)
@@ -100,6 +102,17 @@ export function checks(c) {
     add(`text/diff-${kind}-word`, BODY, over(c[`${kind}_word_text`], word), word);
     add(`number/diff-${kind}`, MUTED, over(c[`${kind}_number`], line), line);
   }
+  // Pierre's colours only (the tokens print them for `pierre`): a changed word keeps its syntax colour, so each one is read on the word's ground (the word's alpha over its row).
+  for (const kind of ["add", "del"]) {
+    const word = over(c[`${kind}_word`], over(c[`${kind}_line`], code));
+    for (const [name, ink] of Object.entries(c.syn ?? {})) add(`syntax/diff-${kind}-word-${name}`, MUTED, over(ink, word), word);
+  }
+  // Pierre's colours only: a file's name in the Review tree is tinted by its status, on the row and on the selected row.
+  for (const [kind, ink] of Object.entries(c.marks ?? {})) {
+    add(`tree-name/${kind}-row`, BODY, over(ink, c.base), c.base);
+    const picked = over(c.tree_pressed, c.base);
+    add(`tree-name/${kind}-selected`, BODY, over(ink, picked), picked);
+  }
   add("number/diff-context", MUTED, flat("code_number", code), code);
   for (const [id, name] of [["find-match", "match_bg"], ["find-current", "active_match_bg"]]) {
     const wash = over(c[name], code);
@@ -119,7 +132,7 @@ export function checks(c) {
 // ---- the tokens --------------------------------------------------------------------------------------------------------------------------
 
 /** The roles of the code view (`checks`): what Pierre's colours are held to. */
-const CODE_ROLES = /^(text\/diff-|number\/|text\/find-|wash\/find-)/;
+const CODE_ROLES = /^(text\/diff-|number\/|text\/find-|wash\/find-|syntax\/diff-|tree-name\/)/;
 const COLOURS = ["deep", "base", "layer1", "layer2", "text", "muted", "faint", "accent", "success", "warning", "danger", "info", "selection", "on_fill", "interactive", "row_active", "code_bg", "add_line", "add_word", "add_word_text", "add_number", "del_line", "del_word", "del_word_text", "del_number", "selected_row", "match_bg", "active_match_bg", "hit_wash", "border_muted", "border"];
 
 function tokens() {
@@ -154,6 +167,11 @@ for (const t of data.themes) {
   // The code's own text and line-number ink (the tokens print them; a file of tokens from before does not): the text and the faint ink, as the checks always read them.
   c.code_text = "code_text" in t.c ? parse(t.c.code_text) : c.text;
   c.code_number = "code_number" in t.c ? parse(t.c.code_number) : c.faint;
+  // What only the Pierre entry has (`theme_tokens`): the syntax inks and the status inks of a file's name.
+  const part = (prefix, names) => (names.every((n) => `${prefix}${n}` in t.c) ? Object.fromEntries(names.map((n) => [n, parse(t.c[`${prefix}${n}`])])) : undefined);
+  c.syn = part("syn_", ["comment", "string", "keyword", "primitive", "property", "ty", "constant", "punctuation", "variable", "parameter", "operator", "regexp"]);
+  c.marks = part("mark_", ["added", "modified", "deleted"]);
+  if (c.marks) c.tree_pressed = parse(t.c.tree_pressed);
   // Pierre's colours are checked as code only (the roles of the code view): the window around them is the default theme's, which is listed under its own name.
   for (const k of checks(c).filter((k) => t.id !== "pierre" || CODE_ROLES.test(k.id))) {
     measured++;

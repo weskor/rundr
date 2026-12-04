@@ -156,7 +156,7 @@ fn code_cell_base(
             .iter()
             .map(|(r, active)| (r.clone(), if *active { l.active_match_bg } else { l.match_bg })),
     );
-    let spans = l.spans(c.text.len(), &st.highlights(f, src_side, n), &word_bgs, line_tints.map(|t| (t.word, t.word_text)));
+    let spans = l.spans(c.text.len(), &st.highlights(f, src_side, n), &word_bgs, line_tints.filter(|t| !t.word_syntax).map(|t| (t.word, t.word_text)));
     let (shown, spans) = expand_tabs(c.text, spans);
     let ink = l.plain;
     // Pierre's `[data-diff-span] { border-radius: 3px }` (`@pierre/diffs` `dist/style.js`).

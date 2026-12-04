@@ -47,6 +47,8 @@ struct Decor {
     deleted: rune::Color,
     adds: rune::Color,
     dels: rune::Color,
+    /// The colours a file's name is tinted in by its status (Pierre's code colours only), as they are: the name is not made legible, as the letter is.
+    names: Option<rundr_ui::theme::FileMarks>,
     muted: rune::Color,
     ticks: HashMap<String, Tick>,
     query: String,
@@ -182,6 +184,7 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
         deleted: on(marks.deleted),
         adds: on(p.diff.add_text),
         dels: on(p.diff.del_text),
+        names: rundr_ui::theme::name_marks(p.dark),
         muted: p.muted,
         ticks,
         query: v.browse.tree.query.clone(),
@@ -225,6 +228,15 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     // tree's fill in both appearances where the faint one is not (the viewed check and the letter say the rest).
     if viewed || e.dimmed {
         item = item.icon_color(d.faint);
+    }
+    // Pierre tints the file's NAME by its status as well as the letter, on a selected row too (a folder's name stays plain).
+    if let Some(names) = &d.names {
+        match e.mark {
+            Some(Mark::Added) => item = item.label_color(names.added),
+            Some(Mark::Modified) => item = item.label_color(names.modified),
+            Some(Mark::Deleted) => item = item.label_color(names.deleted),
+            _ => {}
+        }
     }
     let counts = format!("+{} \u{2212}{}", e.added, e.removed);
     let (letter, ink) = match e.mark {

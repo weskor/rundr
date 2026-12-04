@@ -171,7 +171,10 @@ fn code_colors<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             let mut span = Span::new(at, shown.len()).color(*ink);
             if let Some((_, fill, ink)) = word.filter(|(w, ..)| *w == i) {
                 span.bg = Some(fill);
-                span.color = Some(ink);
+                // Pierre's changed word keeps its syntax colour.
+                if !d.word_syntax {
+                    span.color = Some(ink);
+                }
             }
             spans.push(span);
         }
