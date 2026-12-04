@@ -69,3 +69,23 @@ fn a_change_made_by_the_engine_shows_in_the_window_at_its_next_look() {
     assert!(client.poll(T0 + 1_000), "the look saw the definitions file move");
     assert!(client.definitions().iter().any(|d| d.id == made));
 }
+
+/// "Try again" after a timeout, with no engine to answer (the store path): the same request id makes one automation, and the window finds the command done in the engine's file of done requests, which
+/// is how a row that said "did not answer" stops saying it.
+#[test]
+fn a_command_asked_twice_with_one_request_id_over_the_store_is_done_once_and_the_window_finds_it_done() {
+    use rundr_automations::engine::{Command, Reply};
+    let h = Harness::new();
+    let a = ws("alpha");
+    let mut client = Client::open(Store::at_home(h.dir.path()), T0, Some("UTC".into()), build());
+    client.set_workspaces(T0, vec![a.clone()]);
+    let create = || Command::Create { request: request("fix it"), source: Source::User, directory: Some(a.directory.clone()), workspace_name: a.name.clone(), paused: false };
+    assert!(client.request_done("w1-1").is_none(), "nothing is known of it yet");
+    let first = client.call().run(create(), Some("w1-1".into()), T0).result.expect("made");
+    let again = client.call().run(create(), Some("w1-1".into()), T0 + 5_000).result.expect("answered");
+    let (Reply::Created { definition: first }, Reply::Created { definition: again }) = (first, again) else { panic!("a creation says what it made") };
+    assert_eq!(first.id, again.id, "the same automation");
+    client.poll(T0 + 6_000);
+    assert_eq!(client.list(&a.key).len(), 1, "one automation in the store");
+    assert!(matches!(client.request_done("w1-1"), Some(Reply::Created { definition }) if definition.id == first.id), "the store says it was done, and what it made");
+}

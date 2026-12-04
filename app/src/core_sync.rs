@@ -5,9 +5,10 @@
 //! rundr and herdr-app can share a core.
 
 use rundr_feature_review::traits::*;
-use crate::folders::Job;
+use rundr_core::folders::Job;
 use crate::state::{Failure, Rundr};
 use crate::{programs, titles};
+use rundr_core::goodbye::Goodbye;
 use rundr_core::hc::{self, Core, EventLines, Mismatch, Stream};
 use rundr_core::layout::Axis;
 use rundr_core::mirror::{self, Document, View};
@@ -33,8 +34,6 @@ const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
 const RECONNECT_EVERY: Duration = Duration::from_secs(1); // between tries to reach a core that went away
 const RESUBSCRIBE_AFTER: Duration = Duration::from_millis(500); // before a subscription that ended asks the core again
 const MACHINES_EVERY: Duration = Duration::from_millis(2500); // between asks for the machines the core knows
-const BORN_FOR: Duration = Duration::from_secs(5); // a terminal counts as just born (its launch facts are for these seconds)
-const BORN_KEPT: Duration = Duration::from_secs(30); // and its record is kept this long
 
 /// Whether to ask a terminal's folder for its repo and branch again: only when
 /// the answer could have changed. It moved, a command or an agent's turn just
@@ -320,58 +319,49 @@ impl Rundr {
         }
     }
 
-    /// Writes what's unsaved before the app goes: the layout, then the view.
-    pub fn drain_documents(&mut self) {
+    /// Saves what the window keeps of the layout before it goes (the view, at once, on this thread), and leaves the last write of each machine's layout to the goodbye (`rundr_core::goodbye`): a worker that
+    /// waits for the round already on its way and then writes what the window has now, for at most the goodbye's cap. Nothing waits for herdr-core with the window open.
+    pub fn drain_documents(&mut self, bye: &mut Goodbye) {
         if self.quitting {
             return;
         }
+        self.quitting = true;
         // The window of a saved copy is not the core's layout: nothing is written back from it.
         if !self.boot_live() {
-            self.quitting = true;
             return;
         }
         self.save_view();
-        self.quitting = true;
         let Some(core) = self.core.clone() else { return };
         let machines: Vec<String> = self.documents.keys().cloned().collect();
         for machine in machines {
-            let timeout = Duration::from_secs(if machine.is_empty() { 10 } else { 2 });
-            let deadline = Instant::now() + timeout;
-            let pending = self.documents.get_mut(&machine).and_then(|s| s.pending.take());
-            if let Some(pending) = pending {
-                match pending.recv_timeout(timeout) {
-                    Ok(result) => {
-                        self.apply_document_result(&machine, result);
-                    }
-                    Err(e) => {
-                        tracing::error!("layout on {machine:?} could not finish saving before quit: {e}");
-                        continue;
-                    }
-                }
-            }
-            let slot = &self.documents[&machine];
             let doc = Document::capture(&self.model, (!machine.is_empty()).then_some(machine.as_str()));
-            if slot.document.as_ref() == Some(&doc) {
+            let Some(slot) = self.documents.get_mut(&machine) else { continue };
+            let pending = slot.pending.take();
+            if pending.is_none() && slot.document.as_ref() == Some(&doc) {
                 continue;
             }
-            if !slot.available {
+            if pending.is_none() && !slot.available {
                 tracing::error!("layout on {machine:?} could not save before quit: {}", slot.error.as_deref().unwrap_or("machine unavailable"));
                 continue;
             }
-            let work = Work { machine: machine.clone(), version: slot.version, write: Some(doc) };
-            let (m, result) = mirror_sync::round_timeout(&core, work, deadline.saturating_duration_since(Instant::now()));
-            self.apply_document_result(&m, result);
+            let (mut version, mut current, core) = (slot.version, slot.document.clone(), core.clone());
+            bye.add("layout", move || {
+                let deadline = Instant::now() + rundr_core::goodbye::CAP;
+                if let Some(pending) = pending {
+                    match pending.recv_timeout(rundr_core::goodbye::CAP) {
+                        Ok(Outcome::Read(d, v) | Outcome::Written(d, v) | Outcome::Conflict(d, v)) => (version, current) = (v, Some(d)),
+                        Ok(_) | Err(_) => return,
+                    }
+                }
+                if current.as_ref() != Some(&doc) {
+                    mirror_sync::round_timeout(&core, Work { machine, version, write: Some(doc) }, deadline.saturating_duration_since(Instant::now()));
+                }
+            });
         }
-        self.save_view();
-    }
-
-    fn apply_document_result(&mut self, machine: &str, result: Outcome) -> bool {
-        let mut tx = Tx::default();
-        self.documents_updated(None, vec![(machine.to_owned(), result)], &mut tx)
     }
 
     /// Applies what the documents round brought (and the machine list). True when the model changed.
-    pub fn documents_updated(&mut self, machines: Option<Value>, results: Vec<(String, Outcome)>, _tx: &mut Tx) -> bool {
+    pub fn documents_updated(&mut self, machines: Option<Value>, results: Vec<(String, Outcome)>, tx: &mut Tx) -> bool {
         let mut changed = false;
         for (machine, result) in results {
             let Some(slot) = self.documents.get_mut(&machine) else { continue };
@@ -460,6 +450,10 @@ impl Rundr {
             changed |= before != self.model.spaces.len();
             self.machines = kept;
             self.machine_add_seen();
+        }
+        // A layout that replaced the model took the panes that are starting with it: they are put back where they were (`starts`).
+        if changed {
+            self.starts_follow_model(true, tx);
         }
         changed
     }
@@ -575,7 +569,7 @@ impl Rundr {
     pub fn tend_terminals(&mut self, listed: bool, tx: &mut Tx) {
         // Place newly labeled terminals first: one that is blocked on its first
         // listing is ours, and must ring.
-        let mut changed = self.reconcile();
+        let mut changed = self.reconcile(tx);
         let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
         let mut alerts = Vec::new();
         for (addr, rec) in &self.live {
@@ -615,16 +609,12 @@ impl Rundr {
     /// is gone (ended while hidden, or while the app was closed) and places
     /// terminals labeled `herdr.space` that aren't shown (started by an agent, a script,
     /// or before a restart). Returns whether anything changed.
-    fn reconcile(&mut self) -> bool {
+    fn reconcile(&mut self, tx: &mut Tx) -> bool {
         if self.quitting {
             return false;
         }
-        let missing = self
-            .model
-            .tabs()
-            .flat_map(|c| c.root.terminals())
-            .filter_map(|n| n.terminal().filter(|a| !self.live.contains_key(*a) && !self.just_born(a)).map(|a| (n.id.clone(), a.to_owned())))
-            .collect::<Vec<_>>();
+        let terminals: Vec<(String, String)> = self.model.tabs().flat_map(|c| c.root.terminals()).filter_map(|n| Some((n.id.clone(), n.terminal()?.to_owned()))).collect();
+        let missing = terminals.into_iter().filter(|(_, a)| !self.live.contains_key(a) && !self.just_born(a)).collect::<Vec<_>>();
         if !missing.is_empty() && !self.checking_closed {
             self.check_closed(missing);
         }
@@ -645,16 +635,20 @@ impl Rundr {
             .collect::<Vec<_>>();
         orphans.sort();
         for (addr, space, tab) in orphans {
+            // A terminal one of this window's own requests made (its `rundr.start` label) is for the pane that waits for it, or is killed when none does (`starts`): it is not placed by its labels.
+            let token = self.live.get(&addr).and_then(|r| r.pointer("/labels/rundr.start")).and_then(Value::as_str).map(str::to_owned);
+            if let Some(token) = token
+                && self.start_claims(&token, &addr, tx)
+            {
+                continue;
+            }
             self.start_adoption(addr, space, tab);
         }
         false
     }
 
-    pub fn just_born(&self, addr: &str) -> bool {
-        let mut born = self.born.borrow_mut();
-        // Keep launch facts until hidden panes have passed through `check_closed`.
-        born.retain(|_, t| t.elapsed() < BORN_KEPT);
-        born.get(addr).is_some_and(|t| t.elapsed() < BORN_FOR)
+    pub fn just_born(&mut self, addr: &str) -> bool {
+        self.starts.just_born(addr)
     }
 
     /// Asks only whether a missing terminal is closed. Core owns restarting it.
@@ -766,8 +760,8 @@ impl Rundr {
     /// Reads each terminal's live folder, and its repo and branch for the sidebar.
     fn track_folders(&mut self) {
         let home = self.home();
-        let mut asked: HashSet<crate::folders::Key> = HashSet::new();
-        let mut in_use: HashSet<crate::folders::Key> = HashSet::new();
+        let mut asked: HashSet<rundr_core::folders::Key> = HashSet::new();
+        let mut in_use: HashSet<rundr_core::folders::Key> = HashSet::new();
         let mut moved = false;
         let live: Vec<(String, Value)> = self.live.iter().map(|(a, r)| (a.clone(), r.clone())).collect();
         for (addr, rec) in &live {
@@ -812,6 +806,13 @@ impl Rundr {
         }
     }
 
+    /// The answers the git workers left (`rundr_core::folders`): each goes to its folder's terminals.
+    pub fn folders_answered(&mut self, tx: &mut Tx) {
+        for a in self.folders.take_answers() {
+            self.folder_answered(a.on, a.cwd, a.info, a.repo, tx);
+        }
+    }
+
     /// What git said about a folder (`folders`): for every terminal there, on the UI thread, the facts the sidebar shows.
     pub fn folder_answered(&mut self, machine: Option<String>, cwd: String, info: model::FolderInfo, repo: bool, tx: &mut Tx) {
         // A commit, a checkout or a fetch moved the repository: a Change view pinned to its range at that folder asks whether it is behind.
@@ -837,7 +838,7 @@ impl Rundr {
 
     /// Tells the person a terminal failed to start, with what it said.
     pub fn notify_launch_failure(&mut self, address: &str) {
-        if self.born.borrow_mut().remove(address).is_none() {
+        if !self.starts.unborn(address) {
             return;
         }
         let Some(core) = self.core.clone() else { return };

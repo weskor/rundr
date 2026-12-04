@@ -54,6 +54,9 @@ pub enum Ask {
         /// The command line says its user was shown what the command does and agreed (`--yes`, or a typed yes at a terminal).
         #[serde(default)]
         confirmed: bool,
+        /// The request id ([`crate::once`]): the same id again is answered with the first answer and nothing is done twice.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<String>,
     },
     /// A window says which workspaces it shows (by their keys) so the engine, the one poller of merge requests, reads theirs and writes what it found ([`crate::requests`]); it says it again every
     /// [`crate::requests::SAY_EVERY`], and the engine stops after [`crate::requests::WANTED_FOR`] without it. `refresh`: every request is read again now, in full (the window's "Refresh").
@@ -313,7 +316,12 @@ mod unix {
         }
 
         pub fn command(&mut self, by: By, command: Command) -> Result<Reply, Error> {
-            Ok(self.ask(Ask::Command { command: Box::new(command), by, token: self.token.clone(), confirmed: self.confirmed })?.reply.unwrap_or(Reply::Done))
+            self.command_once(by, command, None)
+        }
+
+        /// [`Client::command`] with the request id `request`: asked again with the same id, the engine does it once ([`crate::once`]).
+        pub fn command_once(&mut self, by: By, command: Command, request: Option<&str>) -> Result<Reply, Error> {
+            Ok(self.ask(Ask::Command { command: Box::new(command), by, token: self.token.clone(), confirmed: self.confirmed, request: request.map(str::to_owned) })?.reply.unwrap_or(Reply::Done))
         }
     }
 }

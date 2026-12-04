@@ -795,7 +795,7 @@ impl Host {
                     Err(e) => Answer::failed(0, format!("cannot make a session: {e}")),
                 }
             }
-            Ask::Command { command, by, token, confirmed } => {
+            Ask::Command { command, by, token, confirmed, request } => {
                 // What an agent may not do at all is said first: its own automation waits for the person, whatever it confirms.
                 if by == By::Cli && let rundr_automations::engine::Command::Resume { id, .. } = &*command {
                     self.engine.refresh_definitions();
@@ -814,7 +814,7 @@ impl Host {
                     return Answer::failed(0, "the automation engine is stopping");
                 }
                 let present = matches!(*command, rundr_automations::engine::Command::Present { .. });
-                match self.engine.command(by, *command, now) {
+                match self.engine.command_once(by, *command, request.as_deref(), now) {
                     Ok((reply, outs)) => {
                         self.run_outputs(outs);
                         if !present {

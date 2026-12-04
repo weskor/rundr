@@ -179,16 +179,16 @@ fn a_command_that_does_not_make_sense_says_the_usage_and_asks_for_nothing_from_t
     assert!(err.contains("no terminal \"nope\""), "{err}");
 }
 
-/// The fake core: a terminal that reported, showing an agent's screen with a question on it, read with `terminal.read` (lines 0), which types nothing and sends nothing.
+/// The fake core: a terminal that reported, showing an agent's screen with a question on it, read with `terminal.read` (lines 0), which types nothing and sends nothing. It is a record of a `claude` terminal, not a `claude` that runs: the fake core starts only stubs and a few system programs.
 #[test]
 fn through_a_core_the_terminal_is_read_with_terminal_read_and_nothing_is_sent_or_typed() {
     let (core, fake) = fake::start(Options::default()).expect("a fake core");
-    let address = core.run(vec!["claude".to_owned()], Some("/".into()), json!({ "herdr.space": "sp1" }), None).expect("a terminal");
-    fake.report(&address, "claude-code", "idle");
-    fake.paint(&address, SceneAgent::asking().paint().into_bytes());
-    let (code, out, err) = run(&[&address], || Ok(Box::new(CoreSource(core.clone()))));
+    fake.add_terminal("t1", &["claude"], "/", json!({ "herdr.space": "sp1" }));
+    fake.report("t1", "claude-code", "idle");
+    fake.paint("t1", SceneAgent::asking().paint().into_bytes());
+    let (code, out, err) = run(&["t1"], || Ok(Box::new(CoreSource(core.clone()))));
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     assert!(out.contains("an agent") && out.contains("idle"), "{out}");
     assert!(out.contains("Unattended send  would be attempted") && out.contains("holds an unattended message"), "the record says idle, the screen asks something: {out}");
-    assert!(fake.typed(&address).is_empty() && fake.sends().is_empty(), "reading is read-only: nothing was typed or sent");
+    assert!(fake.typed("t1").is_empty() && fake.sends().is_empty(), "reading is read-only: nothing was typed or sent");
 }

@@ -57,6 +57,9 @@ struct Seen {
     facts: Option<crate::requests::Facts>,
     facts_sig: Signature,
     facts_for: Option<(u32, Ms)>,
+    /// The request ids the engine has done ([`crate::once`]), and the signature of the file they were read from.
+    once_sig: Signature,
+    once: crate::once::Table,
 }
 
 fn signature(path: &std::path::Path) -> Signature {
@@ -112,6 +115,8 @@ pub struct Client {
     token: Option<String>,
     /// What the running engine found of the requests ([`crate::requests`]); none while no engine runs or the file is another engine's.
     facts: Option<crate::requests::Facts>,
+    /// The request ids the engine has done and what each answered, as the last look read them ([`Client::request_done`]).
+    once: crate::once::Table,
 }
 
 /// An engine that lives in this process, and what it has asked that nobody carried out yet.
@@ -139,6 +144,7 @@ pub struct Looked {
     state: EngineState,
     live: Option<Live>,
     facts: Option<Option<crate::requests::Facts>>,
+    once: Option<crate::once::Table>,
     replica: Option<Engine>,
     built_for: Vec<Workspace>,
     stale: u64,
@@ -200,6 +206,16 @@ impl Look {
             }
         };
         changed |= facts.is_some();
+        // The request ids the engine has done: read when their file moved. A command whose answer did not come can be found done here ([`Client::request_done`]).
+        let once = {
+            let sig = signature(&dir.join(crate::once::FILE));
+            (sig != seen.once_sig).then(|| {
+                seen.once_sig = sig;
+                seen.once = crate::once::Table::read(&dir);
+                seen.once.clone()
+            })
+        };
+        changed |= once.is_some();
         // A crashed engine leaves its lease as it was: whether its process is still there is asked now and then, not only when a file moves.
         if sigs != seen.sigs || now - seen.state_at >= 2_000 {
             seen.state_at = now;
@@ -218,7 +234,7 @@ impl Look {
             changed = true;
         }
         seen.sigs = sigs;
-        Looked { state: seen.state.clone(), live: live_now, facts, replica, built_for: self.list, stale: self.stale, changed }
+        Looked { state: seen.state.clone(), live: live_now, facts, once, replica, built_for: self.list, stale: self.stale, changed }
     }
 }
 
@@ -239,8 +255,8 @@ pub struct Done {
 impl Call {
     /// Does `command` as the window's page: through the running engine (waiting at most [`ASK_WITHIN`] for it), else over the store under the lease's lock ([`crate::edit`]). Blocks: **not for the
     /// window's thread**.
-    pub fn run(mut self, command: Command, now: Ms) -> Done {
-        let result = self.ask(command, now);
+    pub fn run(mut self, command: Command, request: Option<String>, now: Ms) -> Done {
+        let result = self.ask(command, request.as_deref(), now);
         Done { result, token: self.token }
     }
 
@@ -253,7 +269,7 @@ impl Call {
         crate::edit::edit_store(&self.store, now, self.tz.clone(), Vec::new(), |writer| writer.seed_defaults(now).map(|_| ()))
     }
 
-    fn ask(&mut self, command: Command, now: Ms) -> Result<Reply, String> {
+    fn ask(&mut self, command: Command, request: Option<&str>, now: Ms) -> Result<Reply, String> {
         #[cfg(unix)]
         match crate::ipc::Client::to_running(self.store.root(), now, ASK_WITHIN) {
             Ok((mut client, _)) => {
@@ -265,10 +281,10 @@ impl Call {
                         client.open_session().map_err(|e| e.to_string())?;
                     }
                 }
-                let mut reply = client.command(By::Window, command.clone());
+                let mut reply = client.command_once(By::Window, command.clone(), request);
                 if needs && matches!(&reply, Err(crate::ipc::Error::Refused(why)) if why == crate::ipc::SESSION_STALE) {
                     client.open_session().map_err(|e| e.to_string())?;
-                    reply = client.command(By::Window, command);
+                    reply = client.command_once(By::Window, command, request);
                 }
                 self.token = client.token().map(str::to_owned);
                 return reply.map_err(|e| e.to_string());
@@ -281,7 +297,7 @@ impl Call {
         }
         // No engine: the store is the truth. A writer engine over it does the change under the lease's lock (`crate::edit`), with the workspaces this window has so that a per-workspace one finds its
         // state; what it would set going is for the engine that starts later (it loads the store).
-        crate::edit::edit_store(&self.store, now, self.tz.clone(), self.list.clone(), |writer| writer.command(By::Window, command, now).map(|(reply, _outputs)| reply))
+        crate::edit::edit_store(&self.store, now, self.tz.clone(), self.list.clone(), |writer| writer.command_once(By::Window, command, request, now).map(|(reply, _outputs)| reply))
     }
 }
 
@@ -291,8 +307,8 @@ impl Client {
         let replica = Engine::open_reader(store.clone(), now, tz.clone());
         let dir = lease::dir_of(store.root());
         let state = live::state_of(store.root(), now, &mine, &lease::pid_alive);
-        let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None };
-        Client { replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None }
+        let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default() };
+        Client { replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default() }
     }
 
     fn engine_dir(&self) -> PathBuf {
@@ -398,6 +414,9 @@ impl Client {
         if let Some(facts) = looked.facts {
             self.facts = facts;
         }
+        if let Some(once) = looked.once {
+            self.once = once;
+        }
         if let Some(replica) = looked.replica {
             self.replica = replica;
             self.fresh = self.fresh.max(looked.stale);
@@ -474,6 +493,12 @@ impl Client {
 
     // ---- asking -----------------------------------------------------------------------------------------------------------------------------
 
+    /// What the engine answered to the command of request id `id`, when the store says it did it (the engine's file of done request ids, as the last look read it). A window that did not hear the answer finds
+    /// the command done here: it is not asked again.
+    pub fn request_done(&self, id: &str) -> Option<&Reply> {
+        self.once.done(id)
+    }
+
     /// What a command needs to be asked somewhere other than here ([`Call::run`], on a worker thread). Not for the engine of this process, which answers where it is ([`Client::run`]).
     pub fn call(&self) -> Call {
         Call { store: self.store.clone(), tz: self.tz.clone(), list: self.list.clone(), token: self.token.clone() }
@@ -489,12 +514,17 @@ impl Client {
     /// Does `command` as the window's page, **here**: through the running engine, else over the store, and reads the files again. The answer at once. Not for the window's thread (it waits for the
     /// engine and the disk): the window sends a [`Call`] from a worker.
     pub fn run(&mut self, command: Command, now: Ms) -> Result<Reply, String> {
+        self.run_once(command, None, now)
+    }
+
+    /// [`Client::run`] for the request id `request` ([`crate::once`]).
+    pub fn run_once(&mut self, command: Command, request: Option<String>, now: Ms) -> Result<Reply, String> {
         if let Some(l) = self.local.as_mut() {
-            let (reply, outs) = l.engine.command(By::Window, command, now)?;
+            let (reply, outs) = l.engine.command_once(By::Window, command, request.as_deref(), now)?;
             l.pending.extend(outs);
             return Ok(reply);
         }
-        let done = self.call().run(command, now);
+        let done = self.call().run(command, request, now);
         let reply = self.answered(done);
         self.reload(now);
         reply

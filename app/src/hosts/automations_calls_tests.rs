@@ -60,6 +60,7 @@ impl Drop for Silent {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        std::thread::sleep(Duration::from_millis(250)); // a worker not yet connected meets a refused connection while the folder is still there, not a store gone that it makes a lock file in
     }
 }
 

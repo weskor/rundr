@@ -220,6 +220,8 @@ pub struct Engine {
     recovers: bool,
     /// A read-only copy's histories, read when it was made ([`Engine::open_replica`]): what its [`Engine::history`] answers, so that reading them never touches the disk.
     histories: BTreeMap<String, (crate::store::FileSig, Vec<Run>)>,
+    /// The request ids of the commands this engine has done ([`crate::once`]): read from the engine's folder the first time a command carries one.
+    once: Option<crate::once::Table>,
 }
 
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
@@ -238,7 +240,7 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new() };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None };
         engine.find_flagged();
         engine
     }

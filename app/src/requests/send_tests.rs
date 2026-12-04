@@ -256,3 +256,39 @@ fn a_second_send_made_while_the_first_is_asked_about_waits_for_the_answer() {
     assert_eq!(s.sends.asked.as_ref().map(|a| a.ticket), Some(2), "then the second is asked");
     assert!(dialog(&s));
 }
+
+// ---- a send the core holds, and one the window stopped waiting for ---------------------------------------------------------------------------
+
+/// A window over a fake core with the real timing (a send waits up to 60 s for a person's draft) whose terminal `t1` has a draft the person is typing: the core holds a send to it.
+fn held_by_the_core() -> (Rundr, rundr_core::fake::Fake, Agent, rundr_testkit::tmp::Tmp) {
+    use rundr_core::fake::{self, Options, Timing};
+    let (mut s, home) = window("held-by-core");
+    let (core, fake) = fake::start(Options { timing: Timing::REAL, ..Options::default() }).expect("a fake core");
+    fake.add_terminal("t1", &["claude"], "/work/rundr", json!({}));
+    fake.report("t1", "claude-code", "idle");
+    s.core = Some(core.clone());
+    let a = idle(&mut s, SceneAgent::idle());
+    let viewer = core.attach("t1", 80, 24, json!({})).expect("a viewer");
+    core.input(viewer.channel, b"half a sentence");
+    assert!(fake.wait_until(std::time::Duration::from_secs(5), |f| f.typed("t1") == b"half a sentence"), "the person has a draft");
+    std::mem::forget(viewer);
+    (s, fake, a, home)
+}
+
+#[test]
+fn a_send_the_core_holds_for_the_persons_draft_says_so_and_cancel_or_two_minutes_say_it_may_have_been_sent_and_never_offer_it_again() {
+    let (mut s, fake, a, _home) = held_by_the_core();
+    send(&mut s, &a, TEXT);
+    let ticket = *s.sends.sends_keys().first().expect("the send is in flight");
+    assert!(s.sends.waiting_ticket("t1").is_none(), "a send that is quick says nothing");
+    s.sends_feed(ticket, rundr_automations::explicit::Event::Tick { now: rundr_automations::explicit::WAITING_AFTER }, &mut Tx::default());
+    assert_eq!(s.sends.waiting_ticket("t1"), Some(ticket), "after two seconds the pane says the core is waiting for the person to finish typing");
+    // Cancel: the window stops waiting. It may still go in when the person stops typing: it says so, with the button that shows the terminal, and offers no retry.
+    s.send_give_up("t1", &mut Tx::default());
+    s.pump_toasts(&mut Tx::default());
+    let toast = s.shown_toasts().into_iter().find(|t| t.title.contains(rundr_automations::explicit::MAY_HAVE_BEEN_SENT)).expect("it says it may have been sent");
+    assert_eq!(toast.show.as_deref(), Some("t1"), "with the button that shows the terminal");
+    assert!(s.sends.waiting_ticket("t1").is_none() && fake.sends().len() <= 1, "nothing asks the core again: {:?}", fake.sends());
+    s.sends_feed(ticket, rundr_automations::explicit::Event::Tick { now: 1000.0 }, &mut Tx::default());
+    assert!(fake.sends().len() <= 1, "the person's draft is still being waited for by the one call");
+}

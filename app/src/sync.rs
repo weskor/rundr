@@ -20,6 +20,8 @@ impl Rundr {
             return;
         }
         rundr_ui::motion::colours_at_once(tx);
+        // A pane that was starting and whose tab or space closed is over: its start is cancelled.
+        self.starts_follow_model(false, tx);
         self.model.order_spaces();
         self.hold_new_spaces();
         let model = &self.model;
@@ -151,9 +153,11 @@ impl Rundr {
         let refocused = rundr_feature_automations_ui::autos_refocus(self, tx);
         // A person's own send: what the core answered, and a dialog that was closed another way.
         let sends = self.poll_sends(tx);
+        // A pane that is starting: it says "Still starting…" after two seconds and has failed after ten.
+        let starting = self.starts_poll(tx);
         // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
         let overlays = self.overlays_turn(tx);
-        watched || toasts || reveal || held || card || narrow || refocused || sends || overlays
+        watched || toasts || reveal || held || card || narrow || refocused || sends || starting || overlays
     }
 
     /// The once-a-second work: settings.json and keys.json (live reload) and the agents' ages.
@@ -172,6 +176,8 @@ impl Rundr {
         changed |= self.sync_space_colors();
         changed |= self.poll_requests();
         changed |= self.poll_automations();
+        // A command to the engine whose answer did not come: the store may say the engine did it (`rundr_automations::once`).
+        rundr_feature_automations_ui::autos_reconcile(self, tx);
         self.poll_records(tx);
         changed |= rundr_feature_automations_ui::autos_tick(self);
         self.poll_walk_plan();

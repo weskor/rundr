@@ -69,6 +69,26 @@ pub fn note(k: &Kit, words: &str) -> El {
         .child(text(words.to_owned()).key("empty-pane-words").font(ty::MD).color(c.faint).wrap().max_w(space::W_NOTE))
 }
 
+/// The empty pane of a terminal that is being started: the mark, then what the start has to say, sitting high as [`note`] does. `busy`: the one busy ring (it mounts invisible and fades in after the loading
+/// delay, so a start that is done in a quarter of a second shows none); `line`: "Still starting…", or why it failed; `notice`: one smaller faint line (what typed text did not do); `actions`: the buttons.
+pub fn starting(k: &Kit, busy: bool, line: Option<&str>, notice: Option<&str>, actions: Vec<El>) -> El {
+    let c = tokens::colors(k.dark);
+    let mut pane = col().key("empty-pane").w_full().grow(1.0).min_h(0.0).items_center().justify_center().gap(space::S5).pb(space::PB_NOTE).child(mark(k));
+    if busy {
+        pane = pane.child(crate::motion::loading(crate::widgets::spinner(k, space::ICON)).key("starting-busy"));
+    }
+    if let Some(line) = line {
+        pane = pane.child(text(line.to_owned()).key("empty-pane-words").font(ty::MD).color(c.faint).wrap().max_w(space::W_NOTE));
+    }
+    if let Some(notice) = notice {
+        pane = pane.child(text(notice.to_owned()).key("empty-pane-notice").font(ty::UI_SMALL).color(c.faint).wrap().max_w(space::W_NOTE));
+    }
+    if !actions.is_empty() {
+        pane = pane.child(row().key("empty-pane-actions").gap(space::S4).children(actions));
+    }
+    pane
+}
+
 /// A state with nothing to read: a title and a line under it, sitting high in the pane, and what can be done about it. OpenCode's empties: 13/530,
 /// then 13/440 in the muted ink, at most 282 wide, with 160 under them.
 pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, action: Option<El>) -> El {

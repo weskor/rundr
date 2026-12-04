@@ -166,7 +166,7 @@ impl Rundr {
         });
     }
 
-    fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
+    pub(crate) fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
         let Some(core) = self.core.clone() else { return };
         let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else {
             // The pane went away while the attach was in flight.
@@ -176,6 +176,7 @@ impl Rundr {
             return;
         };
         slot.attaching = false;
+        let slot_address = slot.address.clone();
         match attached {
             Ok(a) => {
                 slot.lost = false;
@@ -206,6 +207,12 @@ impl Rundr {
                 if self.focused_key.as_deref() == Some(key) {
                     core.focus(a.channel, self.window_active);
                 }
+                // What was typed into the pane while its terminal started goes to it now, in order, as one write: to this terminal and no other.
+                let (typed, stale) = self.starts.take_typed(&slot_address, tx.clock());
+                core.input(a.channel, &typed);
+                if stale {
+                    self.toast("Not sent", rundr_core::start::NOT_SENT, false, None);
+                }
             }
             // Gone for good (removed, finished, unknown) versus a connection problem.
             Err(e) if rundr_core::hc::error_kind(&e) == Some("unavailable") || format!("{e:#}").contains("lost the core") || format!("{e:#}").contains("no reply") => {
@@ -219,6 +226,9 @@ impl Rundr {
             }
             Err(e) => {
                 slot.ended = Some(format!("{e:#}"));
+                if self.starts.drop_typed(&slot_address) {
+                    self.toast("Not sent", rundr_core::start::NOT_SENT, false, None);
+                }
             }
         }
     }
@@ -391,6 +401,10 @@ impl Rundr {
     /// (`pane::header`'s card ring, in a split) shows when a key brought the change.
     pub fn focus_element(&mut self, tx: &mut Tx) {
         let Some(key) = self.focused_key.clone() else { return };
+        // A pane that is starting holds the keyboard itself: what is typed in it is held for it, and the terminal beside it never gets it.
+        if self.starts.get(&key).is_some() {
+            return tx.focus(crate::starts::element_key(&key), tx.by_keys());
+        }
         let Some(slot) = self.terms.get(&key) else { return };
         tx.focus(slot.term.key(), tx.by_keys());
     }
@@ -467,6 +481,11 @@ impl Rundr {
             }
             Action::Send(text) => {
                 if let Some(key) = self.keyboard_key() {
+                    // A pane that is still starting holds no key of a binding: it says it was not sent (`starts`).
+                    if self.starts.get(&key).is_some() {
+                        self.start_key_not_held(&key, tx);
+                        return true;
+                    }
                     self.auto_person_typed(&key);
                     self.terminal_input(&key, text.as_bytes());
                 }

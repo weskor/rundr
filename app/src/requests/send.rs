@@ -68,6 +68,12 @@ impl Default for Sends {
 }
 
 impl Sends {
+    /// The tickets of the sends in flight (what a test finds its send by).
+    #[cfg(test)]
+    pub fn sends_keys(&self) -> Vec<u64> {
+        self.sends.keys().copied().collect()
+    }
+
     /// Whether a note or a question sent to an agent was answered and not looked at yet: the Changes tab's dot.
     pub fn any_unseen(&self) -> bool {
         self.ledger.any_unseen()
@@ -76,6 +82,11 @@ impl Sends {
     /// Whether `address` has a "Sent" mark in its pane.
     pub fn marked(&self, address: &str) -> bool {
         self.marks.contains_key(address)
+    }
+
+    /// The ticket of the send to `address` that the core is holding for the person's draft, if one is: what its pane's strip is for.
+    pub fn waiting_ticket(&self, address: &str) -> Option<u64> {
+        self.sends.iter().find(|(_, (send, state))| state.is_waiting() && send.agent.address == address).map(|(t, _)| *t)
     }
 
     /// The send the open dialog is about.
@@ -121,7 +132,7 @@ impl Rundr {
         let record = self.send_record(agent);
         let wanted = Wanted { ticket, terminal: agent.address.clone(), name: agent.name.clone(), text: text.clone() };
         self.sends.sends.insert(ticket, (Send { space: space.to_owned(), agent: agent.clone(), text, copied: copied.to_owned(), payload, snapshot: None }, State::Idle));
-        self.sends_feed(ticket, Event::Start { send: wanted, record }, tx);
+        self.sends_feed(ticket, Event::Start { send: wanted, record, now: tx.clock() }, tx);
     }
 
     /// The window's turn for sends: what the core answered is given to its machine, and a dialog that was closed another way (the overlay popped by anything else) is a give-up. True when
@@ -140,6 +151,13 @@ impl Rundr {
             changed = true;
         }
         let now = tx.clock();
+        // A send the core is holding (for the person's draft) says so after two seconds; one that has taken too long is unsure.
+        let waiting: Vec<u64> = self.sends.sends.iter().filter(|(_, (_, state))| matches!(state, State::Sending { .. } | State::Waiting { .. })).map(|(t, _)| *t).collect();
+        for ticket in waiting {
+            let before = self.sends.sends.get(&ticket).map(|(_, state)| state.is_waiting());
+            self.sends_feed(ticket, Event::Tick { now }, tx);
+            changed |= before != self.sends.sends.get(&ticket).map(|(_, state)| state.is_waiting());
+        }
         let before = self.sends.marks.len();
         self.sends.marks.retain(|_, until| *until > now);
         changed |= self.sends.marks.len() != before;
@@ -166,7 +184,14 @@ impl Rundr {
             return;
         }
         self.sends_close_dialog();
-        self.sends_feed(asked.ticket, Event::Answer(answer), tx);
+        self.sends_feed(asked.ticket, Event::Answer { answer, now: tx.clock() }, tx);
+    }
+
+    /// Cancel on a pane's "Waiting for you to finish typing in the terminal…": the window stops waiting. The core may still type it, so the person is told to check the terminal.
+    pub fn send_give_up(&mut self, address: &str, tx: &mut Tx) {
+        if let Some(ticket) = self.sends.waiting_ticket(address) {
+            self.sends_feed(ticket, Event::GiveUp, tx);
+        }
     }
 
     /// The dialog was closed (Escape, its cross, a press outside it): the send is given up.
@@ -194,7 +219,7 @@ impl Rundr {
     }
 
     /// Gives send `ticket`'s machine `first` and carries out what it asks, and what the answers to that ask in turn.
-    fn sends_feed(&mut self, ticket: u64, first: Event, tx: &mut Tx) {
+    pub(crate) fn sends_feed(&mut self, ticket: u64, first: Event, tx: &mut Tx) {
         let mut queue: VecDeque<Event> = VecDeque::from([first]);
         while let Some(event) = queue.pop_front() {
             let Some((_, state)) = self.sends.sends.get_mut(&ticket) else { return };
@@ -268,6 +293,14 @@ impl Rundr {
             Effect::Cancelled { ticket } => {
                 self.sends.sends.remove(&ticket);
             }
+            // The window stopped waiting and does not know. There is no "Try again" (the core has no message id and may still type it): the person is told, with the button that shows the terminal. The send stays,
+            // so an answer that comes later still lands (a delivery is recorded; a refusal is shown).
+            Effect::Unsure { ticket, gave_up } => {
+                let Some(address) = self.sends.sends.get(&ticket).map(|(s, _)| s.agent.address.clone()) else { return };
+                let title = if gave_up { format!("{}. It may still be typed when you stop typing there", explicit::MAY_HAVE_BEEN_SENT) } else { explicit::MAY_HAVE_BEEN_SENT.to_owned() };
+                self.toast_show(title, &address);
+            }
+            Effect::WakeAt(at) => tx.wake_at(at),
             Effect::Failed { ticket, why, text } => {
                 if let Some((send, _)) = self.sends.sends.remove(&ticket) {
                     self.ask_copy(text, format!("Could not send to {} ({}) \u{b7} {}", send.agent.name, why.words, send.copied), tx);

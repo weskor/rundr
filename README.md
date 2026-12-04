@@ -39,6 +39,9 @@ What is tested is harm, loss and silent wrong answers: what the model may see an
 store survives a bad file; the state machines (every state against every event); the guardrails and their own tests; and pure logic with a rule. See `docs/architecture.md`, "Testing": a test of a position, a
 size, a colour or a label is not added back; contrast is held by the `contrast` guardrail over the theme tokens.
 
+No test, scene or script starts a real agent or forge tool: the fake core runs only a stub on its own `Options::path`, a file in a folder the test owns, or a short list of harmless system programs (`sh` and `sleep`, from `/usr/bin` and `/bin`, never the caller's `PATH`), and every
+tier of `scripts/test.sh`, `scripts/look.sh` and `scripts/perf.sh` puts a tripwire first on `PATH` (`scripts/tripwire.sh`: a `claude`, `omp`, `codex`, `gh`, ... that logs and exits 97) and fails with its log when anything started one by name (`docs/architecture.md`, "Testing").
+
 The terminal core, `ghostty-sys`, is a git dependency on [herdr-app](https://github.com/herdrdev/herdr-app), pinned by `rev` in `Cargo.toml`
 (`Cargo.lock` records it; bump it with `cargo update -p ghostty-sys`). Cargo checks out herdr-app's `vendor/ghostty` submodule with it, so the first
 build fetches a few hundred MB into `~/.cargo/git`. Plain `cargo build -p rundr` works with nothing set up by hand: `.cargo/config.toml` points `ZIG` at

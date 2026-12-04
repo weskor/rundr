@@ -54,11 +54,12 @@ pub trait WorktreeHost: ShellHost + DialogHost {
     /// `dialog::create` runs git).
     fn worktree_work(&self, name: &str, work: Work);
 
-    /// Makes a space for `folder`, as `space.new` with a folder does: the terminal it made, or why not (`dialog::made`).
+    /// Makes a space for `folder`, as `space.new` with a folder does: the id of the pane of its first terminal (a terminal that is still starting, whose pane is there at once), or why not (`dialog::made`).
     fn worktree_open_space(&mut self, folder: &str, tx: &mut Tx) -> Result<Option<String>, String>;
 
-    /// Gives the sidebar the facts of a new worktree's terminal before git has been asked, so its space nests under its main checkout at once (`dialog::made`).
-    fn worktree_folder_info(&mut self, terminal: &str, info: FolderInfo);
+    /// Gives the sidebar the facts of a new worktree's terminal before git has been asked, so its space nests under its main checkout at once (`dialog::made`): `pane` is what [`WorktreeHost::worktree_open_space`]
+    /// answered; the facts go to the terminal when its pane has one.
+    fn worktree_folder_info(&mut self, pane: &str, info: FolderInfo);
 }
 
 /// Lists what the feature adds to the window's tables: its command (`worktree.new`) and its palette entry, after "Rename space". The window calls it once.

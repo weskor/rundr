@@ -1,0 +1,186 @@
+//! Starting a terminal never waits for herdr-core: against the fake core made slow, or made to never answer, every command that starts a terminal returns at once with its pane in the window, what is typed
+//! into the pane goes to its terminal when the core answers in time and is let go when it does not, and a pane closed while it starts leaves no terminal behind. A window test
+//! (`docs/architecture.md`, "Testing"): the handlers are timed, over a real client of the fake core. The window's own clock is passed in (`starts_tick`), the core's is real.
+
+use std::time::{Duration, Instant};
+
+use rune::{AppSpec, Key, KeyEvent, Mods, Tx};
+use rundr_core::fake::{self, Fake, Options, RunReply};
+use rundr_core::start::{NOT_SENT, SLOW_AFTER, State};
+use rundr_testkit::tmp::Tmp;
+use serde_json::{Value, json};
+
+use crate::state::{Host, Rundr};
+
+/// How long a handler may take to put its pane in the window and hand the request to a worker: "a few ms", with room for a loaded machine.
+const AT_ONCE: Duration = Duration::from_millis(50);
+
+fn no_state() -> Rundr {
+    unreachable!("the window under test is given its state")
+}
+
+/// A window over a scene's spaces, connected to a fake core whose `terminal.run` answers as `reply` says.
+fn world(reply: RunReply) -> (Rundr, Fake, Tmp) {
+    let home = Tmp::new("starts");
+    rundr_settings::set_test_home(home.to_path_buf());
+    let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
+    let mut s = Rundr::new(Host { handle: app.handle() });
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "automations-empty").expect("the scene");
+    build(&mut s);
+    let (core, fake) = fake::start(Options { run_reply: reply, ..Options::default() }).expect("a fake core");
+    s.core = Some(core);
+    s.documents.entry(String::new()).or_default().available = true;
+    fake.add_terminal("t1", &["sh"], "/work/rundr", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" }));
+    s.live = crate::core_sync::shape_listing(&fake.live());
+    (s, fake, home)
+}
+
+/// The pane a command made, from its reply.
+fn run(s: &mut Rundr, name: &str, args: Value) -> String {
+    let reply = s.run_as(name, args, true, &mut Tx::default());
+    assert_eq!(reply["error"], Value::Null, "{name}: {reply}");
+    assert_eq!(reply["pending"], json!(true), "{name} says the terminal is on its way: {reply}");
+    reply["pane"].as_str().expect("the pane").to_owned()
+}
+
+fn type_text(s: &mut Rundr, pane: &str, text: &str) {
+    for c in text.chars() {
+        let key = if c == '\n' { Key::Enter } else { Key::Text(c.to_string()) };
+        assert!(s.start_key(pane, &KeyEvent { key, mods: Mods::default() }, &mut Tx::default()), "the pane takes the key");
+    }
+}
+
+fn is_starting(s: &Rundr, pane: &str) -> bool {
+    rundr_core::starts::is_starting(&s.model, pane)
+}
+
+#[test]
+fn every_command_that_starts_a_terminal_returns_at_once_whatever_the_core_does() {
+    for reply in [RunReply::After(Duration::from_secs(3)), RunReply::Never] {
+        let (mut s, _fake, _home) = world(reply);
+        let commands = [
+            ("tab.new", json!({})),
+            ("space.new", json!({ "folder": "/work/x" })),
+            ("pane.split", json!({ "direction": "right" })),
+            ("terminal.open", json!({})),
+            ("terminal.open", json!({ "place": "down" })),
+            ("tab.new", json!({ "argv": ["rundr-no-such-agent"], "task": "go" })),
+        ];
+        for (name, args) in commands {
+            let at = Instant::now();
+            let pane = run(&mut s, name, args);
+            assert!(at.elapsed() < AT_ONCE, "{name} took {:?} against {reply:?}", at.elapsed());
+            assert!(is_starting(&s, &pane), "{name}: its pane is in the window, a placeholder");
+        }
+        assert_eq!(s.starts.take_answers().len(), 0, "the core has not answered");
+    }
+}
+
+#[test]
+fn what_was_typed_goes_to_the_terminal_of_its_pane_when_the_core_answers_in_time_and_to_no_other() {
+    let (mut s, fake, _home) = world(RunReply::After(Duration::from_millis(300)));
+    let pane = run(&mut s, "tab.new", json!({}));
+    type_text(&mut s, &pane, "ls\n");
+    // Focus moves to another tab; what the first pane holds stays with it.
+    s.model.focus_pane("p1");
+    assert!(fake.wait_until(Duration::from_secs(5), |f| !f.runs().is_empty()), "the core answers");
+    std::thread::sleep(Duration::from_millis(50));
+    s.starts_answered(&mut Tx::default());
+    let address = s.model.address_of(&pane).expect("the pane is the terminal now");
+    assert_eq!(fake.runs().len(), 1);
+    // Its attach (a worker's, answered by a posted update that a window test cannot take) lands: what was typed is written once, to this terminal.
+    let core = s.core.clone().expect("a core");
+    s.model.focus_pane(&pane);
+    let key = s.pane_key(&pane);
+    s.sync_terms();
+    let token = s.terms[&key].token;
+    let attached = core.attach(&address, 80, 24, json!({}));
+    s.attached(&key, token, (80, 24), attached, &mut Tx::default());
+    assert!(fake.wait_until(Duration::from_secs(5), |f| f.typed(&address) == b"ls\r"), "typed: {:?}", fake.typed(&address));
+    assert!(fake.typed("t1").is_empty(), "nothing reached the terminal that was there");
+}
+
+#[test]
+fn nothing_typed_is_delivered_by_a_core_that_answers_after_the_pane_said_still_starting() {
+    let (mut s, fake, _home) = world(RunReply::After(Duration::from_millis(400)));
+    let pane = run(&mut s, "tab.new", json!({}));
+    type_text(&mut s, &pane, "rm");
+    s.starts_tick(SLOW_AFTER + 0.1, &mut Tx::default());
+    let item = s.starts.get(&pane).expect("still asking");
+    assert!(matches!(item.state, State::Slow { .. }) && item.said == Some(NOT_SENT), "it says so in its pane");
+    type_text(&mut s, &pane, "x");
+    assert!(fake.wait_until(Duration::from_secs(5), |f| !f.runs().is_empty()));
+    std::thread::sleep(Duration::from_millis(50));
+    s.starts_answered(&mut Tx::default());
+    let address = s.model.address_of(&pane).expect("a late yes still fills the pane");
+    let core = s.core.clone().expect("a core");
+    let key = s.pane_key(&pane);
+    s.sync_terms();
+    let token = s.terms[&key].token;
+    s.attached(&key, token, (80, 24), core.attach(&address, 80, 24, json!({})), &mut Tx::default());
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(fake.typed(&address).is_empty() && fake.typed("t1").is_empty(), "nothing typed in the wait was sent anywhere");
+}
+
+#[test]
+fn a_pane_closed_while_it_starts_leaves_no_terminal_when_the_core_answers_late() {
+    let (mut s, fake, _home) = world(RunReply::After(Duration::from_millis(300)));
+    let before = s.model.all_addresses();
+    let pane = run(&mut s, "tab.new", json!({}));
+    let reply = s.run_as("pane.close", json!({ "pane": pane }), true, &mut Tx::default());
+    assert_eq!(reply["error"], Value::Null);
+    assert!(s.model.address_of(&pane).is_none() && !is_starting(&s, &pane), "the tab went with its only pane");
+    assert!(fake.wait_until(Duration::from_secs(5), |f| !f.runs().is_empty()), "the core makes it anyway");
+    std::thread::sleep(Duration::from_millis(50));
+    s.starts_answered(&mut Tx::default());
+    let made = fake.runs()[0].address.clone();
+    assert_eq!(s.model.all_addresses(), before, "nothing appeared");
+    let live = |f: &Fake| f.live()["terminals"].as_array().is_some_and(|t| t.iter().all(|r| r["address"] != made.as_str()));
+    assert!(fake.wait_until(Duration::from_secs(5), live), "the terminal it made was ended: {}", fake.live());
+}
+
+#[test]
+fn a_pane_that_is_still_asking_after_ten_seconds_has_failed_and_try_again_asks_once_more() {
+    let (mut s, fake, _home) = world(RunReply::Never);
+    let pane = run(&mut s, "tab.new", json!({}));
+    let tx = &mut Tx::default();
+    assert!(!s.starts_tick(1.9, tx));
+    assert!(s.starts_tick(2.0, tx) && matches!(s.starts.get(&pane).unwrap().state, State::Slow { .. }));
+    assert!(s.starts_tick(10.0, tx));
+    let failed = s.starts.get(&pane).and_then(|i| i.state.failure().map(str::to_owned)).expect("failed");
+    assert!(failed.contains("10 seconds"), "{failed}");
+    // The core is back: the same request goes again, with the same token.
+    let token = s.starts.get(&pane).expect("the pane is still there").token.clone();
+    fake.set_run_reply(RunReply::Now);
+    s.start_retry(&pane, tx);
+    assert!(fake.wait_until(Duration::from_secs(5), |f| f.runs().len() == 1));
+    assert_eq!(fake.runs()[0].labels[rundr_core::starts::LABEL], json!(token));
+    std::thread::sleep(Duration::from_millis(50));
+    s.starts_answered(tx);
+    assert!(s.model.address_of(&pane).is_some(), "the pane is the terminal");
+}
+
+#[test]
+fn quitting_returns_at_once_and_the_goodbye_writes_the_last_layout_after_the_window_is_gone() {
+    let (mut s, fake, _home) = world(RunReply::Now);
+    let first = rundr_core::mirror::Document::capture(&s.model, None);
+    fake.set_document(serde_json::to_value(&first).expect("a document"));
+    let slot = s.documents.get_mut("").expect("the local machine");
+    slot.version = 1;
+    slot.document = Some(first);
+    // A tab is made and answered; the layout has not been written yet.
+    let pane = run(&mut s, "tab.new", json!({}));
+    assert!(fake.wait_until(Duration::from_secs(5), |f| !f.runs().is_empty()));
+    std::thread::sleep(Duration::from_millis(50));
+    s.starts_answered(&mut Tx::default());
+    let address = s.model.address_of(&pane).expect("the terminal");
+    s.documents.get_mut("").expect("the local machine").pending = None;
+    let mut bye = rundr_core::goodbye::Goodbye::default();
+    let at = Instant::now();
+    s.drain_documents(&mut bye);
+    assert!(at.elapsed() < AT_ONCE, "the window's quit took {:?}", at.elapsed());
+    assert!(!bye.is_empty(), "the last write is left to the goodbye");
+    assert!(bye.start().wait().is_empty(), "and it is done within the cap");
+    let written = s.core.clone().expect("a core").call("doc.get", json!({ "name": "herdr-app" })).expect("the document");
+    assert!(written.to_string().contains(&format!("\"{address}\"")), "the core has the layout with the new terminal: {written}");
+}

@@ -17,6 +17,8 @@
 # Which tests are `slow`: a test whose path has a module named `slow` in it (`stories::smoke_tests::slow::smoke_scenes_3`, `slow::idle::...`). The fast tier skips `slow::` by name, so a
 # test that starts a process of `rundr` or waits is put in a `slow` module; there is no attribute to forget. Cargo arguments after the tier (`-j 2`, `-p rundr`) go to every cargo call.
 # `TEST_TMP_BASE` (default /var/tmp) is where the fresh TMPDIR is made: never the small /tmp tmpfs. Needs bash, cargo and node (the guardrails).
+# The tripwire (scripts/tripwire.sh) is armed for every tier: a `claude`, `omp`, `codex`, `opencode`, `gemini`, `aider`, `amp`, `cursor-agent`, `gh`, `glab` or `hc` that a test starts by name is a fake that logs and exits 97, and a
+# non-empty log fails the tier (`FAIL  tripwire`, with each start: the tool, argv, folder, the starting process). No test starts a real agent or forge tool (docs/architecture.md, "Testing").
 # Everything the script starts (clippy in the background, cargo, and what they start) is recorded (`scripts/procs.sh`) and stopped when it ends: done, failed, Ctrl-C or TERM.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -56,6 +58,11 @@ lint_pid=""
 cleanup() { rm -rf "$root"; }
 # Whatever this script started (clippy in the background, cargo and everything under them) is stopped when it ends: done, failed or interrupted.
 procs_guard cleanup
+
+# The tripwire (scripts/tripwire.sh): a `claude`, `omp`, `gh`, ... that logs and exits 97 is first on PATH for everything this script runs; a non-empty log fails the tier.
+# shellcheck source=tripwire.sh
+. scripts/tripwire.sh
+tripwire_arm "$root/tripwire" || exit 2
 
 started=$(date +%s)
 parts=()
@@ -141,6 +148,16 @@ if [ "$tier" = gate ]; then
     say FAIL lint "clippy failed (scripts/lint.sh shows it)"
   fi
 fi
+
+say_tripwire() {
+  if [ -z "$(tripwire_hits)" ]; then
+    say ok tripwire "no test tried to start a real agent or forge tool"
+  else
+    tripwire_report test
+    say FAIL tripwire "a test tried to start a real agent or forge tool (named above; the log is $RUNDR_TRIPWIRE_LOG until this script ends)"
+  fi
+}
+say_tripwire
 
 total=$(($(date +%s) - started))
 if [ "$failed" = 0 ]; then

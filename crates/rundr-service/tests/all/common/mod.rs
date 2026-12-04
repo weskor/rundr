@@ -269,6 +269,13 @@ impl Lab {
         client.command(by, command).map_err(|e| e.to_string())
     }
 
+    /// A command to the running engine as the window's page gives it, under the request id `request` (the same id again is done once).
+    pub fn window_once(&self, command: Command, request: &str) -> Result<Reply, String> {
+        let (mut client, _) = Client::to_running(self.store().root(), self.now(), Duration::from_secs(10)).map_err(|e| e.to_string())?;
+        client.open_session().map_err(|e| e.to_string())?;
+        client.command_once(By::Window, command, Some(request)).map_err(|e| e.to_string())
+    }
+
     /// A command as a caller that only claims to be the window gives it: no session. What the engine says of it.
     pub fn claim(&self, by: By, command: Command, token: Option<&str>, confirmed: bool) -> Result<Reply, String> {
         let (client, _) = Client::to_running(self.store().root(), self.now(), Duration::from_secs(10)).map_err(|e| e.to_string())?;

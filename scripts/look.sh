@@ -38,6 +38,13 @@ done
 case "$theme" in dark | light | both) ;; *) echo "look: --theme is dark, light or both" >&2; exit 2 ;; esac
 case "$size" in [0-9]*x[0-9]*) ;; *) echo "look: --size is WxH, as 1280x800" >&2; exit 2 ;; esac
 
+# The tripwire (scripts/tripwire.sh): a `claude`, `omp`, `gh`, ... that logs and exits 97 is first on PATH for everything below; a non-empty log fails the run.
+# shellcheck source=tripwire.sh
+. scripts/tripwire.sh
+trip=$(mktemp -d /var/tmp/rundr-tripwire.XXXXXX) || exit 2
+trap 'rm -rf "$trip"' EXIT
+tripwire_arm "$trip" || exit 2
+
 bin=${RUNDR_BIN:-$root/target/debug/rundr}
 if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
   cargo build -q -p rundr --features dev ${LOOK_CARGO_ARGS:-} || { echo "look: the build failed" >&2; exit 2; }
@@ -117,4 +124,9 @@ failed=$(printf '%s\n' "$results" | grep -c '^FAIL' || true)
 total=$(printf '%s\n' "$results" | grep -c . || true)
 echo "look: $((total - failed)) of $total renders, $failed failed; index $out/index.md" >&2
 echo "$out"
+if [ -n "$(tripwire_hits)" ]; then
+  tripwire_report "render"
+  echo "look: a render tried to start a real agent or forge tool (named above)" >&2
+  exit 1
+fi
 [ "$failed" = 0 ]

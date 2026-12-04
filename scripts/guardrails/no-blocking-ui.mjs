@@ -1,10 +1,11 @@
 // no-blocking-ui: what the window's thread runs never waits for a socket, a process or the disk, except where a seam says why that is bounded.
 //
 // In app/src and crates/features (the view builders, the key and pointer handlers, the poll and the host impls: everything the UI thread runs), outside test code, scenes, stories and fixtures, and outside
-// the closures handed to a worker (`spawn(..)`, `spawn_check(..)`, `background(..)`, `files_job(..)`, `files_check(..)`, which run on a thread of their own), a **site** is a call that blocks:
+// the closures handed to a worker (`spawn(..)`, `spawn_check(..)`, `background(..)`, `files_job(..)`, `files_check(..)`, and the goodbye's `bye.add(..)`, which run on a thread of their own), a **site** is a call that blocks:
 //   - the disk:    `std::fs`/`fs::` reads, writes, listings and stats, `File::open`, `OpenOptions`, `.exists()`, `.is_dir()`, `.is_file()`, `.metadata()`, `.canonicalize()`, `write_atomic`, `read_to_string`
 //   - a socket:    `UnixStream`, `TcpStream`, the engine's blocking client (`client.run`, `.poll`, `.reload`, `.create`, `.pause`, `.held_action`, `.queue`, ... , `say_watch`, `ipc::Client`)
-//   - herdr-core:  `core.call(..)`, `core.run(..)`, `core.send(..)`, `core.label(..)`, `Core::connect`
+//   - herdr-core:  every blocking function of the core's client: `core.call(..)`, `.call_timeout`, `.run`, `.send`, `.label`, `.read`, `.wait`, `.templates`, `.start`, `.run_template`, `.attach`,
+//                  `.attach_with_history`, `.subscribe`, `.get`, `Core::connect`, and the layout document's round (`mirror_sync::round`, `round_timeout`)
 //   - a process:   `git::run`, `git::capture` (the runner waits for git)
 // A file with sites is listed in no-blocking-ui-seams.txt (`path | sites | seam: what it does and why it is bounded`); a new site in a listed file (WORSE) or in a new file fails, and so does a number that could be
 // lowered. The list only shrinks. The engine's commands are never a seam: they are sent through `autos_send` (`crates/features/automations-ui/src/calls.rs`) and answered as an event.
@@ -21,16 +22,17 @@ const SITES = new RegExp(
     String.raw`\bwrite_atomic\s*\(`,
     String.raw`\bread_to_string\s*\(`,
     String.raw`\b(?:UnixStream|TcpStream|UnixListener)\b`,
-    String.raw`\.client\.(?:run|poll|reload|create|update|duplicate|delete|pause|resume|approve_shell|set_override|apply_settings|restore_defaults|run_now|deliver_now|skip_waiting|forget_workspace|held_action|queue|present|migrate_tell|seed_defaults|watch)\s*\(`,
+    String.raw`\.client\.(?:run|run_once|poll|reload|create|update|duplicate|delete|pause|resume|approve_shell|set_override|apply_settings|restore_defaults|run_now|deliver_now|skip_waiting|forget_workspace|held_action|queue|present|migrate_tell|seed_defaults|watch)\s*\(`,
     String.raw`(?<!fn )(?<![.\w])say_watch\s*\(`,
     String.raw`\bipc::Client\b`,
-    String.raw`\bcore\.(?:call|call_timeout|run|send|label|connect)\s*\(`,
+    String.raw`\bcore\.(?:call|call_timeout|run|send|label|read|wait|templates|start|run_template|attach|attach_with_history|subscribe|get|connect)\s*\(`,
+    String.raw`\bmirror_sync::round(?:_timeout)?\s*\(`,
     String.raw`\bCore::connect\s*\(`,
     String.raw`\bgit::(?:run|capture)\s*\(`,
   ].join("|"),
   "g",
 );
-const WORKERS = /\b(?:spawn|spawn_check|background|files_job|files_check)\s*\(/g;
+const WORKERS = /\b(?:spawn|spawn_check|background|files_job|files_check)\s*\(|\bbye\.add\s*\(/g;
 const FILE = "scripts/guardrails/no-blocking-ui-seams.txt";
 const SCENEISH = /(^|\/)(scenes?|stories|fixtures?)(\.rs|\/)|(^|\/)(scenes|stories|fixture)[^/]*\.rs$|(^|\/)scene_[^/]*\.rs$/;
 

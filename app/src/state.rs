@@ -188,11 +188,12 @@ pub struct Rundr {
     pub cwds: HashMap<String, String>,
     pub folders_checked: HashMap<String, crate::core_sync::FolderCheck>,
     /// The git looks at those folders, run off the UI thread.
-    pub folders: crate::folders::Folders,
+    pub folders: rundr_core::folders::Folders,
     pub listed_once: bool,
     /// Which spaces the sidebar shows yet: a new one waits for its git facts (`spaces::Held`).
     pub held: crate::spaces::Held,
-    pub born: RefCell<HashMap<String, Instant>>,
+    /// The panes that are starting a terminal, and the terminals this window started (`starts`).
+    pub starts: rundr_core::starts::Starts,
     pub changing_terminals: HashSet<String>,
     /// A terminal being kept in a tab of its own, by address: the new tab's id, which the
     /// peek showing it flies into when the tab arrives.
@@ -268,7 +269,7 @@ pub struct Rundr {
     /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
     pub folded_agents: HashSet<String>,
     /// What the unfolded agent rows count their times by (`activity`).
-    pub activity_clock: crate::activity::Clock,
+    pub activity_clock: rundr_core::activity::Clock,
     pub toasts: crate::toasts::Toasts,
     /// What `opencode-ui`'s menu engine and toast stack keep for the window: the Changes view's menus and toasts (`change::host`).
     pub oc: crate::change::host::OcHost,
@@ -332,7 +333,10 @@ impl Rundr {
             space_colors: crate::space_colors::SpaceColors::load(),
             flights: RefCell::new(HashMap::new()),
             releases: Vec::new(),
-            folders: crate::folders::Folders::new(host.clone()),
+            folders: rundr_core::folders::Folders::new({
+                let host = host.clone();
+                std::sync::Arc::new(move || host.post(|s: &mut Rundr, tx| s.folders_answered(tx)))
+            }),
             host,
             boot: Default::default(),
             core: None,
@@ -353,7 +357,7 @@ impl Rundr {
             folders_checked: HashMap::new(),
             listed_once: false,
             held: crate::spaces::Held::default(),
-            born: RefCell::new(HashMap::new()),
+            starts: rundr_core::starts::Starts::new(),
             changing_terminals: HashSet::new(),
             keeping: HashMap::new(),
             checking_closed: false,

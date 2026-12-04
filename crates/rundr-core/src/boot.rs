@@ -193,12 +193,14 @@ impl Snapshot {
             .spaces
             .iter()
             .filter(|sp| sp.machine.is_none())
-            .map(|sp| SpaceSnap {
-                id: sp.id.clone(),
-                name: sp.name.clone(),
-                folder: sp.folder.clone(),
-                active: sp.active.clone(),
-                tabs: sp.tabs.iter().map(|t| TabSnap { id: t.id.clone(), name: t.name.clone(), focused: t.focused.clone(), zoomed: t.zoomed.clone(), root: t.root.clone() }).collect(),
+            .filter_map(|sp| {
+                // A pane that is being started is not in the saved window (`mirror::without_starting`): the next launch would draw a pane nothing will ever fill.
+                let tabs: Vec<TabSnap> = sp
+                    .tabs
+                    .iter()
+                    .filter_map(|t| Some(TabSnap { id: t.id.clone(), name: t.name.clone(), focused: t.focused.clone(), zoomed: t.zoomed.clone(), root: crate::mirror::without_starting(&t.root)? }))
+                    .collect();
+                (!tabs.is_empty() || sp.tabs.is_empty()).then(|| SpaceSnap { id: sp.id.clone(), name: sp.name.clone(), folder: sp.folder.clone(), active: sp.active.clone().filter(|a| tabs.iter().any(|t| &t.id == a)), tabs })
             })
             .collect();
         if spaces.is_empty() {
@@ -221,7 +223,8 @@ impl Snapshot {
                 }
             }
         }
-        Some(Snapshot { version: VERSION, saved_ms: now_ms, active: model.active.clone(), spaces, terminals })
+        let active = model.active.clone().filter(|a| spaces.iter().any(|sp| &sp.id == a));
+        Some(Snapshot { version: VERSION, saved_ms: now_ms, active, spaces, terminals })
     }
 
     /// The text of a file: the snapshot it holds, or none when the file is of another version or does not read.

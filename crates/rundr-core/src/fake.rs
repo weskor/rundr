@@ -12,7 +12,7 @@
 //! * `terminal.send`, `terminal.wait`, `terminal.read`, `terminal.label`, `templates.list` and a template's first message behave as `fake/send.rs` says (draft wait, quiet pause, held keys, the
 //!   refusals, the answer's fields): measured on a real core, and compared with it by `examples/send_conformance.rs`.
 //!
-//! Programs really run (`terminal.run` starts `argv` with piped input and output, found on [`Options::path`] first), so a fake agent script on a path of the test's own proves a whole path:
+//! Programs really run (`terminal.run` starts `argv` with piped input and output; which program may run is the rule of `fake/program.rs`: a stub on [`Options::path`], a folder the test owns, a few system programs, never the caller's `PATH`), so a fake agent script on a path of the test's own proves a whole path:
 //! the argv, folder and environment it was started with and the exact bytes it was typed. A terminal on another machine (`machine/tN`) is a record and a recorder of its input only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::hc::{CLOSE, CREDIT, Core, DATA, FOCUS, RESIZE, USES};
 
+mod program;
 mod send;
 pub use send::{SendCall, TemplateFile, Timing};
 
@@ -39,10 +40,24 @@ const HAS: &[&str] = &["terminal.get", "terminal.send", "terminal.wait", "termin
 /// What a terminal nobody views measures (herdr-core 0.1.22).
 pub const DEFAULT_SIZE: (u16, u16) = (200, 120);
 
+/// How soon the fake core handles `terminal.run`: a slow core (a remote machine dialling, a core under load) and one that never answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RunReply {
+    /// At once.
+    #[default]
+    Now,
+    /// After this long: the terminal is made then, and answered then.
+    After(Duration),
+    /// Never: the call is not handled.
+    Never,
+}
+
 /// How the fake core behaves.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// Folders searched first for the program a terminal runs (the fake agent's own).
+    /// How soon `terminal.run` is handled ([`Fake::set_run_reply`] changes it while the core runs).
+    pub run_reply: RunReply,
+    /// Folders the program a terminal runs is found in (the fake agent's own stubs, any name, `claude` too), and the whole `PATH` of the programs it starts, with the system's `/usr/bin:/bin` (`fake/program.rs`).
     pub path: Vec<PathBuf>,
     /// Output that tells the program is up: after it the terminal reports itself as `report` (an agent's own 7501 report). Empty: never.
     pub ready: String,
@@ -411,7 +426,28 @@ fn call(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, id: &Value, m
     match method {
         "terminal.send" => send::send(w, shared, id, p),
         "terminal.wait" => send::wait(w, shared, id, p),
-        "terminal.run" => run(w, shared, id, p),
+        "terminal.run" => match w.options.run_reply {
+            RunReply::Now => run(w, shared, id, p),
+            RunReply::Never => None,
+            RunReply::After(delay) => {
+                let (shared, id, p) = (shared.clone(), id.clone(), p.clone());
+                std::thread::Builder::new()
+                    .name("fake-core-slow-run".into())
+                    .spawn(move || {
+                        std::thread::sleep(delay);
+                        let mut w = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(outcome) = run(&mut w, &shared, &id, &p) {
+                            let reply = match outcome {
+                                Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                                Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
+                            };
+                            w.send(0, DATA, reply.to_string().as_bytes());
+                        }
+                    })
+                    .ok();
+                None
+            }
+        },
         other => Some(call_now(w, shared, other, p)),
     }
 }
@@ -506,18 +542,27 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, id: &Value, p:
     let mut rec = record(&address, &payload, cwd.as_deref(), &labels, p["keep"] == true);
     let mut term = Term { record: Map::new(), viewers: Vec::new(), sizes: Vec::new(), typed: Vec::new(), screen: Vec::new(), focus_frames: 0, stdin: None, child: None, agent: None, last_key: None, draft: false, delivering: false, held_keys: Vec::new(), last_send: None };
     if on.is_none() && !payload.is_empty() {
-        let mut command = Command::new(&payload[0]);
+        // The program is found by the rule in `fake/program.rs` (a stub of the test's, a folder it owns, a listed system program), never on the caller's `PATH`: a name nobody has is the core's "not found".
+        let Some(program) = program::Search::of(&w.options.path).resolve(&payload[0]) else {
+            return Some(Err(error("spawn_failed", &format!("{}: not found", payload[0]))));
+        };
+        let mut command = Command::new(program);
         command.args(&payload[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         if let Some(dir) = cwd.as_deref().filter(|d| std::path::Path::new(d).is_dir()) {
             command.current_dir(dir);
         }
-        let mut dirs: Vec<PathBuf> = w.options.path.clone();
-        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-        if let Ok(path) = std::env::join_paths(dirs) {
+        // Its environment: the caller's without what could make a stray tool act for the person, a `PATH` of the stubs and the system folders, and the temp dir as `HOME` (`Options::env` says otherwise).
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(program::scrubbed) {
+                command.env_remove(name);
+            }
+        }
+        if let Some(path) = program::path_of(&w.options.path) {
             command.env("PATH", path);
         }
+        command.env("HOME", std::env::temp_dir());
         for (k, v) in p["env"].as_object().into_iter().flatten() {
-            if let (true, Some(v)) = (k != "PATH", v.as_str()) {
+            if let (true, Some(v)) = (k != "PATH" && k != "HOME" && !program::scrubbed(k), v.as_str()) {
                 command.env(k, v);
             }
         }
@@ -525,11 +570,6 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, id: &Value, p:
             command.env(k, v);
         }
         command.env("HC_TERMINAL_ID", &address);
-        // The program is found on the fake's own path before it runs: a name nobody has is the core's "not found".
-        let found = w.options.path.iter().any(|d| d.join(&payload[0]).is_file()) || std::path::Path::new(&payload[0]).is_file() || on_path(&payload[0]);
-        if !found {
-            return Some(Err(error("spawn_failed", &format!("{}: not found", payload[0]))));
-        }
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(e) => return Some(Err(error("spawn_failed", &format!("{}: {e}", payload[0])))),
@@ -563,10 +603,6 @@ fn run(w: &mut MutexGuard<'_, World>, shared: &Arc<Mutex<World>>, id: &Value, p:
         }
         None => Some(Ok(shown)),
     }
-}
-
-fn on_path(program: &str) -> bool {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|d| d.join(program).is_file())
 }
 
 /// A program's output: shown to the viewers, and once it has shown what [`Options::ready`] says, reported as the agent it is.
@@ -725,6 +761,11 @@ impl Fake {
             t.record.insert("reported".into(), json!(true));
         }
         w.emit("status", address, json!({ "status": status, "records": {}, "reported": true }));
+    }
+
+    /// How soon `terminal.run` is handled from now on: a core that has become slow, or one that never answers.
+    pub fn set_run_reply(&self, reply: RunReply) {
+        self.world().options.run_reply = reply;
     }
 
     /// The time the core stamps a report with (`status_ms`): this, instead of the system clock, from now on (a test that pins its own clock).

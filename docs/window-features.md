@@ -816,6 +816,28 @@ lay out as macOS does and paint them: `RUNDR_TRAFFIC_LIGHTS=1 target/debug/rundr
 (room kept at the leading edge, the rail 80 points wide; rune's `--chrome` paints the three lights and lists any element within
 4 points of them: "0 overlapping elements" is the pass). It cannot show the system's own drag, the lights' hover or full screen.
 
+### A terminal that is starting
+
+A new space, a new tab, a split, an agent's tab and a worktree's first terminal (they are the same three commands, `space.new`, `tab.new` and `pane.split`, with a program) **appear in the frame the key was pressed**: the pane is a placeholder (`Content::Starting`) while herdr-core is asked, on the `rundr-start` worker, for the terminal
+(`crates/rundr-core/src/start.rs`: one machine for each pane; `starts.rs`: the set; `app/src/starts/`: the driver). The press never waits for the core (a core that takes 3 s or never answers: `app/src/starts/tests.rs`). What the pane says:
+
+| State | The pane | Keys |
+|---|---|---|
+| starting (< 2 s) | its header with the title it will have, the mark, and after the loading delay (0.25 s) the one busy ring; nothing else | text and Enter (and Backspace) are **held for this pane**: at most 256 bytes; a paste is held only as one plain line and within the bound, else refused with the note and not truncated; any other key (an arrow, a chord of the program's) is not sent, and the pane says so |
+| slow (≥ 2 s) | "Still starting…" and Cancel | what was held is let go ("What you typed while it was starting was not sent"); keys typed now are not held (the same words) |
+| failed (the core said no, or nothing in 10 s) | why, "Try again" (the same request: a terminal made by the first try that comes late fills the pane, and one made by the second is ended) and "Close" | nothing is held |
+
+**Typing safety.** Held keys go to the terminal this pane gets, in order, in one write once it is attached, and to no other: the pane takes the keyboard itself (it is a focusable element, so a terminal beside it never hears the keys), the buffer stays with the pane when the focus moves, and nothing is delivered after a
+slow start or a failure. A locally running core answers in milliseconds, so the usual "new tab, then type at once" arrives whole. **Closing** a starting pane (the cross, Cancel, Close, `pane.close`, its tab or space) cancels the start: if the core answers with a terminal later it is killed, and nothing appears; no terminal is orphaned. The layout document (`doc.set`) is written when the
+core has answered: a placeholder is left out of the document and of the saved window (`mirror::Document::capture`, `boot::Snapshot::capture`; tests in `starts_tests.rs`), so herdr-app never sees half a pane. Two quick presses are two panes in the order pressed, each with its own request, whichever answers first.
+Pictures: `scripts/look.sh terminal` (`term-starting`, `term-still-starting`, `term-start-failed`, dark and light).
+
+### Quitting
+
+Quitting closes the window at once. What is the window's is written first on the UI thread (the saved window, `view.json`, `ui.json`, the notes and coverage, the first-quit notice's state); what is left (the last write of the layout to herdr-core, and the stop of an engine this window started when "Keep automations
+running" is off) runs on threads of the exiting process that it waits for **at most one second** after the window is gone (`rundr_core::goodbye`), then exits whatever is left. What the cap can cut: the last layout change if the core takes more than a second to take it (the next launch
+reads the core's layout and puts back, by their labels, the terminals it does not show), and the confirmation that an engine stopped (the stop is sent first, and the engine ends on its own time).
+
 ### Narrow windows, back and forward, and dragging tabs and panes
 
 **Narrow** is a window under OpenCode's 768 pt (`app/src/narrow.rs`; the Changes tree sheet, the Files pane and the app all read `narrow::BREAKPOINT`). It is

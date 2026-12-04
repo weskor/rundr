@@ -42,6 +42,12 @@ if [ -n "$report_only" ]; then
   exec node scripts/perf/report.mjs "$report_only"
 fi
 
+# The tripwire (scripts/tripwire.sh): a `claude`, `omp`, `gh`, ... that logs and exits 97 is first on PATH for everything below; a non-empty log fails the run.
+# shellcheck source=tripwire.sh
+. scripts/tripwire.sh
+trip=$(mktemp -d /var/tmp/rundr-tripwire.XXXXXX) || exit 2
+tripwire_arm "$trip" || exit 2
+
 bin=${RUNDR_BIN:-$root/target/release/rundr}
 if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
   cargo build --release -q -p rundr --features dev ${PERF_CARGO_ARGS:-} || { echo "perf: the release build failed" >&2; exit 2; }
@@ -59,7 +65,7 @@ if [ -z "$out" ]; then
 else
   mkdir -p "$out"
 fi
-cleanup() { [ "$mine" = 1 ] && rm -rf "$out"; }
+cleanup() { [ "$mine" = 1 ] && rm -rf "$out"; rm -rf "$trip"; }
 trap cleanup EXIT
 
 scenes_given=1
@@ -105,4 +111,11 @@ args=("$out")
 [ "$update" = 1 ] && args+=(--update)
 [ -n "$reason" ] && args+=(--reason "$reason")
 node scripts/perf/report.mjs "${args[@]}" || fail=1
+if [ -n "$(tripwire_hits)" ]; then
+  tripwire_report "perf run"
+  echo "FAIL  tripwire   a perf run tried to start a real agent or forge tool (named above)" >&2
+  fail=1
+else
+  echo "ok    tripwire   no perf run tried to start a real agent or forge tool"
+fi
 exit "$fail"

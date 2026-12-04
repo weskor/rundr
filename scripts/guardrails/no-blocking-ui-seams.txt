@@ -7,10 +7,9 @@ app/src/automations/reach.rs | 1 | seam: `core_send`: a person's own send, calle
 app/src/boot/mod.rs | 1 | seam: `boot_restore` reads the small `boot.json` once, at the start, before the first frame (docs/architecture.md, "The window is there at once")
 app/src/core_sync.rs | 1 | seam: `view.json`: one small atomic write of rundr's own state when the layout changes (at most every few seconds, and at quit)
 app/src/dev/off.rs | 1 | seam: `connect()`: runs on the `rundr-connect` worker (`Rundr::connect`); the same call `rundr_perf::startup::connect` makes in a developer build
-app/src/dispatch.rs | 4 | seam: `spawn_with` starts a terminal through herdr-core: ONE synchronous call (`core.run`, the core's 10 s call timeout; a local core answers in milliseconds, a remote machine's may take longer); the new space, tab and split commands need its address to lay the pane out. NOT moved off the thread; and `app.reset`: three stats and renames of rundr's own files on the person's command
+app/src/dispatch.rs | 2 | seam: `app.reset`: three stats and renames of rundr's own files on the person's command (the escape hatch)
 app/src/hosts/open_in.rs | 2 | seam: one stat of the folder or file a menu row opens in, when the menu opens (a handler: the row says "not there" up front)
 app/src/keys.rs | 1 | seam: `keys::load`: the small `keys.json`, read at the start and again when its signature changed (`reload_keys`, once a second at most)
-app/src/launch.rs | 1 | seam: Windows only: looks for `pwsh.exe` on PATH once when an agent is launched
 app/src/machine_add.rs | 1 | seam: `hc machine add` through `git::capture`: runs on the `rundr-machine-add` worker, stopped at ADD_TIMEOUT
 app/src/main.rs | 1 | seam: one `exists()` of rundr's own `boot.json` at the start, before the first frame (`dev::begin`)
 app/src/space_colors.rs | 2 | seam: the colours of spaces: a stat and, when it changed, a small read of herdr-app's `shared.json`, and a small atomic write of rundr's own `space-colors.json` on change; once a second at most (`watch_files`)

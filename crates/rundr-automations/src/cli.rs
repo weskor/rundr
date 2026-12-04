@@ -319,15 +319,23 @@ fn history(store: &Store, args: &[String], io: &mut Io) -> i32 {
 
 // ---- changing --------------------------------------------------------------------------------------------------------------------------------
 
+/// The request id of what this command line was asked to do ([`crate::once`]): made once for the run, sent with the command to the engine and used for the change over the store, so that the two never
+/// do it twice between them. **A person who runs the command again is asking again**: a new process, a new id, a new command.
+fn request_id() -> String {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    format!("cli-{}-{nanos}-{}", std::process::id(), RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Asks the running engine to do `command` (by the command line: it may only create, pause, resume and delete, and resume nothing that waits for the person). `None`: no engine runs, and the change
 /// is made over the store here, as before: the store is the truth and the engine picks the change up when it starts.
-fn via_engine(store: &Store, io: &Io, command: Command, confirmed: bool) -> Option<Result<Reply, String>> {
+fn via_engine(store: &Store, io: &Io, command: Command, confirmed: bool, request: &str) -> Option<Result<Reply, String>> {
     #[cfg(unix)]
     {
         match crate::ipc::Client::to_running(store.root(), io.now, std::time::Duration::from_secs(10)) {
             Ok((client, _)) => {
                 let mut client = if confirmed { client.confirmed() } else { client };
-                Some(client.command(By::Cli, command).map_err(|e| e.to_string()))
+                Some(client.command_once(By::Cli, command, Some(request)).map_err(|e| e.to_string()))
             }
             Err(crate::ipc::Error::NotRunning) => None,
             Err(e) => Some(Err(e.to_string())),
@@ -335,7 +343,7 @@ fn via_engine(store: &Store, io: &Io, command: Command, confirmed: bool) -> Opti
     }
     #[cfg(not(unix))]
     {
-        let _ = (store, io, command, confirmed);
+        let _ = (store, io, command, confirmed, request);
         None
     }
 }
@@ -379,10 +387,12 @@ fn set_status(store: &Store, args: &[String], io: &mut Io, pause: bool) -> i32 {
     if !confirmed {
         return fail(io, "nothing was changed");
     }
-    let changed = match via_engine(store, io, if pause { Command::Pause { id: id.clone(), workspace: None } } else { Command::Resume { id: id.clone(), workspace: None } }, confirmed) {
+    let request = request_id();
+    let command = if pause { Command::Pause { id: id.clone(), workspace: None } } else { Command::Resume { id: id.clone(), workspace: None } };
+    let changed = match via_engine(store, io, command.clone(), confirmed, &request) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) => Err(e),
-        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| (if pause { writer.pause(id, None, io.now) } else { writer.resume(id, None, io.now) }).map(|_| ())),
+        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| writer.command_once(By::Cli, command, Some(&request), io.now).map(|_| ())),
     };
     match changed {
         Ok(()) => {
@@ -409,10 +419,12 @@ fn delete(store: &Store, args: &[String], io: &mut Io) -> i32 {
     if let Some(e) = engine.error() {
         return fail(io, e);
     }
-    let deleted = match via_engine(store, io, Command::Delete { id: id.clone() }, false) {
+    let request = request_id();
+    let command = Command::Delete { id: id.clone() };
+    let deleted = match via_engine(store, io, command.clone(), false, &request) {
         Some(Ok(_)) => Ok(()),
         Some(Err(e)) => Err(e),
-        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| writer.delete(id, io.now).map(|_| ())),
+        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| writer.command_once(By::Cli, command, Some(&request), io.now).map(|_| ())),
     };
     match deleted {
         Ok(()) => {
@@ -461,11 +473,16 @@ fn create(store: &Store, args: &[String], io: &mut Io) -> i32 {
     }
     let by = f.values.get("by").cloned().unwrap_or_default();
     let source = Source::Agent { terminal, name: by };
-    let made = match via_engine(store, io, Command::Create { request: request.clone(), source: source.clone(), directory: Some(directory.clone()), workspace_name: name.clone(), paused: false }, false) {
+    let id = request_id();
+    let command = Command::Create { request, source, directory: Some(directory.clone()), workspace_name: name.clone(), paused: false };
+    let made = match via_engine(store, io, command.clone(), false, &id) {
         Some(Ok(Reply::Created { definition })) => Ok(*definition),
         Some(Ok(_)) => Err("the engine did not say what it made".to_owned()),
         Some(Err(e)) => Err(e),
-        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| writer.create(request, source, Some(&directory), &name, false, io.now).map(|c| c.definition)),
+        None => crate::edit::edit_store(store, io.now, None, Vec::new(), |writer| match writer.command_once(By::Cli, command, Some(&id), io.now)? {
+            (Reply::Created { definition }, _) => Ok(*definition),
+            _ => Err("the engine did not say what it made".to_owned()),
+        }),
     };
     match made {
         Ok(d) => {

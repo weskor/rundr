@@ -73,12 +73,18 @@ impl WorktreeHost for Rundr {
         let answer = self.run_as("space.new", json!({ "folder": folder }), true, tx);
         match answer["error"].as_str() {
             Some(error) => Err(error.to_owned()),
-            None => Ok(answer["terminal"].as_str().map(str::to_owned)),
+            None => Ok(answer["pane"].as_str().map(str::to_owned)),
         }
     }
 
-    fn worktree_folder_info(&mut self, terminal: &str, info: FolderInfo) {
-        self.model.folder_info.insert(terminal.to_owned(), info);
+    fn worktree_folder_info(&mut self, pane: &str, info: FolderInfo) {
+        match self.model.address_of(pane) {
+            Some(terminal) => {
+                self.model.folder_info.insert(terminal, info);
+            }
+            // Its terminal is still starting: the facts go to it when it is made.
+            None => self.starts.set_after(pane, info),
+        }
     }
 }
 

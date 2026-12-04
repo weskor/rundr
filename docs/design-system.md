@@ -340,6 +340,12 @@ layout then replaces it in one frame, with no motion (the window's content is in
 
 The pair `boot-connecting` and `boot-live` (`scripts/look.sh`, the `perf` area; `rundr --scene boot-connecting`) is the swap: they differ in the titlebar's mark and the four statuses, nothing else.
 
+## A terminal that is starting
+
+A terminal that is being asked for is an empty pane (`rundr_ui::empty::starting`: the same card as the terminal that replaces it, the same size, in the same place, instant): its **header carries the title it will have**, and the body is the mark. The one busy ring (`widgets::spinner`)
+mounts with the pane and fades in only after `LOADING_DELAY` (0.25 s), so a terminal that comes in a few milliseconds shows nothing but its title; `LOADING_HOLD` is not used (a ring held over a terminal that is ready would delay the terminal). After 2 s: "Still starting…" (`MD`, `faint`), what typed text did not do
+in one smaller faint line, and a small neutral **Cancel**; failed: the reason in the same line, with **Try again** and **Close**. Nothing animates but the ring. Scenes `term-starting`, `term-still-starting`, `term-start-failed` (`scripts/look.sh terminal`).
+
 ## What is hover-only
 
 On `HOVER_FADE`, shown by the pointer or the keyboard being in the group: a pane header's zoom, split, ⋯, the automation's words and the dictation mic; a tab's ×; a sidebar head's `+` and sort; a space row's change chip; an agent row's age and

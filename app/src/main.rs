@@ -14,11 +14,9 @@ mod dispatch;
 mod drag;
 mod narrow;
 mod nav;
-mod folders;
 mod fonts;
 mod icons;
 mod keys;
-mod launch;
 mod machine_add;
 mod boot;
 mod menus;
@@ -32,6 +30,7 @@ mod look;
 mod settings_page;
 mod space_colors;
 mod spaces;
+mod starts;
 mod speech;
 mod why;
 mod why_panel;
@@ -139,13 +138,16 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.save_boot(true);
     // The Automations page, if it is in front, is left: "since you were last here" counts from now.
     rundr_feature_automations_ui::close_autos(s);
-    s.keep_closing();
-    s.drain_documents();
+    let mut bye = rundr_core::goodbye::Goodbye::default();
+    s.keep_closing(&mut bye);
+    s.drain_documents(&mut bye);
     s.speech_stop();
     s.change_generate_stop_all();
     s.change_flush(true);
     toolbox::quit(s);
     s.save_ui();
+    // Everything that must last is written. What is left (the last layout write to the core, the stop of an engine this window started) runs after the window has closed, for at most a second.
+    rundr_core::goodbye::hold(bye.start());
 }
 
 fn main() {
@@ -248,4 +250,9 @@ fn main() {
     }
     let _ = MAIN.set(app.handle());
     measuring.run(app);
+    // The window is gone: the goodbye (`on_quit`) has at most a second left.
+    let cut = rundr_core::goodbye::finish();
+    if !cut.is_empty() {
+        eprintln!("rundr: the goodbye was cut after {:?}: {}", rundr_core::goodbye::CAP, cut.join(", "));
+    }
 }

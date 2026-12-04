@@ -70,9 +70,9 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
     /// The engine as the window has it (a read-only copy of the store and the way to ask for a change), once the window opened it (the page is empty before).
     fn engine(&self) -> Option<&Client>;
 
-    /// Sends `command` to the engine **off the UI thread** (the window's spawn seam) as command `ticket` of the machine `key` ([`calls`]): [`actions::autos_answered`] runs when the answer comes back. An
+    /// Sends `command` to the engine **off the UI thread** (the window's spawn seam) as command `ticket` of the machine `key` ([`calls`]), under the request id `request` (the engine does a command of one id once: "Try again" sends the same one): [`actions::autos_answered`] runs when the answer comes back. An
     /// engine of this process (a scene, a test) answers where it is, before this returns.
-    fn engine_send(&mut self, key: &str, ticket: u64, command: Command);
+    fn engine_send(&mut self, key: &str, ticket: u64, command: Command, request: String);
 
     /// "Start the engine": starts it in herdr-core (it is not running, or an older build is).
     fn engine_start(&mut self, tx: &mut Tx);
