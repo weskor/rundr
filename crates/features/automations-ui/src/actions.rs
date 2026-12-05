@@ -8,6 +8,7 @@ use rundr_automations::model::{Action, Event, Mode, Ms, Override, Request, Setti
 use rundr_automations::preview::{self, Test as Trial};
 use rundr_automations::script::Space;
 use rune::{Key, KeyEvent, Mods, Tx};
+use std::rc::Rc;
 
 use super::draft::{self, Draft, Field, Kind};
 use super::mode::{self, Effect};
@@ -98,12 +99,25 @@ fn autos_done(s: &mut dyn AutosHost, key: &str, reply: Reply, tx: &mut Tx) {
     }
 }
 
-/// What the list shows now: the groups of rows for the page's query and workspace.
-pub fn autos_groups(s: &dyn AutosHost) -> Vec<model::Group> {
-    match s.engine() {
-        Some(client) => model::groups(client, &model::Filter { query: s.autos().query.text.clone(), workspace: s.autos().workspace.clone() }),
-        None => Vec::new(),
+thread_local! {
+    /// What [`autos_groups`] last made, and the question it answered: the client's revision, the query and the workspace.
+    static GROUPS: std::cell::RefCell<Option<(GroupsQuestion, Rc<Vec<model::Group>>)>> = const { std::cell::RefCell::new(None) };
+}
+
+type GroupsQuestion = (u64, String, Option<String>);
+
+/// What the list shows now: the groups of rows for the page's query and workspace. Made once for what the engine's copy holds ([`Client::revision`]) and the question: the page is built again for a toast, a poll or an
+/// agent's word, and 300 rows with their sentences are not made again each time.
+pub fn autos_groups(s: &dyn AutosHost) -> Rc<Vec<model::Group>> {
+    let Some(client) = s.engine() else { return Rc::new(Vec::new()) };
+    let page = s.autos();
+    let question = (client.revision(), page.query.text.clone(), page.workspace.clone());
+    if let Some(kept) = GROUPS.with_borrow(|g| g.as_ref().filter(|(asked, _)| *asked == question).map(|(_, groups)| groups.clone())) {
+        return kept;
     }
+    let groups = Rc::new(model::groups(client, &model::Filter { query: question.1.clone(), workspace: question.2.clone() }));
+    GROUPS.with_borrow_mut(|g| *g = Some((question, groups.clone())));
+    groups
 }
 
 /// The row the inspector shows: the selected one, else the first listed.
@@ -602,8 +616,8 @@ pub(crate) fn autos_times_hash(s: &dyn AutosHost) -> u64 {
     use std::hash::{Hash, Hasher};
     let now = autos_now(s);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for g in autos_groups(s) {
-        for r in g.rows {
+    for g in autos_groups(s).iter() {
+        for r in &g.rows {
             r.last.map(|t| words::short(t, now)).hash(&mut h);
             r.next.map(|t| words::short(t, now)).hash(&mut h);
         }

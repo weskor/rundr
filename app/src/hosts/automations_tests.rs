@@ -205,9 +205,9 @@ fn a_hand_edited_definitions_file_is_loaded_paused_with_its_reason_and_the_page_
     let outs = engine(&mut rt.state).run_now(&id, &key, None, 0);
     assert!(outs.is_err(), "a run by hand is refused too");
     tap(&mut rt, "auto-resume-review");
-    assert_eq!(status_of(&rt.state, &id), Status::Active);
     assert_eq!(listed(&rt.state, &id), Status::Active);
     assert!(!rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().is_flagged(&id));
+    assert!(rundr_feature_automations_ui::autos_groups(&rt.state).iter().flat_map(|g| &g.rows).any(|r| r.id == id && r.dot == rundr_feature_automations_ui::model::Dot::Active), "the rows kept from before the change are not the ones listed");
 }
 
 #[test]
@@ -585,7 +585,7 @@ fn with_the_engine_down_or_older_no_surface_says_an_automation_is_listening() {
         let all: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
         assert!(!all.iter().any(|t| t.to_lowercase().contains("it is listening")), "{scene}: a surface says listening: {all:?}");
         assert!(all.iter().any(|t| t.starts_with("Not listening: the engine is")), "{scene}: the detail says it does not: {all:?}");
-        let rows: Vec<_> = rundr_feature_automations_ui::autos_groups(&rt.state).into_iter().flat_map(|g| g.rows).filter(|r| r.dot == rundr_feature_automations_ui::model::Dot::Active).collect();
+        let rows: Vec<_> = rundr_feature_automations_ui::autos_groups(&rt.state).iter().flat_map(|g| g.rows.clone()).filter(|r| r.dot == rundr_feature_automations_ui::model::Dot::Active).collect();
         assert!(!rows.is_empty() && rows.iter().all(|r| !r.listens.is_yes()), "{scene}: an active row listens: {rows:?}");
         assert!(rt.elements().iter().filter(|e| e.key.as_deref() == Some("auto-dot")).count() > 0);
     }

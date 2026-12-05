@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use crate::engine::live::{self, EngineState};
@@ -89,7 +89,12 @@ pub struct News {
 /// The words the page and the dialogs use when a command needs an engine and none runs.
 pub const NOT_RUNNING: &str = "The automation engine is not running: start it, then try again";
 
+/// The source of [`Client::revision`]: one counter for every client of the process, so two clients never share a number.
+static REVISIONS: AtomicU64 = AtomicU64::new(1);
+
 pub struct Client {
+    /// What the engine's data and state were last changed to ([`Client::revision`]).
+    revision: u64,
     replica: Engine,
     /// The workspaces the replica was built for: another list than `list` is a look owed.
     built_for: Vec<Workspace>,
@@ -308,11 +313,21 @@ impl Client {
         let dir = lease::dir_of(store.root());
         let state = live::state_of(store.root(), now, &mine, &lease::pid_alive);
         let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default() };
-        Client { replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default() }
+        Client { revision: REVISIONS.fetch_add(1, Ordering::Relaxed), replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default() }
     }
 
     fn engine_dir(&self) -> PathBuf {
         lease::dir_of(self.store.root())
+    }
+
+    /// A number that is another one whenever what the lists show (the engine's data, its state, the workspaces, what the engine said of a terminal) may have changed, and unique among the clients of the process: what a view keeps
+    /// of what it made from them is good while it is the same ([`Client::touch`] is where it moves).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Whether this client reads a store a running engine owns, or none does: the first fact the page says.
@@ -329,11 +344,13 @@ impl Client {
     pub fn attach_local(&mut self, engine: Engine, state: EngineState) {
         self.local = Some(Local { engine, pending: Vec::new() });
         self.state = state;
+        self.touch();
     }
 
     /// What a scene says the engine is (running, not running, an older build): the in-process engine does the work whichever it says.
     pub fn pretend(&mut self, state: EngineState) {
         self.state = state;
+        self.touch();
     }
 
     /// Whether the engine is the one of this process ([`Client::attach_local`]).
@@ -348,6 +365,7 @@ impl Client {
 
     /// The in-process engine, for the caller that carries out what it asks.
     pub fn local_engine(&mut self) -> Option<&mut Engine> {
+        self.touch();
         self.local.as_mut().map(|l| &mut l.engine)
     }
 
@@ -363,6 +381,7 @@ impl Client {
             return;
         }
         self.list = list.clone();
+        self.touch();
         if let Some(l) = self.local.as_mut() {
             let outs = l.engine.handle(Input::Workspaces { now, list });
             l.pending.extend(outs);
@@ -406,6 +425,9 @@ impl Client {
 
     /// Takes in what a look found. True when something the lists show changed.
     pub fn adopt(&mut self, looked: Looked) -> bool {
+        if self.state != looked.state || looked.live.is_some() || looked.replica.is_some() {
+            self.touch();
+        }
         self.state = looked.state;
         let mut changed = looked.changed;
         if let Some(live) = looked.live {
@@ -519,6 +541,9 @@ impl Client {
 
     /// [`Client::run`] for the request id `request` ([`crate::once`]).
     pub fn run_once(&mut self, command: Command, request: Option<String>, now: Ms) -> Result<Reply, String> {
+        if self.local.is_some() {
+            self.touch();
+        }
         if let Some(l) = self.local.as_mut() {
             let (reply, outs) = l.engine.command_once(By::Window, command, request.as_deref(), now)?;
             l.pending.extend(outs);
@@ -624,6 +649,9 @@ impl Client {
 
     /// The shipped automations (paused, once): where no engine runs to do it at its start, this window's first launch does. A running engine has done it.
     pub fn seed_defaults(&mut self, now: Ms) -> Result<(), String> {
+        if self.local.is_some() {
+            self.touch();
+        }
         if let Some(l) = self.local.as_mut() {
             let outs = l.engine.seed_defaults(now)?;
             l.pending.extend(outs);

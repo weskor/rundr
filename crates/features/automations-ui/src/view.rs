@@ -36,7 +36,7 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     let p = rundr_ui::theme::pal(k.dark);
     let window = cx.layout_size("kit-root").map_or(1280.0, |size| size[0]);
     let narrow = s.is_narrow();
-    let groups = std::rc::Rc::new(autos_groups(s));
+    let groups = autos_groups(s);
     let engine_error = autos_engine(s).and_then(|e| e.error().map(str::to_owned));
     let settings = autos_settings(s);
     let mut page = card::clipped(col().key("autos-page").fill(p.bg_base)).child(header(s, p, k, narrow, window));
