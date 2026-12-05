@@ -44,6 +44,7 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/test.sh gate` | what must pass before a push: all tests with a fresh TMPDIR and a leak check, tripwire, guardrails and their self-test, clippy, macOS check | ~90 s |
 | `scripts/test.sh mac` | `cargo check` for macOS from Linux (a Mac-only build break); part of the gate | seconds; ~2 min cold |
 | `scripts/test.sh perf` | frame, startup and engine budgets (release build); only for a change to a view, a list or the start | ~2 min |
+| `scripts/census.sh <area>` | counts what an area's element trees say (text under 4.5:1, type styles, small hit boxes, unnamed controls) against ratchets that only fall; `scripts/test.sh census` for everything (about 2 min, not in the gate) | seconds |
 | `scripts/look.sh <area>` | renders an area's scenes dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |

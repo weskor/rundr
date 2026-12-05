@@ -1822,11 +1822,11 @@ run contrast
 passes "contrast: the real oc-2 tokens pass with no exceptions"
 
 clean_tree
-contrast_tokens 't.dark.muted = "#2a2a2aff"'
+contrast_tokens 't.dark.text = "#2a2a2aff"'
 run contrast
-fails "contrast: a muted ink nobody can read on a dark card fails as new" "NEW .*oc-2 dark muted/base"
+fails "contrast: a text ink nobody can read on a dark raised layer fails as new" "NEW .*oc-2 dark text/layer1"
 
-printf 'oc-2 dark muted/deep | 1 | x\noc-2 dark muted/base | 1 | x\noc-2 dark muted/layer1 | 1 | x\noc-2 dark muted/layer2 | 1 | x\noc-2 dark muted/palette-lit-row | 1 | x\n' >"$T/scripts/guardrails/contrast-exceptions.txt"
+printf 'oc-2 dark text/layer1 | 1 | x\noc-2 dark text/layer2 | 1 | x\noc-2 dark text/selection | 1 | x\noc-2 dark text/diff-add-line | 1 | x\noc-2 dark text/diff-del-line | 1 | x\noc-2 dark text/find-match | 1 | x\noc-2 dark text/find-current | 1 | x\noc-2 dark text/diff-selected-row | 1 | x\noc-2 dark text/hit-wash | 1 | x\n' >"$T/scripts/guardrails/contrast-exceptions.txt"
 run contrast
 passes "contrast: a listed shortfall passes"
 
@@ -1841,7 +1841,6 @@ passes "contrast: and the check passes without it"
 clean_tree
 contrast_tokens 't.dark.faint = "#1f1f1fff"; t.light.border_muted = "#ffffff00"'
 run contrast
-fails "contrast: a faint ink at 1.1:1 on its card fails" "NEW .*oc-2 dark faint/base"
 fails "contrast: a hairline that is not there fails" "NEW .*oc-2 light hairline/border_muted/base"
 
 clean_tree

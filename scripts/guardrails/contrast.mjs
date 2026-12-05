@@ -4,13 +4,11 @@
 // `theme::kit`, so a theme edit or a token change is seen at once); `GUARD_CONTRAST_TOKENS=<file>` reads that JSON from a file instead (the self-tests do).
 // A colour with alpha is laid over the surface it sits on before the ratio is taken, as it is drawn.
 //
-//   body        `text` on deep, base, layer1 and layer2, and on the selection wash                                 >= 4.5
-//   muted       `muted` on deep, base, layer1 and layer2                                                           >= 3.0
-//   faint       `faint` (counts, placeholders, disabled words: nothing that has to be read) on deep, base, layer1   >= 2.0;
-//               as a code view's line number (context lines, on base) it must be read, so >= 3.0
-//   palette     `muted` (a command's description) on the lit row, `row_active` over the palette's layer1             >= 3.0
-//   accent      the accent as text (links, the done mark) on base and layer1                                       >= 4.5
-//   status      success, warning, danger and info as text (diff counts, status words) on base and layer1           >= 3.0
+// ONE OWNER PER PROPERTY. The words of the window (`text`, `muted`, `faint`, the text form of each hue, and the muted ink on a wash or a layer, `Colors::muted_on`) are held to 4.5:1
+// by `tokens::colors::tests` in `crates/rundr-ui`, over the real roles of all 47 themes in both halves; they are not checked here. What this file holds that the test does not:
+//   body        `text` on the surfaces other than base and deep: layer1, layer2 and the selection wash             >= 4.5
+//               (the same 4.5 as the test: the three text inks and the hue words are 4.5 wherever they are drawn; no word is held lower)
+//   code number a code view's line number (context lines, on base)                                                 >= 3.0 (it is the code view's own ink, not one of the three)
 //   on-fill     `on_fill` on the `interactive` fill of the primary text button                                       >= 4.5
 //   diff        what the Changes view's code view draws (`opencode-code-view`'s `CodeLook`, the real values): `text` on a changed line's row and `word_text` on its
 //               word fill (added and removed) >= 4.5; the line number's ink on the row it sits in >= 3.0; a find match and the current match: `text` on the wash
@@ -70,8 +68,6 @@ export function ratio(a, b) {
 
 const BODY = 4.5;
 const MUTED = 3.0;
-const FAINT = 2.0;
-const STATUS = 3.0;
 const WASH_SEEN = 1.25;
 const HAIR_MUTED = 1.04;
 const HAIR_EDGE = 1.06;
@@ -84,16 +80,10 @@ export function checks(c) {
   const out = [];
   const add = (id, min, fg, bg) => out.push({ id, min, fg, bg });
   const flat = (name, surface) => over(c[name], surface);
-  for (const s of ["deep", "base", "layer1", "layer2"]) add(`text/${s}`, BODY, flat("text", c[s]), c[s]);
-  for (const s of ["deep", "base", "layer1", "layer2"]) add(`muted/${s}`, MUTED, flat("muted", c[s]), c[s]);
-  for (const s of ["deep", "base", "layer1"]) add(`faint/${s}`, FAINT, flat("faint", c[s]), c[s]);
-  for (const s of ["base", "layer1"]) add(`accent/${s}`, BODY, flat("accent", c[s]), c[s]);
-  for (const role of ["success", "warning", "danger", "info"]) for (const s of ["base", "layer1"]) add(`${role}/${s}`, STATUS, flat(role, c[s]), c[s]);
+  for (const s of ["layer1", "layer2"]) add(`text/${s}`, BODY, flat("text", c[s]), c[s]);
   const selected = over(c.selection, c.base);
   add("text/selection", BODY, flat("text", selected), selected);
   add("on-fill/interactive", BODY, flat("on_fill", c.interactive), c.interactive);
-  const lit = over(c.row_active, c.layer1);
-  add("muted/palette-lit-row", MUTED, flat("muted", lit), lit);
   const code = c.code_bg;
   for (const kind of ["add", "del"]) {
     const line = over(c[`${kind}_line`], code);
@@ -186,7 +176,7 @@ const listed = ratchet(report, {
   found,
   file: "scripts/guardrails/contrast-exceptions.txt",
   unit: "shortfall",
-  noteFor: (key) => (key.endsWith(" number/diff-context") ? "seeded from themes_known.txt: a line number" : key.endsWith(" muted/palette-lit-row") ? "seeded from themes_known.txt: a command's description" : "found by the token run"),
+  noteFor: (key) => (key.endsWith(" number/diff-context") ? "seeded from themes_known.txt: a line number" : "found by the token run"),
   header: `# theme appearance role/surface | 1 | note: a text role below its least contrast on a surface it is drawn on (scripts/guardrails/contrast.mjs lists the roles and the least ratios).\n# Findings, not choices: the ink is what OpenCode's theme gives the role. Fix the colour and the line goes; the file only shrinks. Refresh with scripts/guardrails.sh contrast --update.`,
 });
 report.finish(`${themes.size} themes, ${roles.size} role/surface pairs, ${measured} measured, ${listed} shortfalls ratcheted`);

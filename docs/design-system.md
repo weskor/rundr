@@ -55,11 +55,25 @@ and `look.rs`. A value a view needs that is not below is added here first, with 
 | `layer3`, `layer4` | `layer3`, `q.layer4` | keycaps and progress tracks; the grey primary button |
 | `hover`, `pressed`, `row_active` | the same | alpha washes: a row, tab or button under the pointer; a press and the selected row; a keyboard-lit list row |
 | `border_muted`, `border`, `border_strong` | `border_muted`, `border`, `q.border_strong` | alpha hairlines at 8, 10 and 20 %, so they take the ground's hue: a divider inside a list, an inner card's ring; a header's rule, a seam, an edge on a chip or a code block; a hovered edge, a scroll thumb under the pointer ("What gets a rule", below) |
-| `text`, `muted`, `faint` | the same | names and the focused thing; secondary words; dim words, counts, placeholders |
+| `text`, `muted`, `faint` | the same, made readable in `theme::pal` | `text` is the thing itself; `muted` is what a person needs to read about it (a count or a status they act on, a path, a second line); `faint` is what may be skipped (a placeholder, a separator, a caption under a row). All three are words: **4.5:1 on `base` and on `deep` in every theme**, in that order, each 1.15 times the next where `text` leaves room |
 | `icon`, `icon_muted`, `icon_faint` | the same | active, at-rest and disabled glyphs |
-| `accent`, `interactive`, `focus` | `accent`, `interactive`, `v2.border_focus` | links and the done mark; the drop line and a gutter `+`; the keyboard ring, never a selection |
-| `success`, `warning`, `danger`, `info` | the same | status dots and rings, diff counts, destructive buttons; never a header's text |
+| `accent`, `interactive`, `focus` | `accent`, `interactive`, `v2.border_focus` | the theme's own hue as a dot, a ring, an icon or a fill: the unread dot and the done mark; the drop line and a gutter `+`; the keyboard ring, never a selection. Words in these hues: the text forms below |
+| `success`, `warning`, `danger`, `info` | the same | the theme's own hue as a status dot, a ring, an icon, a bar or a fill; destructive buttons; never a header's text and never words (the text forms below) |
+| `success_text`, `warning_text`, `danger_text`, `info_text`, `accent_text`, `interactive_text` | the hue above moved toward `text` | WORDS in that hue: a `+12` count, "Live", an error line, a link. 4.5:1 on `base` and on `deep` in every theme. The kit's own `text_accent` stays the theme's hue: it makes the selection wash, a selected row and a link's underline, which are not words |
 | `scrim`, `dim`, `selection`, `frost` | the same | behind a modal; behind a destructive confirm; selected text (accent at 30 %); a control floating over scrolling content |
+
+**Words are 4.5:1.** Where a theme's palette becomes rundr's roles (`theme::pal` and `theme::kit`; `crates/rundr-ui/src/tokens/colors.rs`), one function, `tokens::ensure(ink, on, ratio, toward)`, moves an ink toward the theme's `text` by the
+least amount that reaches the ratio on `on` (the ink itself when it already does). It makes `text`, `muted` and `faint` reach 4.5:1 on `base` and on `deep` in all 47 themes and both halves, and gives each hue a second role for words. The hue and its
+text form are two roles so that a caller names what it draws: a dot, a ring, an icon, a bar, a fill, an edge take `success`; a `+12` takes `success_text`. `faint` is words too (rundr writes real things in it: a placeholder, a caption), so it
+is held to 4.5:1 like the others; what keeps it faint is its place in the order, not a lower ratio. The three stay in order and at least 1.15 times apart wherever `text` leaves room for it (asserted by `tokens::colors::tests`, which prints the
+halves where it does not); a count or a status that a person acts on is `muted`, never `faint`. In a few themes the author's `faint` was under 4.5:1 and moved darker (light halves most), so `faint` can sit nearer the author's `muted` than the
+author meant: that is the price of reading it.
+
+**On a wash there is one dim ink.** Words that sit on a `hover`, `pressed` or `row_active` wash, or on `layer1` or `layer2` (a selected or hovered row's second line, its path and count; a lit palette row's description; a menu item's keys),
+take `colors().muted_on(Surface, Ground)`: `muted` moved toward `text` the least it must to read 4.5:1 on THAT surface (`Surface::Hover | Pressed | Lit | Layer1 | Layer2`, laid over `Ground::Base | Deep | Layer1`), never brighter than `text`, and
+at most `text` over 1.15 where `text` leaves room. On a plain card take `muted`. There is no second wash ink: what would have been `faint` on a wash is `muted_on` too (a wash is a place a person is looking at). Where `text` itself is under 4.5:1 on a
+wash (one-dark and solarized dark on a pressed or lit row over `layer1`: 4.44 and 4.48) the ink is `text` and nothing reads better; the test lists those. The shared rows of `rundr_ui` (`rows.rs`, `list.rs`, `menu.rs`, `palette_list.rs`) are
+where it is needed: a row's secondary and tail words, and the words of the selected tab.
 
 There is no solid grey for a line: the kit's `border_weak` is mapped to `border_muted` in `theme::kit`, so the kit's own components follow the theme.
 
@@ -491,7 +505,7 @@ The grid size is told to the program once when the view first fills its card and
 
 ## Themes
 
-Every one of the 47 themes works in its light and dark half: every text role is held to a least contrast on every surface it is drawn on, computed from the tokens (`scripts/guardrails/contrast.mjs`: body 4.5:1, muted 3:1, faint 2:1 and a code view's line number 3:1, accent 4.5:1, status 3:1, the diff inks on their washes, a search hit's wash told from its surface by 1.25:1, the hairlines 1.04 and 1.06:1); the shortfalls that remain are the ratchet `scripts/guardrails/contrast-exceptions.txt`, which only shrinks. The ground,
+Every one of the 47 themes works in its light and dark half: every text role (`text`, `muted`, `faint` and the text form of each hue) is 4.5:1 on `base` and on `deep`, and is held to a least contrast on every surface it is drawn on, computed from the tokens (a test of `tokens/colors.rs` owns the words on `base` and `deep` and the dim ink on every wash; `scripts/guardrails/contrast.mjs` owns what the test does not: `text` on `layer1`, `layer2` and the selection wash at the same 4.5:1, a code view's line number 3:1, the diff inks on their washes, a search hit's wash told from its surface by 1.25:1, the hairlines 1.04 and 1.06:1); the shortfalls that remain are the ratchet `scripts/guardrails/contrast-exceptions.txt`, which only shrinks. The ground,
 card, hairlines and elevation come from each theme's own `Pal`; the cards of a light theme are told by rim and shadow. Scenes take `--theme dark`, `light`, `<id>`, `<id>:light` or `<id>:dark`.
 
 ## Rules
@@ -525,6 +539,15 @@ target/debug/rundr --scene split --script ev.json --snap out.png --tree out.json
 
 A script is `[{"t":0.3,"type":"move","key":"header-p2"}, {"t":0.9,"type":"tap","key":"menu-p2"}, …]`; `--tree` writes every element's key, path, rect, fill, radius, shadows, text and text style; `--snap` writes the frame
 at `--at`; `rune:` lines on stderr give the animating and at-rest frame counts and the terminals' grid changes.
+
+**The census** (`scripts/census.sh`) renders the element tree of every scene and story, dark and light, headless, and counts what the trees say: text runs under 4.5:1 and under 3:1 on what is painted under them, the distinct type styles and
+weights of the scenes, the kinds (and the number) of pressable thing under 24 pt on a side, the kinds (and the number) of pressable or editable thing with no accessible name, and the framework's warnings. *What is painted under a text* is what
+a person sees: every box beneath its centre in paint order at its own alpha, a faded group (`layer_opacity`) as one layer faded over what lies under it (the renderer paints it so: a white label on a dark fill at 0.4 is 0.4 of white over the card;
+checked on the pixels of a disabled button), and every box over the text composited too, except a box of 0.9 alpha or more and a modal's scrim (a key ending in `scrim`), which hide it: a hidden text is reported, not measured. A text under a
+disabled control (found by the control's own path) is counted in a line of its own. Each count is a ratchet in `scripts/guardrails/census.txt` (`area/metric | n`): only areas are kept (the total over all of them is reported, not kept), a number
+may only fall, and the number of trees and of text runs measured is a floor that may not fall except with `--update` and its reason in the commit (a deleted scene would lower every other count). A tree that is missing or does not parse fails
+the run. `scripts/test.sh gate` and `changed` run `scripts/census.sh --changed`: the areas whose files the diff touches (`scripts/census.sh --areas`), seconds each; a rise or a fall of a floor fails, a number that could be lowered is reported.
+`scripts/test.sh census` is `--all --strict` for a merge: it fails on a number that could be lowered too, and `--update` (which refuses a rise) brings the file down.
 
 **Frame times.** A change to a view is also checked by its cost: `scripts/test.sh perf` (`docs/architecture.md`, "Performance") measures the stress scenes headless and holds each to its budget, and the palette's **Developer: frame times** draws the last second of frames in a real window (a debug build, or `RUNDR_DEVELOPER=1`): a graph, p50, p95 and max against 4 ms and 8.3 ms, and what animated. The overlay is a card in the corner (`rundr_ui::frame_times`), drawn only while it is on, and it asks for no frame.
 

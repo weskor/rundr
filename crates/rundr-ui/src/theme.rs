@@ -217,11 +217,29 @@ fn sync() {
 pub fn pal(dark: bool) -> &'static Pal {
     sync();
     let base = palette::pal(dark);
-    let base = if code_pierre() { pierre::pal(base) } else { base };
+    let base = readable(if code_pierre() { pierre::pal(base) } else { base });
     match accent() {
         Some(accent) => tinted_pal(base, accent),
         None => base,
     }
+}
+
+/// `base` with its three text inks made readable (`tokens::text_steps`: 4.5:1 on `base` and `deep`, in order, `STEP` apart where the theme allows): where a theme's palette
+/// becomes the window's roles, so the kit, `opencode_ui`'s own widgets and every caller of `pal` read the same inks. The status hues stay the theme's own (a dot, an icon, a
+/// fill); their text forms are `tokens::Colors::success_text` and the others. Made once for each palette, which lives for the run, and told from it by its `generation`.
+fn readable(base: &'static Pal) -> &'static Pal {
+    static CACHE: std::sync::Mutex<Vec<(usize, &'static Pal)>> = std::sync::Mutex::new(Vec::new());
+    let key = base as *const Pal as usize;
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, p)) = cache.iter().find(|(k, _)| *k == key) {
+        return p;
+    }
+    let mut p = *base;
+    (p.text, p.muted, p.faint) = crate::tokens::text_steps(base);
+    p.generation ^= 1 << 62;
+    let p: &'static Pal = Box::leak(Box::new(p));
+    cache.push((key, p));
+    p
 }
 
 /// The colours a file's status is marked in (the Review tree's letters): Pierre's own (`@pierre/theme`'s git decoration) or, from the theme, its success,
@@ -247,7 +265,7 @@ pub fn name_marks(dark: bool) -> Option<FileMarks> {
 
 /// The accent as text and as a ring on the theme's ground: itself where it reads at 4.5:1, else mixed towards the theme's ink until it does.
 fn reading(accent: Color, base: &Pal) -> Color {
-    (0..=10).map(|i| palette::over(accent, base.text, i as f32 / 10.0)).find(|c| contrast(*c, base.bg_base) >= 4.5).unwrap_or(base.text)
+    crate::tokens::ensure(accent, base.bg_base, 4.5, base.text)
 }
 
 /// What [`tinted_pal`], [`hairlined`] and [`tinted_kit`] keep: for each palette they start from (its address: a palette is leaked once for each theme, generation, appearance and
@@ -285,7 +303,7 @@ fn tinted_pal(base: &'static Pal, accent: Color) -> &'static Pal {
 /// hairline (`border_muted`): the kit's components, which draw with it, take the ground's hue as the rules of the window do ([`hairlined`]).
 pub fn kit(dark: bool) -> &'static Kit {
     sync();
-    let base = palette::pal(dark);
+    let base = readable(palette::pal(dark));
     // The theme's own kit is the cached one for the theme; the accent is put over a copy.
     let k = hairlined(base);
     match accent() {
@@ -304,6 +322,13 @@ fn hairlined(p: &'static Pal) -> &'static Kit {
     }
     let mut k = palette::kit(p).clone();
     k.c.border_weak = p.border_muted;
+    // The kit's words: the three steps are the readable ones of `p` (the default theme's kit keeps its own in `rune_theme_opencode`), and the status inks the kit draws text in
+    // (`fg`) are the hue as words. `text_accent` stays the theme's accent: the kit derives its selection wash, a selected tree or table row and a link's underline from it, and those
+    // are not words (words in the accent are `tokens::Colors::accent_text`).
+    (k.c.text_base, k.c.text_muted, k.c.text_faint) = (p.text, p.muted, p.faint);
+    for state in [&mut k.c.success, &mut k.c.danger, &mut k.c.warning, &mut k.c.info] {
+        state.fg = crate::tokens::as_words(state.fg, p);
+    }
     let k: &'static Kit = Box::leak(Box::new(k));
     cache.push((key, k));
     k
@@ -398,11 +423,10 @@ pub fn space_letter(spec: &str, dark: bool) -> Color {
     theirs.unwrap_or_else(|| if contrast(Color::BLACK, tile) >= contrast(Color::WHITE, tile) { Color::BLACK } else { Color::WHITE })
 }
 
-/// `ink` as text on `ground`: itself where it reads at `least`:1, else mixed towards the theme's text ink a tenth at a time until it does (the status colours are
-/// the theme's accents, which some light grounds leave under 3:1 as text).
+/// `ink` as text on `ground`: itself where it reads at `least`:1, else mixed towards the theme's text ink by the least that does (`tokens::ensure`), for a ground that is not
+/// `base` or `deep` (those two have `Colors::success_text` and the others).
 pub fn legible(ink: Color, ground: Color, dark: bool, least: f64) -> Color {
-    let target = pal(dark).text;
-    (0..=10).map(|i| palette::over(ink, target, i as f32 / 10.0)).find(|c| contrast(*c, ground) >= least).unwrap_or(target)
+    crate::tokens::ensure(ink, ground, least, pal(dark).text)
 }
 
 /// What lies behind the words a search matched: the theme's `warning` as a wash, the search-hit tint of the Changes view's own search (`Pal::search_bg` is a wash of

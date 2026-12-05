@@ -7,7 +7,7 @@
 #                                        tests against a fake `claude`, the tests that wait out a kill grace
 #   scripts/test.sh gate  [cargo args]   what must pass before a push, in one run: `full` once with TMPDIR at a fresh folder under /var/tmp, then that folder must be empty (a test that
 #                                        leaves a folder behind fails the gate, and the names are printed); the guardrails (`scripts/guardrails.sh`; the cargo test of the Settings rows
-#                                        is already in `full`), the guardrails' own tests (`scripts/guardrails/selftest.sh`) and clippy (`scripts/lint.sh`) with every warning an error.
+#                                        is already in `full`), the census of the areas the diff touches (`scripts/census.sh --changed`), the guardrails' own tests (`scripts/guardrails/selftest.sh`) and clippy (`scripts/lint.sh`) with every warning an error.
 #                                        Clippy runs at the same time as the tests on its own target folder (`target/clippy`) so it does not wait on their build; `--serial` (or
 #                                        TEST_GATE_SERIAL=1) runs it after them on the shared target folder instead, for a machine where only one cargo may run at a time
 #
@@ -19,6 +19,10 @@
 #   scripts/test.sh mac   [cargo args]   `cargo check` of the whole workspace for macOS (aarch64-apple-darwin) from any host, on its own target folder (`target/mac`): a Mac-only build break
 #                                        (`process_cwd` moved to rundr-core without its `libc`) fails here, not on a Mac (`scripts/mac.sh` says how it is possible without Apple's SDK, and what is not
 #                                        seen: a check is not a link or a run). Cold about two minutes (Zig builds libghostty-vt for the Mac once), warm under ten seconds, so the gate runs it as its seventh part
+#
+#   scripts/test.sh census [options]     the census over everything (`scripts/census.sh --all --strict`): every scene and story's element tree, dark and light, counted against each area's
+#                                        ratchets of scripts/guardrails/census.txt, a number that could be lowered failing too; a minute and a half. `gate` and `changed` run only the areas the diff
+#                                        touches (`scripts/census.sh --changed`, seconds each, no --strict); this is the integrator's, before a merge
 #
 #   scripts/test.sh perf  [options]      the frame, startup and engine budgets (`scripts/perf.sh`): a release build, every stress scene measured headless, 10 s of the engine idle; about a minute and a half
 #                                        with its three runs of each, so it is not part of the gate (docs/architecture.md, "Performance")
@@ -35,6 +39,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 tier=${1:-}
 case "$tier" in
   perf) shift; exec scripts/perf.sh "$@" ;;
+  census) shift; exec scripts/census.sh --all --strict "$@" ;;
   mac) shift; exec scripts/mac.sh "$@" ;;
   fast | full | gate | changed) shift ;;
   -h | --help | "")
@@ -43,7 +48,7 @@ case "$tier" in
     exit 0
     ;;
   *)
-    echo "test.sh: the tier is fast, changed, full, gate, perf or mac (not $tier)" >&2
+    echo "test.sh: the tier is fast, changed, full, gate, census, perf or mac (not $tier)" >&2
     exit 2
     ;;
 esac
@@ -78,8 +83,8 @@ if [ "$tier" = changed ]; then
     fi
   done <<<"$choice"
   if [ ${#chosen[@]} -eq 0 ]; then
-    echo "changed: no crate's files changed (docs, scripts and tools/ have no crate tests: scripts/guardrails.sh checks them); nothing to run"
-    exit 0
+    echo "changed: no crate's files changed (docs, scripts and tools/ have no crate tests: scripts/guardrails.sh checks them); no test to run"
+    LOOK_CARGO_ARGS="${cargo_args[*]:-}" exec scripts/census.sh --changed --jobs 4
   fi
   # `--features rundr/dev` (the developer build: the fake core and the rest) names a package that must be selected, and rundr depends on every crate, so it is always one.
   case " ${chosen[*]} " in *" rundr "*) ;; *) chosen+=(rundr); echo "changed: rundr                          (selected for the developer build's features)" ;; esac
@@ -153,6 +158,16 @@ if [ "$test_rc" = 0 ]; then
 else
   grep -E '^(test .* FAILED|failures:|---- .* stdout ----|error: |thread .* panicked)' -A3 "$root/test.log" | head -60 >&2
   say FAIL tests "$tier: $failed_n failed of $((passed + failed_n)), $secs s (rerun a failing test by its name)"
+fi
+
+# The census of the areas the diff touches (scripts/census.sh --changed): a number that rose, a floor that fell, a tree that is missing or does not parse. Seconds for each area.
+if [ "$tier" = gate ] || [ "$tier" = changed ]; then
+  if LOOK_CARGO_ARGS="${cargo_args[*]:-}" scripts/census.sh --changed --jobs 4 >"$root/census.log" 2>&1; then
+    say ok census "$(grep -E '^census: (the areas|no area)' "$root/census.log" | tail -1 | sed 's/^census: //')"
+  else
+    grep -E '^(WORSE|NEW|FELL|census:)' "$root/census.log" | head -40 >&2
+    say FAIL census "the census of the touched areas failed (scripts/census.sh --changed shows it)"
+  fi
 fi
 
 if [ "$tier" = gate ]; then
