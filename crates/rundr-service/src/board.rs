@@ -18,7 +18,7 @@ use rundr_board::{Actor, ActorKind, Board, Command, Event, Held, Refusal, Reply,
 
 use crate::notify::Kind;
 use crate::reach::Records;
-use crate::run::Host;
+use crate::run::{Host, Msg};
 
 /// While the holder is working, the lease is extended when less than this is left (and at most once a minute for a task).
 const EXTEND_WITHIN: Ms = 10 * 60_000;
@@ -31,6 +31,9 @@ const GONE: &str = "its terminal is gone";
 const AGENT_GONE: &str = "its agent is gone";
 /// When the board's log is held by another process, how often the engine tries again.
 pub(crate) const REOPEN_EVERY: Ms = 5_000;
+
+/// The board's folder under the engine's.
+pub(crate) const FOLDER: &str = "board";
 /// After a failed write of expiries: the first wait, doubling to the longest.
 const BACKOFF_FIRST: Ms = 5_000;
 const BACKOFF_LONGEST: Ms = 60_000;
@@ -140,7 +143,7 @@ fn look(k: &Keeper, records: &Records, h: &Held, now: Ms) -> Look {
 
 impl Keeper {
     pub(crate) fn open(engine_dir: &std::path::Path, now: Ms) -> Result<Keeper, String> {
-        let dir = engine_dir.join("board");
+        let dir = engine_dir.join(FOLDER);
         let log = Log::open(&dir).map_err(|e| e.to_string())?;
         let events = log.read().map_err(|e| e.to_string())?;
         let mut k = Keeper {
@@ -434,6 +437,7 @@ impl Host {
             Ok(()) => {
                 k.snapped = Some(cursor);
                 k.told.remove("snapshot");
+                self.places_stale = true;
             }
             Err(e) => {
                 let text = format!("cannot write the board's snapshot: {e}");
@@ -605,6 +609,26 @@ impl Host {
         let held = k.board.held();
         k.extended.retain(|(id, epoch), _| held.iter().any(|h| &h.id == id && h.epoch == *epoch));
         self.board_snapshot(now);
+    }
+
+    /// The places are looked at when the board's snapshot moved or when their own time came; the read itself runs on a worker and comes back as [`Msg::Places`]. Only a task with `rundr.folder`
+    /// has a place, and that label is written for a terminal of this machine alone: no folder of another machine is read as a local path.
+    pub(crate) fn places_turn(&mut self, now: Ms) {
+        let Ok(k) = &self.board else { return };
+        if !(self.places_stale || self.places.wake().is_some_and(|w| w <= now)) {
+            return;
+        }
+        self.places_stale = false;
+        let tasks = k.board.snapshot(now).tasks;
+        let tx = self.tx.clone();
+        self.places.look(now, &tasks, &*self.cfg.log, move |landed| {
+            let _ = tx.send(Msg::Places(landed));
+        });
+    }
+
+    /// When the places want the engine awake: never while there is no board to read the tasks from.
+    pub(crate) fn places_wake(&self) -> Option<Ms> {
+        self.board.as_ref().ok().and_then(|_| self.places.wake())
     }
 
     /// Whether the board has something to look at.

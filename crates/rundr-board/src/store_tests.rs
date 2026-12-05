@@ -255,6 +255,9 @@ fn the_places_file_is_written_whole_and_read_back() {
             files: 3,
             insertions: 10,
             deletions: 2,
+            uncommitted: 1,
+            more_untracked: true,
+            at: 5,
             overlaps: vec![Overlap { task: "2".into(), files: vec!["a.rs".into()], more: 0 }],
         }],
     };

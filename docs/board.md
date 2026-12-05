@@ -42,7 +42,7 @@ transport: no HTTP, no tokens, no grants, no sync, no watchers, no schemas. This
 `store::Log` appends events to `board.jsonl` (synced before it returns); a torn last line is dropped with a note and cut off on `open`, while a bad line in the middle is an error (ids are positions).
 `Log::open` holds an exclusive lock on the file for as long as the `Log` lives and fails, saying so, when another process has it: one writer. `store::read` takes no lock. `snapshot_file` writes
 `snapshot.json` atomically: every task as a `TaskRow`, what a window reads (`read` answers `io::Result<Option<_>>`, so a reader can say why it has none; fields it lacks read as defaults).
-`places_file` writes `places.json` beside it the same way: where each claimed task works (`Place`: folder, branch, base, files and lines changed, `Overlap`s with other tasks); the types and the file only.
+`places_file` writes `places.json` beside it the same way: where each claimed task works (`Place`: folder, branch, base, files, lines and uncommitted changes, `Overlap`s with other tasks); the engine fills it (see "Places").
 All the files are 0600, written under a temporary name of their own, and the folder is synced after a create or a rename.
 
 ## The engine keeps the board
@@ -89,6 +89,31 @@ moved, not on every push from the core. A write of the engine's own that fails (
 **A stalled task is said once.** When a claim's lease runs out or its agent or terminal is gone, the engine posts one reply in the task's thread as `rundr:engine` ("claude-t3's lease ran out after 15 minutes without activity",
 "claude-t3's terminal is gone", "claude-t3's agent is gone") and one notification of the `Notice` kind (the Settings switch "Automation notice"). A rate-limited screen is not told apart from an idle agent yet: the screen guard
 has no such pattern.
+
+## Places
+
+`places.json` says, for every task that is `claimed` or `blocked` and has a `rundr.folder` label, what it changed there. Only tasks whose folder is on this machine are given to the module (the label is
+written for those and no others). The engine **never reads the content of a file in an agent's worktree and runs no git command that hashes working-tree content**: such a read refreshes the index (an
+`index.lock` in the agent's worktree, stale if git is killed in it), runs a filter or textconv command from the repository's config, and costs the size of the files. What it compares:
+
+- **The base** is the best common ancestor of `HEAD` with `refs/remotes/origin/main` and `refs/heads/main` together (so a local `main` ahead of a stale `origin/main` wins), else the same with `master`;
+  `base` names the ref that holds it. No base: no place.
+- **Lines** (`insertions`, `deletions`): the commits on the branch against the base, tree against tree (`diff-tree`, renames detected). Nothing that is not committed has lines.
+- **Names** (`files`: every file of the place, committed or not; and the overlaps): those of the commits, plus the staged changes (`diff-index --cached` against `HEAD`), the unstaged changes by stat
+  (`diff-files`: a tracked file whose size or time differs from the index, listed without looking at its content, so a file only touched counts) and the untracked names that are not ignored
+  (`ls-files --others --exclude-standard`, at most 2,000 per folder: `more_untracked` says the cap was hit). A rename names both paths. Names are compared as bytes (where the repository sets
+  `core.ignorecase`, without regard to case); a name that is not UTF-8 is written with a replacement character.
+- **`uncommitted`**: the tracked files changed but not committed (staged, or different by stat) plus the untracked files: what the lines above do not cover.
+- **`at`**: when the place was read. A folder whose git did not answer in time, one the refresh did not get to within its minute, or one under a wait (it waits one, two, four minutes up to ten after each
+  silence) keeps its last good place with the `at` of that read; a folder that is gone, is not a repository or has no base has none, and the engine's log says so once.
+
+Every command runs with `--no-optional-locks`, git's own deadline and the refresh's (one minute in all); the diffs also read no `.gitattributes`, switch off every filter the config names, take no external
+diff or textconv, and ignore submodules. Two tasks **overlap** when their folders are different checkouts (worktrees) of one repository and both changed the same file; each place lists, per other task, at
+most ten paths, sorted, and how many more. Tasks in one checkout share it: they are not said to overlap. Nothing is compared across repositories, and nothing in a repository is written.
+
+The facts are read again when the set of (task, folder) changes and otherwise every 30 seconds while a task is claimed or blocked, one read at a time, on a worker. A read out for five minutes is given up
+and its late answer dropped; an answer for a set that is no longer the current one is not written. `places.json` is written when the places differ from the last written (and every five minutes for places that did
+not, so their `at` stays recent). A board with no such task is not read at all (once, when the last one leaves, the file is emptied).
 
 ## The CLI
 

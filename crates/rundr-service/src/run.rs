@@ -53,6 +53,8 @@ pub(crate) enum Msg {
     Request { ask: Ask, reply: Sender<Answer> },
     /// Look again now (a stop was asked, a signal came).
     Nudge,
+    /// What the tasks' folders hold came back from its worker ([`crate::places`]).
+    Places(crate::places::Landed),
     /// The machine woke from sleep. The loop's waits run on a clock that stops while it sleeps, so what was due (the lease's renewal above all) is done now, not when the wait runs out.
     Woke,
 }
@@ -99,6 +101,10 @@ pub(crate) struct Host {
     pub(crate) board: Result<crate::board::Keeper, String>,
     /// When the engine tries to open the board's log again, while another process holds it.
     pub(crate) board_retry: Ms,
+    /// What each claimed task changed in its folder ([`crate::places`]): `places.json`, beside the snapshot.
+    pub(crate) places: crate::places::Tracker,
+    /// The board's snapshot moved since the places were looked at: the set of claimed tasks may have changed.
+    pub(crate) places_stale: bool,
     /// The workers whose scripts wait for a person's answer, by question id ([`crate::exec`]).
     pub(crate) replies: crate::exec::Replies,
     /// Calls begun and not answered that a drain waits for.
@@ -216,6 +222,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
             return Outcome::Failed(format!("cannot listen on {}: {e}", socket.display()));
         }
     }
+    let pool = Pool::new(pool::WIDTH);
     let mut host = Host {
         tx: tx.clone(),
         engine,
@@ -237,7 +244,9 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
         facts: requests::Facts::default(),
         git_asked: BTreeMap::new(),
         git_running: BTreeSet::new(),
-        pool: Pool::new(pool::WIDTH),
+        places: crate::places::Tracker::new(dir.join(crate::board::FOLDER), pool.clone()),
+        places_stale: true,
+        pool,
         board: crate::board::Keeper::open(&dir, now),
         board_retry: now + crate::board::REOPEN_EVERY,
         replies: Default::default(),
@@ -343,6 +352,7 @@ impl Host {
             if self.board_due(now) {
                 self.board_follow(now);
             }
+            self.places_turn(now);
         } else if self.phase.exit().is_none() {
             // A run that waits for a person's answer is not one the drain waits for: the question fails ("the engine restarted"), the script ends with it, and the run is settled before the engine goes.
             if let life::Phase::Draining { handover, .. } = self.phase {
@@ -370,6 +380,7 @@ impl Host {
         take(self.wake);
         take(self.agent_wake);
         take(self.board_wake());
+        take(self.places_wake());
         take(self.forge.wake());
         if self.core.is_some() {
             take(Some(self.layout_due));
@@ -426,6 +437,11 @@ impl Host {
                 self.run_inputs(vec![input]);
             }
             Msg::Forge { workspace, look, result } => self.forge_landed(workspace, look, result, now),
+            Msg::Places(landed) => {
+                self.places.landed(now, landed, &*self.cfg.log);
+                // The read is over: the turn's look says when the next one is due (while one runs, the tracker's wake is only its give-up time).
+                self.places_stale = true;
+            }
             Msg::Git { workspace, facts } => {
                 self.git_running.remove(&workspace);
                 self.run_inputs(vec![Input::Git { workspace, now, facts }]);

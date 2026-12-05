@@ -24,12 +24,23 @@ pub struct Place {
     pub branch: Option<String>,
     #[serde(default)]
     pub base: String,
+    /// Every file the task changed there, committed or not.
     #[serde(default)]
     pub files: u32,
+    /// Lines added and removed by the commits on the branch since the base: no file of the working tree is read, so what is not committed has no lines.
     #[serde(default)]
     pub insertions: u32,
     #[serde(default)]
     pub deletions: u32,
+    /// Tracked files changed but not committed (staged, or different by their stat from the index) plus untracked files that are not ignored.
+    #[serde(default)]
+    pub uncommitted: u32,
+    /// There are more untracked files than the engine lists (it stops at 2,000 per folder): `uncommitted` counts only those it listed.
+    #[serde(default)]
+    pub more_untracked: bool,
+    /// When this was read; a place the last refresh could not read again keeps the time of the read it comes from.
+    #[serde(default)]
+    pub at: Ms,
     #[serde(default)]
     pub overlaps: Vec<Overlap>,
 }

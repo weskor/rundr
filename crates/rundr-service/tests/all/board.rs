@@ -437,3 +437,41 @@ fn a_failure_after_an_append_changes_no_answer_and_is_said_once() {
     assert_eq!(lab.said.lines().iter().filter(|l| l.contains("cannot write the board's snapshot")).count(), 1, "{:?}", lab.said.lines());
     assert_eq!(json_of(&board(&lab, None, &["read", &id, "--json"]))["task"]["state"], "completed");
 }
+
+fn git(folder: &std::path::Path, args: &[&str]) {
+    let mut c = std::process::Command::new("git");
+    c.arg("-C").arg(folder).args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args);
+    c.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        c.env_remove(name);
+    }
+    let out = c.output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn what_a_claimed_task_changed_in_its_folder_is_written_beside_the_snapshot() {
+    let mut lab = lab();
+    lab.start();
+    let id = made(&lab, "fix the flaky test");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "claim", &id]).code, 0);
+    let folder = std::path::PathBuf::from(thread(&lab, &id)["task"]["labels"]["rundr.folder"].as_str().expect("the claim says where its agent works"));
+    // The agent's folder becomes a branch off main with one commit of one line and one file nobody added.
+    std::fs::create_dir_all(&folder).unwrap();
+    git(&folder, &["init", "-q", "-b", "main"]);
+    git(&folder, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    git(&folder, &["checkout", "-q", "-b", "work"]);
+    std::fs::write(folder.join("a.txt"), "one line\n").unwrap();
+    git(&folder, &["add", "a.txt"]);
+    git(&folder, &["commit", "-q", "-m", "change"]);
+    std::fs::write(folder.join("new.txt"), "not added\n").unwrap();
+    let place = |l: &Lab| rundr_board::places_file::read(&l.dir().join("board")).ok().flatten().and_then(|p| p.places.into_iter().find(|p| p.task == id));
+    // The places are read again every 30 seconds while a task is claimed.
+    lab.step(31_000);
+    assert!(lab.until(20.0, |l| place(l).is_some()), "places.json: {:?}; the engine said {:?}", rundr_board::places_file::read(&lab.dir().join("board")), lab.said.lines());
+    let p = place(&lab).unwrap();
+    assert_eq!((p.files, p.insertions, p.deletions, p.uncommitted), (2, 1, 0, 1), "{p:?}");
+    // A task that is over has no place.
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "complete", &id]).code, 0);
+    assert!(lab.until(20.0, |l| place(l).is_none()), "the finished task still has a place");
+}

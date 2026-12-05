@@ -43,7 +43,13 @@ pub enum Stopped {
 }
 
 /// Runs `cmd` (stdin closed, stdout and stderr read) to its end, or kills it at `timeout`: its exit code and what it printed.
-pub fn capture(mut cmd: std::process::Command, timeout: Duration) -> Result<(Option<i32>, String, String), Stopped> {
+pub fn capture(cmd: std::process::Command, timeout: Duration) -> Result<(Option<i32>, String, String), Stopped> {
+    let (code, out, err) = capture_bytes(cmd, timeout)?;
+    Ok((code, String::from_utf8_lossy(&out).into_owned(), err))
+}
+
+/// [`capture`] with stdout as the bytes git wrote: a file name that is not UTF-8 stays what it is.
+pub fn capture_bytes(mut cmd: std::process::Command, timeout: Duration) -> Result<(Option<i32>, Vec<u8>, String), Stopped> {
     use std::io::Read;
     use std::process::Stdio;
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -52,7 +58,7 @@ pub fn capture(mut cmd: std::process::Command, timeout: Duration) -> Result<(Opt
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
             let _ = pipe.read_to_end(&mut bytes);
-            String::from_utf8_lossy(&bytes).into_owned()
+            bytes
         })
     };
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
@@ -71,17 +77,42 @@ pub fn capture(mut cmd: std::process::Command, timeout: Duration) -> Result<(Opt
             }
         }
     };
-    Ok((status.code(), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
+    Ok((status.code(), out.join().unwrap_or_default(), String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned()))
+}
+
+/// Variables that would point a `git -C <folder>` at another repository than the folder's: the runner never passes them on.
+pub const REPOSITORY_ENV: [&str; 6] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY"];
+
+/// `git args…` in `cwd`, as every run here starts it.
+fn command(cwd: &std::ffi::OsStr, args: &[&str]) -> std::process::Command {
+    let mut cmd = crate::spawn::command("git");
+    cmd.args(BASE).arg("-C").arg(cwd).args(args);
+    for var in REPOSITORY_ENV {
+        cmd.env_remove(var);
+    }
+    // `status` takes no index lock: a look at a repository must not touch the files that are watched for changes.
+    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0");
+    cmd
 }
 
 /// Runs `git args…` in `cwd`; `None` when it could not be run at all or did not finish in time.
 pub fn run(cwd: &str, args: &[&str]) -> Option<Ran> {
-    let mut cmd = crate::spawn::command("git");
-    cmd.args(BASE).args(["-C", cwd]).args(args);
-    // `status` takes no index lock: a look at a repository must not touch the files that are watched for changes.
-    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0");
-    let (code, stdout, stderr) = capture(cmd, TIMEOUT).ok()?;
+    let (code, stdout, stderr) = capture(command(cwd.as_ref(), args), TIMEOUT).ok()?;
     Some(Ran { ok: code == Some(0), stdout, stderr })
+}
+
+/// How a git run ended, with stdout as bytes.
+pub struct RanBytes {
+    /// The exit code; `None` when a signal ended it.
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+}
+
+/// [`run`] for a folder that is a path (not necessarily UTF-8), stopped at `within` (at most [`TIMEOUT`]), with stdout as bytes.
+pub fn run_bytes(cwd: &std::path::Path, args: &[&str], within: Duration) -> Option<RanBytes> {
+    let (code, stdout, stderr) = capture_bytes(command(cwd.as_os_str(), args), within.min(TIMEOUT)).ok()?;
+    Some(RanBytes { code, stdout, stderr })
 }
 
 /// The branch, and commits ahead and behind, from a status's `# branch.…` headers.
@@ -245,6 +276,23 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_run_never_inherits_the_variables_that_name_another_repository() {
+        let cmd = command("/folder".as_ref(), &["status"]);
+        let removed: Vec<&str> = cmd.get_envs().filter(|(_, v)| v.is_none()).filter_map(|(k, _)| k.to_str()).collect();
+        for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY"] {
+            assert!(removed.contains(&var), "{var} would reach git: {removed:?}");
+        }
+    }
+
+    #[test]
+    fn stdout_keeps_the_bytes_git_wrote() {
+        let mut printf = std::process::Command::new("printf");
+        printf.arg("a\\377b");
+        let (code, out, _) = capture_bytes(printf, Duration::from_secs(5)).unwrap();
+        assert_eq!((code, out), (Some(0), vec![b'a', 0xff, b'b']));
+    }
+
     #[test]
     fn a_command_is_stopped_at_its_deadline_and_a_missing_one_is_not_run() {
         let mut sleeper = std::process::Command::new("sleep");

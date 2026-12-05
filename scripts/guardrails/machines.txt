@@ -44,3 +44,4 @@ crates/features/float/src/machine.rs | crates/features/float/src/machine_tests.r
 crates/features/float/src/grip.rs | crates/features/float/src/grip_tests.rs | the gesture on the floating card: moving it, sizing it
 crates/rundr-core/src/closed.rs | crates/rundr-core/src/closed_tests.rs | a pending close (a pane, tab or space closed, its terminals still running): pending, ended (the time, the quit, a lost connection), restored (Undo)
 crates/rundr-board/src/machine.rs | crates/rundr-board/src/machine_tests.rs | a board task's state: waiting, ready, claimed, blocked, completed, failed, canceled, and what each fact of the log does to it
+crates/rundr-service/src/places/when.rs | crates/rundr-service/src/places/when_tests.rs | when the claimed tasks' places are read: at once when the set of (task, folder) changes, else every 30 s, one read at a time (a read out for five minutes is given up; its late answer is dropped by its number), none for an empty set already read

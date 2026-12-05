@@ -27,6 +27,7 @@ pub mod life;
 pub mod link;
 pub mod log;
 pub mod notify;
+pub mod places;
 mod pool;
 pub mod reach;
 mod run;
