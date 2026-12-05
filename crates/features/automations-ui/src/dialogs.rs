@@ -9,7 +9,7 @@ use rune_theme_opencode::icons as ic;
 
 use super::mode::{self, State};
 use super::parts::{CODE, Reach as _, code_card};
-use rundr_ui::dialog::{self, Spec, cancel, primary};
+use rundr_ui::dialog::{self, Spec, primary};
 use rundr_ui::dialog::focusable;
 use crate::*;
 
@@ -61,10 +61,7 @@ fn discard<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2]) -> Vec<El> {
     })
     .body(plain(p, "discard-detail", "You changed this automation and did not save it."))
     .own_keys()
-    .button(focusable(p, cancel(p, "discard-keep", "Keep editing", |s: &mut H| {
-        let _ = mode::step(&mut s.autos_mut().mode, mode::Event::Keep);
-    })).autofocus())
-    .button(focusable(p, primary(p, "discard-ok", "Discard changes", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Discard, tx))));
+    .destroys(("discard-keep", "discard-ok"), "Keep editing", "Discard changes", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Discard, tx));
     dialog::layer(s, p, win, spec)
 }
 
@@ -73,8 +70,7 @@ fn delete<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str) -> Vec<
     let spec = Spec::new("automations-delete", "Delete automation", DialogSize::Normal, dismiss::<H>)
         .body(plain(p, "delete-detail", &format!("Delete \u{201c}{name}\u{201d}? It will not fire again. Its history in every workspace goes with it.")))
         .own_keys()
-        .button(focusable(p, cancel_tx::<H>(p, "delete-cancel", "Cancel")).autofocus())
-        .button(focusable(p, primary(p, "delete-ok", "Delete", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmDelete, tx))));
+        .destroys(("delete-cancel", "delete-ok"), "Cancel", "Delete", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmDelete, tx));
     dialog::layer(s, p, win, spec)
 }
 
@@ -90,8 +86,7 @@ fn forget<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], workspace: &str) 
     let spec = Spec::new("automations-forget", "Forget this workspace\u{2019}s automations", DialogSize::Normal, dismiss::<H>)
         .body(plain(p, "forget-detail", &words))
         .own_keys()
-        .button(focusable(p, cancel_tx::<H>(p, "forget-cancel", "Cancel")).autofocus())
-        .button(focusable(p, primary(p, "forget-ok", "Delete its automation data", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmForget, tx))));
+        .destroys(("forget-cancel", "forget-ok"), "Cancel", "Delete its automation data", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmForget, tx));
     dialog::layer(s, p, win, spec)
 }
 

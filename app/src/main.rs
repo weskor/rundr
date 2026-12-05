@@ -90,7 +90,7 @@ fn poll(s: &mut Rundr, t: f64, tx: &mut Tx) -> bool {
     rundr_ui::motion::colours_at_once(tx);
     let tools = toolbox::poll(s, tx);
     let driven = dev::drive(s, t);
-    let hold_over = rundr_ui::loading::tick(t);
+    let hold_over = rundr_ui::loading::tick(t) | rundr_ui::command::tick(t);
     let marked = s.boot_tick(t, tx);
     let changed = s.poll(tx) || tools || driven || hold_over || marked;
     dev::complete(|| !s.terms.is_empty() && s.terms.values().all(|t| !t.attaching && t.channel.is_some() && t.term.screen_text().iter().any(|l| !l.trim().is_empty())));

@@ -232,7 +232,7 @@ fn holder_line<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow) -> El {
     let Some(holder) = &task.holder else { return text("Claimed").font(ty::UI_SMALL).color(p.muted).single_line() };
     let profile = holder.profile().unwrap_or(&holder.name);
     let mut line = row().key("board-holder").gap(space::S2).center_y().min_w(0.0).shrink();
-    if let Some(mark) = s.agent_mark(profile, 14.0, p.icon_muted) {
+    if let Some(mark) = s.program_mark(profile, 14.0, p.icon_muted) {
         line = line.child(mark);
     }
     line = line.child(name(&plain(profile), ty::UI_SMALL, p.text));

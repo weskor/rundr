@@ -176,7 +176,7 @@ fn with_a_file_there_the_command_opens_the_dialog_and_nothing_runs_until_the_dan
     let before = w.sha().unwrap();
     assert_eq!(w.run("change.generate", Value::Null)["ok"], true);
     let (title, action, command, args) = confirm_of(&w.s).expect("a dialog");
-    assert_eq!((title, action, command), ("Replace walkthrough?", "Replace", "change.generate"));
+    assert_eq!((title, action, command), ("Regenerate walkthrough?", "Regenerate", "change.generate"));
     assert_eq!(args["confirmed"], true);
     assert!(!w.view().lesson.generation.running() && w.fake.calls() == 0, "asking starts nothing");
     // Cancel: the dialog closes, nothing ran, the file is the same.
@@ -1207,7 +1207,7 @@ fn regenerate_of_a_stale_walkthrough_asks_first_and_nothing_runs_until_the_dange
     // Regenerate is a press, never a key: with a file there it asks, and the model is not asked until the Danger button says so.
     assert_eq!(s.run_as("change.generate", Value::Null, true, &mut tx)["ok"], true);
     let (title, action, command, args) = confirm_of(&s).expect("the replace dialog");
-    assert_eq!((title, action, command, &args["confirmed"]), ("Replace walkthrough?", "Replace", "change.generate", &json!(true)));
+    assert_eq!((title, action, command, &args["confirmed"]), ("Regenerate walkthrough?", "Regenerate", "change.generate", &json!(true)));
     assert!(!s.changes["sp1"].lesson.generation.running() && w.fake.calls() == asked, "asking starts nothing");
     s.close_overlay();
     assert!(s.changes["sp1"].lesson.walkthrough.as_ref().unwrap().is_stale(), "cancelled: it is still the carried one");

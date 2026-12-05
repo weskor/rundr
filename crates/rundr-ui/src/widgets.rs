@@ -1,7 +1,8 @@
 //! The small pieces every surface of the window and every feature is drawn with: keycaps, elevation, the scrim and the
 //! modal layer, whole-point centring, tooltips and the busy ring. None of them reads the window's state: they take the kit (`theme::kit`) or an element.
 
-use rune::{Chord, Cx, Direction, El, KeyPlatform, Shadow, Transition, col, el, row, text};
+use crate::tokens::{self, radius, space};
+use rune::{Chord, Cx, Direction, El, KeyPlatform, Shadow, Transition, col, el, icon, row, text};
 use opencode_ui::keycap;
 pub use opencode_ui::keycap::{Size as KeySize, Tone as KeyTone};
 use opencode_ui::palette::Pal;
@@ -179,11 +180,35 @@ pub fn tooltips<S: 'static>(cx: &mut Cx<S>, k: &Kit) {
 /// The one busy ring of the app (OpenCode's `busy_glyph`: the kit's radar spinner at `size` in the kit's muted icon ink): every row, card and dialog that works draws
 /// this, so they all read alike at any size.
 pub fn spinner(k: &Kit, size: f32) -> El {
-    // A saved window shows nothing that turns (`stale`): the ring is a still one, faint.
+    // A saved window shows nothing that turns (`stale`): a still dot grid, faint, never a ring (a ring is Idle).
     if crate::stale::is() {
-        use crate::tokens::border::Borders as _;
-        return rune::el().size(size, size).center().a11y_hidden().child(rune::el().size(7.0, 7.0).radius(crate::tokens::radius::round(7.0)).ring(crate::tokens::colors(k.dark).faint).opacity(crate::stale::FAINT));
+        return crate::agent_mark::grid(tokens::colors(k.dark).icon_muted, size, false).opacity(crate::stale::FAINT);
     }
     opencode_ui::style::busy_glyph(k, size)
 }
 
+
+/// A pressable thing drawn `w` (`None`: as wide as its words) by `h` that a person must be able to hit: the element that takes the press, at least `HIT` (24 pt) across each way, with `drawn` (the glyph or the words) centred in it,
+/// `wash` (the hover overlay) drawn on the `w` by `h` it always was, with `corner` radius, and `pressed` (the overlay while the pointer is down, on the whole 24 pt box: the person sees what they hit). The drawing is not changed and takes no more room (the 24 pt box has a negative margin of the 2 to 4 pt it adds
+/// on each side), so a row or a header lays out as before; the extra is only where the pointer lands. The caller keys the result and gives it its role, label, tooltip and press. **Keep 2 pt inside a clipping parent** (`card::clipped`, a
+/// scroller): the box's extra 2 to 4 pt past the drawing is clipped at its edge, so a thing at a clipping parent's edge keeps its drawn size to hit, and one in the last row of a scroller is cut. The keyboard's focus ring is the box's, rounded to `corner` plus the extra,
+/// concentric with the wash.
+/// Where two such things stand closer than `HIT` apart (a row's two end actions, a close next to a count) their boxes overlap in the gap and the later one in the tree is the one hit there: say so where you put them.
+/// Nothing already 24 across both ways grows. Use it for every small pressable: a close, a disclosure toggle, a text action.
+pub fn hit_box(drawn: El, w: Option<f32>, h: f32, wash: rune::Color, pressed: rune::Color, corner: f32) -> El {
+    // A width of `None` is the drawing's own (a text action): it is already as wide as it needs to be, and only grows up and down.
+    let (gx, gy) = (w.map_or(0.0, |w| ((space::HIT - w) / 2.0).max(0.0)), ((space::HIT - h) / 2.0).max(0.0));
+    let lit = el().key("hit-wash").pin(Some(gx), Some(gy), Some(gx), Some(gy)).radius(corner).fill(wash).group_opacity(0.0, 1.0).a11y_hidden();
+    let outer = rune::row().h(h + 2.0 * gy).mx(-gx).my(-gy).center().radius(corner + gx.max(gy)).press(pressed).hover_group().child(lit).child(drawn);
+    match w {
+        Some(w) => outer.w(w + 2.0 * gx),
+        None => outer,
+    }
+}
+
+/// The 20 pt button of a slot (a close, a row's end action, "New space"): `glyph` in the muted ink with the hover and pressed wash of a 4 pt-cornered 20 pt square, and the 24 pt hit area of [`hit_box`]. The caller keys the
+/// result and gives it its label, tooltip and press (`.on_press(…)`).
+pub fn slot_button(k: &Kit, glyph: &'static rune::Icon) -> El {
+    let c = tokens::colors(k.dark);
+    hit_box(icon(glyph, space::ICON).color(c.icon_muted).a11y_hidden(), Some(space::H_SLOT), space::H_SLOT, c.hover, c.pressed, radius::SMALL).role("button")
+}

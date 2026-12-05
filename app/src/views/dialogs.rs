@@ -1,4 +1,4 @@
-//! The window's dialogs in OpenCode's presets (`opencode_ui::dialog::DialogSize`; the anatomy is [`rundr_ui::dialog`]'s): "Replace walkthrough?" and every other confirmation the window asks, the
+//! The window's dialogs in OpenCode's presets (`opencode_ui::dialog::DialogSize`; the anatomy is [`rundr_ui::dialog`]'s): "Regenerate walkthrough?" and every other confirmation the window asks, the
 //! rename prompt and the keys help. They are the window's, not a view's: whichever view is chosen (or none) draws the same dialog, and what each does is the command or the overlay it names. The
 //! dialogs of a feature (the walkthrough's instructions, "Ask the agent", the summary, the review being sent) are drawn by the feature's own crate.
 
@@ -20,19 +20,24 @@ pub fn window(s: &Rundr) -> [f32; 2] {
     [size[0] / zoom, size[1] / zoom]
 }
 
-/// "Replace walkthrough?" and the window's other confirmations: a muted sentence, Cancel (the one the dialog opens on, so Enter keeps things as they are) and the
+/// "Regenerate walkthrough?" and the window's other confirmations: a muted sentence, Cancel (the one the dialog opens on, so Enter keeps things as they are) and the
 /// one filled button, which names what it does.
 pub fn confirm(s: &Rundr, p: &'static Pal, title: &str, detail: &str, action: &str, command: &str, args: &Value) -> Vec<El> {
     let (command, args) = (command.to_owned(), args.clone());
-    let ok = focusable(p, primary(p, "confirm-ok", action, move |s: &mut Rundr, tx: &mut Tx| {
+    // What destroys is a fact of the command table (`commands::destroys`): its confirm is `Spec::destroys`, every other one the neutral primary.
+    let destroys = crate::commands::destroys(&command);
+    let run = move |s: &mut Rundr, tx: &mut Tx| {
         s.finish_overlay(Kind::Confirm);
         s.run(&command, args.clone(), tx);
-    }));
+    };
     let spec = Spec::new("confirm", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))
         .body(text(detail.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().w_full().key("confirm-detail"))
-        .own_keys()
-        .button(focusable(p, cancel(p, "confirm-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))).autofocus())
-        .button(ok);
+        .own_keys();
+    let spec = if destroys {
+        spec.destroys(("confirm-cancel", "confirm-ok"), "Cancel", action, run)
+    } else {
+        spec.button(focusable(p, cancel(p, "confirm-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))).autofocus()).button(focusable(p, primary(p, "confirm-ok", action, run)))
+    };
     dialog::layer(s, p, window(s), spec)
 }
 

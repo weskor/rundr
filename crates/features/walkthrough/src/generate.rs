@@ -3,7 +3,7 @@
 //!
 //! - **Rules are the library's.** Preflight (a subscription login, no API key), the stripped child environment, the checks,
 //!   the one retry, the atomic write and "never overwrite on failure" are all in `generate`; this module passes no key and
-//!   skips no step. The only things it decides are `force`, which is true only after the "Replace walkthrough" dialog, and the model
+//!   skips no step. The only things it decides are `force`, which is true only after the "Regenerate walkthrough" dialog, and the model
 //!   CLI and model, which are the Settings page's (`explain_cli`, `explain_model`).
 //! - **Where `claude` and `omp` are looked up.** The process's `PATH`, as the command line does. The one seam is
 //!   [`CLAUDE_DIR_VAR`] (`RUNDR_TEST_CLAUDE_DIR`): when set, `PATH` and `HOME` of the generator's environment are that

@@ -80,7 +80,7 @@ pub enum Event<W> {
 
 #[derive(Debug)]
 pub enum Effect<W> {
-    /// Ask first: "Replace walkthrough?".
+    /// Ask first: "Regenerate walkthrough?".
     Confirm,
     /// Start a worker; it comes back as `Spawned`.
     Spawn { replacing: bool },

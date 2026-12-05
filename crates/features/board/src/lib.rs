@@ -58,8 +58,8 @@ pub trait BoardHost: Commands + 'static {
     /// The name of the space the terminal at `address` is in; none when it is in no space (gone).
     fn terminal_space(&self, address: &str) -> Option<String>;
 
-    /// The mark of the agent a profile names (`claude`), at `size` in `color`, where rundr has one.
-    fn agent_mark(&self, profile: &str, size: f32, color: Color) -> Option<El>;
+    /// The logo of the program a profile names (`claude`), at `size` in `color`, where rundr has one (not an agent's state: that is `rundr_ui::agent_mark`).
+    fn program_mark(&self, profile: &str, size: f32, color: Color) -> Option<El>;
 
     /// The other pages (Settings, Automations) leave when this page opens: one page is in front, and the window says which are shut in one place.
     fn leave_other_pages(&mut self);

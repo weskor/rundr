@@ -14,6 +14,10 @@
 //! - [`fuzzy`]: the match every list filtered by typing ranks with.
 //! - [`rows`]: the one 28 pt row of every sidebar list (a lead, a name that fades, one trailing mark) and its section heads.
 //! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
+//! - [`agent_mark`]: an agent's state, one mark for every surface (`agent_mark`, `AgentState`, `MarkSize`).
+//! - [`problem`]: a thing that could not happen (`Failed`) and a thing that is still happening (`Waiting`), placed where the empty card is.
+//! - [`page`]: a page's header (`Header`) and its list beside its detail (`split`); [`command`]: a command to run, with its copy button; [`when`]: the one way a time is written.
+//! - [`stories`]: the playground's stories of the pieces above and of the small status marks.
 //! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
 //! - [`skeleton`]: the placeholder rows of a list that is loading.
 //! - [`window`]: what a feature asks the window to start or keep (`Commands`, `Effects`).
@@ -25,8 +29,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agent_mark;
 pub mod buttons;
 pub mod caveat;
+pub mod command;
 pub mod card;
 pub mod dialog;
 pub mod empty;
@@ -44,9 +50,11 @@ pub mod mermaid_view;
 pub mod motion;
 #[cfg(test)]
 mod mermaid_tests;
+pub mod page;
 pub mod pane;
 pub mod post;
 pub mod preview;
+pub mod problem;
 pub mod progress_row;
 pub mod palette_about;
 pub mod palette_list;
@@ -58,12 +66,14 @@ pub mod scrolls;
 pub mod send_line;
 pub mod skeleton;
 pub mod stale;
+pub mod stories;
 pub mod story;
 pub mod tab_preview;
 pub mod theme;
 pub mod theme_menu;
 pub mod tokens;
 pub mod view_bar;
+pub mod when;
 pub mod widgets;
 pub mod window;
 

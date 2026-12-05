@@ -21,6 +21,8 @@ rundr-perf = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
+# The one way a time is written (`when`): the full date and time of a tooltip, in the person's zone.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 
 # The contrast guardrail's token dump (examples/theme_tokens.rs) reads the code view's own colours.
 [dev-dependencies]

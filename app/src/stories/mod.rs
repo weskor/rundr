@@ -44,6 +44,7 @@ pub fn register(r: &mut Registry) {
     for story in [controls::STORIES, overlays::STORIES, status::STORIES, review::STORIES].into_iter().flatten() {
         r.story(*story);
     }
+    rundr_ui::stories::register(r);
 }
 
 /// Every story, in the order of [`ORDER`]: the window's own, then each feature's.

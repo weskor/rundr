@@ -47,6 +47,10 @@ pub const W_EMPTY: f32 = 560.0;
 pub const PX_LAUNCHER: f32 = 14.0;
 /// The empty pane: its mark's size, its sentence's widest, and how far under the middle it sits (`features/panels/src/view/pane.rs:226-233`: pb 192, so it sits high).
 pub const MARK: f32 = 56.0;
+/// The mark of a failed or waiting state (`problem`): a 24 pt ring or busy ring over its title.
+pub const MARK_SMALL: f32 = 24.0;
+/// What a person must be able to hit: a pressable thing is at least this far across each way (`widgets::hit_box`).
+pub const HIT: f32 = 24.0;
 pub const W_NOTE: f32 = 224.0;
 pub const PB_NOTE: f32 = 192.0;
 /// Where the empty card's column starts under the card's top (`home.rs:690`).

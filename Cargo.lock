@@ -3722,6 +3722,7 @@ dependencies = [
 name = "rundr-ui"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "opencode-code-view",
  "opencode-search",
  "opencode-ui",

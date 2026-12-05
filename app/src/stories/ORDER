@@ -31,15 +31,7 @@ palette-clash
 palette-saved
 
 # Status
-status-dots
-spinner
-odometer
-activity-ring
-agent-marks
-avatars
-empty-state
 loading-state
-failed-state
 theme-card
 
 # Review (the Changes view's and the Files pane's pieces, from the scenes they belong to)
@@ -54,6 +46,23 @@ step-row
 tile
 tree-row
 find-bar
+
+# The pieces and the small status marks (crates/rundr-ui/src/stories.rs)
+status-dots
+spinner
+odometer
+activity-ring
+avatars
+empty-state
+failed-state
+agent-states
+problem-failed
+problem-waiting
+page-header
+command-block
+time-words
+dialog-buttons
+hit-boxes
 
 # Automations
 automation-row

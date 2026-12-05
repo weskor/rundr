@@ -1179,7 +1179,7 @@ fn change_auth_failed(s: &mut Rundr) {
     in_player(s, v);
 }
 
-/// The player over a walkthrough, with the "Replace walkthrough?" dialog the Generate button opens when one exists.
+/// The player over a walkthrough, with the "Regenerate walkthrough?" dialog the Generate button opens when one exists.
 fn change_replace_confirm(s: &mut Rundr) {
     change_walk(s);
     let _ = s.change_generate(false);
@@ -1486,7 +1486,7 @@ fn change_walk_instructions(s: &mut Rundr) {
     s.settings.walk_layout = Settings::default().walk_layout;
 }
 
-/// "Replace walkthrough?" over the player.
+/// "Regenerate walkthrough?" over the player.
 fn change_confirm(s: &mut Rundr) {
     change_walk(s);
     let _ = s.change_generate(false);

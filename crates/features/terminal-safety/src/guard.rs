@@ -266,12 +266,13 @@ pub fn paste_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> 
         })
         .build(kit(p))
         .key("paste-dont-ask");
-    let spec = Spec::new("terminal-paste", title, DialogSize::Normal, paste_cancel::<H>)
-        .body(body)
-        .own_keys()
-        .lead(ticked)
-        .button(focusable(p, cancel(p, "paste-cancel", "Cancel", |s: &mut H| paste_cancel(s))).autofocus())
-        .button(focusable(p, primary(p, "paste-confirm", "Paste", |s: &mut H, tx: &mut Tx| paste_confirm(s, tx))));
+    // The dialog says what is risky (control characters, the end of a bracketed paste): then the confirm is the destructive one and Cancel has the first focus; a plain paste of lines is the neutral primary.
+    let spec = Spec::new("terminal-paste", title, DialogSize::Normal, paste_cancel::<H>).body(body).own_keys().lead(ticked);
+    let spec = if shown.controls || shown.ends_paste {
+        spec.destroys(("paste-cancel", "paste-confirm"), "Cancel", "Paste", |s: &mut H, tx: &mut Tx| paste_confirm(s, tx))
+    } else {
+        spec.button(focusable(p, cancel(p, "paste-cancel", "Cancel", |s: &mut H| paste_cancel(s))).autofocus()).button(focusable(p, primary(p, "paste-confirm", "Paste", |s: &mut H, tx: &mut Tx| paste_confirm(s, tx))))
+    };
     dialog::layer(s, p, s.window_size(), spec)
 }
 
@@ -301,11 +302,13 @@ pub fn link_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> {
     }
     body = body.child(label("It opens").key("link-target-label")).child(block(p, "link-target-box").child(text(target).key("link-target").font(CODE).color(p.text).wrap().w_full().selectable(true)));
     let title = if editor { "Open in another app?" } else { "Open link?" };
-    let spec = Spec::new("terminal-link", title, DialogSize::Normal, link_cancel::<H>)
-        .body(body)
-        .own_keys()
-        .button(focusable(p, cancel(p, "link-cancel", "Cancel", |s: &mut H| link_cancel(s))).autofocus())
-        .button(focusable(p, primary(p, "link-confirm", "Open", |s: &mut H, tx: &mut Tx| link_confirm(s, tx))));
+    // A link that is not what it says, or not a web page, is the risky one: its confirm is the destructive button.
+    let spec = Spec::new("terminal-link", title, DialogSize::Normal, link_cancel::<H>).body(body).own_keys();
+    let spec = if pending.doubt.text_differs || (pending.doubt.odd_scheme && !editor) {
+        spec.destroys(("link-cancel", "link-confirm"), "Cancel", "Open", |s: &mut H, tx: &mut Tx| link_confirm(s, tx))
+    } else {
+        spec.button(focusable(p, cancel(p, "link-cancel", "Cancel", |s: &mut H| link_cancel(s))).autofocus()).button(focusable(p, primary(p, "link-confirm", "Open", |s: &mut H, tx: &mut Tx| link_confirm(s, tx))))
+    };
     dialog::layer(s, p, s.window_size(), spec)
 }
 

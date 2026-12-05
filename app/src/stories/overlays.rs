@@ -77,8 +77,7 @@ fn dialog_normal(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let spec = Spec::new("story-confirm", "Close space?", DialogSize::Normal, |_: &mut Rundr| {})
         .body(confirm_body(ctx, "Its terminals end. The agents in them stop where they are."))
         .own_keys()
-        .button(cancel(p, "story-cancel", "Cancel", |_: &mut Rundr| {}))
-        .button(primary(p, "story-ok", "Close space", |_: &mut Rundr, _: &mut Tx| {}));
+        .destroys(("story-cancel", "story-ok"), "Cancel", "Close space", |_: &mut Rundr, _: &mut Tx| {});
     layer.extend(dialog::layer(ctx.s, p, window(ctx.s), spec));
     el().key("story-dialog-normal").size(1.0, 1.0)
 }

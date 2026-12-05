@@ -4,6 +4,7 @@
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI_MED};
 use rune::{El, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 /// A control's height.
 pub const CONTROL_H: f32 = 28.0;
@@ -13,14 +14,26 @@ pub fn leaves_keys(button: El) -> El {
     button.focusable(false).preserve_focus_on_press(true)
 }
 
-/// A 28 pt text button: the one filled `primary`, or one on `layer2`. Its press is the caller's; it does not take the keyboard.
+/// A 28 pt text button: the one filled `primary`, or one on `layer2`. Its press is the caller's; it does not take the keyboard. The primary is the neutral contrast fill (the kit's
+/// `ButtonVariant::Contrast`: light on dark, dark on light), never the accent blue: the accent is for links and unread, not for what a screen asks of the person. For a confirmation that
+/// destroys something use `dialog::Spec::destroys`.
 pub fn text_button(p: &Pal, key: &'static str, label: &str, primary: bool) -> El {
+    if primary {
+        return filled(p, key, label, ButtonVariant::Contrast);
+    }
     let b = row().key(key).h(CONTROL_H).px(11.0).radius(crate::tokens::radius::CONTROL).center().role("button").label(label.to_owned());
-    let b = if primary {
-        b.fill(p.interactive).hover(p.interactive).child(text(label.to_owned()).font(UI_MED).color(p.on_fill))
-    } else {
-        b.fill(p.layer2).hover(p.layer3).child(text(label.to_owned()).font(UI_MED).color(p.text))
-    };
+    let b = b.fill(p.layer2).hover(p.layer3).child(text(label.to_owned()).font(UI_MED).color(p.text));
+    leaves_keys(b.hover_motion(INSTANT, INSTANT))
+}
+
+/// A 28 pt button that names a destructive confirmation ("Delete", "Close space", "Discard changes"): the neutral fill with the label in `danger`. 
+pub(crate) fn danger_button(p: &Pal, key: &'static str, label: &str) -> El {
+    filled(p, key, label, ButtonVariant::Danger)
+}
+
+/// The kit's 28 pt button of `variant`, keyed, that leaves the keys where they were.
+fn filled(p: &Pal, key: &'static str, label: &str, variant: ButtonVariant) -> El {
+    let b = Button::new(label.to_owned()).variant(variant).control_size(ControlSize::Large).build(opencode_ui::palette::kit(p)).key(key);
     leaves_keys(b.hover_motion(INSTANT, INSTANT))
 }
 

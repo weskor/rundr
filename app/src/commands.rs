@@ -116,6 +116,13 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
     COMMANDS.iter().chain(crate::hosts::registry().commands())
 }
 
+/// The commands that destroy what runs or what a person made: their confirm is the destructive one (`views::dialogs::confirm`, `rundr_ui::dialog::Spec::destroys`). Regenerating replaces a walkthrough.
+const DESTROYS: &[&str] = &["space.close", "change.generate"];
+
+pub fn destroys(name: &str) -> bool {
+    DESTROYS.contains(&name)
+}
+
 pub fn find(name: &str) -> Option<&'static Command> {
     all().find(|c| c.name == name)
 }

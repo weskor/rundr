@@ -304,20 +304,20 @@ fn failure<H: WorktreeHost>(p: &'static Pal, failed: &model::Failed, v: &Verdict
 /// "Create worktree": the one filled button; off until the form is valid; "Creating…" with the ring while git runs.
 fn create_button<H: WorktreeHost>(p: &'static Pal, creating: bool, valid: bool) -> El {
     if creating {
-        let spinner = rune_kit::Spinner::new().size(14.0).color(p.on_fill).build(kit(p)).key("ring");
+        let spinner = rune_kit::Spinner::new().size(14.0).color(p.q.contrast_text).build(kit(p)).key("ring");
         return row()
             .key("worktree-create")
             .h(CONTROL_H)
             .px(11.0)
             .gap(6.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
-            .fill(p.interactive)
+            .fill(p.contrast)
             .opacity(0.7)
             .role("button")
             .label("Creating\u{2026}")
             .disabled(true)
             .child(spinner)
-            .child(text("Creating\u{2026}").font(UI_MED).color(p.on_fill));
+            .child(text("Creating\u{2026}").font(UI_MED).color(p.q.contrast_text));
     }
     let b = ui::primary(p, "worktree-create", "Create worktree", |s: &mut H, _tx: &mut Tx| dialog::create(s));
     focusable(p, if valid { b } else { b.disabled(true).opacity(0.5) })

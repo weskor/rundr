@@ -10,7 +10,7 @@ Where the code is:
 | What | Where |
 |---|---|
 | The tokens: every colour role, border, shadow, radius, space, type role and motion | `crates/rundr-ui/src/tokens/` (`colors`, `border`, `elevation`, `radius`, `space`, `ty`, `motion`) |
-| The pieces every surface is built from | `crates/rundr-ui/src/`: `card` (the raised card), `pane` (a pane's header and the seam), `rows` (the 28 pt row of the sidebars), `empty` (the composed empty card), `preview` and `tab_preview` (the tab's hover card), `skeleton`, `ring`, `buttons`, `dialog`, `scrolls`, `widgets`, `progress_row`, `theme` |
+| The pieces every surface is built from | `crates/rundr-ui/src/`: `card` (the raised card), `pane` (a pane's header and the seam), `rows` (the 28 pt row of the sidebars), `empty` (the composed empty card), `agent_mark` (an agent's state), `problem` (a failure and a wait), `page` (a page's header and its split), `command` (a command to run), `when` (a time), `preview` and `tab_preview` (the tab's hover card), `skeleton`, `ring`, `buttons`, `dialog`, `scrolls`, `widgets`, `progress_row`, `theme` |
 | The theme in force | `rundr_ui::theme::pal(dark)` and `kit(dark)`: OpenCode's `Pal` and the rune kit built from it, for any of the 47 themes (`settings.json`'s `color_theme`), each with a light and a dark half |
 | The window | `app/src/views/` (`mod`, `titlebar`, `sidebar/`, `main_area`, `overlays`, `palette`, `tab_preview`), the pages (`settings_page/`, `crates/features/automations-ui/`, `files/`, `change/`) |
 | What a feature does | `docs/window-features.md` |
@@ -257,8 +257,7 @@ name, the tab's title and a line per pane. It is never a target, draws no transi
 - **Top strip** (44): the toggle, 28×28, at its end.
 - **Sections**: a 28 pt head (`SECTION` `muted`, its count in the same run) with its one action (`+`, sort) as a 20×20 ghost shown on hover; sections are separated by a 1 pt `border_muted` rule inset 8 (OpenCode's `opencode-rune:apps/desktop/src/shell/view/sidebar/auto_sections.rs`: `mx(8)`, `h(1.0)`).
 - **Row** (`rundr_ui::rows::Row`): 28 high, `radius::CONTROL`, padding 8, gap 8; a 16 pt lead (the space's avatar, a program icon, or the branch glyph on a nested worktree); the name `UI` (`UI_MED` in `text` on the shown row, `muted`
-  otherwise) that fades at the cut, then the program or what an agent does as a faint span in the same run **and nothing else** (the row is a name and a faint program); and ONE trailing mark in a 20 pt slot: an agent's state (a danger dot for
-  needs-you, the ring spinner working, an accent dot done), else an automation's waiting clock, else the ahead/behind count (`↑3`). The where-words, request, age, "asleep" and "Not connected" are the row's tooltip; the change chip, the age and the
+  otherwise) that fades at the cut, then the program or what an agent does as a faint span in the same run **and nothing else** (the row is a name and a faint program); and ONE trailing mark in a 20 pt slot: an agent's state (`agent_mark`, "An agent's state"), else an automation's waiting clock, else the ahead/behind count (`↑3`). The where-words, request, age, "asleep" and "Not connected" are the row's tooltip; the change chip, the age and the
   head's actions are revealed on hover.
 - **Selection** is one `pressed` wash on the selected row, there in the frame the selection moves: a key, a press or the core's answer all land at once (OpenCode's sidebar glides it, 0.26 s; rundr's selection moves when the core confirms it, a commit
   no input caused, so there is nothing to carry the press across; see "Motion policy").
@@ -288,7 +287,11 @@ parent" faded; Keep and ×). It opens and closes at once.
 
 ### Buttons, keycaps, tooltips
 
-Every button is 28 high (`H_CONTROL`), icon buttons 28×28 (24 in a header or a bar), `CONTROL` radius; a ghost button is clear with a `hover` wash; the filled primary is `layer4` with `lift`; a destructive confirm is `danger`. Every icon button has a tooltip (`views::tip`, `tip_keys`).
+Every button is 28 high (`H_CONTROL`), icon buttons 28×28 (24 in a header or a bar), `CONTROL` radius; a ghost button is clear with a `hover` wash. **The filled primary is the neutral contrast fill**, drawn as OpenCode draws its dialog primary (the kit's `Contrast`, with its
+`lift`): in light, near-black with white words; **in dark, a mid-grey (`bg_contrast`, about 40 % white) with white words**, a plate that is lighter than the card it sits on, not white. It is in a dialog and on a page alike (`buttons::text_button(.., true)`, `dialog::primary`, `page::primary`), never the accent blue: the accent is
+for links, the unread dot and done. **A confirmation that destroys** (deletes, discards, closes what is running, replaces what a person has) **or acts on what its own dialog calls risky** (a link whose text is not its address, a paste with control characters) is **one call**, `dialog::Spec::destroys`: Cancel with the first focus (Enter keeps things as they are) and the
+danger button, which is the neutral fill with the label in `danger`. No other call builds a danger button (`buttons::danger_button` is the kit's own), and which command destroys is a fact of the command table (`commands::destroys`), not a string a view compares. A disabled primary is `layer2` with `faint` words.
+Every icon button has a tooltip (`views::tip`, `tip_keys`).
 
 **Keycaps** are OpenCode's (`opencode_ui::keycap`, Compact Square), and every key hint of the window is drawn by one function, `widgets::key_hint` (or `key_caps` for keys already split, `help_keys` for a tooltip's, `key_line`
 for a line of hints in words): one square per key, 18×18 (`Size::Md`: `r 4`, gap 3, 11/530 tabular; the caps of a menu, the palette, the keys help, Settings › Shortcuts, a launcher) or 15×15 (`Size::Sm`: `r 3.5`, gap 2.5, 10/530; a
@@ -301,9 +304,89 @@ accessibility tree. Two chords for one command are parted by "or"; the gap betwe
 in a label or builds a cap of its own; a sentence that names a key in prose (a tip, a help paragraph) takes the platform's names from `Keymap::sentence_for` (a toast is the vendored one: text only). The tooltips' caps (`widgets::tooltips`) are the `Sm` row caps,
 drawn by rune's tooltip, which does not use the pixel scale; the window gives that scale each frame (`keycap::set_scale`) to the caps drawn in the tree (the palette, menus, the keys help), which centre their glyphs on it.
 
+**Every confirm in the app:**
+
+| Confirm | Kind | Its action |
+|---|---|---|
+| Close space? (`space.close`) | danger | Close space |
+| Regenerate walkthrough? (`change.generate`) | danger | Regenerate |
+| Discard changes? (Automations) | danger | Discard changes |
+| Delete automation (Automations) | danger | Delete |
+| Forget this workspace's automations | danger | Delete its automation data |
+| Paste, with control characters or the end of a bracketed paste | danger | Paste |
+| Open link?, when its text is not its address or its scheme is not a web one | danger | Open |
+| Paste, lines only; Open link?, an ordinary one | neutral | Paste, Open |
+| Open in another app?; Open a file outside the folder?; Open outside the folder in the editor? | neutral | Open |
+| Resume and let it send; Run it now (Automations) | neutral | as named |
+| Automations keep running when rundr is closed | neutral | Quit, Open settings |
+
+A destructive action that is not a dialog has no confirm yet: Settings' "Reset all" shortcuts and the Automations' held-message "Discard" (the areas add one: `Spec::destroys`, or an undo toast).
+
+### An agent's state
+
+One function draws an agent's state for every surface: `rundr_ui::agent_mark::agent_mark(k, state, size)` (a row's end slot, a tab's, the rail's corner, the peek, a sub-agent's row, the boot preview, a toast's lead, a send line's lead, a page header's status). **Five marks, the one table:**
+
+| State | Shape | Ink | Moves |
+|---|---|---|---|
+| Working | a 3×3 dot grid whose lit head turns (the kit's radar at 24 pt) | `icon` | yes, the only one |
+| Idle | a hollow ring | `icon_faint` | no |
+| Done | a check | `accent` | no |
+| Needs you | a solid triangle | `warning` | no |
+| Failed | a cross | `danger` | no |
+
+*Starting* is the Working mark, with "Starting" in the tooltip and in the row's words; *waiting on another* is the Idle ring with words ("Waiting on #8"): `AgentState::from_word` and `status_words` map the core's seven words to these five. Three sizes: `MarkSize::Dot` (7 pt: a tab's end slot, the rail's corner), `Glyph` (14 pt box, the shape 10 pt: a row's slot, the peek, an activity row)
+and `Badge` (24 pt, ringed in the state's ink: a failed or waiting composition). Each state is told from the others by **shape before colour**, at 7 and 14 pt and at 1x. A saved window (or Reduce motion) draws Working as a still grid, never a ring (a ring is Idle), and every mark at 45 %.
+
+**Who may draw a hollow ring or a solid disc.** The solid `accent` disc is the unread dot, and nothing else (a tab's 7×7 dot is "needs you" or unread; done is a check). A hollow ring is Idle; the "would be active" ring of an automation that is on but not listening is the one other use, in `success` at 55 %, and says why in words.
+The Board's task states are tasks, not agents: they take no `agent_mark` and keep the 8 pt dots and rings of `board::list::mark` (a solid dot for a task that is claimed and watched, a `warning` dot for a proposal that needs the person, a ring for what has not started or is over), which are the one other place a solid dot or a ring may mean something else; the Board area says what each means in words beside it. **`warning` is only ever "you are needed" and `danger` only ever "it failed"**, inside the kit as well: a time that is running out ("under 1 min left") is plain text.
+The words ("Needs you") are the row's tooltip and the mark's accessible name (`AgentState::words`). The Board host's logo of a program is `program_mark`. Story `agent-states`.
+
+### A thing that failed, a thing that waits
+
+`rundr_ui::problem` is the one composition for a pane, a page or a card that has nothing to show: **`Failed`** (a terminal that will not start, a boot that fails, no agent to write a walkthrough, git busy, a change that cannot be read) and **`Waiting`** (a terminal still starting, a walkthrough being written). It sits where
+the empty card sits: a column at most 560 wide, under the top by **the smaller of 96 pt (`TOP_EMPTY`) and a fifth of the height**, never centred in its card, and it scrolls when it still does not fit (a terminal pane 200 pt wide). A failure says, in this order: the **mark** (`agent_mark` Failed, the 24 pt `Badge`), a **title** in sentence case that says what happened in a person's words ("Couldn't start the terminal"),
+**one sentence** that says what to do, an optional **command** (`.command(..)`, a `command_block`) for a failure whose fix is a command, **the buttons**, then the **detail** (the raw error in `muted` mono with a copy button; behind "Details" when it is more than one short line). The buttons are `fix(key, label, press)`, the one filled button that does the fix, and `quiet(key, label, press)`, one ghost that says what it closes
+("Close pane", "Quit"), so a caller cannot pass two filled ones; they wrap, and in a column under 240 pt they stack at the full width. The filled button is never "Try again" when trying again cannot help: it names what can ("Choose agent…"). A wait is the working mark (it fades in after `LOADING_DELAY`), **a line** that says what is happening, what happens to what the person does **meanwhile**, and at most one quiet button. Stories `problem-failed` (200×260, 300×400 and 1,000×700), `problem-waiting`.
+
+### A page's frame
+
+Settings, Automations and the Board share one frame (`rundr_ui::page`), **all three** with the header. **The header** is 48 pt (`H_BAR`) over a 0.5 pt rule: back (28 pt), the title, an optional **count with its noun** ("11 tasks"), then at the end the **search** (`page::Search`: the page gives the value and where it is kept; the kit draws the 28 pt, 200 wide field with its magnifier),
+**at most one status** (`page::Status`: a kind and its words, the kit draws the mark; a page whose status is fine says nothing, so it has none) and the **primary button**, 28 pt high (`page::primary`). Settings' search lives in the header as the Automations' does; its nav column stays under it.
+**The body is `page::split(k, key, window_w, side, detail_open, list, detail)`**, which takes the window's width and does the rules itself: `Side::ListFirst` is the list in a 360 pt column (300 under 1,100 pt of window) with a 1 pt rule down its end, beside the detail in a column of at most 728 pt; `Side::InspectorEnd(w)` is a wide list and an inspector `w` wide at the end (the Board);
+`Side::NavFirst(w)` is Settings' nav column of `w` beside its section. Under 720 pt it is one column, the detail when `detail_open` and the list when not. The detail is the scroller's content: `split` builds the scroller. A page's empty state is `empty`, and a failure is `problem`. Story `page-header` shows the three pages' real shapes.
+
+### A command a person runs
+
+`rundr_ui::command::command_block`: mono text on `layer1` with a 0.5 `ring_in(border_muted)`, 6 pt corners, selectable, one line or several (a long one wraps anywhere), with a 24 pt copy button at its top right that is a check for `COPIED_FOR` (1.5 s) after it copies. **The kit owns "copied"**: it remembers the block's key and the window's poll ends it (`command::tick`), so a caller keeps no field and no timer. A trailing line break is not copied: pasted, it would run. Use it wherever the way forward is a command
+(the Board's `tasks approve`, an empty page's how-to, `problem::Failed::command`); never faint text with no way to copy it. Story `command-block`.
+
+### Times
+
+There are **no other ways to write a time** than `rundr_ui::when`: `ago` ("just now", "26 min ago", "1 h ago", "3 d ago", "11 mo ago", "1 y ago"; a time that has not come is "just now"), `until` ("in 23 h", "in under 1 min"; a time that has come is "now"), `left` ("12 min left", "under 1 min left", "expired"), `duration` ("under 1 s", "45 s", "12 min", "1 h 5 min", "2 d 3 h") and, as the tooltip's text, `full` ("5 Dec 2026, 09:34", the person's zone, read once; the text is made once per time).
+A unit is a space and an abbreviation (`s`, `min`, `h`, `d`, `mo`, `y`), floored, never "26m", "26 minutes" or "40 m". The words are lowercase fragments ("Started 26 min ago"); one that stands alone takes `capitalised` ("Just now"). The figures are tabular (`ty::UI_TNUM`, `ty::UI_SMALL_TNUM`); `when::stamp` is the text element with both. **A list of times ages by the minute**: a view that lists stamps asks its host for one redraw each `AGES_EVERY` (`tx.wake_after`)
+while it is on screen; an idle window draws nothing else. Story `time-words`.
+
+### Small things a person must hit
+
+A pressable thing is at least **24 pt across each way** (`space::HIT`) to hit, whatever it draws: `widgets::hit_box` keeps the drawing (a 20 pt close, a 16 pt disclosure, a 16 pt text action) and its hover wash and takes no more room (a negative margin), so only where the pointer lands changes; the pressed wash is the whole box's. `widgets::slot_button` is the 20 pt slot button; the dialog's cross and the strip and send-line actions use it. **Keep 2 pt inside a clipping parent** (`card::clipped`, a scroller): the extra is clipped at its edge. Where two such things stand closer than 24 pt (the box overlaps the gap; the later one in the tree is hit there) say so where they are placed. Story `hit-boxes`.
+
+### Words
+
+One name per thing; sentence case everywhere; the person's words, never the machine's. Say X, not Y:
+
+- **Names.** *space*, not workspace; *request* (with the forge's own `!565` or `#12`), not "merge request" or "pull request" outside a forge's own wording; *agent* for the program that works, *terminal* for the pane; *Claude Code*, *Codex*, *omp*: **agents by their product names**, never a lowercase program name ("claude"); *Changes* for the view and "Open changes", not "Open change";
+  *Refresh*, not "reload"; *Keyboard shortcuts*, not "Show the keys"; *Automations*, *Board*, *Settings*. One spelling: the docs write British ("colour", "customise").
+- **Reviewing.** *seen*, not "read" or "scrolled past" (a line the person scrolled by); *viewed*, not "reviewed" or "marked" (a file or hunk marked as reviewed); *step*, with *excerpt* inside it, not "page", "stop", "block" or "part"; *done*, not "read", for a step ("1 of 4 steps done"); *note* until sent (then "as a comment"), not "comment" or "review"; *thread* for one forge item and *Discussion* for the section, not "comment" for a thread;
+  *Updated*, not "Changed" (a file pushed to since viewed); *checks failing* ("1 check failing"), not "pipeline failed" or "job"; *unchanged lines*, not "unmodified", "collapsed" or "chunk"; *collapse* and *expand*, not "fold"; *not counted*, not "outside every total"; *Diff style*, not "Change style"; *Summary*, not "Closing summary"; *merges into develop*, not "targets develop";
+  *Generate walkthrough* and *Regenerate walkthrough*, never "rewrite" or "replace"; *The rest* for what a walkthrough skips, not "Not on the tour".
+- **Marks.** One ellipsis character, `…`, for progress and for a choice that opens a further step ("Choose agent…", never "..."). A sentence has a full stop; a label, a title and a button do not. A button says what it does or closes ("Close pane", "Quit"), not "Close" or "OK".
+- **Numbers and times.** Decimal units: *MB*, not "MiB"; times as in "Times" (`ago`, `until`, `left`, `duration`), a unit with its space and its abbreviation.
+- **No machine names** in a person's text: no ids ("t2", "s2", "H2"), "nodes", "pid", no lowercase program or service name in a sentence ("herdr-core" is "the terminal service"); a raw error is the *detail*, `muted` mono, below a sentence that says what to do. One name per thing in a title and its button ("No agent to write the walkthrough", "Choose agent…").
+- **Length.** A description is one line of at most 80 characters; the rest is a tooltip or the docs. A title is a few words and a dialog's is a short question ("Send anyway?"). Keycaps are `Ctrl`, `Shift`, `Alt`, one case (the `Keybind` caps).
+
 ### Send lines, queue strips and the "would be active" dot
 
-What became of a send to an agent is one quiet line, drawn alike under a note's card, in a notes-list row, under an Ask's result and in the Overview (`rundr_ui::send_line`): a lead (a hollow 7 pt `text_faint` ring while it waits its turn, the one busy ring at 14 while the agent works, the `icon_accent` dot when it was answered, the `warning` dot when you are needed, none when it is not known), `UI_SMALL` words in `text_muted` (`text_base` when you are needed), and small text actions (`UI_SMALL`, `text_base`, `hover` wash, 24 high) after them.
+What became of a send to an agent is one quiet line, drawn alike under a note's card, in a notes-list row, under an Ask's result and in the Overview (`rundr_ui::send_line`): a lead (`agent_mark`: the Idle ring while it waits its turn, the Working mark at 14 while the agent works, the Done check when it was answered, the Needs-you triangle when you are needed, none when it is not known), `UI_SMALL` words in `text_muted` (`text_base` when you are needed), and small text actions (`UI_SMALL`, `text_base`, `hover` wash, 24 high) after them.
 In a row of a list the words are one line that fades at the cut and the actions are left to the card. A queue's strip in a pane header (`rundr_ui::pane::queued`) is the same ring, the words in `UI` `text_muted` and a "Show" action, and sits beside the automations' warning-dot strip (which waits for a decision) without being mistaken for it. The same hollow ring means **"would be active"**: an automation that is switched on but not listening (the engine is down, or older) shows a hollow `success` ring at 55 % in the list and the inspector, never the filled dot, and its words say why.
 
 ### Pages in cards
@@ -415,11 +498,11 @@ card, hairlines and elevation come from each theme's own `Pal`; the cards of a l
 
 1. **Tokens only** (above). No colour literal outside `crates/rundr-ui/src/theme.rs` and `app/src/look.rs`; no border, radius, shadow or duration at a call site. The raw numbers left in views are layout metrics.
 2. **Kit components first.** Build by hand only what the kit lacks; when a kit component fits and rundr has its own, delete rundr's. A visual piece that two features need lives in `rundr-ui`, not in each.
-3. **One accent per screen.** `ButtonVariant::Contrast` marks the one thing a screen asks of the person; `Danger` is for a destructive confirmation and names the action. Status colours are states, not actions and never a header's text.
+3. **One accent per screen.** `ButtonVariant::Contrast` marks the one thing a screen asks of the person, in a dialog too (never the accent blue); `Danger` is for a destructive confirmation and names the action, and its dialog opens on Cancel. Status colours are states, not actions and never a header's text.
 4. **Fills are instant; what appears fades; nothing else sets a hover motion** (Motion policy).
 5. **Floating surfaces are raised, not outlined.** A 1 pt border is not elevation.
 6. **Every icon button has a tooltip**: its label and, where the live keymap binds the command, its keys as caps. A button whose key acts on something else than its target shows the label only.
-7. **Copy.** Sentence case; proper nouns keep their capitals; one character for an ellipsis, `…`, for progress and for choices that open a further step; the action's name on a confirm button, never "OK".
+7. **Copy.** "Words" (above): sentence case; one name per thing; one character for an ellipsis, `…`; the action's name on a confirm button, never "OK"; times only through `rundr_ui::when`.
 8. **Menus are drawn** on every platform (`opencode-ui`'s popup), never rune's pop-up menu.
 9. **State machines.** Behaviour with phases is one `enum State` and one `step` (`docs/architecture.md`).
 10. **Verify by looking**, in light and dark, headless (below): `scripts/look.sh`. There is no test of how the window looks; do not add one.

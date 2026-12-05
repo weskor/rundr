@@ -8,13 +8,13 @@
 //! The window's state is the dialog's [`DialogHost`]: the one place a handler runs on, so the functions here are generic over it (`Spec<H>`, `layer::<H>`); a caller
 //! names no type, its closures do (`|s: &mut Rundr| …`).
 
-use crate::buttons::{ghost_button, text_button};
+use crate::buttons::{danger_button, ghost_button, text_button};
 use crate::scrolls;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::style::UI;
 use opencode_ui::widgets::{DIALOG_CLOSE, Fit};
-use rune::{El, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Key, KeyEvent, TextStyle, Tx, col, icon, row, text};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -55,11 +55,25 @@ pub struct Spec<H> {
     pub close: fn(&mut H),
     /// The body answers to `j` `k` and the paging keys (a body with no list of its own).
     pub keys: bool,
+    /// The confirm that destroys, when this is one ([`Spec::destroys`]).
+    destroys: Option<Destroys<H>>,
 }
+
+/// The two buttons of a confirm that destroys: their keys and words and what the second does.
+struct Destroys<H> {
+    cancel_key: &'static str,
+    cancel: String,
+    action_key: &'static str,
+    action: String,
+    press: Press<H>,
+}
+
+/// What a button's press does.
+type Press<H> = Box<dyn Fn(&mut H, &mut Tx)>;
 
 impl<H> Spec<H> {
     pub fn new(key: &'static str, title: impl Into<String>, size: DialogSize, close: fn(&mut H)) -> Spec<H> {
-        Spec { key, title: title.into(), size, pinned: Vec::new(), body: Vec::new(), lead: None, buttons: Vec::new(), close, keys: true }
+        Spec { key, title: title.into(), size, pinned: Vec::new(), body: Vec::new(), lead: None, buttons: Vec::new(), close, keys: true, destroys: None }
     }
 
     pub fn pinned(mut self, e: El) -> Spec<H> {
@@ -82,6 +96,14 @@ impl<H> Spec<H> {
         self
     }
 
+    /// The footer of a confirm that **destroys** something (deletes, discards, closes what is running) or acts on what its own dialog calls risky (a link whose text is not its address, a paste
+    /// with control characters): Cancel, which Enter and the first focus land on and which does what Escape does (`close`), then the one danger button, which `press` answers. This is the only way a
+    /// danger button is made: a dialog that destroys cannot open on its action. Keys: `(cancel's, the action's)`. Every other confirm is [`primary`].
+    pub fn destroys(mut self, keys: (&'static str, &'static str), cancel: &str, action: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> Spec<H> {
+        self.destroys = Some(Destroys { cancel_key: keys.0, cancel: cancel.to_owned(), action_key: keys.1, action: action.to_owned(), press: Box::new(press) });
+        self
+    }
+
     /// The body has a list or a field of its own that keeps those keys.
     pub fn own_keys(mut self) -> Spec<H> {
         self.keys = false;
@@ -94,19 +116,9 @@ pub fn max_h(size: DialogSize, win_h: f32) -> f32 {
     size.height(win_h).min((win_h - 2.0 * EDGE).max(0.0))
 }
 
-/// The cross at the title's end: 20 by 20, 4 pt corners, the muted icon, the hover overlay.
+/// The cross at the title's end: 20 by 20 with a 24 pt hit area, 4 pt corners, the muted icon, the hover overlay.
 fn cross<H: 'static>(p: &Pal, close: fn(&mut H)) -> El {
-    el()
-        .key("close")
-        .size(20.0, 20.0).radius(crate::tokens::radius::SMALL)
-        .center()
-        .hover(p.hover)
-        .press(p.pressed)
-        .role("button")
-        .label("Close")
-        .help("Close")
-        .child(icon(&DIALOG_CLOSE, 16.0).color(p.icon_muted))
-        .on_press(move |s: &mut H| close(s))
+    crate::widgets::hit_box(icon(&DIALOG_CLOSE, 16.0).color(p.icon_muted), Some(20.0), 20.0, p.hover, p.pressed, crate::tokens::radius::SMALL).key("close").role("button").label("Close").help("Close").on_press(move |s: &mut H| close(s))
 }
 
 /// A footer button of a dialog takes the keyboard (Tab reaches it, Space presses it, the focus ring shows): a dialog has no other way to say "keep things as they are"
@@ -118,7 +130,11 @@ pub fn focusable(p: &Pal, button: El) -> El {
 
 /// The dialog `spec` in a window `win` big, as the layer's elements: the scrim and the dialog, or the drawer in a narrow window.
 pub fn layer<H: DialogHost>(s: &H, p: &'static Pal, win: [f32; 2], spec: Spec<H>) -> Vec<El> {
-    let Spec { key, title, size, pinned, body, lead, buttons, close, keys } = spec;
+    let Spec { key, title, size, pinned, body, lead, mut buttons, close, keys, destroys } = spec;
+    if let Some(Destroys { cancel_key, cancel: cancel_label, action_key, action, press }) = destroys {
+        buttons.push(focusable(p, cancel::<H>(p, cancel_key, &cancel_label, move |s: &mut H| close(s))).autofocus());
+        buttons.push(focusable(p, danger_button(p, action_key, &action).on_press_tx(press)));
+    }
     let head = row().key("header").w_full().px(PAD).pt(PAD).pb(8.0).gap(12.0).items_start().child(text(title.clone()).font(TITLE).color(p.text).wrap().grow(1.0).shrink().key("title")).child(cross(p, close));
     // The body's own padding is inside the scroll, so the bar sits at the dialog's edge and the gutter comes out of the padding's inside.
     let body = [col().key("dialog-body-pad").w_full().px(PAD).children(body)];
@@ -158,12 +174,12 @@ pub fn layer<H: DialogHost>(s: &H, p: &'static Pal, win: [f32; 2], spec: Spec<H>
 }
 
 /// A button of the footer that leaves things as they were ("Cancel", "Close"): a ghost. A dialog that opens on it (a confirmation: Enter does nothing) says so
-/// with `.autofocus()`.
+/// with `.autofocus()`; a confirm that destroys has it from [`Spec::destroys`].
 pub fn cancel<H: 'static>(p: &Pal, key: &'static str, label: &str, press: impl Fn(&mut H) + 'static) -> El {
     ghost_button(p, key, label).on_press(press)
 }
 
-/// The one filled button of a dialog: what it is for, named.
+/// The one filled button of a dialog: what it is for, named. It is the neutral contrast fill, never the accent blue (`buttons::text_button`); the confirm that destroys is [`Spec::destroys`].
 pub fn primary<H: 'static>(p: &Pal, key: &'static str, label: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
     text_button(p, key, label, true).on_press_tx(press)
 }

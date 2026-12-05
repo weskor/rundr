@@ -1,36 +1,35 @@
 //! The quiet line under a note, in the notes list, under the question and in the Overview that says what became of a send to an agent ("Claude Code is working on this…", "Answered 3m ago · 2 files
-//! changed since your note", "Needs you in the terminal", "Not started", "Terminal closed"). One lead (the one busy ring at 14, a 7 pt dot, or none), muted words that wrap, and the small text
+//! changed since your note", "Needs you in the terminal", "Not started", "Terminal closed"). One lead (`agent_mark`: the working mark at 14, a 7 pt mark, or none), muted words that wrap, and the small text
 //! actions the state offers ("Show changes", "Show"). The words and what each action does are the feature's (`rundr_change::sends`): this is how every surface draws them alike.
 
-use crate::tokens::{border::Borders as _, radius, space, ty};
-use rune::{El, el, row, text};
+use crate::agent_mark::{AgentState, MarkSize, agent_mark};
+use crate::tokens::{radius, space, ty};
+use rune::{El, row, text};
 use rune_kit::Kit;
 
 /// What leads the line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
-    /// Waiting its turn, or in flight: a hollow 7 pt dot.
+    /// Waiting its turn, or in flight: the idle ring.
     Waiting,
-    /// The agent is working on it: the one busy ring.
+    /// The agent is working on it: the working mark.
     Busy,
-    /// Answered: the accent dot, the done mark.
+    /// Answered: the done mark, a check.
     Done,
-    /// The person is needed: the warning dot.
+    /// The person is needed: the needs-you mark.
     Needs,
     /// Not started, closed, not known: no lead.
     Muted,
 }
 
-const DOT: f32 = 7.0;
-
 /// The line, keyed `key`: its lead, its `words` (with `why` as the tooltip), and `acts` ([`act`]). `compact`: one line that fades, for a row of a list.
 pub fn line(k: &Kit, key: &str, tone: Tone, words: &str, why: Option<&str>, acts: Vec<El>, compact: bool) -> El {
     let c = &k.c;
     let lead = match tone {
-        Tone::Busy => Some(crate::widgets::spinner(k, 14.0)),
-        Tone::Waiting => Some(el().size(DOT, DOT).radius(radius::round(DOT)).ring(c.text_faint).a11y_hidden()),
-        Tone::Done => Some(el().size(DOT, DOT).radius(radius::round(DOT)).fill(c.icon_accent).a11y_hidden()),
-        Tone::Needs => Some(el().size(DOT, DOT).radius(radius::round(DOT)).fill(c.warning.fg).a11y_hidden()),
+        Tone::Busy => Some(agent_mark(k, AgentState::Working, MarkSize::Glyph)),
+        Tone::Waiting => Some(agent_mark(k, AgentState::Idle, MarkSize::Dot)),
+        Tone::Done => Some(agent_mark(k, AgentState::Done, MarkSize::Dot)),
+        Tone::Needs => Some(agent_mark(k, AgentState::NeedsYou, MarkSize::Dot)),
         Tone::Muted => None,
     };
     let ink = if tone == Tone::Needs { c.text_base } else { c.text_muted };
@@ -49,8 +48,9 @@ pub fn line(k: &Kit, key: &str, tone: Tone, words: &str, why: Option<&str>, acts
     row().key(key.to_owned()).w_full().min_w(0.0).gap(space::S3).center_y().flex_wrap().child(said).children(acts)
 }
 
-/// One of the line's actions: a small text button keyed `<key>-<what>`; the caller gives it its press.
+/// One of the line's actions: a small text button (16 pt drawn, 24 pt to hit: `widgets::hit_box`) keyed `<key>-<what>`; the caller gives it its press.
 pub fn act(k: &Kit, key: &str, label: &str) -> El {
     let c = &k.c;
-    row().key(key.to_owned()).role("button").focusable(false).preserve_focus_on_press(true).label(label.to_owned()).px(space::S3).h(space::ICON).radius(radius::CONTROL).center().hover(c.hover).child(text(label.to_owned()).font(ty::UI_SMALL).color(c.text_base).single_line())
+    let words = text(label.to_owned()).font(ty::UI_SMALL).color(c.text_base).single_line();
+    crate::widgets::hit_box(row().px(space::S3).h(space::ICON).center().child(words), None, space::ICON, c.hover, c.pressed, radius::CONTROL).key(key.to_owned()).role("button").focusable(false).preserve_focus_on_press(true).label(label.to_owned())
 }

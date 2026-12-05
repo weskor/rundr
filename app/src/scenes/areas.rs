@@ -30,7 +30,7 @@ const LAST: &[Area] = &[
         about: "the window: titlebar, tabs, sidebar, panes, palette, toasts, empty states, agents",
         paths: &["app/src/views/", "app/src/nav", "app/src/spaces.rs", "app/src/narrow", "app/src/drag", "app/src/toasts.rs", "app/src/boot/", "app/src/scenes/boot.rs", "app/src/activity.rs", "crates/rundr-ui/", "crates/rundr-core/", "docs/design-system.md"],
         scenes: &["*"],
-        stories: &["Controls", "Status"],
+        stories: &["Controls", "Status", "Pieces"],
     },
 ];
 

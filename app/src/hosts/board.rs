@@ -32,7 +32,7 @@ impl BoardHost for Rundr {
         Some(self.model.space_name(space, &self.home()))
     }
 
-    fn agent_mark(&self, profile: &str, size: f32, color: Color) -> Option<El> {
+    fn program_mark(&self, profile: &str, size: f32, color: Color) -> Option<El> {
         crate::icons::source(profile)?;
         let frame = el().size(size, size);
         Some(match self.icons.get(profile, true, color, size, self.pixel_scale.get()) {

@@ -66,10 +66,17 @@ pub fn sent(k: &Kit, id: &str, words: &str) -> El {
     row().key(format!("header-sent-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words)
 }
 
-/// One of the strip's actions, a small text button keyed `held-<what>-<id>`; the caller gives it its press.
+/// One of the strip's actions, a small text button (16 pt drawn, 24 pt to hit: `widgets::hit_box`) keyed `held-<what>-<id>`; the caller gives it its press.
 pub fn held_action(k: &Kit, id: &str, label: &'static str) -> El {
     let c = &k.c;
-    row().key(format!("held-{}-{id}", label.to_lowercase())).role("button").focusable(true).preserve_focus_on_press(false).label(label).px(space::S3).h(space::ICON).radius(radius::CONTROL).center().hover(c.hover).child(text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line())
+    let words = text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
+    // 16 pt high drawn, 24 to hit.
+    crate::widgets::hit_box(row().px(space::S3).h(space::ICON).center().child(words), None, space::ICON, c.hover, c.pressed, radius::CONTROL)
+        .key(format!("held-{}-{id}", label.to_lowercase()))
+        .role("button")
+        .focusable(true)
+        .preserve_focus_on_press(false)
+        .label(label)
 }
 
 /// The header's lead: `program` (16 pt, the program's icon or an empty slot), which gives its place to the grip while the pointer is in the header or the pane is dragged, if the pane `movable`.
