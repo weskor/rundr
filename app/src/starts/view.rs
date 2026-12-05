@@ -35,12 +35,15 @@ pub fn body(s: &Rundr, k: &Kit, pane: &str) -> El {
         }
         Some(State::Failed { why }) => {
             let id = pane.to_owned();
+            // A timeout says it in a person's words; any other reason is the raw error, in the detail.
+            let timed_out = why == rundr_core::start::TIMED_OUT;
+            let said = if timed_out { "The terminal service didn\u{2019}t answer within 10 seconds." } else { "The terminal service could not start it." };
             let sentence = match notice {
-                Some(said) => format!("{said} Try again, or close the pane."),
-                None => "Try again, or close the pane.".to_owned(),
+                Some(typed) => format!("{said} {typed}"),
+                None => said.to_owned(),
             };
-            Failed::<Rundr>::new("start-failed", "Couldn\u{2019}t start the terminal", &sentence)
-                .detail(why)
+            let failed = Failed::<Rundr>::new("start-failed", "Couldn\u{2019}t start the terminal", &sentence);
+            (if timed_out { failed } else { failed.detail(why) })
                 .fix("start-retry", "Try again", move |s: &mut Rundr, tx: &mut Tx| s.start_retry(&id, tx))
                 .quiet("start-close", "Close pane", close)
                 .build(k)

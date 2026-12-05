@@ -1,7 +1,7 @@
 //! The agents under a rule, with a scroll of their own: a head with the sort (shown on hover), a head per status group (neutral: a count, no colour on the words, and for a folded group
 //! the dot of its most urgent member) and a row each.
 //!
-//! An agent's row is the space's anatomy: the program's icon, the name (what the agent is doing: its tab's name or its own title, else its program's; the space is the faint span after it
+//! An agent's row is the space's anatomy: the program's icon, the name (what the agent is doing: its own title, a tab's name only when a person named it, else its program; the space is the faint span after it
 //! unless the row is under that space's head), and at the end its state, always `agent_mark`. The age is the row's action on hover (and in the tooltip), the chevron shows on hover and
 //! while the activity is open.
 
@@ -51,18 +51,19 @@ pub(super) fn section(cx: &Ctx) -> El {
     let section = col().key("agents").w_full().min_h(0.0).child(rule).child(head);
     // Nothing running: the head and one faint line, as tall as they are. Otherwise the agents have what the spaces leave and scroll.
     if rows.is_empty() {
-        return section.child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running")).child(el().grow(1.0));
+        return section.grow(1.0).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
     }
     section.grow(1.0).child(super::scroll_list(k, "agents-list", space::INSET, false, rows))
 }
 
-/// What the agent is doing, as its tab says: the tab's name, or (when that is only the program's) the terminal's own title.
+/// What the agent is doing: the terminal's own title first, a tab's name only when a person named the tab, the program last (`titles::agent_label`).
 pub(in crate::views) fn label_of(s: &Rundr, a: &Agent) -> String {
-    let tab_name = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| rundr_core::model::Model::tab_name(sp, t))).unwrap_or_default();
+    let tab = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| (t.name.clone(), rundr_core::model::Model::tab_name(sp, t))));
+    let (stored, shown) = tab.unwrap_or_default();
     let rec = s.live.get(&a.address);
     let program = rec.map(|r| &r["program"]);
     let title = rec.and_then(|r| r["title"].as_str()).map(crate::titles::shown_title).unwrap_or_default();
-    crate::titles::tab_title(&tab_name, program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title)
+    crate::titles::agent_label(&stored, &shown, program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title)
 }
 
 /// A group's head: its name in the one muted ink, how many (always in the priority list, else only folded), folding it; folded, the dot of its most urgent member.
@@ -83,8 +84,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
     })
 }
 
-/// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. The name is what the agent is doing (its tab's name or its own
-/// title, else its program), so two agents of one space read differently; without a space head above it (`full`: by priority, pinned) the space is the faint span after it.
+/// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. The name is what the agent is doing (its own title, a tab a person named, else its program), so two agents of one space read differently; without a space head above it (`full`: by priority, pinned) the space is the faint span after it.
 fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> Vec<El> {
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
@@ -111,7 +111,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         "idle" => Mark::State(AgentState::Idle),
         _ => Mark::None,
     };
-    let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane, AgentState::from_word(status).unwrap_or(AgentState::Idle));
+    let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
     let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark);
     if let Some(words) = &row_words {
         r = r.detail(words.clone());

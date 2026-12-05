@@ -39,12 +39,6 @@ pub fn failed<H: Scene>(s: &mut H) {
     dictating(s, Phase::Failed(Problem::of(NOT_RUNNING)));
 }
 
-/// Hex is not on this computer: no mic.
-pub fn missing<H: Scene>(s: &mut H) {
-    dictating(s, Phase::Idle);
-    s.dictation_mut().pin(Presence::Missing);
-}
-
 /// The mic in each of its phases, side by side.
 pub fn dictation_mic<H: DictationHost + 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let (s, k) = (ctx.s, ctx.k);

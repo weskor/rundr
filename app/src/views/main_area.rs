@@ -57,19 +57,19 @@ fn empty(s: &Rundr, k: &Kit) -> El {
         let keys = s.keymap.caps_for(command).unwrap_or_default();
         rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
     };
-    let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder to work in, with its first terminal", "space.new");
-    let automations = launch("launch-automations", &rundr_ui::icons::CLOCK, "Automations", "What reacts to an agent, a branch or a timer", "automations.open");
+    let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder with its first terminal", "space.new");
+    let automations = launch("launch-automations", &rundr_ui::icons::CLOCK, "Automations", "Run things when agents finish", "automations.open");
     if s.model.spaces.is_empty() {
         let machine = launch("launch-machine", &ic::SERVER, "Add machine", "Work on another computer over ssh", "machine.add");
         return rundr_ui::empty::card(k, "No spaces yet", "A space holds work on one machine, usually in one repo.", vec![space, machine, automations]);
     }
     let terminal = launch("launch-terminal", &ic::TERMINAL, "New terminal", "A tab with a shell in this space", "tab.new");
-    let changes = launch("launch-changes", &rundr_ui::icons::CHANGES, "Open changes", "This branch against the one it merges into", "change.open");
+    let changes = launch("launch-changes", &rundr_ui::icons::CHANGES, "Open changes", "Diff against the base branch", "change.open");
     let files = launch("launch-files", &ic::FILETREE, "Open files", "Browse the files of this space", "files.open");
     rundr_ui::empty::card(k, "Nothing open here", "This space has no tab yet.", vec![terminal, changes, files, space, automations])
 }
 
-fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32) -> El {
+fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32, skip: Option<&str>) -> El {
     let row = axis == Axis::Row;
     let mut slot = match n.size {
         Some(Size::Px { px }) => {
@@ -84,8 +84,11 @@ fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32) -> El {
             if row { slot.h_full() } else { slot.w_full() }
         }
     };
-    if let Some(min) = n.min {
-        slot = if row { slot.min_w(min) } else { slot.min_h(min) };
+    // In a row a slot is never narrower than the floors of the panes in it (`narrow::one_pane` shows one pane alone when they do not fit the room).
+    if row {
+        slot = slot.min_w(rundr_core::narrow::slot_min(n, axis, skip, rundr_ui::tokens::space::SEAM));
+    } else if let Some(min) = n.min {
+        slot = slot.min_h(min);
     }
     if let Some(max) = n.max {
         slot = if row { slot.max_w(max) } else { slot.max_h(max) };
@@ -125,7 +128,7 @@ fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool
                 if i > 0 {
                     e = e.child(divider(s, k, n, axis, i - 1, &shown));
                 }
-                let slot = slot_size(el().key(format!("slot-{}", child.id)).min_w(0.0).min_h(0.0), child, axis, total);
+                let slot = slot_size(el().key(format!("slot-{}", child.id)).min_w(0.0).min_h(0.0), child, axis, total, s.float_pane());
                 e = e.child(tracked(slot, &child.id).child(node(s, cx, k, child, tab, multi)));
             }
             tracked(e, &n.id)
@@ -286,9 +289,10 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
         rundr_settings::keys::tip_keys(&s.keymap, IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key), label, keys)
     }
-    let c = &k.c;
     let id = n.id.clone();
     let (title, icon) = face(s, n, content);
+    // Shown by itself under the switcher, whose lit chip is its title: the header keeps its lead and actions and drops the words.
+    let alone = crate::narrow::one_pane(s, tab).is_some();
     let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
     let (zoom_id, split_id, menu_id, close_id, press_id, drag_id, context_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
@@ -313,12 +317,16 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     // Panes move by their header; the grip takes the icon's place on hover (and while it's being dragged), so it never covers the title.
     let movable = tab.zoomed.is_none();
     let program = match icon {
-        Some((icon, tint)) => super::program_icon(s, k, &icon, tint, space::ICON, if focused { c.text_base } else { c.text_muted }),
+        // The focused header's lead is in the full icon ink, the others' in the faint one at 60 %: a second cue beside the title's weight, which light needs.
+        Some((icon, tint)) if focused => super::program_icon(s, k, &icon, tint, space::ICON, rundr_ui::tokens::colors(k.dark).icon),
+        Some((icon, tint)) => super::program_icon(s, k, &icon, tint, space::ICON, rundr_ui::tokens::colors(k.dark).icon_faint).opacity(0.6),
         None => el().size(space::ICON, space::ICON),
     };
     let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.waiting_ticket(address).map(|_| waiting_strip(k, &id, address))).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
     let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address, rune::memo::layout_size(&format!("header-{id}")).zip(rune::memo::layout_size(&format!("actions-{id}"))).map(|(h, a)| pane::chip_room(h[0], a[0]))));
-    let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked.into_iter().chain(ports).collect(), actions)
+    let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), if alone { "" } else { &title }, focused, marked.into_iter().chain(ports).collect(), actions)
+        // Named by the pane's title even where the switcher's lit chip is what draws it.
+        .label(title.clone())
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
     // A live microphone is unmistakable: the rule under the header of the pane that is heard is `danger` while it records.
@@ -379,8 +387,11 @@ fn terminal_body(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, own: &str) ->
     let slot = s.terms.get(&key);
     let address = s.swapped.get(&n.id).map(String::as_str).unwrap_or(own);
     let Some(slot) = slot else {
-        // The terminal is on its way: the mark and one faint line, sitting high (OpenCode's empty pane).
-        return rundr_ui::empty::note(k, s.pane_wait());
+        // The terminal is on its way: a wait (`problem::Waiting`: the working mark and its one line, sitting high), or, for the first 300 ms of a saved window, the faint mark alone.
+        return match s.pane_wait() {
+            "" => rundr_ui::empty::note(k, ""),
+            line => rundr_ui::problem::Waiting::<Rundr>::new(&format!("pane-wait-{}", n.id), line).build(k),
+        };
     };
     let view = s.terminal_element(&key, cx, Some(&n.id));
     let mut body = col().key(format!("body-{}", n.id)).w_full().grow(1.0).min_h(0.0);

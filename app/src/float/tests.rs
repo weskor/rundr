@@ -128,12 +128,12 @@ fn zoom_never_lands_on_the_floating_pane_and_a_zoom_that_did_is_not_drawn() {
 
 #[test]
 fn a_narrow_window_never_shows_the_floating_pane_alone_in_the_tree() {
-    let mut rt = window("split-three", (700.0, 800.0));
+    let mut rt = window("split-three", (600.0, 800.0));
     let space = rt.state.model.active.clone().unwrap();
-    rt.state.ui.float.step(&space, Event::Float { pane: "p2".into(), area: [600.0, 700.0] });
+    rt.state.ui.float.step(&space, Event::Float { pane: "p2".into(), area: [500.0, 700.0] });
     // p2 has the tab's focus, as a restored layout can leave it.
     rt.state.model.tab_mut("tab1").unwrap().focused = Some("p2".into());
-    redraw(&mut rt, (701.0, 800.0));
+    redraw(&mut rt, (601.0, 800.0));
     assert_eq!(drawn_twice(&rt), Vec::<String>::new());
     assert!(has(&rt, "pane-switcher") && has(&rt, "pane-p1") && !has(&rt, "pane-p3"), "the first pane the tree draws is shown alone");
     assert!(!has(&rt, "pane-chip-p2"), "the switcher lists the panes of the tree");

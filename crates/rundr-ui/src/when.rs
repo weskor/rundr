@@ -1,5 +1,5 @@
 //! The one way the window writes a time (`docs/design-system.md`, "Times"): [`ago`] ("just now", "26 min ago", "1 h ago", "3 d ago"), [`until`] ("in 23 h", "now"), [`left`] ("12 min left"), [`duration`]
-//! ("under 1 s", "45 s", "12 min", "1 h 5 min", "2 d 3 h") and [`full`] for the tooltip ("5 Dec 2026, 09:34"). A list, a card, a header, a toast says a time with these and with no function of its own; the
+//! ("under 1 s", "45 s", "12 min", "1 h 5 min", "2 d 3 h"), [`short`] (its largest unit alone, for a narrow column: "45 s", "12 min", "1 h") and [`full`] for the tooltip ("5 Dec 2026, 09:34"). A list, a card, a header, a toast says a time with these and with no function of its own; the
 //! figures are tabular (`ty::UI_TNUM`, `ty::UI_SMALL_TNUM`) so a column of them lines up: [`stamp`] is the text element with both the words and the tooltip.
 //!
 //! Every unit is floored, never rounded up: "59 min ago" becomes "1 h ago" at 60 minutes, not before. A unit is a space and an abbreviation (`s`, `min`, `h`, `d`, `mo`, `y`), never "26m" or "26 minutes".
@@ -80,6 +80,13 @@ pub fn duration(ms: u64) -> String {
         m if m < DAY => pair(m / HOUR, "h", m % HOUR, MINUTE, "min"),
         m => pair(m / DAY, "d", m % DAY, HOUR, "h"),
     }
+}
+
+/// How long something took or has lasted, for a column that is a few characters wide: only the largest unit, floored: "0 s", "42 s", "3 min", "1 h", "2 d". [`duration`] is the full form, which belongs in the
+/// tooltip beside it.
+pub fn short(ms: u64) -> String {
+    let ms = i64::try_from(ms).unwrap_or(i64::MAX);
+    units(ms).unwrap_or_else(|| format!("{} s", ms / SECOND))
 }
 
 /// `words` with its first letter a capital: the form of a time that stands alone ("Just now", "Under 1 s", "Expired").
@@ -232,6 +239,15 @@ mod tests {
             assert_eq!(duration(ms), want, "{ms} ms");
         }
         assert!(!duration(u64::MAX).is_empty(), "the largest duration is written, not a panic");
+    }
+
+    #[test]
+    fn a_short_time_keeps_its_largest_unit_floored() {
+        let table: [(u64, &str); 8] = [(0, "0 s"), (999, "0 s"), (42 * SECOND as u64, "42 s"), (59_999, "59 s"), (MINUTE as u64, "1 min"), (3 * MINUTE as u64 + 59 * SECOND as u64, "3 min"), (HOUR as u64 + 59 * MINUTE as u64, "1 h"), (2 * DAY as u64 + 23 * HOUR as u64, "2 d")];
+        for (ms, want) in table {
+            assert_eq!(short(ms), want, "{ms} ms");
+        }
+        assert!(short(u64::MAX).ends_with(" y"), "the largest time is written, not a panic");
     }
 
     /// A list that wakes at `next_change` shows the new words the moment it does, and never before: the words are the same one millisecond before and differ at it, past and future alike.

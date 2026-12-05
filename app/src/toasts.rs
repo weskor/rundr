@@ -20,8 +20,8 @@ pub struct ToastView {
     pub open: Option<String>,
     /// A send's record (its space and id) the toast's "Show changes" button shows the changes since.
     pub changes: Option<(String, String)>,
-    /// The glyph in the card's lead slot: an agent's toast says which kind it is (a failure always has its own).
-    pub lead: Option<&'static rune::Icon>,
+    /// The state drawn in the card's lead slot (`agent_mark`, as the sidebar draws it): an agent's toast says which kind it is (a failure always has its own glyph).
+    pub lead: Option<rundr_ui::agent_mark::AgentState>,
 }
 
 /// How long a toast stays: failures longer, so they can be read.
@@ -51,7 +51,7 @@ impl Rundr {
     }
 
     /// A toast about an agent, with "Show agent" and `lead` before its words.
-    pub fn toast_agent(&mut self, title: impl Into<String>, body: impl Into<String>, agent: String, lead: &'static rune::Icon) {
+    pub fn toast_agent(&mut self, title: impl Into<String>, body: impl Into<String>, agent: String, lead: rundr_ui::agent_mark::AgentState) {
         self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: Some(agent), show: None, open: None, changes: None, lead: Some(lead) });
     }
 

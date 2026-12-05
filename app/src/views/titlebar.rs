@@ -12,10 +12,11 @@ use rundr_core::view_data::{self as data, TabInfo};
 use crate::state::Rundr;
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::popup::{Indicator, Item, Menu};
-use rune::{Cx, El, Tx, icon, row};
+use rune::{Cx, El, Tx, el, icon, row};
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabOverflow, TabStrip, TabWords, WindowTitlebar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
+use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use rundr_ui::window::Panel;
 use rundr_ui::tokens::{self, radius, space};
 use serde_json::{Value, json};
@@ -42,6 +43,9 @@ const TABS: TabOverflow = TabOverflow::ShrinkThenScroll { min_width: TAB_MIN, ma
 /// The window width from which the Changes and Files buttons say their words (OpenCode's titlebar does).
 const WORDS_FROM: f32 = 1100.0;
 const END_GAP: f32 = space::S1;
+/// The kit's end slot of a tab (20 wide, 4 from the tab's end): the mark is centred in it.
+const TAB_SLOT: f32 = 20.0;
+const TAB_SLOT_END: f32 = 4.0;
 
 /// Where the traffic lights' last edge is from the window's leading edge on macOS: 16 points in, 14 wide, 23
 /// apart (rune places them there in a band this tall, and `rune::Chrome` has the pitch).
@@ -88,19 +92,26 @@ pub fn overflows(count: usize, room: f32) -> bool {
     count > 1 && count as f32 * TAB_MIN + (count as f32 - 1.0) * TAB_GAP > room
 }
 
+/// What a tab says at its end: a live microphone in one of its panes (`danger`, as the pane's header says it), else the state of its terminals, which is `agent_mark` at dot size as everywhere. The kit's own dots
+/// are not used: it is given a placeholder in its end slot (so the slot, its room and its hiding under the pointer are the kit's) and the mark is drawn over it.
+fn end_mark(s: &Rundr, info: &TabInfo, k: &Kit) -> Option<(&'static str, El)> {
+    let recording = rundr_feature_dictation::recording_place(s).is_some_and(|place| s.model.tabs().find(|t| t.id == info.id).is_some_and(|t| t.root.panes().iter().any(|p| s.pane_key(&p.id) == place)));
+    let key = format!("tab-state-{}", info.id);
+    if recording && !info.active {
+        let dot = tokens::colors(k.dark).danger;
+        return Some(("Recording", el().key(key).size(space::REC_DOT, space::REC_DOT).radius(radius::round(space::REC_DOT)).fill(dot)));
+    }
+    // A saved window shows no ring that turns (`rundr_ui::stale`); the tab that was shown looks selected, and so has no mark (a working one keeps its ring).
+    let state = info.status.and_then(AgentState::from_word).filter(|st| *st != AgentState::Working || !rundr_ui::stale::is()).filter(|st| !info.active || *st == AgentState::Working)?;
+    Some((state.words(), agent_mark(k, &key, state, MarkSize::Dot)))
+}
+
 fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
-    let status = match info.status {
-        // A saved window shows no ring that turns (`rundr_ui::stale`).
-        Some("working") if !rundr_ui::stale::is() => Some(TabItemStatus::Busy),
-        Some("blocked") => Some(TabItemStatus::Attention),
-        Some("done") => Some(TabItemStatus::Unread),
-        _ => None,
-    };
     let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
     let id = info.id.clone();
-    // The tab that was shown looks selected, and so has no status dot (the busy ring apart).
     let selected = info.active;
-    let item = TabItem::new(info.id.clone(), title).status(status.filter(|st| !selected || *st == TabItemStatus::Busy));
+    let mark = end_mark(s, info, k);
+    let item = TabItem::new(info.id.clone(), title).status(mark.as_ref().map(|_| TabItemStatus::Busy));
     let item = match info.icon.as_deref() {
         Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
         None => item.icon(&ic::EDIT),
@@ -109,6 +120,11 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
     let ring = tokens::elevation::ring_out(tokens::colors(k.dark).border);
     item.decorate(move |e, _| {
         let e = if selected { e.box_shadow(ring) } else { e };
+        // Over the kit's placeholder in the end slot, which gives its place to the close button under the pointer (the slot's hover group).
+        let e = match mark {
+            Some((words, dot)) => e.description(words).child(el().key("tab-state").w(TAB_SLOT).pin(None, Some(0.0), Some(TAB_SLOT_END), Some(0.0)).center().a11y_hidden().group_opacity(1.0, 0.0).child(dot)),
+            None => e,
+        };
         let e = crate::drag::tab(e, &id, lifted);
         e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
             s.preview_dismiss(tx);
@@ -210,6 +226,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .overflow(TABS)
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL)
+        .busy_indicator(|_| el().size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()))
         .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed" })
         .trailing_action(plus)
         .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))

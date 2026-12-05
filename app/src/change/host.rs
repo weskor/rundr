@@ -143,7 +143,7 @@ impl Rundr {
         for view in self.toasts.take_queue() {
             let mut entry = Entry::new(view.title.clone(), (!view.body.is_empty()).then(|| view.body.clone()), false);
             let own = view.show.map(ToastAct::Show).or(view.open.map(ToastAct::Open)).or(view.agent.map(ToastAct::Agent)).or(view.changes.map(|(space, id)| ToastAct::Changes { space, id }));
-            entry.icon = view.lead;
+            entry.lead = view.lead.map(|state| opencode_ui::toast::Lead(rundr_ui::agent_mark::agent_mark(rundr_ui::theme::kit(self.dark()), "toast-mark", state, rundr_ui::agent_mark::MarkSize::Glyph)));
             if view.error {
                 entry.icon = Some(&ic::CIRCLE_EXCLAMATION);
                 let details = if view.body.is_empty() { view.title.clone() } else { format!("{}\n{}", view.title, view.body) };
@@ -278,7 +278,7 @@ impl Rundr {
                         show: target(|a| if let ToastAct::Show(x) = a { Some(x) } else { None }),
                         open: target(|a| if let ToastAct::Open(x) = a { Some(x) } else { None }),
                         changes: target(|a| if let ToastAct::Changes { id, .. } = a { Some(id) } else { None }).map(|id| (String::new(), id)),
-                        lead: entry.icon,
+                        lead: None,
                     })
                 }
                 toast::Shown::Uploads => None,

@@ -190,8 +190,8 @@ fn quiet(rt: &mut Runtime<Rundr>, secs: usize) -> (u64, usize) {
 }
 
 /// A settled window draws nothing. Here a Files tab is open (its pass over the disk runs every two seconds, and finds nothing) and an agent's row is unfolded under
-/// its name with the time it has run: the one thing that is allowed to draw is that time's text changing, once for each time it reads differently (here each second; the
-/// text changes in place, nothing rolls, so the one frame is all of it). A tick that reads the same words (the clock moved half a second) draws
+/// its name with the time it has run: the one thing that is allowed to draw is that time's text changing, once for each time it reads differently (`when::short`: one unit, so
+/// each minute here; the text changes in place, nothing rolls, so the one frame is all of it). A tick that reads the same words (the clock moved half a second) draws
 /// nothing, and a change on the disk is seen at once and settles again.
 #[test]
 fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visible_time_reads_differently() {
@@ -212,8 +212,8 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     rt.poll = Some(crate::poll);
     frames(&mut rt, 60);
     let text = |rt: &Runtime<Rundr>, key: &str| find(rt, key).text.unwrap_or_default();
-    assert_eq!(text(&rt, "sub-time-t11"), "2 min 5 s", "the sub-agent's run time is on the screen");
-    assert_eq!(text(&rt, "act-time-t1"), "3 min 5 s", "and the agent's line says how long ago it changed");
+    assert_eq!(text(&rt, "sub-time-t11"), "2 min", "the sub-agent's run time is on the screen");
+    assert_eq!(text(&rt, "act-time-t1"), "3 min", "and the agent's line says how long ago it changed");
     assert!(has(&rt, "files-content"), "with the Files tab in front");
     // What starting up needed settles first.
     quiet(&mut rt, 3);
@@ -223,14 +223,16 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     assert_eq!(quiet(&mut rt, 5), (0, 0), "no frame is built or animated");
     assert!(pane(&mut rt.state).refresh.last() >= passed + 2.0, "the Files pass did run in those seconds");
 
-    // The clock moves half a second: the same words, nothing to draw. A whole second makes new words: one frame built, a digit rolling, then nothing.
-    rt.state.activity_clock.pin(NOW + 500);
-    assert_eq!(quiet(&mut rt, 1), (0, 0), "the same second reads the same");
+    // The clock moves a second, then 54: the same words (both times read the same minute), nothing to draw. At 55 s each time crosses into its next minute: one frame built, then nothing.
     rt.state.activity_clock.pin(NOW + 1_000);
+    assert_eq!(quiet(&mut rt, 1), (0, 0), "the same minute reads the same");
+    rt.state.activity_clock.pin(NOW + 54_000);
+    assert_eq!(quiet(&mut rt, 1), (0, 0), "and so does 54 s on");
+    rt.state.activity_clock.pin(NOW + 55_000);
     let (built, rolling) = quiet(&mut rt, 1);
     assert_eq!(built, 1, "one frame built for the new words");
     assert_eq!(rolling, 0, "the time changes in place: nothing rolls, so nothing is left to settle");
-    assert_eq!(text(&rt, "sub-time-t11"), "2 min 6 s");
+    assert_eq!(text(&rt, "sub-time-t11"), "3 min");
     assert_eq!(quiet(&mut rt, 3), (0, 0), "and nothing after");
 
     // A change on the disk is seen by the next pass, and is quiet again once shown.

@@ -48,9 +48,9 @@ impl<H: 'static> Action<H> {
 
 /// The place of both compositions: a scrolling column that starts `min(TOP_EMPTY, a fifth of its height)` under the top and holds `children` centred, at most `W_EMPTY` wide. Its own size, as the last frame
 /// laid it out, is what the inset and the stacking read (`memo::layout_size`: reactive, so a resize builds it again).
-fn placed(k: &Kit, key: &str, children: Vec<El>) -> El {
+fn placed(k: &Kit, key: &str, top: Option<f32>, children: Vec<El>) -> El {
     let [_, h] = rune::memo::layout_size(key).unwrap_or([space::W_EMPTY, space::TOP_EMPTY * 5.0]);
-    let top = space::TOP_EMPTY.min(h * 0.2);
+    let top = top.unwrap_or_else(|| space::TOP_EMPTY.min(h * 0.2));
     let column = col().w_full().max_w(space::W_EMPTY).items_center().px(space::S6).gap(space::S6).children(children);
     let viewport = col().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).items_center().justify_start().scroll(ScrollSpec { stick_bottom: false }).child(el().h(top)).child(column).child(el().h(space::S6));
     crate::scrolls::overlay(crate::theme::pal(k.dark), crate::scrolls::Cue::Body, viewport)
@@ -106,17 +106,25 @@ pub struct Failed<H> {
     fix: Option<Action<H>>,
     quiet: Option<Action<H>>,
     on: On,
+    top: Option<f32>,
 }
 
 impl<H: 'static> Failed<H> {
     /// `title`: what happened, in sentence case ("Couldn't start the terminal"). `sentence`: what to do, with a full stop.
     pub fn new(key: &str, title: &str, sentence: &str) -> Failed<H> {
-        Failed { key: key.to_owned(), title: title.to_owned(), sentence: sentence.to_owned(), command: None, detail: None, fix: None, quiet: None, on: On::Card }
+        Failed { key: key.to_owned(), title: title.to_owned(), sentence: sentence.to_owned(), command: None, detail: None, fix: None, quiet: None, on: On::Card, top: None }
     }
 
     /// What the composition sits on, which its sentence, its detail and its command block are drawn for: the plain card by default, [`On::LAYER1`] inside a dialog or a settings group.
     pub fn on(mut self, on: On) -> Failed<H> {
         self.on = on;
+        self
+    }
+
+    /// Inside a dialog's or a card's own padding: the composition starts `top` points under the top of what holds it, not `TOP_EMPTY` (a dialog already has its padding; a hundred points of blank
+    /// above the mark is a pane's, where the composition sits high).
+    pub fn from_top(mut self, top: f32) -> Failed<H> {
+        self.top = Some(top);
         self
     }
 
@@ -168,7 +176,7 @@ impl<H: 'static> Failed<H> {
             }
             None => {}
         }
-        placed(k, &self.key, children)
+        placed(k, &self.key, self.top, children)
     }
 }
 
@@ -179,12 +187,13 @@ pub struct Waiting<H> {
     meanwhile: Option<String>,
     quiet: Option<Action<H>>,
     on: On,
+    top: Option<f32>,
 }
 
 impl<H: 'static> Waiting<H> {
     /// `line`: what is happening, in progress form with the one ellipsis character.
     pub fn new(key: &str, line: &str) -> Waiting<H> {
-        Waiting { key: key.to_owned(), line: line.to_owned(), meanwhile: None, quiet: None, on: On::Card }
+        Waiting { key: key.to_owned(), line: line.to_owned(), meanwhile: None, quiet: None, on: On::Card, top: None }
     }
 
     /// What the composition sits on ([`Failed::on`]).
@@ -215,7 +224,7 @@ impl<H: 'static> Waiting<H> {
         let ring = crate::motion::loading(agent_mark(k, "problem-busy", AgentState::Working, MarkSize::Badge)).key("problem-busy");
         let mut children = vec![ring, said];
         children.extend(buttons(narrow(&self.key), None, self.quiet.map(|a| a.ghost(k))));
-        placed(k, &self.key, children)
+        placed(k, &self.key, self.top, children)
     }
 }
 

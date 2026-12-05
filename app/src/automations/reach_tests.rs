@@ -68,7 +68,7 @@ fn drive(fake: &Fake, address: &str, agent: SceneAgent) -> Arc<Mutex<SceneAgent>
 impl World {
     /// What the core says of its terminals, as the window's own listing shapes it.
     fn refresh(&mut self) {
-        self.s.live = crate::core_sync::shape_listing(&self.fake.live());
+        self.s.live = rundr_core::listing::shape_listing(&self.fake.live());
     }
 
     /// Polls the window as its clock does until `done`, for at most `secs`.

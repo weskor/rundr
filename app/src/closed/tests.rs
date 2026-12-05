@@ -18,7 +18,7 @@ fn world() -> (Rundr, fake::Fake, rundr_testkit::tmp::Tmp) {
     s.model.add_space("sp1", "one", "/work", Tab::new("tab1", "a", "p1", "t1"));
     s.model.split("p1", rundr_core::layout::Axis::Row, "p2", "t2");
     for a in ["t1", "t2"] { fake.add_terminal(a, &["sh"], "/work", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" })) }
-    s.live = crate::core_sync::shape_listing(&fake.live());
+    s.live = rundr_core::listing::shape_listing(&fake.live());
     (s, fake, home)
 }
 

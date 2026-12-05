@@ -522,6 +522,15 @@ pub fn mic<H: DictationHost + 'static>(s: &H, k: &Kit, focused: bool) -> Option<
     Some(if d.machine.busy() || matches!(d.machine.phase, Phase::Failed(_)) { mic } else { rundr_ui::tokens::motion::reveal(mic) })
 }
 
+/// Where the microphone is on, when it is: the slot of the terminal it began in (`DictationHost::keyboard_place`). A tab that holds that pane says so at its end, as the pane's header does, so a recording
+/// the person has looked away from is not invisible.
+pub fn recording_place<H: DictationHost>(s: &H) -> Option<&str> {
+    match s.dictation().phase() {
+        Phase::Listening { place, .. } => place.as_deref(),
+        _ => None,
+    }
+}
+
 /// Whether the microphone is on: the pane that has it draws a `danger` rule under its header while it is.
 pub fn recording<H: DictationHost>(s: &H) -> bool {
     s.dictation().is_recording()
@@ -567,7 +576,6 @@ pub fn register<H: DictationHost + SceneHost + 'static>(r: &mut Registry<H>) {
     r.scene("tools-dictation-listening", scenes::listening::<H>);
     r.scene("tools-dictation-transcribing", scenes::transcribing::<H>);
     r.scene("tools-dictation-failed", scenes::failed::<H>);
-    r.scene("tools-dictation-missing", scenes::missing::<H>);
     r.story(Story::new("dictation-mic", "Dictation", "Dictation: the mic idle, listening, transcribing, and a failure that says what to do", scenes::dictation_mic::<H>));
     r.area(Area { name: "dictation", about: "dictation: the mic in a pane's header, listening, transcribing, a failure", paths: &["crates/features/dictation/"], scenes: &["tools-dictation-*"], stories: &["Dictation"] });
 }

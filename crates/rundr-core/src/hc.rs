@@ -473,6 +473,46 @@ impl Drop for Core {
     }
 }
 
+/// Why rundr can't use the core it found, from the core's hello.
+pub fn mismatch_failure(m: &Mismatch) -> crate::boot::Failure {
+    match m {
+        Mismatch::TooOld { have, need } => crate::boot::Failure {
+            title: "The terminal service is too old".into(),
+            detail: format!("herdr-core {have} is running; rundr needs {need} or newer."),
+            hint: "Update the terminal service, then try again. Your terminals keep running.".into(),
+            command: None,
+        },
+        Mismatch::Newer { generation } => crate::boot::Failure {
+            title: "rundr is too old for the terminal service".into(),
+            detail: format!("The service speaks API generation {generation}; this rundr speaks {}.", GENERATION),
+            hint: "Update rundr, then try again.".into(),
+            command: None,
+        },
+        Mismatch::Missing(methods) => crate::boot::Failure {
+            title: "The terminal service lacks what rundr needs".into(),
+            detail: format!("It has no {}.", methods.join(", ")),
+            hint: "Update the terminal service to a regular release, then try again.".into(),
+            command: None,
+        },
+    }
+}
+
+/// Why connecting failed, as the view shows it.
+pub fn connect_failure(error: &anyhow::Error) -> crate::boot::Failure {
+    let detail = format!("{error:#}");
+    let missing = detail.contains("is herdr-core installed") || detail.contains("No such file");
+    crate::boot::Failure {
+        title: if missing { "The terminal service isn't installed".into() } else { "Couldn\u{2019}t reach the terminal service".to_owned() },
+        detail,
+        hint: if missing {
+            "rundr needs the terminal service (herdr-core) to run terminals. Install it, or add its folder to HERDR_CORE_DIRS, then try again.".into()
+        } else {
+            "Another rundr or an older terminal service may be holding the connection. Run this to check, then try again.".into()
+        },
+        command: (!missing).then(|| "hc server status".to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

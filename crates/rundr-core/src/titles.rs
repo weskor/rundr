@@ -38,6 +38,28 @@ pub fn tab_title(tab_name: &str, program_name: Option<&str>, program_key: Option
     if Some(tab_name) == program_name && telling { live.to_owned() } else { tab_name.to_owned() }
 }
 
+/// What an agent is doing, as a row of the sidebar or the palette names it: the terminal's own title when it tells something (a task, not a folder, a `user@host` or the program again),
+/// else the tab's name when a person gave the tab one (`tab_name` is the stored name: empty, a `tbN` id name or a bare number is the app's own), else the program, else the tab's
+/// shown name.
+pub fn agent_label(tab_name: &str, shown_tab_name: &str, program_name: Option<&str>, program_key: Option<&str>, live_title: &str) -> String {
+    let live = clean(live_title);
+    // A shell's own name says nothing of what the agent is doing.
+    let telling = !live.is_empty()
+        && Some(live) != program_name
+        && !is_path(live_title.trim())
+        && !live.contains('@')
+        && Some(live.to_lowercase().as_str()) != program_key
+        && !matches!(live, "zsh" | "bash" | "fish" | "sh" | "nu" | "pwsh");
+    let own = tab_name.is_empty() || tab_name.bytes().all(|b| b.is_ascii_digit()) || tab_name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if telling {
+        live.to_owned()
+    } else if !own && Some(tab_name) != program_name {
+        tab_name.to_owned()
+    } else {
+        program_name.filter(|p| !p.is_empty()).map_or_else(|| shown_tab_name.to_owned(), str::to_owned)
+    }
+}
+
 /// A tab's name where the tab strip draws it: an automatic `tbN` id name reads as
 /// the program in it.
 pub fn tab_label(name: &str, program_name: Option<&str>) -> String {
@@ -59,3 +81,28 @@ pub fn agent_name(app: &str) -> String {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::agent_label;
+
+    const CLAUDE: (Option<&str>, Option<&str>) = (Some("Claude Code"), Some("claude"));
+
+    #[test]
+    fn an_agent_is_named_by_what_it_does_then_by_a_tab_a_person_named_then_by_its_program() {
+        let label = |tab: &str, title: &str| agent_label(tab, if tab.is_empty() { "1" } else { tab }, CLAUDE.0, CLAUDE.1, title);
+        // The terminal's own title wins over a name on the tab.
+        assert_eq!(label("main", "Add the activity rows"), "Add the activity rows");
+        // A title that says nothing (the program again, a folder, user@host) leaves the tab a person named.
+        assert_eq!(label("billing", "claude"), "billing");
+        assert_eq!(label("billing", "~/work/rundr"), "billing");
+        assert_eq!(label("billing", "wes@box: ~"), "billing");
+        assert_eq!(label("billing", "zsh"), "billing");
+        // The app's own tab names (empty, a bare number, `tbN`) are not a name: the program.
+        assert_eq!(label("", ""), "Claude Code");
+        assert_eq!(label("2", "Claude Code"), "Claude Code");
+        assert_eq!(label("tb7", ""), "Claude Code");
+        // A tab named after the program is the program.
+        assert_eq!(label("Claude Code", "claude"), "Claude Code");
+    }
+}

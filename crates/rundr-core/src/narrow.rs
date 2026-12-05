@@ -67,8 +67,41 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     }
 }
 
-/// The width each pane of `root` gets in `width` points, left to right (`gap` between panes, a divider's width): the weights share what the fixed sizes and the dividers leave, a column gives every
-/// pane its whole width. The pane `skip` is not there (the floating one: its card draws it, not the tree).
+/// The least width a pane gets while panes share the window, **at any window width**: 320 points are about 39 columns of the 13 pt terminal font, where a shell's prompt and an agent's
+/// lines still fit. When the floors and the seams of a tab do not fit the room, its panes are shown one at a time under a switcher instead.
+pub const PANE_MIN_W: f32 = 320.0;
+
+fn shown<'a>(n: &'a Node, skip: Option<&str>) -> Vec<&'a Node> {
+    n.children().iter().filter(|c| !c.hidden && skip != Some(c.id.as_str())).collect()
+}
+
+/// The least width `n` needs: a pane its floor, a row its panes' floors and the seams between them, a column the widest of its rows. A child with a fixed size needs at least that; the pane
+/// `skip` (the floating one: its card draws it, not the tree) is not there.
+pub fn min_width(n: &Node, skip: Option<&str>, gap: f32) -> f32 {
+    match &n.kind {
+        Kind::Block { .. } => PANE_MIN_W,
+        Kind::Stack { .. } => n.active_child().map_or(0.0, |c| min_width(c, skip, gap)),
+        Kind::Column { .. } => shown(n, skip).into_iter().map(|c| slot_min(c, Axis::Column, skip, gap)).fold(0.0, f32::max),
+        Kind::Row { .. } => {
+            let kids = shown(n, skip);
+            kids.len().saturating_sub(1) as f32 * gap + kids.into_iter().map(|c| slot_min(c, Axis::Row, skip, gap)).sum::<f32>()
+        }
+    }
+}
+
+/// What the slot of `c` in a container of `axis` must not be narrower than: its own content's floor, and in a row also its own `min` and fixed width.
+pub fn slot_min(c: &Node, axis: Axis, skip: Option<&str>, gap: f32) -> f32 {
+    let own = min_width(c, skip, gap);
+    if axis != Axis::Row {
+        return own;
+    }
+    let fixed = if let Some(Size::Px { px }) = c.size { px } else { 0.0 };
+    own.max(c.min.unwrap_or(0.0)).max(fixed)
+}
+
+/// The width each pane of `root` gets in `width` points, left to right (`gap` between panes, a divider's width): the weights share what the fixed sizes and the dividers leave, a pane that
+/// would get under its floor is held at the floor and the others share what is left (a flex layout's clamp, which is what the window's layout does), a column gives every pane its whole
+/// width. The pane `skip` is not there (the floating one: its card draws it, not the tree).
 pub fn pane_widths(root: &Node, width: f32, skip: Option<&str>, gap: f32) -> Vec<(String, f32)> {
     let mut out = Vec::new();
     widths(root, width, skip, gap, &mut out);
@@ -86,29 +119,54 @@ fn widths(n: &Node, w: f32, skip: Option<&str>, gap: f32, out: &mut Vec<(String,
                 widths(c, w, skip, gap, out);
             }
         }
-        Kind::Row { .. } | Kind::Column { .. } => {
-            let shown: Vec<&Node> = n.children().iter().filter(|c| !c.hidden && skip != Some(c.id.as_str())).collect();
-            if n.axis() == Some(Axis::Column) {
-                for c in shown {
-                    widths(c, w, skip, gap, out);
-                }
-                return;
+        Kind::Column { .. } => {
+            for c in shown(n, skip) {
+                widths(c, w, skip, gap, out);
             }
-            let fixed: f32 = shown.iter().filter_map(|c| if let Some(Size::Px { px }) = c.size { Some(px) } else { None }).sum();
-            let weight = |c: &Node| match c.size {
-                Some(Size::Weight { weight }) => weight,
-                _ => 1.0,
-            };
-            let total: f32 = shown.iter().filter(|c| !matches!(c.size, Some(Size::Px { .. }))).map(|c| weight(c)).sum::<f32>().max(f32::EPSILON);
-            let room = (w - shown.len().saturating_sub(1) as f32 * gap - fixed).max(0.0);
-            for c in shown {
-                let cw = if let Some(Size::Px { px }) = c.size { px } else { room * weight(c) / total };
+        }
+        Kind::Row { .. } => {
+            let kids = shown(n, skip);
+            let mins: Vec<f32> = kids.iter().map(|c| slot_min(c, Axis::Row, skip, gap)).collect();
+            let weights: Vec<Option<f32>> = kids
+                .iter()
+                .map(|c| match c.size {
+                    Some(Size::Px { .. }) => None,
+                    Some(Size::Weight { weight }) => Some(weight),
+                    None => Some(1.0),
+                })
+                .collect();
+            let fixed: f32 = kids.iter().zip(&weights).filter(|(_, w)| w.is_none()).map(|(c, _)| if let Some(Size::Px { px }) = c.size { px } else { 0.0 }).sum();
+            let room = (w - kids.len().saturating_sub(1) as f32 * gap - fixed).max(0.0);
+            // Hold what falls under its floor at the floor and share the rest among the others, until no one more falls under.
+            let mut held = vec![false; kids.len()];
+            let mut got = vec![0.0f32; kids.len()];
+            loop {
+                let free = room - (0..kids.len()).filter(|&i| held[i] && weights[i].is_some()).map(|i| got[i]).sum::<f32>();
+                let total: f32 = (0..kids.len()).filter(|&i| !held[i]).filter_map(|i| weights[i]).sum::<f32>().max(f32::EPSILON);
+                let mut again = false;
+                for i in 0..kids.len() {
+                    let Some(weight) = weights[i] else { continue };
+                    if held[i] {
+                        continue;
+                    }
+                    got[i] = free * weight / total;
+                    if got[i] < mins[i] {
+                        got[i] = mins[i];
+                        held[i] = true;
+                        again = true;
+                    }
+                }
+                if !again {
+                    break;
+                }
+            }
+            for (i, c) in kids.into_iter().enumerate() {
+                let cw = if let Some(Size::Px { px }) = c.size { px } else { got[i] };
                 widths(c, cw, skip, gap, out);
             }
         }
     }
 }
-
 
 #[cfg(test)]
 #[path = "narrow_tests.rs"]

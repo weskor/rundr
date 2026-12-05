@@ -86,9 +86,9 @@ pub(super) fn list(cx: &Ctx) -> El {
             }
         }
     }
+    // Nothing yet: one faint line, outside the list's inset as the agents' is, so the two empty lines stand at one indent.
     if rows.is_empty() {
-        used += space::H_CONTROL;
-        rows.push(rundr_ui::rows::empty_line(k, "spaces-none", "No spaces yet"));
+        return col().key("spaces").w_full().h(space::H_CONTROL + space::S4).min_h(0.0).child(rundr_ui::rows::empty_line(k, "spaces-none", "No spaces yet"));
     }
     // As tall as the rows, up to the cap; the agents have the rest, and each list scrolls on its own.
     col().key("spaces").w_full().h((used + space::S4).min(cx.spaces_cap)).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::INSET, false, rows))
@@ -139,7 +139,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
     // An automation typed into one of its agents' terminals and the line is not yet dealt with: a clock where nothing more urgent is (which and when are in the tooltip).
     let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| rundr_feature_automations_ui::autos_mark_words(s, &a.address)).collect();
     let mark = match top {
-        "blocked" | "done" | "working" => Mark::State(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
+        "blocked" | "done" | "working" => Mark::Dot(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
         _ if !waiting.is_empty() => Mark::Glyph(&rundr_ui::icons::CLOCK, tokens::colors(k.dark).warning),
         _ => counts(&tail),
     };

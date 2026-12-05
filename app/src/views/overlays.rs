@@ -316,11 +316,10 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let c = &k.c;
     let rec = s.live.get(address);
     let prog = rec.map(|r| &r["program"]);
-    let name = rec
-        .and_then(|r| r["name"].as_str().filter(|n| !n.is_empty()))
-        .or_else(|| prog.and_then(|p| p["name"].as_str()))
-        .unwrap_or(address)
-        .to_owned();
+    // Named by what it is doing: its own name, else its terminal's title (when it tells something), else its program (`titles::agent_label`).
+    let title = rec.and_then(|r| r["title"].as_str()).map(crate::titles::shown_title).unwrap_or_default();
+    let doing = crate::titles::agent_label("", "", prog.and_then(|p| p["name"].as_str()), prog.and_then(|p| p["key"].as_str()), title);
+    let name = rec.and_then(|r| r["name"].as_str().filter(|n| !n.is_empty())).or(Some(doing.as_str()).filter(|d| !d.is_empty())).unwrap_or(address).to_owned();
     let word = s.model.status(address).or_else(|| rec.and_then(|r| r["status"].as_str()).filter(|w| !w.is_empty()).map(|w| if w == "error" { "blocked" } else if w == "done" { "idle" } else { w }).map(|w| match w {
         "working" => "working",
         "blocked" => "blocked",

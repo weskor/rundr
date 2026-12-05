@@ -6,10 +6,11 @@
 
 use rundr_feature_review::traits::*;
 use rundr_core::folders::Job;
-use crate::state::{Failure, Rundr};
-use crate::{programs, titles};
+use crate::state::Rundr;
+use crate::programs;
 use rundr_core::goodbye::Goodbye;
-use rundr_core::hc::{self, Core, EventLines, Mismatch, Stream};
+use rundr_core::hc::{self, Core, EventLines, Stream};
+use rundr_core::listing::{self, FolderCheck, launch_failure};
 use rundr_core::layout::Axis;
 use rundr_core::mirror::{self, Document, View};
 use rundr_core::mirror_sync::{self, Outcome, Work};
@@ -20,110 +21,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// What a terminal's folder last said about its repo, and what ran there then.
-pub struct FolderCheck {
-    pub at: Instant,
-    pub cwd: String,
-    pub busy: bool,
-    pub repo: bool,
-}
-
-/// Changes made outside rundr (a commit in another app): looked for this often,
-/// in repos, while the window is in front.
-const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
 const RECONNECT_EVERY: Duration = Duration::from_secs(1); // between tries to reach a core that went away
 const RESUBSCRIBE_AFTER: Duration = Duration::from_millis(500); // before a subscription that ended asks the core again
 const MACHINES_EVERY: Duration = Duration::from_millis(2500); // between asks for the machines the core knows
-
-/// Whether to ask a terminal's folder for its repo and branch again: only when
-/// the answer could have changed. It moved, a command or an agent's turn just
-/// ended there (a checkout, a commit), or a repo's fallback is due. A commit or fetch in a local repository is seen by
-/// `folders`, which asks again by itself.
-pub fn recheck(last: Option<&FolderCheck>, cwd: &str, busy: bool, active: bool) -> bool {
-    let Some(last) = last else { return true };
-    last.cwd != cwd || (last.busy && !busy) || (active && last.repo && last.at.elapsed() > FOLDER_FALLBACK)
-}
-
-/// Why rundr can't use the core it found, from the core's hello.
-pub fn mismatch_failure(m: &Mismatch) -> Failure {
-    match m {
-        Mismatch::TooOld { have, need } => Failure {
-            title: "The terminal service is too old".into(),
-            detail: format!("herdr-core {have} is running; rundr needs {need} or newer."),
-            hint: "Update herdr-core, then try again. Your terminals keep running.".into(),
-            command: None,
-        },
-        Mismatch::Newer { generation } => Failure {
-            title: "rundr is too old for the terminal service".into(),
-            detail: format!("The service speaks API generation {generation}; this rundr speaks {}.", hc::GENERATION),
-            hint: "Update rundr, then try again.".into(),
-            command: None,
-        },
-        Mismatch::Missing(methods) => Failure {
-            title: "The terminal service lacks what rundr needs".into(),
-            detail: format!("It has no {}.", methods.join(", ")),
-            hint: "Update herdr-core to a regular release, then try again.".into(),
-            command: None,
-        },
-    }
-}
-
-/// Why connecting failed, as the view shows it.
-pub fn connect_failure(error: &anyhow::Error) -> Failure {
-    let detail = format!("{error:#}");
-    let missing = detail.contains("is herdr-core installed") || detail.contains("No such file");
-    Failure {
-        title: if missing { "The terminal service isn't installed".into() } else { "Couldn\u{2019}t reach the terminal service".to_owned() },
-        detail,
-        hint: if missing {
-            "rundr needs herdr-core to run terminals. Install it, or add its folder to HERDR_CORE_DIRS, then try again.".into()
-        } else {
-            "One of another session or version may be in the way. Run this to see, then try again.".into()
-        },
-        command: (!missing).then(|| "hc server status".to_owned()),
-    }
-}
-
-/// The word of a core terminal record's `status` (it is either a string or a report object).
-pub fn shape_record(obj: &mut serde_json::Map<String, Value>) {
-    let report = obj.remove("status").unwrap_or(Value::Null);
-    let word = report.get("state").cloned().unwrap_or_else(|| if report.is_string() { report.clone() } else { Value::Null });
-    obj.insert("status".into(), word);
-    let argv = programs::running_argv(&Value::Object(obj.clone()));
-    let app = report.get("app").and_then(Value::as_str);
-    let p = programs::of(app, &argv);
-    obj.insert(
-        "program".into(),
-        json!({ "key": p.key, "name": p.name, "icon": p.icon, "tint": p.tint, "shell": p.shell, "agent": p.agent }),
-    );
-    obj.insert("report".into(), report);
-}
-
-/// A live record as the model sees it, shaped like herdr-app's `terminals_listed`.
-pub fn shape_listing(list: &Value) -> HashMap<String, Value> {
-    let mut live = HashMap::new();
-    for t in list.get("terminals").and_then(Value::as_array).into_iter().flatten() {
-        let Some(mut obj) = t.as_object().cloned() else { continue };
-        shape_record(&mut obj);
-        // As the panes show it: a spinning title would change every listing.
-        if let Some(title) = obj.get("title").and_then(Value::as_str).map(|t| titles::shown_title(t).to_owned()) {
-            obj.insert("title".into(), title.into());
-        }
-        if let Some(a) = obj.get("address").and_then(Value::as_str) {
-            live.insert(a.to_owned(), Value::Object(obj));
-        }
-    }
-    live
-}
-
-/// Whether the core's record still puts a terminal in this space and tab and
-/// it still runs. A listing taken just before it ended still shows it running,
-/// and labels outlive the program: putting it back would show a dead pane.
-pub fn adoptable(record: &Value, space: &str, tab: Option<&str>, machine: Option<&str>) -> bool {
-    let label = record.pointer("/labels/herdr.space").and_then(Value::as_str);
-    let labeled_tab = record.pointer("/labels/herdr.tab").and_then(Value::as_str).filter(|s| !s.is_empty());
-    record["state"] == "live" && label == Some(mirror::local(space, machine)) && labeled_tab == tab.map(|t| mirror::local(t, machine))
-}
 
 impl Rundr {
     // ---- connecting ---------------------------------------------------------
@@ -132,9 +32,9 @@ impl Rundr {
     pub fn connect(&mut self, now: f64) {
         self.boot_begin(now);
         self.host.spawn("rundr-connect", |host| {
-            let result = crate::dev::connect().map_err(|e| connect_failure(&e)).and_then(|core| match hc::check(&core.hello) {
+            let result = crate::dev::connect().map_err(|e| hc::connect_failure(&e)).and_then(|core| match hc::check(&core.hello) {
                 Ok(()) => Ok(core),
-                Err(m) => Err(mismatch_failure(&m)),
+                Err(m) => Err(hc::mismatch_failure(&m)),
             });
             host.post(move |s, tx| match result {
                 Ok(core) => s.connected(core, tx),
@@ -559,7 +459,7 @@ impl Rundr {
     /// news), their folders and streams.
     pub fn terminals_listed(&mut self, v: Value, tx: &mut Tx) {
         crate::dev::mark("terminals_listed");
-        self.live = shape_listing(&v);
+        self.live = listing::shape_listing(&v);
         *self.live_addresses.borrow_mut() = self.live.keys().cloned().collect();
         self.tend_terminals(true, tx);
     }
@@ -705,7 +605,7 @@ impl Rundr {
             let ready = (|| {
                 let record = core.call("terminal.get", json!({"terminal":address}))?;
                 let machine = address.split_once('/').map(|(m, _)| m);
-                if !adoptable(&record, &wanted_space, wanted_tab.as_deref(), machine) {
+                if !listing::adoptable(&record, &wanted_space, wanted_tab.as_deref(), machine) {
                     return Ok(false);
                 }
                 if record["keep"].as_bool() != Some(true) {
@@ -795,7 +695,7 @@ impl Rundr {
             let busy = programs::busy(status, &program);
             let last = self.folders_checked.get_mut(addr);
             let key = (addr.split_once('/').map(|(m, _)| m.to_owned()), cwd.clone());
-            if recheck(last.as_deref(), &cwd, busy, self.window_active) {
+            if listing::recheck(last.as_deref(), &cwd, busy, self.window_active) {
                 moved |= self.cwds.get(addr) != Some(&cwd);
                 self.cwds.insert(addr.clone(), cwd.clone());
                 let repo = last.as_ref().is_none_or(|l| l.cwd != cwd || l.repo); // until git says otherwise
@@ -884,80 +784,5 @@ impl Rundr {
 
     pub fn machine_of(&self, space: &str) -> Option<String> {
         self.model.space(space).and_then(|p| p.machine.clone())
-    }
-}
-
-/// An early exit's story for a toast: exit code and the last lines it printed.
-pub fn launch_failure(record: &Value, output: &str) -> Option<String> {
-    let code = record["exit_code"].as_i64().filter(|c| *c != 0)?;
-    let elapsed = record["finished_ms"].as_u64()?.checked_sub(record["created_ms"].as_u64()?)?;
-    if record["reason"].as_str() != Some("exited") || elapsed > 2000 {
-        return None;
-    }
-    let lines = output.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>();
-    let tail = lines[lines.len().saturating_sub(5)..].join("\n");
-    Some(if tail.is_empty() { format!("Exit code {code}") } else { format!("Exit code {code}\n{tail}") })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn listings_become_records_with_a_word_a_program_and_a_shown_title() {
-        let list = json!({"terminals": [
-            {"address": "t1", "argv": ["/bin/zsh"], "title": "\u{2733} Fix tests", "state": "live",
-             "status": {"state": "working", "app": "claude-code"}},
-            {"address": "t2", "argv": ["/bin/zsh"], "state": "live", "status": "idle"},
-            {"address": "t3", "argv": ["vim"], "state": "live"},
-        ]});
-        let live = shape_listing(&list);
-        assert_eq!(live["t1"]["status"], "working");
-        assert_eq!(live["t1"]["title"], "Fix tests");
-        assert_eq!(live["t1"]["program"]["agent"], true);
-        assert_eq!(live["t1"]["program"]["name"], "Claude Code");
-        assert_eq!(live["t2"]["status"], "idle");
-        assert_eq!(live["t2"]["program"]["shell"], true);
-        assert_eq!(live["t3"]["status"], Value::Null);
-        assert_eq!(live["t3"]["program"]["key"], "vim");
-    }
-
-    #[test]
-    fn a_finished_terminal_is_not_put_back_in_its_tab() {
-        let record = |state: &str| json!({ "state": state, "labels": { "herdr.space": "sp1", "herdr.tab": "tb1" } });
-        assert!(adoptable(&record("live"), "sp1", Some("tb1"), None));
-        assert!(!adoptable(&record("finished"), "sp1", Some("tb1"), None));
-        assert!(!adoptable(&record("live"), "sp1", Some("tb2"), None));
-        assert!(adoptable(&record("live"), "vps/sp1", Some("vps/tb1"), Some("vps")));
-    }
-
-    #[test]
-    fn a_folder_is_asked_again_only_when_its_answer_could_have_changed() {
-        let checked = |busy, repo, ago: Duration| FolderCheck { at: Instant::now() - ago, cwd: "/src".into(), busy, repo };
-        assert!(recheck(None, "/src", false, true));
-        assert!(!recheck(Some(&checked(false, true, Duration::from_secs(1))), "/src", false, true));
-        assert!(recheck(Some(&checked(false, true, Duration::from_secs(1))), "/other", false, true), "it moved");
-        assert!(recheck(Some(&checked(true, true, Duration::from_secs(1))), "/src", false, true), "a command just ended");
-        assert!(recheck(Some(&checked(false, true, Duration::from_secs(61))), "/src", false, true), "the fallback is due");
-        assert!(!recheck(Some(&checked(false, true, Duration::from_secs(61))), "/src", false, false), "not while the window is behind");
-        assert!(!recheck(Some(&checked(false, false, Duration::from_secs(61))), "/src", false, true), "no repo here");
-    }
-
-    #[test]
-    fn early_launch_failures_show_exit_code_and_last_output_lines() {
-        let mut record = json!({"reason":"exited", "exit_code":127, "created_ms":1000, "finished_ms":3000});
-        assert_eq!(launch_failure(&record, "old\none\ntwo\nthree\nfour\nfive\n\n").as_deref(), Some("Exit code 127\none\ntwo\nthree\nfour\nfive"));
-        assert_eq!(launch_failure(&record, "").as_deref(), Some("Exit code 127"));
-        record["exit_code"] = 0.into();
-        assert!(launch_failure(&record, "").is_none());
-        record["exit_code"] = 1.into();
-        record["finished_ms"] = 3001.into();
-        assert!(launch_failure(&record, "").is_none());
-        record["finished_ms"] = 999.into();
-        assert!(launch_failure(&record, "").is_none());
-        record["finished_ms"] = 2000.into();
-        record["reason"] = "killed".into();
-        assert!(launch_failure(&record, "").is_none());
-        assert!(launch_failure(&Value::Null, "").is_none());
     }
 }

@@ -45,15 +45,15 @@ fn the_clock_asks_for_a_frame_only_when_a_time_on_screen_reads_differently() {
         rt.state.activity_clock.pin(ms);
         rt.state.activity_tick()
     };
-    // Counting in seconds: each second reads differently.
+    // The first look finds what the view has not been told; a time is one unit (`when::short`), so a second on reads the same unless it crosses a unit (the scene's youngest time is 42 s).
     assert!(tick(&mut rt, NOW + 1_000), "the first look finds what the view has not been told");
     assert!(!tick(&mut rt, NOW + 1_500), "half a second on reads the same second");
-    assert!(tick(&mut rt, NOW + 2_000));
-    assert!(tick(&mut rt, NOW + 3_000));
-    // Counting in minutes (an hour and more): at most one word of each of the four times (two lines, two sub-agents) changes in a minute, not one a second.
+    // Counting in minutes (an hour and more): every time reads in hours, so a minute asks for nothing; across two hours each of the four times (two lines, two sub-agents) changes its word once or twice.
     assert!(tick(&mut rt, NOW + 3_600_000));
-    let asked = (1..=60).filter(|s| tick(&mut rt, NOW + 3_600_000 + s * 1_000)).count();
-    assert!((1..=4).contains(&asked), "{asked} of 60 seconds asked");
+    let seconds = (1..=60).filter(|s| tick(&mut rt, NOW + 3_600_000 + s * 1_000)).count();
+    assert_eq!(seconds, 0, "an hour's words do not change in a minute");
+    let asked = (1..=120).filter(|m| tick(&mut rt, NOW + 3_600_000 + m * 60_000)).count();
+    assert!((1..=8).contains(&asked), "{asked} of 120 minutes asked");
 }
 
 #[test]

@@ -21,16 +21,18 @@ pub enum Mark {
     None,
     /// An agent's state: [`agent_mark`], the one drawing of a state (the busy grid, the idle ring, the check, the triangle, the cross), 14 pt in the slot.
     State(AgentState),
+    /// An agent's state at dot size (7 pt, [`MarkSize::Dot`]): a row that only summarises agents listed elsewhere (a space's), so the Agents section stays the loud one.
+    Dot(AgentState),
     /// One short count or age (`↑3`, `12m`), in the faint ink, tabular.
     Count(String),
     /// A 14 pt glyph in an ink: what has no dot of its own (an automation's message waiting on an agent's input line).
     Glyph(&'static rune::Icon, Color),
-    /// A time (`when::duration`) in a column of its own: `UI_SMALL_TNUM`, as wide as the longest time ("1 min 59 s"), right-aligned, so the times of a card's rows stand under each other.
+    /// A time (`when::short`: one unit, "42 s", "3 min") in a column of its own: `UI_SMALL_TNUM`, `faint`, right-aligned, so the times of a card's rows stand under each other.
     Time(String),
 }
 
-/// How wide the column of a [`Mark::Time`] is: "10 min 59 s" and "23 h 59 min" in `UI_SMALL_TNUM`.
-const TIME_W: f32 = 64.0;
+/// How wide the column of a [`Mark::Time`] is: "59 min" in `UI_SMALL_TNUM`.
+const TIME_W: f32 = 40.0;
 
 /// A row of a list. `key` is the row's own key, and `name` what it is called.
 pub struct Row {
@@ -195,6 +197,7 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
     match mark {
         Mark::None => None,
         Mark::State(state) => Some(agent_mark(k, key, state, MarkSize::Glyph)),
+        Mark::Dot(state) => Some(agent_mark(k, key, state, MarkSize::Dot)),
         Mark::Count(words) => Some(text(words).key("count").font(ty::COUNT).color(dim).single_line()),
         Mark::Glyph(glyph, ink) => Some(icon(glyph, space::ICON_ROW).key("glyph").color(ink)),
         Mark::Time(words) => Some(text(words).key("count").font(ty::UI_SMALL_TNUM).color(dim).single_line().w(TIME_W).align(rune::Align::End)),

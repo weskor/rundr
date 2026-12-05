@@ -1,0 +1,60 @@
+--- a/crates/opencode-ui/src/toast/mod.rs	2026-12-05 18:42:54.895553491 +0100
++++ b/crates/opencode-ui/src/toast/mod.rs	2026-12-05 18:42:54.895807152 +0100
+@@ -122,6 +122,16 @@
+     }
+ }
+ 
++/// An element for [`Entry::lead`]; an element has no `Debug` of its own.
++#[derive(Clone)]
++pub struct Lead(pub El);
++
++impl std::fmt::Debug for Lead {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("Lead")
++    }
++}
++
+ /// Data for a single status toast card in [`StatusToast`].
+ #[derive(Clone, Debug)]
+ pub struct Entry<C = ()> {
+@@ -135,6 +145,8 @@
+     pub action: Option<ToastAction<C>>,
+     /// The glyph before the words: a success toast's tick.
+     pub icon: Option<&'static Icon>,
++    /// An element before the words, in the place of `icon` (a host's own mark).
++    pub lead: Option<Lead>,
+     pub persistent: bool,
+     /// Multi-button actions (recovery buttons, plugin buttons), rendered in place of `action`.
+     pub buttons: Vec<ToastButton<C>>,
+@@ -153,6 +165,7 @@
+             next: None,
+             action: None,
+             icon: None,
++            lead: None,
+             persistent,
+             buttons: Vec::new(),
+             handle: None,
+--- a/crates/opencode-ui/src/toast/view.rs	2026-12-05 18:42:54.895580171 +0100
++++ b/crates/opencode-ui/src/toast/view.rs	2026-12-05 18:42:54.895828412 +0100
+@@ -178,7 +178,10 @@
+         .child(icon(&CLOSE, 16.0).color(p.icon).absolute(2.0, 2.0).group_opacity(0.0, 1.0));
+ 
+     let action_btn = entry.action.as_ref().map(|action| action_button(s, p, id, action));
+-    let lead = entry.icon.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon)));
++    let lead = match (&entry.lead, entry.icon) {
++        (Some(mark), _) => Some(el().key("toast-icon").w(16.0).h(20.0).center().child(mark.0.clone())),
++        (None, glyph) => glyph.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon))),
++    };
+ 
+     // A title and one action ("Removed from queue", Undo) is one line: the button beside the
+     // words rather than under them, so the toast is as short as what it says (deliberate
+@@ -296,7 +299,8 @@
+     let label = button.label.clone();
+     let action = button.action.clone();
+     let base = row().key(key).role("button").label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
+-    let styled = if button.secondary { base } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
++    // A ghost button's words, not its box, line up with the toast's words when it is the first of the row.
++    let styled = if button.secondary { if i == 0 { base.ml(-9.0) } else { base } } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
+     styled
+         .hover(p.hover)
+         .press(p.pressed)

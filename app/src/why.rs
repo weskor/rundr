@@ -8,7 +8,7 @@ use rundr_service::why::Hooks;
 pub use rundr_service::why::{CoreSource, Source};
 use serde_json::Value;
 
-/// A terminal's record (as [`crate::core_sync::shape_listing`] shapes it) and the screen read from it, as what the judgement is given.
+/// A terminal's record (as [`rundr_core::listing::shape_listing`] shapes it) and the screen read from it, as what the judgement is given.
 pub fn observed(address: &str, record: &Value, workspace: &str, now: Ms, screen: Result<String, String>) -> Observed {
     rundr_service::why::observed(address, record, workspace, now, screen, &programs::startable())
 }

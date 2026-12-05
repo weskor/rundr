@@ -178,7 +178,10 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
         .child(icon(&CLOSE, 16.0).color(p.icon).absolute(2.0, 2.0).group_opacity(0.0, 1.0));
 
     let action_btn = entry.action.as_ref().map(|action| action_button(s, p, id, action));
-    let lead = entry.icon.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon)));
+    let lead = match (&entry.lead, entry.icon) {
+        (Some(mark), _) => Some(el().key("toast-icon").w(16.0).h(20.0).center().child(mark.0.clone())),
+        (None, glyph) => glyph.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon))),
+    };
 
     // A title and one action ("Removed from queue", Undo) is one line: the button beside the
     // words rather than under them, so the toast is as short as what it says (deliberate
@@ -296,7 +299,8 @@ fn extra_button<S: ToastHost>(p: &Pal, id: u64, i: usize, button: &ToastButton<S
     let label = button.label.clone();
     let action = button.action.clone();
     let base = row().key(key).role("button").label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
-    let styled = if button.secondary { base } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
+    // A ghost button's words, not its box, line up with the toast's words when it is the first of the row.
+    let styled = if button.secondary { if i == 0 { base.ml(-9.0) } else { base } } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
     styled
         .hover(p.hover)
         .press(p.pressed)

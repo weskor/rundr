@@ -122,6 +122,16 @@ impl<C> ToastButton<C> {
     }
 }
 
+/// An element for [`Entry::lead`]; an element has no `Debug` of its own.
+#[derive(Clone)]
+pub struct Lead(pub El);
+
+impl std::fmt::Debug for Lead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Lead")
+    }
+}
+
 /// Data for a single status toast card in [`StatusToast`].
 #[derive(Clone, Debug)]
 pub struct Entry<C = ()> {
@@ -135,6 +145,8 @@ pub struct Entry<C = ()> {
     pub action: Option<ToastAction<C>>,
     /// The glyph before the words: a success toast's tick.
     pub icon: Option<&'static Icon>,
+    /// An element before the words, in the place of `icon` (a host's own mark).
+    pub lead: Option<Lead>,
     pub persistent: bool,
     /// Multi-button actions (recovery buttons, plugin buttons), rendered in place of `action`.
     pub buttons: Vec<ToastButton<C>>,
@@ -153,6 +165,7 @@ impl<C> Entry<C> {
             next: None,
             action: None,
             icon: None,
+            lead: None,
             persistent,
             buttons: Vec::new(),
             handle: None,

@@ -8,6 +8,7 @@ use crate::state::Rundr;
 use rundr_ui::theme;
 use rune::{El, Tx, col, el, row};
 use rune_kit::Kit;
+use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use rundr_ui::rows::{Mark, Row};
 use rundr_ui::tokens::{self, Ground, elevation::Elevated as _, radius, space};
@@ -21,25 +22,26 @@ pub(super) struct Unfold {
     pub card: Option<El>,
 }
 
-/// The chevron's slot.
+/// The chevron's slot, and the kit's stroke chevron in it (never a filled triangle: that is a state's).
 const CHEVRON: f32 = 16.0;
+const CHEVRON_GLYPH: f32 = 12.0;
 
 /// The agent's unfolding: `None` when its record has no last line and no sub-agents (a row with nothing to open has no chevron).
-pub(super) fn unfold(s: &Rundr, k: &Kit, kids: &[Kid], address: &str, pane: &str, state: AgentState) -> Option<Unfold> {
+pub(super) fn unfold(s: &Rundr, k: &Kit, kids: &[Kid], address: &str, pane: &str) -> Option<Unfold> {
     let activity = s.activity(kids, address);
     if activity.is_empty() {
         return None;
     }
     let open = s.activity_open(address);
-    Some(Unfold { chevron: chevron(k, address, open), card: open.then(|| card(s, k, address, pane, state, &activity)) })
+    Some(Unfold { chevron: chevron(k, address, open), card: open.then(|| card(s, k, address, pane, &activity)) })
 }
 
-/// OpenCode's disclosure triangle (`style::arrow`) in a 16 point button: it is a button of the row, reached by Tab and pressed with Enter or Space like
+/// The kit's stroke chevron in a 16 point button: it is a button of the row, reached by Tab and pressed with Enter or Space like
 /// the other row controls, and its tooltip says what it does.
 fn chevron(k: &Kit, address: &str, open: bool) -> El {
     let label = if open { "Hide activity" } else { "Show activity" };
     let address = address.to_owned();
-    let arrow = opencode_ui::style::arrow(theme::pal(k.dark), open).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
+    let arrow = rune::icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, CHEVRON_GLYPH).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
     let button = row()
         .key(format!("ag-toggle-{address}"))
         .size(CHEVRON, CHEVRON)
@@ -57,25 +59,25 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
 }
 
 /// The card of an open agent: its last line, then its sub-agents depth first, on `layer1`, `radius::CARD_INNER`, raised.
-fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, state: AgentState, activity: &Activity) -> El {
+fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, activity: &Activity) -> El {
     let mut rows: Vec<El> = Vec::new();
     if let Some(line) = &activity.line {
-        rows.push(last_line(k, address, pane, state, &line.text, line.since_ms));
+        rows.push(last_line(k, address, pane, &line.text, line.since_ms));
     }
     rows.extend(activity.subs.iter().map(|sub| sub_row(s, k, sub)));
     col().key(format!("act-card-{address}")).w_full().py(space::S2).mt(space::S1).mb(space::S2).radius(radius::CARD_INNER).fill(tokens::colors(k.dark).layer1).raised(theme::pal(k.dark)).children(rows)
 }
 
 /// The agent's last activity line: what its terminal's title says, one line that fades at the cut (the whole of it in the tooltip), and how long ago its state last changed. Pressing it
-/// shows the agent's terminal as its row does. Its lead is the agent's own mark: the line is what that agent is doing.
-fn last_line(k: &Kit, address: &str, pane: &str, state: AgentState, line: &str, since: Option<u64>) -> El {
+/// shows the agent's terminal as its row does. Its lead is a neutral speech bubble in `icon_faint`, not the state again: the state is on the row above.
+fn last_line(k: &Kit, address: &str, pane: &str, line: &str, since: Option<u64>) -> El {
     let pane = pane.to_owned();
-    let mut r = Row::new(format!("act-{address}"), line.to_owned()).small().quiet(true).ground(Ground::Layer1).lead(agent_mark(k, &format!("act-lead-{address}"), state, MarkSize::Glyph));
+    let mut r = Row::new(format!("act-{address}"), line.to_owned()).small().quiet(true).ground(Ground::Layer1).lead(el().key(format!("act-lead-{address}")).size(space::ICON, space::ICON).center().a11y_hidden().child(rune::icon(&ic::SPEECH_BUBBLE, space::ICON_ROW).color(tokens::colors(k.dark).icon_faint)));
     if let Some(ms) = since {
-        r = r.mark(Mark::Time(rundr_ui::when::duration(ms))).mark_key(format!("act-time-{address}"));
+        r = r.mark(Mark::Time(rundr_ui::when::short(ms))).mark_key(format!("act-time-{address}"));
     }
     let e = r.build(k).label(line.to_owned()).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
-    rundr_ui::widgets::tip(e, line)
+    rundr_ui::widgets::tip(e, &since.map_or_else(|| line.to_owned(), |ms| format!("{line}\n{} in this state", rundr_ui::when::duration(ms))))
 }
 
 fn word(mark: Status) -> &'static str {
@@ -112,7 +114,7 @@ fn sub_row(s: &Rundr, k: &Kit, sub: &Sub) -> El {
         r = r.detail(status.to_owned());
     }
     if let Some(ms) = sub.elapsed_ms {
-        r = r.mark(Mark::Time(rundr_ui::when::duration(ms))).mark_key(format!("sub-time-{address}"));
+        r = r.mark(Mark::Time(rundr_ui::when::short(ms))).mark_key(format!("sub-time-{address}"));
     }
     let e = r
         .build(k)
@@ -125,5 +127,6 @@ fn sub_row(s: &Rundr, k: &Kit, sub: &Sub) -> El {
             let address = address.clone();
             move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::sub_agent(s, &address, [press.x, press.y], tx)
         });
-    rundr_ui::widgets::tip(e, &said.join("\n"))
+    let took = sub.elapsed_ms.map(|ms| format!("{} running", rundr_ui::when::duration(ms)));
+    rundr_ui::widgets::tip(e, &said.into_iter().map(str::to_owned).chain(took).collect::<Vec<_>>().join("\n"))
 }

@@ -188,7 +188,7 @@ pub struct Rundr {
     /// The machines core lists (`machine.list`), for the sidebar and the machines overlay.
     pub machines: Vec<Value>,
     pub cwds: HashMap<String, String>,
-    pub folders_checked: HashMap<String, crate::core_sync::FolderCheck>,
+    pub folders_checked: HashMap<String, rundr_core::listing::FolderCheck>,
     /// The git looks at those folders, run off the UI thread.
     pub folders: rundr_core::folders::Folders,
     pub listed_once: bool,

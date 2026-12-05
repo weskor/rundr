@@ -31,7 +31,7 @@ fn world(reply: RunReply) -> (Rundr, Fake, Tmp) {
     s.core = Some(core);
     s.documents.entry(String::new()).or_default().available = true;
     fake.add_terminal("t1", &["sh"], "/work/rundr", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" }));
-    s.live = crate::core_sync::shape_listing(&fake.live());
+    s.live = rundr_core::listing::shape_listing(&fake.live());
     (s, fake, home)
 }
 

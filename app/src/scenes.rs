@@ -392,7 +392,7 @@ pub fn theme_arg(arg: Option<&str>) -> (String, Option<bool>) {
 
 /// What the core lists: its terminals, as `terminal.list` shapes them.
 pub(crate) fn listing(s: &mut Rundr, terminals: serde_json::Value) {
-    s.live = crate::core_sync::shape_listing(&json!({ "terminals": terminals }));
+    s.live = rundr_core::listing::shape_listing(&json!({ "terminals": terminals }));
     *s.live_addresses.borrow_mut() = s.live.keys().cloned().collect();
 }
 
@@ -473,13 +473,13 @@ fn add_machine(s: &mut Rundr) {
 
 fn toast(s: &mut Rundr) {
     two_panes(s);
-    s.toast_agent("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", "t2".into(), &rune_theme_opencode::icons::WARNING);
+    s.toast_agent("Claude Code needs you", "Remove the old toast code \u{b7} herdr\u{2011}core", "t2".into(), rundr_ui::agent_mark::AgentState::NeedsYou);
 }
 
 fn toasts(s: &mut Rundr) {
     two_panes(s);
     s.toast("Layout changed elsewhere", "The other screen\u{2019}s layout is shown.", false, None);
-    s.toast_agent("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", "t2".into(), &rune_theme_opencode::icons::WARNING);
+    s.toast_agent("Claude Code needs you", "Remove the old toast code \u{b7} herdr\u{2011}core", "t2".into(), rundr_ui::agent_mark::AgentState::NeedsYou);
     s.toast("Couldn\u{2019}t split the pane", "No terminal could be started on this machine. Is the terminal service running?", true, None);
 }
 

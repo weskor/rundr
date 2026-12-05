@@ -29,7 +29,7 @@ pub fn this_build() -> lease::Version {
 
 /// What the engine knows of programs, from the app's own tables.
 pub(crate) fn programs() -> Programs {
-    Programs { shape: crate::core_sync::shape_record, known: crate::programs::startable, run_argv: crate::programs::run_argv, finish: |argv| rundr_core::launch::agent_argv(Some(rundr_settings::teach::engine_argv(argv)), None, None).unwrap_or_default() }
+    Programs { shape: rundr_core::listing::shape_record, known: crate::programs::startable, run_argv: crate::programs::run_argv, finish: |argv| rundr_core::launch::agent_argv(Some(rundr_settings::teach::engine_argv(argv)), None, None).unwrap_or_default() }
 }
 
 /// A notification the Settings allow: the engine reads `settings.json` each time (it is small, and a change applies at once) and posts as the platform can without a window.

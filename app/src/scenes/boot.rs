@@ -42,6 +42,6 @@ pub fn connecting(s: &mut Rundr) {
 
 /// The core could not be used: its card over the saved window, which it dims.
 pub fn failed(s: &mut Rundr) {
-    let failure = crate::core_sync::connect_failure(&anyhow::anyhow!("connecting to herdr-core: the socket is not there"));
+    let failure = rundr_core::hc::connect_failure(&anyhow::anyhow!("connecting to herdr-core: the socket is not there"));
     restored(s, State::Failed { failure, behind: true });
 }

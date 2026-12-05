@@ -5,7 +5,7 @@
 use crate::state::Rundr;
 use rundr_settings::alerts::Kind;
 use crate::titles;
-use rune_theme_opencode::icons as ic;
+use rundr_ui::agent_mark::AgentState;
 use rundr_core::model::{Alert, Model};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -228,14 +228,18 @@ impl Rundr {
         let home = self.root_agent(addr);
         let place = self.model.pane_of(&home).and_then(|pane| {
             let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
-            Some(format!("{} / {}", self.model.space_name(p, &self.home()), Model::tab_name(p, c)))
+            let program = rec.map(|r| &r["program"]);
+            let title = rec.and_then(|r| r["title"].as_str()).map(titles::shown_title).unwrap_or_default();
+            let what = titles::agent_label(&c.name, &Model::tab_name(p, c), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title);
+            // What it is doing, then the space, which never breaks at its hyphen (a non-breaking one).
+            Some(format!("{what} \u{b7} {}", self.model.space_name(p, &self.home()).replace('-', "\u{2011}")))
         });
         let (title, _) = words(alert, &name);
         let body = place.unwrap_or_default();
         if self.settings.notifications && choice.notify {
             notify(&format!("agent-{addr}"), &title, &body, addr);
         }
-        self.toast_agent(title, body, addr.to_owned(), if alert == Alert::Blocked { &ic::WARNING } else { &ic::CIRCLE_CHECK });
+        self.toast_agent(title, body, addr.to_owned(), if alert == Alert::Blocked { AgentState::NeedsYou } else { AgentState::Done });
     }
 }
 
