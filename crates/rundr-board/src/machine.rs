@@ -56,6 +56,8 @@ pub struct ClaimRec {
     pub by: Actor,
     pub until: Ms,
     pub hash: String,
+    /// The request id the claim was asked with, when it was asked with one.
+    pub request: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

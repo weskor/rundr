@@ -11,7 +11,7 @@ use rune_kit::{ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 
 use crate::layout::{self, Detail};
-use crate::plain::plain;
+use rundr_board::plain::plain;
 use crate::{BoardHost, close_board, detail, list, selection, tasks, words};
 
 /// The command line that makes the first task.
@@ -30,6 +30,7 @@ pub fn build<H: BoardHost>(s: &H, cx: &mut Cx<H>, k: &Kit, _layer: &mut Vec<El>)
     if let Some(error) = files.error() {
         page = page.child(banner(p, "board-error", true, "The board's files do not read", &plain(error), None));
     }
+    page = page.children(files.snapshot.as_ref().filter(|b| b.omitted > 0).map(|b| row().key("board-omitted").w_full().px(space::S6).py(space::S3).child(text(rundr_board::cli::omitted_words(b.omitted)).font(ty::UI_SMALL).color(p.muted).single_line())));
     let body = match &files.snapshot {
         None => state(p, "board-none", "No board yet", "The engine has not written the board's snapshot. Nothing is listed until it does."),
         Some(snapshot) if snapshot.tasks.is_empty() => empty(p),

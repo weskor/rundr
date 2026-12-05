@@ -30,7 +30,7 @@ fn files_that_are_not_there_are_no_board_and_no_error() {
 #[test]
 fn a_snapshot_that_does_not_read_keeps_the_board_the_page_has_and_says_why() {
     let engine = tempfile::tempdir().expect("a folder");
-    let snapshot = Snapshot { cursor: "3".to_owned(), at: 7, tasks: Vec::new() };
+    let snapshot = Snapshot { cursor: "3".to_owned(), at: 7, tasks: Vec::new(), omitted: 0 };
     let places = Places { at: 7, places: Vec::new() };
     written(engine.path(), &snapshot, Some(&places));
     let first = read(engine.path(), &BoardFiles::default(), ALL);
@@ -46,7 +46,7 @@ fn a_snapshot_that_does_not_read_keeps_the_board_the_page_has_and_says_why() {
 #[test]
 fn a_file_the_engine_removed_is_gone_from_the_page() {
     let engine = tempfile::tempdir().expect("a folder");
-    written(engine.path(), &Snapshot { cursor: String::new(), at: 1, tasks: Vec::new() }, Some(&Places::default()));
+    written(engine.path(), &Snapshot { cursor: String::new(), at: 1, tasks: Vec::new(), omitted: 0 }, Some(&Places::default()));
     let first = read(engine.path(), &BoardFiles::default(), ALL);
     std::fs::remove_file(dir(engine.path()).join(places_file::FILE)).expect("removed");
     let after = read(engine.path(), &first, ALL);
@@ -86,7 +86,7 @@ fn a_place_that_does_not_read_is_left_out() {
 #[test]
 fn a_file_over_the_limit_is_not_read_and_says_so_plainly() {
     let engine = tempfile::tempdir().expect("a folder");
-    let snapshot = Snapshot { cursor: "1".to_owned(), at: 1, tasks: Vec::new() };
+    let snapshot = Snapshot { cursor: "1".to_owned(), at: 1, tasks: Vec::new(), omitted: 0 };
     written(engine.path(), &snapshot, None);
     let first = read(engine.path(), &BoardFiles::default(), ALL);
     let big = format!("{{\"tasks\":[],\"pad\":\"{}\"}}", "x".repeat(MAX_BYTES as usize));
@@ -99,7 +99,7 @@ fn a_file_over_the_limit_is_not_read_and_says_so_plainly() {
 #[test]
 fn only_the_file_that_moved_is_read() {
     let engine = tempfile::tempdir().expect("a folder");
-    let snapshot = Snapshot { cursor: "1".to_owned(), at: 1, tasks: Vec::new() };
+    let snapshot = Snapshot { cursor: "1".to_owned(), at: 1, tasks: Vec::new(), omitted: 0 };
     written(engine.path(), &snapshot, Some(&Places { at: 1, places: Vec::new() }));
     let first = read(engine.path(), &BoardFiles::default(), ALL);
     let seen = sigs(engine.path());

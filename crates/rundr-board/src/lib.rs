@@ -14,6 +14,8 @@ pub mod machine;
 mod places;
 pub mod places_file;
 mod plan;
+pub mod plain;
+pub mod read;
 pub mod snapshot_file;
 pub mod store;
 
@@ -23,10 +25,13 @@ pub use command::{CODES, Claim, Command, Hold, Message, Outcome, Refusal, Reply,
 pub use event::{Client, Event, Id, MESSAGE_VERSION, Ms};
 pub use machine::TaskState;
 pub use places::{Overlap, Place, Places};
-pub use plan::{LEASE_DEFAULT, LEASE_MAX, LEASE_MIN};
+pub use read::{Loaded, MAX_BYTES, Trouble};
+pub use plan::{ANSWER_LOST, LEASE_DEFAULT, LEASE_MAX, LEASE_MIN};
 
 #[cfg(test)]
 mod board_tests;
+#[cfg(test)]
+mod claim_request_tests;
 #[cfg(test)]
 mod cli_tests;
 #[cfg(test)]

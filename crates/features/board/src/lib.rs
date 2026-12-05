@@ -27,7 +27,6 @@ pub mod layout;
 pub mod list;
 pub mod lines;
 pub mod mode;
-pub mod plain;
 pub mod scenes;
 pub mod view;
 pub mod words;

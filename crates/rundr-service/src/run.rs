@@ -247,7 +247,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
         places: crate::places::Tracker::new(dir.join(crate::board::FOLDER), pool.clone()),
         places_stale: true,
         pool,
-        board: crate::board::Keeper::open(&dir, now),
+        board: crate::board::Keeper::open(&dir, now, cfg.timing.board_silence),
         board_retry: now + crate::board::REOPEN_EVERY,
         replies: Default::default(),
         calls: 0,
@@ -849,6 +849,7 @@ impl Host {
             }
             Ask::Board { command, login, profile, terminal, request } => self.board_ask(*command, &login, profile.as_deref(), terminal.as_deref(), request.as_deref(), now),
             Ask::BoardRead { task } => self.board_read(&task),
+            Ask::BoardWho { login, profile, terminal } => self.board_who(&login, profile.as_deref(), terminal.as_deref()),
             Ask::Stop { handover } => {
                 let effects = life::step(&mut self.phase, life::Event::StopAsked { now, handover });
                 self.phase_effects(effects, now);

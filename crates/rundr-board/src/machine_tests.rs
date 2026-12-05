@@ -39,7 +39,7 @@ fn event_variant(e: &Event) -> &'static str {
 }
 
 fn claim() -> ClaimRec {
-    ClaimRec { by: Actor::person("julian"), until: 5, hash: "h".into() }
+    ClaimRec { by: Actor::person("julian"), until: 5, hash: "h".into(), request: None }
 }
 
 const I: &str = "ignored";

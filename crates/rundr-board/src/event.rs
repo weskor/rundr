@@ -75,7 +75,17 @@ pub enum Event {
     #[serde(rename = "task.ready")]
     TaskReady { at: Ms, id: Id },
     #[serde(rename = "task.claimed")]
-    TaskClaimed { at: Ms, id: Id, epoch: u64, until: Ms, token_hash: String, by: Actor },
+    TaskClaimed {
+        at: Ms,
+        id: Id,
+        epoch: u64,
+        until: Ms,
+        token_hash: String,
+        by: Actor,
+        /// The request id the claim was asked with (the command line's, kept through its retries): a claim asked again is found by it, in any engine's life.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<String>,
+    },
     #[serde(rename = "task.renewed")]
     TaskRenewed { at: Ms, id: Id, epoch: u64, until: Ms, by: Actor },
     #[serde(rename = "task.released")]

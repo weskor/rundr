@@ -283,6 +283,9 @@ pub struct TaskRow {
     pub last_post_at: Ms,
     #[serde(default)]
     pub replies: u32,
+    /// How many claims the task has had: a claim file of a lower epoch is of a claim that is over.
+    #[serde(default)]
+    pub epoch: u64,
 }
 
 /// What a window reads from a file: every task, oldest first, as of `at`.
@@ -294,6 +297,9 @@ pub struct Snapshot {
     pub at: Ms,
     #[serde(default)]
     pub tasks: Vec<TaskRow>,
+    /// How many tasks finished more than 30 days before `at` the list leaves out (the log keeps them).
+    #[serde(default)]
+    pub omitted: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

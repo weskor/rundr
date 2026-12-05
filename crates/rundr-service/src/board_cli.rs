@@ -26,6 +26,9 @@ use crate::board::clean;
 const NOT_RUNNING: &str = "the automation engine is not running: start rundr (or `rundr automation serve --ensure`) first";
 const OLD_ENGINE: &str = "the running engine is older than this rundr: `rundr automation engine restart`";
 
+/// How long in all a request whose answer is lost is asked again: the engine keeps a claim request's token that long, and a margin.
+pub(crate) const RETRY_FOR: Duration = Duration::from_secs(90);
+
 /// How long this command waits for the engine, and how hard it tries.
 #[derive(Clone, Copy)]
 pub struct Timing {
@@ -39,7 +42,7 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Timing {
-        Timing { read: Duration::from_secs(10), retry_for: Duration::from_secs(90), every: Duration::from_secs(1) }
+        Timing { read: Duration::from_secs(10), retry_for: RETRY_FOR, every: Duration::from_secs(1) }
     }
 }
 
@@ -150,8 +153,9 @@ fn say(io: &mut Io, text: &str) {
     }
 }
 
+/// An error, as one line of plain characters: it may quote what another actor wrote.
 fn error(io: &mut Io, text: &str) -> i32 {
-    let _ = writeln!(io.stderr, "{text}");
+    let _ = writeln!(io.stderr, "{}", rundr_board::plain::plain(text));
     1
 }
 
@@ -191,6 +195,11 @@ pub fn run_with(args: &[String], io: &mut Io, timing: Timing) -> i32 {
         _ => {}
     }
     match inv.verb.clone() {
+        Verb::Help => {
+            say(io, cli::HELP.trim_end());
+            0
+        }
+        Verb::Whoami => whoami(io, &store, &inv, &who, &timing),
         Verb::Tasks { channel, state, labels } => read_tasks(io, &store, &dir, channel.as_deref(), &state, &labels, inv.json),
         Verb::Read { target } if !target.bytes().all(|b| b.is_ascii_digit()) => read_tasks(io, &store, &dir, Some(&target), &StateFilter::All, &Default::default(), inv.json),
         Verb::Read { target } => read_thread(io, &store, &inv, &target, &timing),
@@ -199,16 +208,20 @@ pub fn run_with(args: &[String], io: &mut Io, timing: Timing) -> i32 {
 }
 
 fn read_tasks(io: &mut Io, store: &Store, dir: &Path, channel: Option<&str>, state: &StateFilter, labels: &std::collections::BTreeMap<String, String>, json: bool) -> i32 {
-    let snapshot = match rundr_board::snapshot_file::read(dir) {
+    let loaded = match rundr_board::snapshot_file::read(dir) {
         Ok(s) => s,
         Err(e) => return error(io, &format!("the board's snapshot cannot be read: {e}")),
     };
+    if let Some(l) = loaded.as_ref().filter(|l| l.trouble.unread > 0) {
+        let _ = writeln!(io.stderr, "{} tasks did not read and are left out (written by a newer rundr?): {}", l.trouble.unread, rundr_board::plain::plain(l.trouble.why.as_deref().unwrap_or("")));
+    }
+    let snapshot = loaded.map(|l| l.value);
     // Without an engine the list is what the engine last wrote: say from when.
     if !matches!(lease::look(&lease::dir_of(store.root()), io.now, &lease::pid_alive), lease::Seen::Running(_)) {
         let as_of = snapshot.as_ref().map_or_else(|| "there is no board yet".to_owned(), |s| format!("as of {}", rundr_automations::model::iso(s.at)));
         let _ = writeln!(io.stderr, "the engine is not running: {as_of}");
     }
-    let snapshot = snapshot.unwrap_or(rundr_board::Snapshot { cursor: String::new(), at: io.now, tasks: vec![] });
+    let snapshot = snapshot.unwrap_or(rundr_board::Snapshot { cursor: String::new(), at: io.now, tasks: vec![], omitted: 0 });
     let (text, code) = cli::list(&snapshot, channel, state, labels, json);
     say(io, &text);
     code
@@ -257,6 +270,47 @@ fn ask_engine(io: &Io, store: &Store, client: &mut ipc::Client, ask: &Ask, timin
     }
 }
 
+/// `rundr board whoami`: who the engine takes this caller to be, and why. With no engine, what the command line alone knows.
+fn whoami(io: &mut Io, store: &Store, inv: &Invocation, who: &Who, timing: &Timing) -> i32 {
+    let source = if inv.profile.is_some() { "--as" } else { "RUNDR_BOARD_PROFILE" };
+    let mut client = match connect(io, store, timing.read) {
+        Ok(c) => c,
+        Err(why) if why == NOT_RUNNING => {
+            let word = |v: &Option<String>| v.as_deref().map_or_else(|| "none".to_owned(), |v| rundr_board::plain::plain(v).into_owned());
+            say(io, &format!("The engine is not running, so this is only what the command line knows: user {}, profile {} ({source}), terminal {}. Inside a terminal the engine decides who you are (the agent there, or your shell): start rundr and ask again.", rundr_board::plain::plain(&who.login), word(&who.profile), word(&who.terminal)));
+            return 0;
+        }
+        Err(why) => return error(io, &why),
+    };
+    let ask = Ask::BoardWho { login: who.login.clone(), profile: who.profile.clone(), terminal: who.terminal.clone() };
+    let answer = match ask_engine(io, store, &mut client, &ask, timing) {
+        Ok(a) => a,
+        Err(Lost::Refused(why)) => return error(io, &why),
+        Err(Lost::Silent(why)) => return error(io, &format!("the engine did not answer: {why}")),
+    };
+    let (Some(me), None) = (answer.whoami, &answer.error) else {
+        return match answer.board {
+            Some(result) => finish(io, inv, &result),
+            None => error(io, "the engine did not say who you are"),
+        };
+    };
+    let terminal = me.terminal.clone().or_else(|| who.terminal.clone());
+    let at = terminal.as_deref().map(|t| rundr_board::plain::plain(t).into_owned());
+    let why = match (me.why.as_str(), &at) {
+        ("profile", _) => format!("{source} {}", rundr_board::plain::plain(who.profile.as_deref().unwrap_or(""))),
+        ("agent", Some(t)) => format!("the agent in terminal {t}"),
+        ("unknown_terminal", Some(t)) => format!("the agent in terminal {t} (the engine has no record of what runs there yet)"),
+        ("shell", Some(t)) => format!("your shell in terminal {t}"),
+        _ => "no terminal".to_owned(),
+    };
+    if inv.json {
+        say(io, &serde_json::json!({ "actor": me.actor, "name": me.name, "terminal": at, "why": why }).to_string());
+    } else {
+        say(io, &format!("actor     {}\nname      {}\nterminal  {}\nwhy       {why}", rundr_board::plain::plain(&me.actor), rundr_board::plain::plain(&me.name), at.as_deref().unwrap_or("none")));
+    }
+    0
+}
+
 fn read_thread(io: &mut Io, store: &Store, inv: &Invocation, id: &str, timing: &Timing) -> i32 {
     let mut client = match connect(io, store, timing.read) {
         Ok(c) => c,
@@ -300,7 +354,30 @@ fn claimed(verb: &Verb) -> Option<(&str, bool)> {
 /// A verb's task id, whether it ends the claim, and the claim file this caller holds for it.
 type Held = (String, bool, Option<(PathBuf, Kept)>);
 
+/// Removes the claim files of claims that are over: the snapshot says the task is finished or has had more claims than the file's. Whenever the folder is read.
+fn sweep(home: &Path, board: &Path) {
+    let Ok(entries) = std::fs::read_dir(claims_dir(home)) else { return };
+    let files: Vec<(PathBuf, String, Kept)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let task = name.strip_suffix(".json")?.split('.').next()?.to_owned();
+            Some((e.path(), task, serde_json::from_slice::<Kept>(&std::fs::read(e.path()).ok()?).ok()?))
+        })
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    let Ok(Some(snapshot)) = rundr_board::snapshot_file::read(board) else { return };
+    for (path, task, kept) in files {
+        if snapshot.value.tasks.iter().find(|t| t.id == task).is_some_and(|t| t.state.is_finished() || t.epoch > kept.epoch) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 fn write(io: &mut Io, store: &Store, inv: &Invocation, who: &Who, verb: Verb, timing: &Timing) -> i32 {
+    sweep(&io.home, &lease::dir_of(store.root()).join("board"));
     let person = Actor::person(&who.login);
     let held = claimed(&verb).map(|(id, ends)| (id.to_owned(), ends, kept(&io.home, id, who)));
     let token_of = |h: &Option<Held>| h.as_ref().and_then(|h| h.2.as_ref()).map(|(_, k)| (k.epoch, k.token.clone()));
@@ -318,23 +395,23 @@ fn write(io: &mut Io, store: &Store, inv: &Invocation, who: &Who, verb: Verb, ti
         Verb::Cancel { id, reason } => Command::Cancel { id, reason },
         Verb::Renew { id, lease_ms } => match token_of(&held) {
             Some((epoch, token)) => Command::Renew { id, epoch, token, lease_ms },
-            None => return not_held(io, inv, who, &id),
+            None => return not_held(io, store, inv, who, &id),
         },
         Verb::Release { id } => match token_of(&held) {
             Some((epoch, token)) => Command::Release { id, epoch, token },
-            None => return not_held(io, inv, who, &id),
+            None => return not_held(io, store, inv, who, &id),
         },
         Verb::Complete { id, result } => match token_of(&held) {
             Some((epoch, token)) => Command::Complete { id, epoch, token, result },
-            None => return not_held(io, inv, who, &id),
+            None => return not_held(io, store, inv, who, &id),
         },
         Verb::Fail { id, reason } => match token_of(&held) {
             Some((epoch, token)) => Command::Fail { id, epoch, token, reason },
-            None => return not_held(io, inv, who, &id),
+            None => return not_held(io, store, inv, who, &id),
         },
         // A task nobody holds is blocked by its owner, with no claim to show.
         Verb::Block { id, reason, kind } => Command::Block { id, reason, kind, epoch: token_of(&held).map(|k| k.0), token: token_of(&held).map(|k| k.1) },
-        Verb::Tasks { .. } | Verb::Read { .. } => unreachable!("read verbs are answered before"),
+        Verb::Tasks { .. } | Verb::Read { .. } | Verb::Help | Verb::Whoami => unreachable!("read verbs are answered before"),
     };
     let mut client = match connect(io, store, timing.read) {
         Ok(c) => c,
@@ -375,7 +452,7 @@ fn write(io: &mut Io, store: &Store, inv: &Invocation, who: &Who, verb: Verb, ti
                 let release = Command::Release { id: task.id.clone(), epoch: kept.epoch, token: kept.token.clone() };
                 let ask = Ask::Board { command: Box::new(release), login: who.login.clone(), profile: who.profile.clone(), terminal: who.terminal.clone(), request: Some(request_id()) };
                 let released = matches!(ask_engine(io, store, &mut client, &ask, timing), Ok(a) if matches!(a.board, Some(Ok(_))));
-                let then = if released { "it was released at once, so it is ready for another agent" } else { "it could not be released either: nobody holds its token, and its lease runs out by itself (15 minutes; `rundr board tasks` shows it)" };
+                let then = if released { "it was released at once, so it is ready for another agent" } else { "it could not be released either: nobody holds its token, and its lease runs out by itself (15 minutes, or what --lease said; `rundr board tasks` shows it)" };
                 return error(io, &format!("task #{} was claimed for you, but its claim could not be kept in {}: {e}; {then}.", task.id, claims_dir(&io.home).display()));
             }
         }
@@ -410,12 +487,18 @@ fn unsure_claim(verb: &Verb, why: &str, timing: &Timing) -> String {
     };
     format!(
         "the engine did not answer ({why}) for {} seconds, so it is not known whether the claim landed. If it did, {what} is held in your name and nobody has its token, so nothing of yours can settle it: it is ready again when its lease runs out \
-         (15 minutes; while this terminal is working the engine extends it, for at most 4 hours without a write of yours), or when its owner ends it with `rundr board tasks cancel <id> \"<reason>\"`. `rundr board tasks --state claimed` shows what is held.",
+         (15 minutes, or what --lease said; while this terminal is working the engine extends it, until it has written nothing for 4 hours), or when its owner ends it with `rundr board tasks cancel <id> \"<reason>\"`. `rundr board tasks --state claimed` shows what is held.",
         timing.retry_for.as_secs()
     )
 }
 
-fn not_held(io: &mut Io, inv: &Invocation, who: &Who, id: &str) -> i32 {
+fn not_held(io: &mut Io, store: &Store, inv: &Invocation, who: &Who, id: &str) -> i32 {
+    // A task the snapshot shows finished has no claim to hold: say that, not "claim it first".
+    let finished = rundr_board::snapshot_file::read(&lease::dir_of(store.root()).join("board")).ok().flatten().and_then(|l| l.value.tasks.into_iter().find(|t| t.id == id)).filter(|t| t.state.is_finished());
+    if let Some(t) = finished {
+        let refusal = Refusal::new("task_finished", format!("Task #{id} is already {}: there is nothing to settle, and read it for how it ended.", t.state.word()));
+        return finish(io, inv, &Err(refusal));
+    }
     let refusal = Refusal::new("claim_not_held", format!("You hold no claim on task #{id} as {}: claim it first.", who.words()));
     finish(io, inv, &Err(refusal))
 }

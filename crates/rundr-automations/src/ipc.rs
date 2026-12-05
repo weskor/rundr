@@ -78,6 +78,14 @@ pub enum Ask {
     },
     /// A thread of the board, for `rundr board read <id>`.
     BoardRead { task: String },
+    /// Who the engine takes a caller to be, for `rundr board whoami`: the same word as [`Ask::Board`]'s, and nothing is written.
+    BoardWho {
+        login: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<String>,
+    },
     /// Stop. `handover`: finish the run in flight, take no new one, release the lease and exit (a newer build is taking over); else the same, now.
     Stop { handover: bool },
 }
@@ -121,15 +129,27 @@ pub struct Answer {
     /// Who the engine took the caller of [`Ask::Board`] to be: its actor id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<String>,
+    /// What [`Ask::BoardWho`] asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whoami: Option<Whoami>,
+}
+
+/// Who the engine takes a caller to be: its actor id and name, its terminal, and why (`profile`, `agent`, `unknown_terminal`, `shell` or `no_terminal`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Whoami {
+    pub actor: String,
+    pub name: String,
+    pub terminal: Option<String>,
+    pub why: String,
 }
 
 impl Answer {
     pub fn done(id: u64) -> Answer {
-        Answer { id, ok: true, error: None, reply: None, status: None, session: None, board: None, thread: None, actor: None }
+        Answer { id, ok: true, error: None, reply: None, status: None, session: None, board: None, thread: None, actor: None, whoami: None }
     }
 
     pub fn failed(id: u64, error: impl Into<String>) -> Answer {
-        Answer { id, ok: false, error: Some(error.into()), reply: None, status: None, session: None, board: None, thread: None, actor: None }
+        Answer { id, ok: false, error: Some(error.into()), reply: None, status: None, session: None, board: None, thread: None, actor: None, whoami: None }
     }
 }
 

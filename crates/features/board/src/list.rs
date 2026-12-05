@@ -11,7 +11,7 @@ use rune_theme_opencode::icons as ic;
 
 use crate::groups::Group;
 use crate::lines::Line;
-use crate::plain::plain;
+use rundr_board::plain::plain;
 use crate::words;
 use crate::{BoardHost, go_to, lines, pick, places, tasks, terminal_of, version, watching};
 
@@ -178,9 +178,8 @@ pub fn name(words: &str, font: rune::TextStyle, ink: Color) -> El {
 
 /// The place of a claimed task: what `places.json` says of its worktree.
 pub fn place_of<'a>(s: &'a dyn BoardHost, task: &TaskRow) -> Option<&'a Place> {
-    let folder = task.labels.get("rundr.folder");
-    let branch = task.labels.get("rundr.branch");
-    places(s)?.places.iter().find(|p| p.task == task.id || (folder.is_some_and(|f| *f == p.folder) && p.branch.as_ref() == branch))
+    // `places.json` is keyed by task: a worktree two tasks have worked in is each one's own place, never the other's.
+    places(s)?.places.iter().find(|p| p.task == task.id)
 }
 
 /// What a task changed in its folder: `+N −M` in the diff's colours for what is committed, and how many files are not; with the files it touched as its tooltip. An agent that has committed nothing

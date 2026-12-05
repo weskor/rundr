@@ -96,7 +96,7 @@ fn the_board_is_read_at_open_and_a_board_write_moves_the_boards_revision_alone()
     let h = Harness::new();
     let store = Store::at_home(h.dir.path());
     let dir = rundr_automations::boardfiles::dir(&rundr_automations::lease::dir_of(store.root()));
-    let write = |cursor: &str| snapshot_file::write(&dir, &Snapshot { cursor: cursor.to_owned(), at: 1, tasks: Vec::new() }).expect("a snapshot");
+    let write = |cursor: &str| snapshot_file::write(&dir, &Snapshot { cursor: cursor.to_owned(), at: 1, tasks: Vec::new(), omitted: 0 }).expect("a snapshot");
     write("1");
     let mut client = Client::open(store, T0, Some("UTC".into()), build());
     assert_eq!(client.board().snapshot.as_ref().map(|s| s.cursor.as_str()), Some("1"), "the first read has it: no 'No board yet' for a board that is there");

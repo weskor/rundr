@@ -465,7 +465,7 @@ fn what_a_claimed_task_changed_in_its_folder_is_written_beside_the_snapshot() {
     git(&folder, &["add", "a.txt"]);
     git(&folder, &["commit", "-q", "-m", "change"]);
     std::fs::write(folder.join("new.txt"), "not added\n").unwrap();
-    let place = |l: &Lab| rundr_board::places_file::read(&l.dir().join("board")).ok().flatten().and_then(|p| p.places.into_iter().find(|p| p.task == id));
+    let place = |l: &Lab| rundr_board::places_file::read(&l.dir().join("board")).ok().flatten().map(|l| l.value).and_then(|p| p.places.into_iter().find(|p| p.task == id));
     // The places are read again every 30 seconds while a task is claimed.
     lab.step(31_000);
     assert!(lab.until(20.0, |l| place(l).is_some()), "places.json: {:?}; the engine said {:?}", rundr_board::places_file::read(&lab.dir().join("board")), lab.said.lines());
@@ -474,4 +474,124 @@ fn what_a_claimed_task_changed_in_its_folder_is_written_beside_the_snapshot() {
     // A task that is over has no place.
     assert_eq!(board(&lab, Some("t1"), &["tasks", "complete", &id]).code, 0);
     assert!(lab.until(20.0, |l| place(l).is_none()), "the finished task still has a place");
+}
+
+/// A claim whose answer was lost, asked again of an engine that was started after it (it has none of the first one's tokens), is one claim: the first is ended quietly (no reply in the thread, no notification)
+/// and the caller gets the one claim, with a token that settles it. No second task is taken.
+#[test]
+fn a_claim_asked_again_of_a_new_engine_is_one_claim_for_claim_by_id_and_claim_ready() {
+    for ready in [false, true] {
+        let mut lab = lab();
+        lab.start();
+        let (first, second) = (made(&lab, "one"), made(&lab, "two"));
+        let command = if ready {
+            Command::ClaimReady { channel: "work".into(), labels: Default::default(), from: vec![], lease_ms: None, token: String::new() }
+        } else {
+            Command::Claim { id: first.clone(), lease_ms: None, token: String::new() }
+        };
+        let ask = |lab: &Lab, command: &Command, request: Option<&str>| {
+            let (mut client, _) = Client::to_running(lab.store().root(), lab.now(), std::time::Duration::from_secs(10)).unwrap();
+            client.ask(Ask::Board { command: Box::new(command.clone()), login: "wes".into(), profile: None, terminal: Some("t1".into()), request: request.map(str::to_owned) }).unwrap().board.unwrap().unwrap()
+        };
+        // The answer is lost: the claim is in the log, and the engine that made it is gone.
+        assert!(matches!(ask(&lab, &command, Some("r-1")), Reply::Claim { .. }));
+        lab.stop();
+        lab.start();
+        let Reply::Claim { task, claim, .. } = ask(&lab, &command, Some("r-1")) else { panic!("a claim") };
+        assert_eq!(task.id, first, "the same task, not another (ready: {ready})");
+        assert_eq!((state(&lab, &first), state(&lab, &second)), ("claimed".to_owned(), "ready".to_owned()), "ready: {ready}");
+        assert_eq!(thread(&lab, &first)["replies"].as_array().unwrap().len(), 0, "ended quietly");
+        assert_eq!(log(&lab).matches("answer_lost").count(), 1);
+        assert_eq!(lab.posted.0.lock().unwrap().iter().filter(|(k, ..)| *k == rundr_service::Kind::Notice).count(), 0, "no notification");
+        let complete = Command::Complete { id: first.clone(), epoch: claim.epoch, token: claim.token, result: None };
+        assert!(matches!(ask(&lab, &complete, None), Reply::Task { .. }), "the token the caller got settles it");
+    }
+}
+
+/// What the engine writes of a claim is about that claim: an earlier holder's folder and agent are gone from it, and a claim that would write what is there writes nothing.
+#[test]
+fn a_new_claim_sets_the_labels_it_knows_removes_the_ones_it_does_not_and_writes_nothing_when_nothing_changes() {
+    let mut lab = lab();
+    lab.start();
+    let id = made(&lab, "moves about");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "claim", &id]).code, 0);
+    let labels = |lab: &Lab| thread(lab, &id)["task"]["labels"].clone();
+    assert!(labels(&lab)["rundr.folder"].is_string() && labels(&lab)["rundr.agent"].is_string(), "{}", labels(&lab));
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "release", &id]).code, 0);
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "claim", &id]).code, 0);
+    assert_eq!(log(&lab).matches("labels.changed").count(), 1, "the same claim again says nothing new");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "release", &id]).code, 0);
+    // The person claims it from no terminal: nothing of the agent's is left on it.
+    assert_eq!(board(&lab, None, &["tasks", "claim", &id]).code, 0);
+    let after = labels(&lab);
+    assert!(after.get("rundr.folder").is_none() && after.get("rundr.branch").is_none() && after.get("rundr.agent").is_none(), "{after}");
+}
+
+/// A caller that named itself (`--as foo`) is kept to its terminal only: the agent running there is nobody's business, a shell there may be where it was claimed from, and the terminal going ends the claim.
+#[test]
+fn a_claim_made_with_as_follows_its_terminal_and_not_the_agent_in_it() {
+    let mut lab = lab();
+    lab.start();
+    let id = made(&lab, "named by the caller");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "claim", &id, "--as", "foo"]).code, 0);
+    assert!(thread(&lab, &id)["task"]["labels"].get("rundr.agent").is_none(), "no reading of an agent was made for a name the caller chose");
+    lab.fake.report("t1", "claude-code", "working");
+    assert!(lab.until(5.0, |l| l.said.has("t1 (Claude Code) is working")));
+    lab.step(2_000);
+    assert_eq!(state(&lab, &id), "claimed");
+    lab.fake.add_terminal("t1", &["zsh"], "/work/rundr", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" }));
+    lab.step(2_000);
+    lab.quiet(300);
+    assert_eq!(state(&lab, &id), "claimed", "a shell in the terminal ends no claim a caller named itself: {:?}", lab.said.lines());
+    lab.core.call("terminal.kill", json!({ "terminal": "t1" })).expect("killed");
+    assert!(lab.until(5.0, |l| state(l, &id) == "ready"), "{:?}", lab.said.lines());
+    assert_eq!(thread(&lab, &id)["replies"][0]["text"], "foo's terminal is gone");
+}
+
+/// The 4-hour cap, short: a terminal that is working but whose holder writes nothing keeps its task for the silence the engine is given, and then the lease runs out, said in its own words.
+#[test]
+fn a_holder_that_is_working_but_writes_nothing_stops_being_extended_and_the_stall_says_so() {
+    let mut lab = lab();
+    let mut config = lab.config();
+    config.timing.board_silence = 10 * 60_000;
+    lab.start_with(config);
+    let id = made(&lab, "hung");
+    working(&lab, "t1");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "claim", &id]).code, 0);
+    lab.step(6 * 60_000);
+    lab.step(6 * 60_000);
+    assert_eq!(state(&lab, &id), "claimed", "extended while it was inside its silence");
+    for _ in 0..8 {
+        lab.step(6 * 60_000);
+    }
+    assert_eq!(state(&lab, &id), "ready");
+    assert_eq!(thread(&lab, &id)["replies"][0]["text"], "claude-t1 was working but wrote nothing for 10 minutes: rundr stopped extending its lease");
+}
+
+#[test]
+fn help_says_what_the_board_does_whoami_says_who_the_engine_takes_you_for_and_a_finished_task_is_said_finished() {
+    let mut lab = lab();
+    for args in [&[][..], &["help"], &["--help"], &["-h"]] {
+        let said = board(&lab, None, args);
+        assert_eq!(said.code, 0, "{args:?}: {}", said.err);
+        assert!(said.out.contains("tasks claim --ready") && said.out.contains("whoami") && said.out.contains("Examples:"), "{}", said.out);
+    }
+    assert_eq!(board(&lab, None, &["frobnicate"]).code, 2, "a wrong command is still usage");
+    let alone = board(&lab, Some("t1"), &["whoami"]);
+    assert!(alone.code == 0 && alone.out.contains("not running") && alone.out.contains("terminal t1"), "{}", alone.out);
+    lab.start();
+    let agent = board(&lab, Some("t1"), &["whoami"]);
+    assert!(agent.out.contains("local:user:wes+claude-t1") && agent.out.contains("the agent in terminal t1"), "{}", agent.out);
+    let shell = board(&lab, Some("t3"), &["whoami"]);
+    assert!(shell.out.contains("local:user:wes\n") && shell.out.contains("your shell in terminal t3"), "{}", shell.out);
+    assert!(board(&lab, None, &["whoami"]).out.contains("no terminal"));
+    assert!(board(&lab, Some("t1"), &["whoami", "--as", "foo"]).out.contains("--as foo"));
+    // A finished task has no claim to hold, and the claim files of claims that are over are removed whenever the command line looks.
+    let id = made(&lab, "done and dusted");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "claim", &id]).code, 0);
+    let file = claim_file(&lab.home, &id).expect("kept");
+    assert_eq!(board(&lab, Some("t3"), &["tasks", "cancel", &id, "no longer needed"]).code, 0);
+    let again = board(&lab, Some("t1"), &["tasks", "complete", &id]);
+    assert!(again.code == 1 && again.err.contains("already canceled") && !again.err.contains("claim it first"), "{}", again.err);
+    assert!(!file.exists(), "the claim is over, its file is swept");
 }

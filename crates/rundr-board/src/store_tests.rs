@@ -94,12 +94,12 @@ fn no_file_holds_a_claims_token() {
 #[test]
 fn a_snapshot_is_written_whole_and_read_back() {
     let dir = Tmp::new("board-snapshot");
-    assert!(snapshot_file::read(&dir).unwrap().is_none());
+    assert!(snapshot_file::read(&dir).unwrap().map(|l| l.value).is_none());
     let (board, _) = events();
     let snap = board.snapshot(99);
     snapshot_file::write(&dir, &snap).unwrap();
     snapshot_file::write(&dir, &snap).unwrap();
-    assert_eq!(snapshot_file::read(&dir).unwrap(), Some(snap));
+    assert_eq!(snapshot_file::read(&dir).unwrap().map(|l| l.value), Some(snap));
     let names: Vec<_> = fs::read_dir(&*dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(names, [snapshot_file::FILE], "no temporary file is left");
     fs::write(dir.join(snapshot_file::FILE), b"{\"cursor\": ").unwrap();
@@ -167,22 +167,6 @@ fn one_process_writes_and_others_read() {
 }
 
 #[test]
-fn a_feed_reads_what_comes_after_its_cursor() {
-    let dir = Tmp::new("board-since");
-    let (board, log) = events();
-    let mut f = Log::open(&dir).unwrap();
-    assert!(f.since("0").unwrap().is_empty());
-    f.append(&log[..1]).unwrap();
-    let cursor = Board::replay(f.read().unwrap()).cursor();
-    f.append(&log[1..]).unwrap();
-    let after = f.since(&cursor).unwrap();
-    assert_eq!(after.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["2", "3"]);
-    assert_eq!(after.into_iter().map(|(_, e)| e).collect::<Vec<_>>(), &log[1..]);
-    assert_eq!(f.since(&board.cursor()).unwrap(), vec![]);
-    assert!(f.since("soon").is_err());
-}
-
-#[test]
 fn an_event_this_build_does_not_know_keeps_its_position() {
     let dir = Tmp::new("board-unknown");
     let (board, log) = events();
@@ -209,7 +193,7 @@ fn a_snapshot_from_another_version_reads_with_what_it_lacks_defaulted() {
     let dir = Tmp::new("board-compat");
     let older = r#"{"cursor":"3","tasks":[{"id":"1","state":"ready","owner":{"id":"local:user:julian","name":"julian","kind":"person"},"added_later":[1]}]}"#;
     fs::write(dir.join(snapshot_file::FILE), older).unwrap();
-    let snap = snapshot_file::read(&dir).unwrap().expect("a snapshot");
+    let snap = snapshot_file::read(&dir).unwrap().map(|l| l.value).expect("a snapshot");
     assert_eq!((snap.cursor.as_str(), snap.tasks.len(), snap.tasks[0].needs.len(), snap.tasks[0].replies), ("3", 1, 0, 0));
 }
 
@@ -229,7 +213,7 @@ fn files_are_private_and_two_writers_in_one_process_do_not_share_a_temporary_nam
             });
         }
     });
-    assert_eq!(snapshot_file::read(&dir).unwrap(), Some(snap));
+    assert_eq!(snapshot_file::read(&dir).unwrap().map(|l| l.value), Some(snap));
     places_file::write(&dir, &Places::default()).unwrap();
     let mut names: Vec<_> = fs::read_dir(&*dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
@@ -244,7 +228,7 @@ fn files_are_private_and_two_writers_in_one_process_do_not_share_a_temporary_nam
 #[test]
 fn the_places_file_is_written_whole_and_read_back() {
     let dir = Tmp::new("board-places");
-    assert!(places_file::read(&dir).unwrap().is_none());
+    assert!(places_file::read(&dir).unwrap().map(|l| l.value).is_none());
     let places = Places {
         at: 7,
         places: vec![Place {
@@ -262,8 +246,8 @@ fn the_places_file_is_written_whole_and_read_back() {
         }],
     };
     places_file::write(&dir, &places).unwrap();
-    assert_eq!(places_file::read(&dir).unwrap(), Some(places));
+    assert_eq!(places_file::read(&dir).unwrap().map(|l| l.value), Some(places));
     fs::write(dir.join(places_file::FILE), r#"{"places":[{"task":"9"}]}"#).unwrap();
-    let read = places_file::read(&dir).unwrap().unwrap();
+    let read = places_file::read(&dir).unwrap().map(|l| l.value).unwrap();
     assert_eq!((read.at, read.places[0].task.as_str(), read.places[0].branch.clone(), read.places[0].overlaps.len()), (0, "9", None, 0));
 }

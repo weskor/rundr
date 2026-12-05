@@ -12,6 +12,8 @@ use crate::machine::{ClaimRec, TaskState};
 
 pub const LEASE_DEFAULT: Ms = 15 * 60_000;
 pub const LEASE_MIN: Ms = 30_000;
+/// The reason of the expiry of a claim whose answer was lost and that was asked again: the claim is the same attempt's, replaced by one whose token the caller gets.
+pub const ANSWER_LOST: &str = "answer_lost";
 pub const LEASE_MAX: Ms = 60 * 60_000;
 const NEEDS_MAX: usize = 20;
 const NOTE_MAX: usize = 1000;
@@ -42,7 +44,7 @@ fn n(id: u64) -> String {
     format!("#{id}")
 }
 
-fn request(words: impl Into<String>) -> Refusal {
+fn invalid(words: impl Into<String>) -> Refusal {
     Refusal::new("invalid_request", words)
 }
 
@@ -84,21 +86,21 @@ fn invalid_needs(words: impl Into<String>) -> Refusal {
 
 fn note(what: &str, text: &str) -> Result<(), Refusal> {
     if text.trim().is_empty() {
-        return Err(request(format!("The {what} is empty: say it in a sentence.")));
+        return Err(invalid(format!("The {what} is empty: say it in a sentence.")));
     }
     if text.chars().count() > NOTE_MAX {
-        return Err(request(format!("The {what} is over {NOTE_MAX} characters: shorten it, and put the rest in a reply.")));
+        return Err(invalid(format!("The {what} is over {NOTE_MAX} characters: shorten it, and put the rest in a reply.")));
     }
     Ok(())
 }
 
 fn text_ok(text: &str) -> Result<(), Refusal> {
-    if text.trim().is_empty() { Err(request("The text is empty: say what it is.")) } else { Ok(()) }
+    if text.trim().is_empty() { Err(invalid("The text is empty: say what it is.")) } else { Ok(()) }
 }
 
 pub(crate) fn channel_ok(channel: &str) -> Result<(), Refusal> {
     if channel.is_empty() || channel.starts_with('/') || channel.ends_with('/') || channel.chars().any(char::is_whitespace) {
-        return Err(request(format!("{channel:?} is not a channel: use a path of words without spaces, like work or work/web.")));
+        return Err(invalid(format!("{channel:?} is not a channel: use a path of words without spaces, like work or work/web.")));
     }
     Ok(())
 }
@@ -108,7 +110,7 @@ fn labels_ok(keys: impl Iterator<Item = impl AsRef<str>>, engine: bool) -> Resul
     for k in keys {
         let k = k.as_ref();
         if k.is_empty() {
-            return Err(request("A label needs a name: write it as key=value."));
+            return Err(invalid("A label needs a name: write it as key=value."));
         }
         if k.starts_with("board.") || (!engine && k.starts_with("rundr.")) {
             return Err(reserved(k));
@@ -120,14 +122,14 @@ fn labels_ok(keys: impl Iterator<Item = impl AsRef<str>>, engine: bool) -> Resul
 fn lease(ms: Option<Ms>) -> Result<Ms, Refusal> {
     let ms = ms.unwrap_or(LEASE_DEFAULT);
     if !(LEASE_MIN..=LEASE_MAX).contains(&ms) {
-        return Err(request("A lease is 30 seconds to 1 hour: ask for one in that range, or none for 15 minutes."));
+        return Err(invalid("A lease is 30 seconds to 1 hour: ask for one in that range, or none for 15 minutes."));
     }
     Ok(ms)
 }
 
 /// The agent an assignment names, by its whole actor id.
 fn assignee(id: &str) -> Result<Actor, Refusal> {
-    Actor::from_id(id).ok_or_else(|| request(format!("{id:?} is not an agent's id: write it as local:user:<login>+<profile>, like local:user:wes+fixer, or return the task to the pool.")))
+    Actor::from_id(id).ok_or_else(|| invalid(format!("{id:?} is not an agent's id: write it as local:user:<login>+<profile>, like local:user:wes+fixer, or return the task to the pool.")))
 }
 
 fn digest(parts: serde_json::Value) -> String {
@@ -138,7 +140,14 @@ impl Board {
     /// Checks a command against the board and answers with the reply and the events to append, in order. Changes nothing: not on a refusal, not on success. The owner of the log appends the
     /// events, and `fold`s them once they are on disk, so the board is never ahead of its log. Reads no clock and touches no disk.
     pub fn plan(&self, command: Command, by: &Actor, now: Ms) -> Result<(Reply, Vec<Event>), Refusal> {
-        let Plan { mut events, answer } = self.build(&command, by, now)?;
+        self.plan_for(command, by, None, now)
+    }
+
+    /// [`Board::plan`] for a command that came with a request id (the engine's: the command line's, kept through its retries). A claim keeps it, and a claim asked again with the same id by the same actor
+    /// is found by it, whichever engine made the claim: when the token it is asked with is not the claim's (a new engine has none of the first life's), that claim is ended as the engine
+    /// ([`ANSWER_LOST`], nothing said in the thread) and the task is claimed again, so the caller gets one claim with a token and no second task is taken.
+    pub fn plan_for(&self, command: Command, by: &Actor, request: Option<&str>, now: Ms) -> Result<(Reply, Vec<Event>), Refusal> {
+        let Plan { mut events, answer } = self.build(&command, by, request, now)?;
         if let Some(done) = events.iter().find_map(|e| if let Event::TaskCompleted { id, .. } = e { parse(id) } else { None }) {
             for w in self.readied_by(done) {
                 events.push(Event::TaskReady { at: now, id: show(w) });
@@ -264,7 +273,7 @@ impl Board {
     /// Prerequisites: tasks that are there and not canceled, and none that closes a cycle through `me` (a task that is being changed).
     fn check_needs(&self, raw: &[Id], me: Option<u64>) -> Result<Vec<u64>, Refusal> {
         if raw.len() > NEEDS_MAX {
-            return Err(request(format!("A task needs at most {NEEDS_MAX} others: name the ones that matter, and chain the rest.")));
+            return Err(invalid(format!("A task needs at most {NEEDS_MAX} others: name the ones that matter, and chain the rest.")));
         }
         let mut out: Vec<u64> = Vec::new();
         for r in raw {
@@ -304,10 +313,10 @@ impl Board {
         Ok(out)
     }
 
-    fn claim_one(&self, id: &str, by: &Actor, token: &str, lease_ms: Option<Ms>, now: Ms) -> Result<Plan, Refusal> {
+    fn claim_one(&self, id: &str, by: &Actor, token: &str, lease_ms: Option<Ms>, request: Option<&str>, now: Ms) -> Result<Plan, Refusal> {
         let lease = lease(lease_ms)?;
         if token.is_empty() {
-            return Err(request("A claim needs a token of its own: the caller makes 128 random bits."));
+            return Err(invalid("A claim needs a token of its own: the caller makes 128 random bits."));
         }
         let (key, l) = self.look(id, now)?;
         if l.state.is_finished() {
@@ -326,6 +335,11 @@ impl Board {
                 if c.hash == hash && c.by.id == by.id {
                     return Ok(Plan { events: vec![], answer: Answer::Claim { id: key, token: token.to_owned() } });
                 }
+                if c.by.id == by.id && request.is_some() && c.request.as_deref() == request {
+                    let ended = Event::TaskExpired { at: now, id: show(key), epoch: l.t.epoch, reason: Some(ANSWER_LOST.to_owned()) };
+                    let claimed = Event::TaskClaimed { at: now, id: show(key), epoch: l.t.epoch + 1, until: now + lease, token_hash: hash, by: by.clone(), request: request.map(str::to_owned) };
+                    return Ok(Plan { events: vec![ended, claimed], answer: Answer::Claim { id: key, token: token.to_owned() } });
+                }
                 let who = &c.by.name;
                 return Err(Refusal::new("task_claimed", format!("Task {} is claimed by {who}: read it, and claim it once their lease is over or they release it.", n(key))));
             }
@@ -336,11 +350,11 @@ impl Board {
             }
             _ => {}
         }
-        let claimed = Event::TaskClaimed { at: now, id: show(key), epoch: l.t.epoch + 1, until: now + lease, token_hash: hash, by: by.clone() };
+        let claimed = Event::TaskClaimed { at: now, id: show(key), epoch: l.t.epoch + 1, until: now + lease, token_hash: hash, by: by.clone(), request: request.map(str::to_owned) };
         Ok(Plan { events: l.expire.into_iter().chain([claimed]).collect(), answer: Answer::Claim { id: key, token: token.to_owned() } })
     }
 
-    fn build(&self, command: &Command, by: &Actor, now: Ms) -> Result<Plan, Refusal> {
+    fn build(&self, command: &Command, by: &Actor, request: Option<&str>, now: Ms) -> Result<Plan, Refusal> {
         let pos = self.len + 1;
         match command {
             Command::Post { channel, text, labels, client_id } => {
@@ -370,7 +384,7 @@ impl Board {
                 labels_ok(set.keys().chain(remove.iter()), by.kind == ActorKind::Engine)?;
                 labels_ok(expect.keys().filter(|k| k.as_str() != "board.task"), true)?;
                 if set.is_empty() && remove.is_empty() {
-                    return Err(request("A label write sets or removes at least one label."));
+                    return Err(invalid("A label write sets or removes at least one label."));
                 }
                 let key = parse(id).filter(|k| self.msgs.contains_key(k)).ok_or_else(|| not_found(id))?;
                 for (k, want) in expect {
@@ -408,27 +422,27 @@ impl Board {
                     return Err(Refusal::new("already_a_task", format!("Message {} is a task already: read it with `rundr board read {}`.", n(key), key)));
                 }
                 if self.msgs[&key].thread != key {
-                    return Err(request(format!("Message {} is a reply: make a task of the thread it is in, {}.", n(key), n(self.msgs[&key].thread))));
+                    return Err(invalid(format!("Message {} is a reply: make a task of the thread it is in, {}.", n(key), n(self.msgs[&key].thread))));
                 }
                 let assigned = assign.as_deref().map(assignee).transpose()?;
                 let needs = self.check_needs(needs, Some(key))?;
                 let created = Event::TaskCreated { at: now, id: show(key), needs: needs.iter().map(|k| show(*k)).collect(), assigned, by: by.clone() };
                 Ok(Plan { events: vec![created], answer: Answer::Task(key, Outcome::Created) })
             }
-            Command::Claim { id, lease_ms, token } => self.claim_one(id, by, token, *lease_ms, now),
+            Command::Claim { id, lease_ms, token } => self.claim_one(id, by, token, *lease_ms, request, now),
             Command::ClaimReady { channel, labels, from, lease_ms, token } => {
                 lease(*lease_ms)?;
                 if let Some(k) = labels.keys().find(|k| k.starts_with("board.")) {
                     return Err(reserved(k));
                 }
-                // a retry (the reply was lost) carries the token of the claim it made: it answers that claim, never a second task
+                // a retry (the reply was lost) answers the claim it made, never a second task: it is found by its token, or by the request id it was asked with
                 let hash = token_hash(token);
                 let held = self.leases.iter().map(|(_, id)| *id).find(|id| {
                     let t = &self.tasks[id];
-                    !t.state.lapsed(now) && t.state.claim().is_some_and(|c| c.hash == hash && c.by.id == by.id)
+                    !t.state.lapsed(now) && t.state.claim().is_some_and(|c| c.by.id == by.id && (c.hash == hash || (request.is_some() && c.request.as_deref() == request)))
                 });
                 if let Some(key) = held {
-                    return self.claim_one(&show(key), by, token, *lease_ms, now);
+                    return self.claim_one(&show(key), by, token, *lease_ms, request, now);
                 }
                 let under = channel.strip_suffix('/').map(|p| format!("{p}/"));
                 let mut mine = None;
@@ -456,7 +470,7 @@ impl Board {
                 let Some(key) = mine.or(pool) else {
                     return Err(Refusal::new("nothing_ready", format!("No ready task in {channel} for you: wait for one with --wait, or name whose tasks you take with --from.")));
                 };
-                self.claim_one(&show(key), by, token, *lease_ms, now)
+                self.claim_one(&show(key), by, token, *lease_ms, request, now)
             }
             Command::Renew { id, epoch, token, lease_ms } => {
                 let lease = lease(*lease_ms)?;
@@ -489,7 +503,7 @@ impl Board {
             Command::Block { id, reason, kind, epoch, token } => {
                 note("reason", reason)?;
                 if kind.as_deref() == Some("edited") {
-                    return Err(request("The kind \"edited\" is the board's own: name what the hold is for in words of your own, like needs_input."));
+                    return Err(invalid("The kind \"edited\" is the board's own: name what the hold is for in words of your own, like needs_input."));
                 }
                 let (key, l) = self.look(id, now)?;
                 let held = match (epoch, token) {
@@ -498,7 +512,7 @@ impl Board {
                         true
                     }
                     (None, None) => false,
-                    _ => return Err(request("A hold through a claim carries its epoch and its token, both.")),
+                    _ => return Err(invalid("A hold through a claim carries its epoch and its token, both.")),
                 };
                 if !held {
                     Self::owner_only(&l, key, by)?;

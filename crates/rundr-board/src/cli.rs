@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use crate::command::{Outcome, Refusal, Reply, Snapshot, TaskRow, Thread};
 use crate::event::Ms;
 use crate::machine::TaskState;
+use crate::plain::{block, plain};
 use crate::plan::{LEASE_MAX, LEASE_MIN};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +33,10 @@ pub enum StateFilter {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verb {
+    /// The help text: `rundr board`, `help`, `--help`, `-h`.
+    Help,
+    /// Who the engine takes the caller to be.
+    Whoami,
     Post { channel: String, text: String },
     Reply { id: String, text: String },
     /// A task or message id, or a channel.
@@ -56,7 +61,45 @@ pub enum Verb {
     Cancel { id: String, reason: String },
 }
 
-const USAGE: &str = "rundr board post <channel> \"<text>\" | reply <id> \"<text>\" | read <id|channel> | tasks [channel] [--state s|all] [--label k=v] | tasks create|claim|renew|release|complete|fail|block|unblock|reopen|assign|needs|cancel …  (--as <profile>, --json)";
+const USAGE: &str = "rundr board help | whoami | post <channel> \"<text>\" | reply <id> \"<text>\" | read <id|channel> | tasks [channel] [--state s|all] [--label k=v] | tasks create|claim|renew|release|complete|fail|block|unblock|reopen|assign|needs|cancel …  (--as <profile>, --json)";
+
+/// What `rundr board`, `rundr board help`, `--help` and `-h` print (exit 0).
+pub const HELP: &str = "\
+rundr board: tasks that a person hands to agents, kept by the rundr engine (it must be running: start rundr).
+
+Read (`tasks` and `read <channel>` need no engine):
+  tasks [channel]                   list the open tasks, oldest first (--state s|all, --label k=v); no channel: this workspace's
+  read <id>                         a task or message, its state and its replies; `read <channel>` lists that channel's tasks
+Write:
+  post <channel> \"<text>\"           post a message
+  reply <id> \"<text>\"               reply in a thread: your work log on a task
+  tasks create <channel> \"<text>\"   make a task (--label k=v, --needs id, --for profile, --idempotency-key k)
+  tasks create <id>                 make a thread that is there a task
+  tasks claim <id>                  take a task (--lease 30s..1h)
+  tasks claim --ready [channel]     take the oldest ready task (--label k=v, --from <owner id>, --wait 10m, --lease)
+  tasks renew <id>                  keep your claim for longer
+  tasks release <id>                give your claim back
+  tasks complete <id> [\"<result>\"]  finish a task you hold
+  tasks fail <id> \"<reason>\"        give up a task you hold, and why
+  tasks block <id> \"<reason>\"       hold a task for a person (--kind k)
+  tasks unblock <id>                let a held task go on
+  tasks reopen <id>                 make a failed task ready again (its owner)
+  tasks assign <id> <profile>       keep a task for one agent; --pool returns it to anyone (its owner)
+  tasks needs <id> <id>...          what a task waits for; --none for nothing (its owner)
+  tasks cancel <id> \"<reason>\"      end a task (its owner)
+  whoami                            who the engine takes you to be, and why
+Every verb takes --as <profile> and --json.
+
+Who you are: in a herdr terminal the engine decides from what runs there: an agent is <app>-<terminal> (claude-t3), your own shell is you. Say otherwise with --as <profile> (or RUNDR_BOARD_PROFILE in the
+environment); --as me is you, the person. `rundr board whoami` shows it. `claim --ready` takes only tasks you own, unless --from names other owners.
+
+A claim is a lease: 15 minutes unless --lease says 30s to 1h, kept while your terminal works, lost when it runs out, so renew it, complete it or release it.
+
+Examples:
+  rundr board tasks claim --ready --wait 10m
+  rundr board reply 12 \"found it: a race in setup\"
+  rundr board tasks complete 12 \"fixed in 3 files\"
+";
 
 fn usage(words: impl Into<String>) -> Usage {
     Usage { words: format!("{}\n  {USAGE}", words.into()) }
@@ -196,6 +239,9 @@ fn state_filter(s: Option<&str>) -> Result<StateFilter, Usage> {
 
 /// The words after `rundr board`.
 pub fn parse(args: &[String]) -> Result<Invocation, Usage> {
+    if args.first().is_none_or(|w| matches!(w.as_str(), "help" | "-h" | "--help")) || args.iter().take_while(|w| *w != "--").any(|w| w == "--help") {
+        return Ok(Invocation { verb: Verb::Help, profile: None, json: false });
+    }
     let a = scan(args)?;
     let mut pos = a.pos.iter().map(String::as_str);
     let word = pos.next().ok_or_else(|| usage("Say what to do."))?;
@@ -215,6 +261,11 @@ pub fn parse(args: &[String]) -> Result<Invocation, Usage> {
             takes(&a, word, &[])?;
             words(word, &rest, 1, 1, "an id or a channel")?;
             Verb::Read { target: if is_id(rest[0]) { bare(rest[0]) } else { rest[0].to_owned() } }
+        }
+        "whoami" => {
+            takes(&a, word, &[])?;
+            words(word, &rest, 0, 0, "no words")?;
+            Verb::Whoami
         }
         "tasks" => return task_verb(&a, &rest),
         other => return Err(usage(format!("{other:?} is not a board command."))),
@@ -353,7 +404,8 @@ pub fn assignee(caller: &crate::Actor, word: &str) -> String {
 
 // ---- the lines -------------------------------------------------------------------------------------------------------------------------------
 
-/// `5m`, `15m`, `1h 5m`, `30s`: how long a lease has to go.
+/// `5m`, `15m`, `1h 5m`, `30s`: how long a lease has to go. An age is said four ways, one for each surface and in its own words (this one, the engine's `span` in `rundr-service`, the page's `ago`, the Automations
+/// page's `age`): they stay four.
 pub fn span(ms: Ms) -> String {
     let s = (ms.max(0) + 999) / 1000;
     match s {
@@ -367,23 +419,25 @@ pub fn span(ms: Ms) -> String {
 }
 
 fn labels_of(row: &TaskRow) -> String {
-    row.labels.iter().filter(|(k, _)| !k.starts_with("board.")).map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
+    row.labels.iter().filter(|(k, _)| !k.starts_with("board.")).map(|(k, v)| format!("{}={}", plain(k), plain(v))).collect::<Vec<_>>().join(" ")
 }
 
 fn needs_of(row: &TaskRow) -> String {
-    if row.waiting_on.is_empty() { String::new() } else { format!("needs {}", row.waiting_on.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(" ")) }
+    if row.waiting_on.is_empty() { String::new() } else { format!("needs {}", row.waiting_on.iter().map(|n| format!("#{}", plain(n))).collect::<Vec<_>>().join(" ")) }
+}
+
+/// A hold as one line of plain characters: its kind and its reason.
+fn hold_of(h: &crate::command::Hold) -> String {
+    h.kind.iter().map(|k| plain(k).into_owned()).chain([plain(&h.reason).into_owned()]).collect::<Vec<_>>().join(" · ")
 }
 
 /// What a row says after its title: labels and what it waits for for an open task, how it ended for a finished one, what it is held for for a blocked one.
 fn tail(row: &TaskRow, now: Ms) -> String {
     let parts: Vec<String> = match row.state {
-        TaskState::Completed | TaskState::Failed | TaskState::Canceled => vec![row.outcome.clone().unwrap_or_default()],
-        TaskState::Blocked => {
-            let hold = row.hold.as_ref().map(|h| h.kind.iter().cloned().chain([h.reason.clone()]).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
-            vec![hold, needs_of(row)]
-        }
+        TaskState::Completed | TaskState::Failed | TaskState::Canceled => vec![plain(row.outcome.as_deref().unwrap_or_default()).into_owned()],
+        TaskState::Blocked => vec![row.hold.as_ref().map(hold_of).unwrap_or_default(), needs_of(row)],
         TaskState::Claimed => vec![
-            row.holder.as_ref().zip(row.until).map(|(h, u)| format!("{} · {} left", h.name, span(u - now))).unwrap_or_default(),
+            row.holder.as_ref().zip(row.until).map(|(h, u)| format!("{} · {} left", plain(&h.name), span(u - now))).unwrap_or_default(),
             labels_of(row),
         ],
         _ => vec![labels_of(row), needs_of(row)],
@@ -392,9 +446,9 @@ fn tail(row: &TaskRow, now: Ms) -> String {
 }
 
 fn line(row: &TaskRow, width: usize, now: Ms) -> String {
-    let title: String = row.title.chars().take(width).collect();
+    let title: String = plain(&row.title).chars().take(width).collect();
     let pad = width.saturating_sub(title.chars().count());
-    format!("#{:<4} {:<10} {title}{}  {}", row.id, row.state.word(), " ".repeat(pad), tail(row, now)).trim_end().to_owned()
+    format!("#{:<4} {:<10} {title}{}  {}", plain(&row.id), row.state.word(), " ".repeat(pad), tail(row, now)).trim_end().to_owned()
 }
 
 /// Open tasks, oldest first (or one state, or all), narrowed by channel and labels: the lines of `rundr board tasks`.
@@ -418,38 +472,54 @@ pub fn list(snapshot: &Snapshot, channel: Option<&str>, state: &StateFilter, lab
         .filter(|r| labels.iter().all(|(k, v)| r.labels.get(k) == Some(v)))
         .collect();
     if json {
-        return (serde_json::json!({ "tasks": rows, "cursor": snapshot.cursor }).to_string(), 0);
+        return (serde_json::json!({ "tasks": rows, "cursor": snapshot.cursor, "omitted": snapshot.omitted }).to_string(), 0);
     }
-    let width = rows.iter().map(|r| r.title.chars().count()).max().unwrap_or(0).min(40);
-    (rows.iter().map(|r| line(r, width, snapshot.at)).collect::<Vec<_>>().join("\n"), 0)
+    let width = rows.iter().map(|r| plain(&r.title).chars().count()).max().unwrap_or(0).min(40);
+    let mut lines: Vec<String> = rows.iter().map(|r| line(r, width, snapshot.at)).collect();
+    // Finished tasks older than 30 days are not in the snapshot: a list that could show finished ones says how many it cannot.
+    let finished = match state {
+        StateFilter::Open => false,
+        StateFilter::All => true,
+        StateFilter::One(s) => s.is_finished(),
+    };
+    if finished && snapshot.omitted > 0 {
+        lines.push(omitted_words(snapshot.omitted));
+    }
+    (lines.join("\n"), 0)
 }
 
-/// `rundr board read <id>`: the root, the state under it, and the replies.
+/// What a list says of the finished tasks the snapshot leaves out (the page says it too).
+pub fn omitted_words(n: usize) -> String {
+    format!("{n} older finished task{} {} not listed", if n == 1 { "" } else { "s" }, if n == 1 { "is" } else { "are" })
+}
+
+/// `rundr board read <id>`: the root, the state under it, and the replies. Every text another actor wrote goes through [`plain`] / [`block`]: none of its control characters reaches the terminal, and a line of
+/// a text that is not the first is indented, so it never looks like a header of its own.
 pub fn thread(thread: &Thread, now: Ms, json: bool) -> (String, i32) {
     if json {
         return (serde_json::to_string(thread).unwrap_or_default(), 0);
     }
-    let labels = thread.root.labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
-    let mut out = format!("#{}  {}  [{labels}]\n      {}", thread.root.id, thread.root.by.name, thread.root.text);
+    let labels = thread.root.labels.iter().map(|(k, v)| format!("{}={}", plain(k), plain(v))).collect::<Vec<_>>().join(" ");
+    let mut out = format!("#{}  {}  [{labels}]\n      {}", plain(&thread.root.id), plain(&thread.root.by.name), block(&thread.root.text, "      "));
     if let Some(t) = &thread.task {
         let who = match (&t.holder, t.until) {
-            (Some(h), Some(u)) => format!(" by {} · {} left", h.name, span(u - now)),
+            (Some(h), Some(u)) => format!(" by {} · {} left", plain(&h.name), span(u - now)),
             _ => String::new(),
         };
         let mut say = format!("\n      task  {}{who}", t.state.word());
         if let Some(h) = &t.hold {
-            say += &format!(" · {}", h.kind.iter().cloned().chain([h.reason.clone()]).collect::<Vec<_>>().join(" · "));
+            say += &format!(" · {}", hold_of(h));
         }
         if !t.waiting_on.is_empty() {
             say += &format!(" · {}", needs_of(t));
         }
         if let Some(o) = &t.outcome {
-            say += &format!(" · {o}");
+            say += &format!(" · {}", plain(o));
         }
         out += &say;
     }
     for r in &thread.replies {
-        out += &format!("\n  ↳ #{}  {}\n    {}", r.id, r.by.name, r.text);
+        out += &format!("\n  ↳ #{}  {}\n    {}", plain(&r.id), plain(&r.by.name), block(&r.text, "    "));
     }
     (out, 0)
 }
@@ -457,9 +527,9 @@ pub fn thread(thread: &Thread, now: Ms, json: bool) -> (String, i32) {
 fn target(verb: &Verb) -> String {
     match verb {
         Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => format!("task #{id}"),
-        Verb::ClaimReady { channel, .. } | Verb::Create { channel, .. } | Verb::Post { channel, .. } => channel.clone(),
-        Verb::Read { target } => target.clone(),
-        Verb::Tasks { .. } => "the board".to_owned(),
+        Verb::ClaimReady { channel, .. } | Verb::Create { channel, .. } | Verb::Post { channel, .. } => plain(channel).into_owned(),
+        Verb::Read { target } => plain(target).into_owned(),
+        Verb::Tasks { .. } | Verb::Help | Verb::Whoami => "the board".to_owned(),
     }
 }
 
@@ -469,6 +539,8 @@ fn what(verb: &Verb) -> &'static str {
         Verb::Reply { .. } => "reply",
         Verb::Read { .. } => "read",
         Verb::Tasks { .. } => "list tasks",
+        Verb::Help => "help with",
+        Verb::Whoami => "say who you are on",
         Verb::Create { .. } | Verb::CreateOf { .. } => "create",
         Verb::Claim { .. } | Verb::ClaimReady { .. } => "claim",
         Verb::Renew { .. } => "renew",
@@ -503,7 +575,7 @@ fn ways(code: &str, verb: &Verb) -> Vec<(&'static str, String)> {
         "task_assigned" => vec![("See whom it's for:", format!("rundr board read {id}")), ("Or, as its owner, return it to the pool:", format!("rundr board tasks assign {id} --pool"))],
         "invalid_needs" => vec![("List the tasks it can need:", "rundr board tasks --state all".to_owned()), ("Or make it wait for nothing:", format!("rundr board tasks needs {id} --none"))],
         "nothing_ready" => match verb {
-            Verb::ClaimReady { channel, .. } => vec![("Wait for one:", format!("rundr board tasks claim --ready {channel} --wait 10m"))],
+            Verb::ClaimReady { channel, .. } => vec![("Wait for one:", format!("rundr board tasks claim --ready {} --wait 10m", plain(channel)))],
             _ => vec![],
         },
         "message_not_found" | "not_a_task" => vec![("List what is there:", "rundr board tasks --state all".to_owned())],
@@ -516,7 +588,7 @@ fn refusal(verb: &Verb, r: &Refusal, json: bool) -> (String, i32) {
     if json {
         return (serde_json::json!({ "error": { "code": r.code, "words": r.words } }).to_string(), 1);
     }
-    let mut out = format!("error: Can't {} {}. {}", what(verb), target(verb), r.words);
+    let mut out = format!("error: Can't {} {}. {}", what(verb), target(verb), plain(&r.words));
     for (i, (label, cmd)) in ways(&r.code, verb).into_iter().enumerate() {
         out += &format!("{}\n  {label}\n    {cmd}", if i == 0 { "\n" } else { "" });
     }
@@ -536,7 +608,7 @@ pub fn render(inv: &Invocation, result: &Result<Reply, Refusal>, json: bool) -> 
             if json {
                 return (serde_json::json!({ "task": task, "claim": { "epoch": claim.epoch, "until": claim.until } }).to_string(), 0);
             }
-            (format!("#{}  yours for {}  {}", task.id, span(*lease_ms), task.title), 0)
+            (format!("#{}  yours for {}  {}", plain(&task.id), span(*lease_ms), plain(&task.title)), 0)
         }
         Reply::Task { task, outcome } => {
             if json {
@@ -551,7 +623,7 @@ pub fn render(inv: &Invocation, result: &Result<Reply, Refusal>, json: bool) -> 
                 Outcome::Blocked => format!("blocked {id}"),
                 Outcome::Unblocked => format!("unblocked {id}"),
                 Outcome::Reopened => format!("reopened {id}"),
-                Outcome::Assigned => format!("assigned {id} to {}", task.assigned.as_ref().map_or("", |a| a.name.as_str())),
+                Outcome::Assigned => format!("assigned {id} to {}", plain(task.assigned.as_ref().map_or("", |a| a.name.as_str()))),
                 Outcome::Unassigned => format!("unassigned {id}"),
                 Outcome::Canceled => format!("canceled {id}"),
                 Outcome::Set => needs_line(task),

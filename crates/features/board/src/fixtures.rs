@@ -39,6 +39,7 @@ pub fn task(id: &str, title: &str, state: TaskState, created: Ms, changed: Ms) -
         changed_at: NOW - changed,
         last_post_at: NOW - changed,
         replies: 0,
+        epoch: 0,
     }
 }
 
@@ -57,7 +58,7 @@ pub fn with_state_label(mut t: TaskRow) -> TaskRow {
 }
 
 pub fn snapshot(tasks: Vec<TaskRow>) -> Snapshot {
-    Snapshot { cursor: tasks.len().to_string(), at: NOW, tasks: tasks.into_iter().map(with_state_label).collect() }
+    Snapshot { cursor: tasks.len().to_string(), at: NOW, tasks: tasks.into_iter().map(with_state_label).collect(), omitted: 0 }
 }
 
 fn files(snapshot: Snapshot, places: Option<Places>) -> BoardFiles {

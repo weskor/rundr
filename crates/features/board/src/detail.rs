@@ -8,7 +8,7 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{ButtonVariant, ControlSize, Kit};
 
 use crate::list::{chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of};
-use crate::plain::plain;
+use rundr_board::plain::plain;
 use crate::{BoardHost, go_to, has_terminal, terminal_of, watching, words};
 
 /// The width of a row's label, and the gap after it.

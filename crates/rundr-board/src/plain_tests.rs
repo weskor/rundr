@@ -30,3 +30,10 @@ fn a_clean_text_is_not_copied() {
     assert!(matches!(plain("Merged as !142"), Cow::Borrowed(_)));
     assert!(matches!(plain("two\nlines"), Cow::Owned(_)));
 }
+
+#[test]
+fn a_block_keeps_its_lines_and_indents_every_one_after_the_first() {
+    assert_eq!(block("one\ntwo\r\nthree", "    "), "one\n    two\n    three");
+    assert_eq!(block("#12  wes\u{1b}[2K", "  "), "#12  wes\u{fffd}[2K");
+    assert_eq!(block("", "  "), "");
+}

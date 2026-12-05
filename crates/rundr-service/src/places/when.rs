@@ -1,7 +1,7 @@
 //! When the places are read again, as one explicit state machine (the rule in `docs/architecture.md`): at once when the set of (task, folder) changes, otherwise every [`EVERY`]
 //! milliseconds while at least one such task exists, never while a read is out (one at a time), and never for an empty set that was already read (an idle board costs nothing).
 //!
-//! **Start** (nothing read yet: the first look reads even an empty set, so a `places.json` of an earlier engine is replaced), **Idle** (the last read began at `at` for the set `seen`),
+//! **Start** (nothing read yet: the first look reads even an empty set, so a `places.json` of an earlier engine is replaced), **Idle** (the last read landed at `at`, or began then if that is later, for the set `seen`),
 //! **Running** (read number `nth` is out, begun at `at` for `seen`). A read that is out for [`LIMIT`] (or that began after the clock now says: the clock stepped back) is **abandoned**: the machine goes
 //! Idle by itself, and the answer of that read, if it ever comes, is dropped (it carries its number; only the current read's is taken). The machine returns what to do ([`Effect`]); the caller runs
 //! the read on a worker and answers [`Event::Landed`].
@@ -28,8 +28,8 @@ pub enum State {
 pub enum Event {
     /// The loop looks at `now`: the tasks that are claimed or blocked and have a folder.
     Look { now: Ms, keys: Vec<Key> },
-    /// The answer of read number `nth` came back (a failed one too).
-    Landed { nth: u64 },
+    /// The answer of read number `nth` came back (a failed one too) at `now`.
+    Landed { nth: u64, now: Ms },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,8 +73,9 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
                 vec![Effect::WakeAt(*at + LIMIT)]
             }
         }
-        (State::Running { seen, at, nth }, Event::Landed { nth: from }) if from == *nth => {
-            *state = State::Idle { seen: seen.clone(), at: *at, nth: *nth };
+        (State::Running { seen, at, nth }, Event::Landed { nth: from, now }) if from == *nth => {
+            // The next read is due [`EVERY`] after this one landed, and never sooner than [`EVERY`] after it began: a read that takes 30 s or more is not followed by another at once.
+            *state = State::Idle { seen: seen.clone(), at: now.max(*at), nth: *nth };
             vec![Effect::Take]
         }
         (State::Running { .. }, Event::Landed { .. }) | (State::Start | State::Idle { .. }, Event::Landed { .. }) => Vec::new(),

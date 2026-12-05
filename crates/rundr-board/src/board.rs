@@ -85,8 +85,8 @@ impl Task {
                 effects = machine::step(&mut self.state, machine::Event::Needs { waits });
             }
             Event::TaskReady { .. } => effects = machine::step(&mut self.state, machine::Event::Satisfied),
-            Event::TaskClaimed { epoch, until, token_hash, by, .. } => {
-                let claim = ClaimRec { by: by.clone(), until: *until, hash: token_hash.clone() };
+            Event::TaskClaimed { epoch, until, token_hash, by, request, .. } => {
+                let claim = ClaimRec { by: by.clone(), until: *until, hash: token_hash.clone(), request: request.clone() };
                 effects = machine::step(&mut self.state, machine::Event::Claim { claim });
                 if before != TaskState::Claimed && self.state.kind() == TaskState::Claimed {
                     self.epoch = *epoch;
@@ -115,6 +115,9 @@ impl Task {
         effects
     }
 }
+
+/// A task finished longer ago than this is left out of the snapshot (30 days).
+pub const OMITTED_AFTER: Ms = 30 * 24 * 60 * 60_000;
 
 /// The hash a claim keeps of its token.
 pub(crate) fn token_hash(token: &str) -> String {
@@ -343,6 +346,7 @@ impl Board {
             changed_at: t.changed_at,
             last_post_at: replies.and_then(|r| r.last()).and_then(|r| self.msgs.get(r)).map_or(m.at, |r| r.at),
             replies: replies.map_or(0, |r| r.len() as u32),
+            epoch: t.epoch,
         }
     }
 
@@ -350,9 +354,16 @@ impl Board {
         Some(self.row_of(id, self.msgs.get(&id)?, self.tasks.get(&id)?, now))
     }
 
-    /// Every task, oldest first, as of `now`.
+    /// Every task, oldest first, as of `now`, except those finished more than [`OMITTED_AFTER`] ago: the log keeps them (`thread` still answers them), the snapshot counts them in `omitted`.
     pub fn snapshot(&self, now: Ms) -> Snapshot {
-        Snapshot { cursor: self.cursor(), at: now, tasks: self.tasks.keys().filter_map(|id| self.row(*id, Some(now))).collect() }
+        let old = |t: &Task| t.state.kind().is_finished() && now - t.changed_at > OMITTED_AFTER;
+        let omitted = self.tasks.values().filter(|t| old(t)).count();
+        Snapshot { cursor: self.cursor(), at: now, tasks: self.tasks.iter().filter(|(_, t)| !old(t)).filter_map(|(id, _)| self.row(*id, Some(now))).collect(), omitted }
+    }
+
+    /// The value of a label of message `id`, as the log has it.
+    pub fn label(&self, id: &str, key: &str) -> Option<&str> {
+        self.msgs.get(&parse(id)?)?.labels.get(key).map(String::as_str)
     }
 
     /// A thread: its root, its replies oldest first and, for a task, the task view as the log has it (a lapsed lease is seen by `until`).

@@ -1,12 +1,12 @@
 //! The log on disk: `board.jsonl` in the board's folder, one event per line. An event's id is its line's number, so a line is never dropped from the middle: a bad line there is an error.
 //! A torn last line (the process died while writing it) is dropped, with a note, and `open` cuts it off the file so the next append starts on a line of its own. One process writes: `Log::open`
-//! holds the file's lock as long as the `Log` lives. Reading (`read`, `Read::since`) takes none.
+//! holds the file's lock as long as the `Log` lives. Reading (`read`) takes none.
 
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::event::{Event, Id};
+use crate::event::Event;
 use crate::fsutil;
 
 pub const FILE: &str = "board.jsonl";
@@ -45,14 +45,6 @@ pub fn parse(bytes: &[u8]) -> io::Result<Read> {
         offset += line.len();
     }
     Ok(Read { events, good_len, notes })
-}
-
-impl Read {
-    /// The events after `cursor` (a `Board::cursor`: how many events have been folded), each with its id, its position. A cursor past the end gives none.
-    pub fn since(&self, cursor: &str) -> io::Result<Vec<(Id, Event)>> {
-        let done: usize = cursor.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, format!("{cursor:?} is not a cursor of the board's log: take one from `Board::cursor` or a snapshot.")))?;
-        Ok(self.events.iter().enumerate().skip(done).map(|(i, e)| ((i + 1).to_string(), e.clone())).collect())
-    }
 }
 
 /// Reads a board's log without touching it (a window's or a test's read): a torn last line is dropped with a note.
@@ -134,11 +126,6 @@ impl Log {
     /// Every event, in order.
     pub fn read(&self) -> io::Result<Vec<Event>> {
         Ok(parse(&fs::read(&self.path)?)?.events)
-    }
-
-    /// The events after `cursor` with their ids: what a feed that follows the log reads next.
-    pub fn since(&self, cursor: &str) -> io::Result<Vec<(Id, Event)>> {
-        parse(&fs::read(&self.path)?)?.since(cursor)
     }
 
     /// One line each, written in one call and on disk when it returns. On any failure the file is cut back to what it was before the call (and synced), so no half line stays and the board is

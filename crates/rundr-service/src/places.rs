@@ -162,7 +162,7 @@ impl Tracker {
     /// A read came back: the next `look` may start another; the file is written if the places differ from the last written. The answer of a read that was given up, or of a set that is no longer the
     /// current one, changes nothing.
     pub fn landed(&mut self, now: Ms, landed: Landed, log: &dyn Log) {
-        if !when::step(&mut self.state, when::Event::Landed { nth: landed.nth }).contains(&when::Effect::Take) {
+        if !when::step(&mut self.state, when::Event::Landed { nth: landed.nth, now }).contains(&when::Effect::Take) {
             return;
         }
         let Some(read) = landed.read else {

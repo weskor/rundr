@@ -52,6 +52,7 @@ fn row(id: &str, state: TaskState, folder: Option<&str>) -> TaskRow {
         changed_at: 0,
         last_post_at: 0,
         replies: 0,
+        epoch: 0,
     }
 }
 
@@ -90,7 +91,7 @@ impl Rig {
     }
 
     fn file(&self) -> Option<rundr_board::Places> {
-        places_file::read(&self.dir).unwrap()
+        places_file::read(&self.dir).unwrap().map(|l| l.value)
     }
 
     fn forget_file(&self) {
