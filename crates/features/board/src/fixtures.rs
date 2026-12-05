@@ -40,6 +40,8 @@ pub fn task(id: &str, title: &str, state: TaskState, created: Ms, changed: Ms) -
         last_post_at: NOW - changed,
         replies: 0,
         epoch: 0,
+        proposed: false,
+        text_by: None,
     }
 }
 
@@ -107,6 +109,33 @@ pub fn every_state() -> BoardFiles {
         docs,
         release,
         announce,
+    ];
+    files(snapshot(tasks), None)
+}
+
+/// Tasks the agents made: three that wait for the person to let them through (one of them behind another, one made of a message a second agent wrote), one a person let through, one an agent kept for
+/// itself, two of the person's (one behind a proposal), and a claim.
+pub fn proposed() -> BoardFiles {
+    let by = |t: TaskRow, who: Actor| TaskRow { owner: who, ..t };
+    let proposal = |t: TaskRow, who: Actor| TaskRow { proposed: true, ..by(t, who) };
+    let first = proposal(task("14", "Delete the old toast stack and its tests", TaskState::Ready, 50 * MIN, 50 * MIN), agent("claude", "t1"));
+    let mut then = proposal(task("15", "Update the docs for the toast removal", TaskState::Waiting, 48 * MIN, 48 * MIN), agent("claude", "t1"));
+    (then.needs, then.waiting_on) = (vec!["14".to_owned()], vec!["14".to_owned()]);
+    let mut of_another = proposal(task("16", "Pin the toast crate to the last release", TaskState::Ready, 40 * MIN, 40 * MIN), agent("omp", "t2"));
+    of_another.text_by = Some(agent("claude", "t1"));
+    let mut behind = task("17", "Announce the toast removal", TaskState::Waiting, 35 * MIN, 35 * MIN);
+    (behind.needs, behind.waiting_on) = (vec!["14".to_owned()], vec!["14".to_owned()]);
+    let mut kept = by(task("13", "Bump the lockfile", TaskState::Ready, 2 * HOUR, 2 * HOUR), agent("omp", "t2"));
+    kept.assigned = Some(agent("omp", "t2"));
+    let tasks = vec![
+        working("3", "Fix the failing palette test", agent("claude", "t1"), 12 * MIN, "/work/rundr", "design-system-kit"),
+        by(labelled(task("12", "Rotate the staging keys", TaskState::Ready, 3 * HOUR, 3 * HOUR), &[("area", "ops")]), agent("claude", "t1")),
+        kept,
+        task("11", "Add a keymap export to Settings", TaskState::Ready, 4 * HOUR, 4 * HOUR),
+        first,
+        then,
+        of_another,
+        behind,
     ];
     files(snapshot(tasks), None)
 }

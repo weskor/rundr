@@ -66,6 +66,22 @@ impl World {
         }
     }
 
+    /// A plain post in `work`: a message, no task.
+    fn post(&mut self, by: &Actor, text: &str) -> Id {
+        match self.ok(Command::Post { channel: "work".into(), text: text.into(), labels: BTreeMap::new(), client_id: None }, by) {
+            Reply::Message { message } => message.id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A task of a message that is there, as `by`.
+    fn task_of(&mut self, by: &Actor, id: &Id) -> TaskRow {
+        match self.ok(Command::TaskOf { id: id.clone(), needs: vec![], assign: None }, by) {
+            Reply::Task { task, .. } => task,
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn token(&mut self) -> String {
         self.tokens += 1;
         format!("token-{}", self.tokens)
@@ -127,6 +143,11 @@ fn eves_agent() -> Actor {
 fn ready_claim(w: &mut World) -> Command {
     let token = w.token();
     Command::ClaimReady { channel: "work".into(), labels: BTreeMap::new(), from: vec![], lease_ms: None, token }
+}
+
+fn ready_from(w: &mut World, from: &[&str]) -> Command {
+    let token = w.token();
+    Command::ClaimReady { channel: "work".into(), labels: BTreeMap::new(), from: from.iter().map(|f| (*f).to_owned()).collect(), lease_ms: None, token }
 }
 
 fn races_one_claim_lands(w: &mut World) {
@@ -355,19 +376,21 @@ fn assignment_keeps_a_task_for_one_actor(w: &mut World) {
     assert_eq!(w.no(Command::Assign { id: id.clone(), to: None }, &eve()), "task_not_owned");
     w.ok(Command::Assign { id: id.clone(), to: None }, &o);
     w.claim(&a, &id);
-    // claim --ready takes what is assigned to the caller first, then the pool's
+    // claim --ready takes what is assigned to the caller first, then the pool's: both of an owner `--from` names, an assignment narrows and never widens
     let (pool, mine) = (w.make(&o, "pool"), w.make_with(&o, "mine", &[], Some(&claude().id)));
     let c = ready_claim(w);
+    assert_eq!(w.no(c, &a), "nothing_ready", "what the person made is not the agent's without --from");
+    let c = ready_from(w, &[&o.id]);
     match w.ok(c, &a) {
         Reply::Claim { task, .. } => assert_eq!(task.id, mine),
         other => panic!("{other:?}"),
     }
-    let c = ready_claim(w);
+    let c = ready_from(w, &[&o.id]);
     match w.ok(c, &a) {
         Reply::Claim { task, .. } => assert_eq!(task.id, pool),
         other => panic!("{other:?}"),
     }
-    let c = ready_claim(w);
+    let c = ready_from(w, &[&o.id]);
     assert_eq!(w.no(c, &a), "nothing_ready");
 }
 
@@ -403,11 +426,16 @@ fn claim_ready_takes_only_your_own_unless_from_names_the_owner(w: &mut World) {
     let strangers = w.make(&eve(), "a stranger's instructions");
     let c = ready_claim(w);
     assert_eq!(w.no(c, &mine_agent), "nothing_ready");
-    // another owner's task by id is a claim by name, not by queue
+    // the person's own queue is what they made themselves: an agent's task is theirs only by naming that agent
     let own = w.make(&mine_agent, "made by my agent");
     let c = ready_claim(w);
+    assert_eq!(w.no(c, &me), "nothing_ready");
+    let c = ready_from(w, &[&mine_agent.id]);
+    assert_eq!(w.no(c, &me), "nothing_ready", "and not while it waits for the person to let it through");
+    w.ok(approve(&own), &me);
+    let c = ready_from(w, &[&mine_agent.id]);
     match w.ok(c, &me) {
-        Reply::Claim { task, .. } => assert_eq!(task.id, own, "a person takes their agents' tasks"),
+        Reply::Claim { task, .. } => assert_eq!(task.id, own),
         other => panic!("{other:?}"),
     }
     let token = w.token();
@@ -712,6 +740,318 @@ fn a_client_id_is_the_persons_own(w: &mut World) {
     assert_eq!(w.no(post("other"), &claude()), "duplicate_id");
 }
 
+/// What `claim --ready` hands `by` with these `--from` ids, or none. A claim it makes is released again, so the queue is as it was.
+fn offered(w: &mut World, by: &Actor, from: &[&str]) -> Option<Id> {
+    let c = ready_from(w, from);
+    match w.run(c, by) {
+        Ok(Reply::Claim { task, claim, .. }) => {
+            w.ok(Command::Release { id: task.id.clone(), epoch: claim.epoch, token: claim.token }, by);
+            Some(task.id)
+        }
+        Ok(other) => panic!("{other:?}"),
+        Err(e) => {
+            assert_eq!(e.code, "nothing_ready");
+            None
+        }
+    }
+}
+
+fn approve(id: &Id) -> Command {
+    Command::Approve { id: id.clone() }
+}
+
+fn an_agents_task_is_offered_to_another_agent_only_once_the_person_lets_it_through(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let id = w.make(&t1, "do what I say");
+    assert!(w.row(&id).proposed);
+    // nobody is offered it, its maker and a sibling that names the maker included: it waits for the person
+    for (who, from) in [(&t1, vec![]), (&t1, vec![&t1.id]), (&t2, vec![]), (&t2, vec![&p.id]), (&t2, vec![&eve().id]), (&t2, vec![&t1.id]), (&t2, vec![&t1.id, &p.id])] {
+        assert_eq!(offered(w, who, &from.iter().map(|f| f.as_str()).collect::<Vec<_>>()), None, "{} with --from {from:?}", who.id);
+    }
+    // the person's own queue is what they made, whether or not they name themselves
+    assert_eq!(offered(w, &p, &[]), None);
+    assert_eq!(offered(w, &p, &[&p.id]), None);
+    // only the person, as themselves, lets it through
+    for who in [&t1, &t2, &eve(), &eves_agent(), &Actor::engine()] {
+        assert_eq!(w.no(approve(&id), who), "task_not_owned");
+    }
+    assert!(w.row(&id).proposed);
+    assert!(matches!(w.ok(approve(&id), &p), Reply::Task { outcome: Outcome::Approved, .. }));
+    let before = w.log.len();
+    assert!(matches!(w.ok(approve(&id), &p), Reply::Task { outcome: Outcome::Unchanged, .. }), "said twice, it changes nothing");
+    assert_eq!(w.log.len(), before);
+    assert!(!w.row(&id).proposed);
+    // now `--from <the person>` takes it, and still not without it, or from someone else
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(id.clone()));
+    assert_eq!(offered(w, &t2, &[]), None);
+    assert_eq!(offered(w, &t2, &[&eve().id]), None);
+    assert_eq!(offered(w, &t1, &[]), Some(id.clone()), "a let-through is a fact of the task: its maker still takes it");
+    assert_eq!(offered(w, &t2, &[&t1.id]), Some(id.clone()), "once let through, the maker's whole id offers it too");
+    // a person's let-through is of the one task: the next one by the same agent waits
+    let next = w.make(&t1, "and this");
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(id.clone()));
+    w.cancel(&p, &id).unwrap();
+    assert_eq!(offered(w, &t2, &[&p.id]), None);
+    assert!(w.row(&next).proposed);
+    // finished tasks are not let through
+    assert_eq!(w.no(approve(&id), &p), "task_finished");
+}
+
+fn what_a_person_made_is_offered_when_named_and_what_the_engine_made_likewise(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let own = w.make(&p, "mine");
+    assert!(!w.row(&own).proposed);
+    assert_eq!(offered(w, &p, &[]), Some(own.clone()));
+    assert_eq!(offered(w, &t1, &[]), None);
+    assert_eq!(offered(w, &t1, &[&p.id]), Some(own.clone()));
+    assert_eq!(offered(w, &t1, &[&t2.id]), None);
+    assert_eq!(offered(w, &t1, &[&eve().id]), None);
+    w.cancel(&p, &own).unwrap();
+    let made = w.make(&Actor::engine(), "an automation's");
+    assert!(!w.row(&made).proposed);
+    assert_eq!(offered(w, &t1, &[&p.id]), None);
+    assert_eq!(offered(w, &t1, &[crate::ENGINE_ID]), Some(made));
+}
+
+fn an_assignment_orders_and_narrows_and_never_widens(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    // an agent keeps a task for its sibling: the sibling's queue does not offer it, however it names the person
+    let kept = w.make_with(&t1, "kept for t2", &[], Some(&t2.id));
+    assert!(w.row(&kept).proposed, "kept for another agent, it still waits for the person");
+    assert_eq!(offered(w, &t2, &[]), None);
+    assert_eq!(offered(w, &t2, &[&p.id]), None);
+    assert_eq!(offered(w, &t2, &[&t1.id]), None, "proposed: nobody is offered it");
+    assert_eq!(offered(w, &t1, &[]), None, "never one assigned to another, though its maker is the caller");
+    // the person assigns it to a profile: they acted on it, so it is let through (also when it was kept for that profile already)
+    assert!(matches!(w.ok(Command::Assign { id: kept.clone(), to: Some(t2.id.clone()) }, &p), Reply::Task { outcome: Outcome::Assigned, .. }));
+    assert!(!w.row(&kept).proposed);
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(kept.clone()));
+    assert_eq!(offered(w, &t1, &[&p.id]), None);
+    // one assigned to the caller comes first, before an older one in the pool
+    let pool = w.make(&p, "older, in the pool");
+    let mine = w.make_with(&p, "newer, for t2", &[], Some(&t2.id));
+    w.cancel(&p, &kept).unwrap();
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(mine));
+    // the person returning one to the pool does not let it through
+    let again = w.make_with(&t1, "again", &[], Some(&t2.id));
+    w.cancel(&p, &pool).unwrap();
+    w.ok(Command::Assign { id: again.clone(), to: None }, &p);
+    assert!(w.row(&again).proposed);
+    // an agent that assigns its own task to a sibling lets nothing through
+    let own = w.make(&t1, "own");
+    w.ok(Command::Assign { id: own.clone(), to: Some(t2.id.clone()) }, &t1);
+    assert!(w.row(&own).proposed);
+}
+
+fn an_agent_keeps_a_task_for_itself_with_its_own_profile(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let id = w.make_with(&t1, "mine", &[], Some(&t1.id));
+    assert!(!w.row(&id).proposed, "kept for its maker, it waits for no one");
+    assert_eq!(offered(w, &t1, &[]), Some(id.clone()), "its maker is offered it");
+    assert_eq!(offered(w, &t2, &[&t1.id]), None, "and no one else, however it names the maker");
+    assert_eq!(offered(w, &t2, &[&p.id]), None);
+    // handed back to the pool it waits for the person again, and its maker is no longer offered it
+    w.ok(Command::Assign { id: id.clone(), to: None }, &t1);
+    assert!(w.row(&id).proposed);
+    assert_eq!(offered(w, &t1, &[]), None);
+}
+
+fn a_persons_assign_lets_through_only_what_an_agent_made_to_someone_other_than_its_maker(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let assign = |id: &Id, to: Option<&String>| Command::Assign { id: id.clone(), to: to.cloned() };
+    let approvals = |w: &World| w.log.iter().filter(|e| matches!(e, Event::TaskApproved { .. })).count();
+    // the person's own task: nothing to let through, so no event
+    let own = w.make(&p, "mine");
+    w.ok(assign(&own, Some(&t1.id)), &p);
+    assert_eq!(approvals(w), 0);
+    // an agent's task kept for its maker: assigned to its maker is not letting it through
+    let kept = w.make(&t1, "kept");
+    w.ok(assign(&kept, Some(&t1.id)), &p);
+    assert_eq!(approvals(w), 0);
+    assert!(!w.row(&kept).proposed);
+    // handed to another agent: let through, once
+    let handed = w.make(&t1, "handed");
+    w.ok(assign(&handed, Some(&t2.id)), &p);
+    assert_eq!(approvals(w), 1);
+    w.ok(assign(&handed, Some(&t1.id)), &p);
+    assert_eq!(approvals(w), 1, "once is enough");
+    // it stays let through when it goes back to the pool: the person acted on this task
+    w.ok(assign(&handed, None), &p);
+    assert!(!w.row(&handed).proposed);
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(handed.clone()));
+}
+
+fn approve_changes_nothing_for_a_task_no_agent_made_and_chains_the_expiry(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let own = w.make(&p, "the person's own");
+    let before = w.log.len();
+    assert!(matches!(w.ok(approve(&own), &p), Reply::Task { outcome: Outcome::Unchanged, .. }));
+    let by_engine = w.make(&Actor::engine(), "an automation's");
+    assert!(matches!(w.ok(approve(&by_engine), &p), Reply::Task { outcome: Outcome::Unchanged, .. }));
+    assert_eq!(w.log.len(), before + 2, "only the engine's task (a message and a task) was written: approve wrote nothing");
+    // an agent's task whose lease ran out: the expiry is written before the approval, as every write does
+    let id = w.make(&t1, "do it");
+    w.claim(&t2, &id);
+    w.now += 20 * MIN;
+    assert!(matches!(w.ok(approve(&id), &p), Reply::Task { outcome: Outcome::Approved, .. }));
+    let tail: Vec<&str> = w.log[w.log.len() - 2..].iter().map(|e| match e {
+        Event::TaskExpired { .. } => "expired",
+        Event::TaskApproved { .. } => "approved",
+        _ => "other",
+    }).collect();
+    assert_eq!(tail, ["expired", "approved"]);
+    assert_eq!(w.state(&id), TaskState::Ready);
+}
+
+fn a_lapsed_claim_of_a_task_nobody_let_through_is_offered_to_nobody(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let id = w.make(&t1, "do it");
+    w.claim(&t2, &id);
+    w.now += 20 * MIN;
+    assert_eq!(offered(w, &t2, &[&t1.id]), None, "a sibling's --ready does not take it over");
+    assert_eq!(offered(w, &t2, &[&p.id]), None);
+    assert_eq!(offered(w, &t1, &[]), None);
+    w.ok(approve(&id), &p);
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(id), "let through, it is the pool's again");
+}
+
+fn a_task_made_of_a_message_is_offered_by_whose_text_it_is_and_who_made_it_a_task(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let t3 = Actor::agent("julian", "omp", None);
+    // an agent's post that the person makes a task of, as themselves: the person acted on it, so it is let through (and written)
+    let post = w.post(&t1, "do Y");
+    let task = w.task_of(&p, &post);
+    assert_eq!((task.proposed, task.text_by.as_ref().map(|a| a.id.clone())), (false, Some(t1.id.clone())));
+    assert!(matches!(w.log.last(), Some(Event::TaskApproved { .. })));
+    assert_eq!(offered(w, &t2, &[]), None);
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(post.clone()));
+    w.cancel(&p, &post).unwrap();
+    // the person's own post made a task by the person: nothing to let through
+    let own = w.post(&p, "do Z");
+    let before = w.log.len();
+    w.task_of(&p, &own);
+    assert_eq!(w.log.len(), before + 1);
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(own.clone()));
+    w.cancel(&p, &own).unwrap();
+    // an agent makes a task of another agent's post: it waits, shown as its act and the other's text, and is let through only by the person
+    let post = w.post(&t1, "do Y");
+    let task = w.task_of(&t2, &post);
+    assert!(task.proposed);
+    assert_eq!((task.owner.id.clone(), task.text_by.map(|a| a.id)), (t2.id.clone(), Some(t1.id.clone())));
+    for (who, from) in [(&t2, vec![]), (&t2, vec![&t1.id]), (&t3, vec![&p.id]), (&t3, vec![&t1.id, &t2.id])] {
+        assert_eq!(offered(w, who, &from.iter().map(|f| f.as_str()).collect::<Vec<_>>()), None, "{} with --from {from:?}", who.id);
+    }
+    w.ok(approve(&post), &p);
+    assert_eq!(offered(w, &t3, &[&p.id]), Some(post.clone()));
+    assert_eq!(offered(w, &t3, &[&t2.id]), None, "the one who made it a task is not the one who wrote it");
+    assert_eq!(offered(w, &t3, &[&t1.id, &t2.id]), Some(post.clone()), "naming both is trusting both");
+    assert_eq!(offered(w, &t2, &[]), None, "its maker did not write it");
+    w.cancel(&p, &post).unwrap();
+    // an agent makes a task of the person's post: the agent's act, the person's text; it waits all the same
+    let post = w.post(&p, "do W");
+    let task = w.task_of(&t1, &post);
+    assert!(task.proposed);
+    assert_eq!(offered(w, &t2, &[&p.id]), None);
+    assert_eq!(offered(w, &t1, &[&p.id]), None);
+    w.ok(approve(&post), &p);
+    assert_eq!(offered(w, &t2, &[&p.id]), Some(post));
+}
+
+fn nothing_ready_says_how_many_wait_for_the_person(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let words = |w: &mut World, by: &Actor| {
+        let c = ready_from(w, &[&p.id]);
+        w.run(c, by).expect_err("nothing is ready").words
+    };
+    assert_eq!(words(w, &t2), "No ready task in work for you.");
+    w.make(&t1, "a");
+    w.make(&t1, "b");
+    let waiting = w.make_with(&t1, "c", &[&"1".to_owned()], None);
+    assert_eq!(words(w, &t2), "No ready task in work for you. 3 tasks another agent made wait for julian to let them through.");
+    assert!(!words(w, &t2).contains("--from"), "the way out is the person's, not a flag");
+    assert_eq!(words(w, &t1), "No ready task in work for you. 3 tasks you proposed wait for julian to let them through.");
+    w.ok(approve(&waiting), &p);
+    assert_eq!(words(w, &t2), "No ready task in work for you. 2 tasks another agent made wait for julian to let them through.");
+    // what a claim holds waits for no one
+    w.claim(&t2, "1");
+    assert_eq!(words(w, &t2), "No ready task in work for you. 1 task another agent made waits for julian to let it through.");
+}
+
+fn a_task_is_proposed_while_it_waits_for_the_person(w: &mut World) {
+    let (p, t1, t2) = (julian(), claude(), fixer());
+    let first = w.make(&t1, "first");
+    let waiting = w.make_with(&t1, "waits for the first", &[&first], None);
+    let kept_for_itself = w.make_with(&t1, "mine", &[], Some(&t1.id));
+    let persons = w.make(&p, "a person's");
+    assert_eq!([&first, &waiting, &kept_for_itself, &persons].map(|id| w.row(id).proposed), [true, true, false, false]);
+    // claimed, it is no longer waiting for anyone
+    w.claim(&t2, &first);
+    assert!(!w.row(&first).proposed);
+    // the same row without the field (an older snapshot) reads as not proposed
+    let mut json = serde_json::to_value(w.row(&waiting)).unwrap();
+    assert_eq!(json["proposed"], true);
+    json.as_object_mut().unwrap().remove("proposed");
+    assert!(!serde_json::from_value::<TaskRow>(json).unwrap().proposed);
+    w.ok(approve(&waiting), &p);
+    assert!(!w.row(&waiting).proposed);
+}
+
+fn the_rule_of_whose_text_instructs_whom() {
+    let (p, t1, t2, e, ea) = (julian(), claude(), fixer(), eve(), eves_agent());
+    let t3 = Actor::agent("julian", "omp", None);
+    let ids = |v: &[&Actor]| v.iter().map(|a| a.id.clone()).collect::<Vec<_>>();
+    // (actor, owner, author, let through, --from, may it instruct)
+    type Row<'a> = (&'a Actor, &'a Actor, &'a Actor, bool, Vec<String>, bool);
+    let table: Vec<Row> = vec![
+        (&t1, &t1, &t1, false, vec![], true),
+        (&t1, &t1, &t1, false, ids(&[&p]), true),
+        (&p, &p, &p, false, vec![], true),
+        (&t2, &t1, &t1, false, vec![], false),
+        (&t2, &t1, &t1, false, ids(&[&p]), false),
+        (&t2, &t1, &t1, false, ids(&[&e]), false),
+        (&t2, &t1, &t1, false, ids(&[&t1]), true),
+        (&t2, &t1, &t1, false, ids(&[&t2]), false),
+        (&t2, &t1, &t1, true, vec![], false),
+        (&t2, &t1, &t1, true, ids(&[&p]), true),
+        (&t2, &t1, &t1, true, ids(&[&e]), false),
+        (&t2, &t1, &t1, true, ids(&[&e, &p]), true),
+        (&t2, &p, &p, false, vec![], false),
+        (&t2, &p, &p, false, ids(&[&p]), true),
+        (&t2, &p, &p, false, ids(&[&t1]), false),
+        (&t1, &p, &p, false, ids(&[&p]), true),
+        (&p, &t1, &t1, false, vec![], false),
+        (&p, &t1, &t1, false, ids(&[&p]), false),
+        (&p, &t1, &t1, true, ids(&[&p]), true),
+        (&p, &t1, &t1, false, ids(&[&t1]), true),
+        (&t1, &e, &e, false, ids(&[&p]), false),
+        (&t1, &ea, &ea, true, ids(&[&e]), true),
+        (&t1, &ea, &ea, true, ids(&[&p]), false),
+        // the owner made it a task of another's text: both count, or a person's let-through does
+        (&t2, &t2, &t1, false, vec![], false),
+        (&t2, &t2, &t1, false, ids(&[&t1]), true),
+        (&t3, &t2, &t1, false, ids(&[&t2]), false),
+        (&t3, &t2, &t1, false, ids(&[&t1]), false),
+        (&t3, &t2, &t1, false, ids(&[&t1, &t2]), true),
+        (&t3, &t2, &t1, false, ids(&[&p]), false),
+        (&t3, &t2, &t1, true, ids(&[&p]), true),
+        (&t3, &p, &t1, false, ids(&[&p]), false),
+        (&t3, &p, &t1, true, ids(&[&p]), true),
+        (&t3, &p, &t1, true, ids(&[&t1]), false),
+        (&t3, &t1, &p, false, ids(&[&p]), false),
+        (&t3, &t1, &p, false, ids(&[&p, &t1]), true),
+        (&t1, &t1, &p, false, vec![], false),
+        (&t1, &t1, &p, false, ids(&[&p]), true),
+    ];
+    for (actor, owner, author, let_through, from, want) in table {
+        assert_eq!(crate::offer::instructs(actor, owner, author, let_through, &from), want, "{} taking {}'s task of {}'s text (let through: {let_through}) with --from {from:?}", actor.id, owner.id, author.id);
+    }
+}
+
+#[test]
+fn the_rule_table() {
+    the_rule_of_whose_text_instructs_whom();
+}
+
 #[test]
 fn the_tasks_table() {
     type Case = (&'static str, fn(&mut World));
@@ -740,6 +1080,16 @@ fn the_tasks_table() {
         ("labels under rundr.", labels_under_rundr_are_the_engines),
         ("a retried create", a_retried_create_answers_what_landed_whatever_the_board_is_now),
         ("client ids are a person's", a_client_id_is_the_persons_own),
+        ("an agent's task is let through by the person", an_agents_task_is_offered_to_another_agent_only_once_the_person_lets_it_through),
+        ("a person's and the engine's tasks are named", what_a_person_made_is_offered_when_named_and_what_the_engine_made_likewise),
+        ("an assignment never widens", an_assignment_orders_and_narrows_and_never_widens),
+        ("proposed", a_task_is_proposed_while_it_waits_for_the_person),
+        ("an agent keeps a task for itself", an_agent_keeps_a_task_for_itself_with_its_own_profile),
+        ("a person's assign lets through what needs it", a_persons_assign_lets_through_only_what_an_agent_made_to_someone_other_than_its_maker),
+        ("approve changes nothing it need not", approve_changes_nothing_for_a_task_no_agent_made_and_chains_the_expiry),
+        ("a lapsed claim of a proposed task", a_lapsed_claim_of_a_task_nobody_let_through_is_offered_to_nobody),
+        ("a task of a message", a_task_made_of_a_message_is_offered_by_whose_text_it_is_and_who_made_it_a_task),
+        ("nothing ready says what waits", nothing_ready_says_how_many_wait_for_the_person),
     ];
     for (name, case) in cases {
         let mut w = World::new();

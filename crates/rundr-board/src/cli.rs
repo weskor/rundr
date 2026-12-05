@@ -59,9 +59,11 @@ pub enum Verb {
     /// Empty for `--none`.
     Needs { id: String, needs: Vec<String> },
     Cancel { id: String, reason: String },
+    /// Let a task an agent made through to other agents (a person, as themselves).
+    Approve { id: String },
 }
 
-const USAGE: &str = "rundr board help | whoami | post <channel> \"<text>\" | reply <id> \"<text>\" | read <id|channel> | tasks [channel] [--state s|all] [--label k=v] | tasks create|claim|renew|release|complete|fail|block|unblock|reopen|assign|needs|cancel …  (--as <profile>, --json)";
+const USAGE: &str = "rundr board help | whoami | post <channel> \"<text>\" | reply <id> \"<text>\" | read <id|channel> | tasks [channel] [--state s|all] [--label k=v] | tasks create|claim|renew|release|complete|fail|block|unblock|reopen|approve|assign|needs|cancel …  (--as <profile>, --json)";
 
 /// What `rundr board`, `rundr board help`, `--help` and `-h` print (exit 0).
 pub const HELP: &str = "\
@@ -73,10 +75,10 @@ Read (`tasks` and `read <channel>` need no engine):
 Write:
   post <channel> \"<text>\"           post a message
   reply <id> \"<text>\"               reply in a thread: your work log on a task
-  tasks create <channel> \"<text>\"   make a task (--label k=v, --needs id, --for profile, --idempotency-key k)
-  tasks create <id>                 make a thread that is there a task
+  tasks create <channel> \"<text>\"   make a task (--label k=v, --needs id, --for profile, --idempotency-key k); a task an agent makes is proposed: `claim --ready` offers it to nobody until its person approves it, unless it is kept with --for <its own profile>
+  tasks create <id>                 make a thread that is there a task (a person doing it to an agent's post lets it through)
   tasks claim <id>                  take a task (--lease 30s..1h)
-  tasks claim --ready [channel]     take the oldest ready task (--label k=v, --from <owner id>, --wait 10m, --lease)
+  tasks claim --ready [channel]     take the oldest ready task whose text you may follow: yours, or an owner's --from names (--label k=v, --from <owner id>, --wait 10m, --lease)
   tasks renew <id>                  keep your claim for longer
   tasks release <id>                give your claim back
   tasks complete <id> [\"<result>\"]  finish a task you hold
@@ -84,6 +86,7 @@ Write:
   tasks block <id> \"<reason>\"       hold a task for a person (--kind k)
   tasks unblock <id>                let a held task go on
   tasks reopen <id>                 make a failed task ready again (its owner)
+  tasks approve <id>                let a task an agent made or wrote through, so `claim --ready --from <the person>` offers it (the person, as themselves)
   tasks assign <id> <profile>       keep a task for one agent; --pool returns it to anyone (its owner)
   tasks needs <id> <id>...          what a task waits for; --none for nothing (its owner)
   tasks cancel <id> \"<reason>\"      end a task (its owner)
@@ -91,7 +94,9 @@ Write:
 Every verb takes --as <profile> and --json.
 
 Who you are: in a herdr terminal the engine decides from what runs there: an agent is <app>-<terminal> (claude-t3), your own shell is you. Say otherwise with --as <profile> (or RUNDR_BOARD_PROFILE in the
-environment); --as me is you, the person. `rundr board whoami` shows it. `claim --ready` takes only tasks you own, unless --from names other owners.
+environment); --as me is you, the person. `rundr board whoami` shows it. `claim --ready` takes only tasks you made and wrote yourself, unless --from names whose you take, by their whole id (both the one who made it a task and the one
+who wrote it): --from local:user:wes is what wes made and wrote himself and what he let through, --from local:user:wes+claude-t3 is what that agent made. A task an agent made waits for its person to let it
+through (`tasks approve`): until then `claim --ready` offers it to nobody, its maker included. A task by id (`tasks claim <id>`) is taken on purpose, whoever made it.
 
 A claim is a lease: 15 minutes unless --lease says 30s to 1h, kept while your terminal works, lost when it runs out, so renew it, complete it or release it.
 
@@ -273,7 +278,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, Usage> {
     Ok(Invocation { verb, profile: a.profile, json: a.json })
 }
 
-const SUBVERBS: [&str; 12] = ["create", "claim", "renew", "release", "complete", "fail", "block", "unblock", "reopen", "assign", "needs", "cancel"];
+const SUBVERBS: [&str; 13] = ["create", "claim", "renew", "release", "complete", "fail", "block", "unblock", "reopen", "approve", "assign", "needs", "cancel"];
 
 /// Whether `a` is `b` with a letter added, dropped or changed, or two letters swapped.
 fn one_edit(a: &str, b: &str) -> bool {
@@ -351,13 +356,14 @@ fn task_verb(a: &Args, rest: &[&str]) -> Result<Invocation, Usage> {
             words(&what, args, 1, 1, "a task id")?;
             Verb::Renew { id: id(0)?, lease_ms: a.lease }
         }
-        "release" | "unblock" | "reopen" => {
+        "release" | "unblock" | "reopen" | "approve" => {
             takes(a, &what, &[])?;
             words(&what, args, 1, 1, "a task id")?;
             let id = id(0)?;
             match sub {
                 "release" => Verb::Release { id },
                 "unblock" => Verb::Unblock { id },
+                "approve" => Verb::Approve { id },
                 _ => Verb::Reopen { id },
             }
         }
@@ -426,6 +432,19 @@ fn needs_of(row: &TaskRow) -> String {
     if row.waiting_on.is_empty() { String::new() } else { format!("needs {}", row.waiting_on.iter().map(|n| format!("#{}", plain(n))).collect::<Vec<_>>().join(" ")) }
 }
 
+/// `proposed by claude-t1` for a task that waits for the person to let it through, so the list and the page agree on which ones those are; `proposed by claude-t2, text by claude-t1` when the
+/// task was made of a message someone else wrote.
+fn proposed_of(row: &TaskRow) -> String {
+    if !row.proposed {
+        return String::new();
+    }
+    let who = |a: &crate::actor::Actor| plain(a.profile().unwrap_or(&a.name)).into_owned();
+    match &row.text_by {
+        Some(author) => format!("proposed by {}, text by {}", who(&row.owner), who(author)),
+        None => format!("proposed by {}", who(&row.owner)),
+    }
+}
+
 /// A hold as one line of plain characters: its kind and its reason.
 fn hold_of(h: &crate::command::Hold) -> String {
     h.kind.iter().map(|k| plain(k).into_owned()).chain([plain(&h.reason).into_owned()]).collect::<Vec<_>>().join(" · ")
@@ -440,7 +459,7 @@ fn tail(row: &TaskRow, now: Ms) -> String {
             row.holder.as_ref().zip(row.until).map(|(h, u)| format!("{} · {} left", plain(&h.name), span(u - now))).unwrap_or_default(),
             labels_of(row),
         ],
-        _ => vec![labels_of(row), needs_of(row)],
+        _ => vec![proposed_of(row), labels_of(row), needs_of(row)],
     };
     parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("  ")
 }
@@ -526,7 +545,7 @@ pub fn thread(thread: &Thread, now: Ms, json: bool) -> (String, i32) {
 
 fn target(verb: &Verb) -> String {
     match verb {
-        Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => format!("task #{id}"),
+        Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::Approve { id } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => format!("task #{id}"),
         Verb::ClaimReady { channel, .. } | Verb::Create { channel, .. } | Verb::Post { channel, .. } => plain(channel).into_owned(),
         Verb::Read { target } => plain(target).into_owned(),
         Verb::Tasks { .. } | Verb::Help | Verb::Whoami => "the board".to_owned(),
@@ -553,12 +572,13 @@ fn what(verb: &Verb) -> &'static str {
         Verb::Assign { .. } => "assign",
         Verb::Needs { .. } => "change what it needs of",
         Verb::Cancel { .. } => "cancel",
+        Verb::Approve { .. } => "approve",
     }
 }
 
 fn id_of(verb: &Verb) -> Option<&str> {
     match verb {
-        Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => Some(id),
+        Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::Approve { id } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => Some(id),
         Verb::Read { target } if is_id(target) => Some(target),
         _ => None,
     }
@@ -626,12 +646,14 @@ pub fn render(inv: &Invocation, result: &Result<Reply, Refusal>, json: bool) -> 
                 Outcome::Assigned => format!("assigned {id} to {}", plain(task.assigned.as_ref().map_or("", |a| a.name.as_str()))),
                 Outcome::Unassigned => format!("unassigned {id}"),
                 Outcome::Canceled => format!("canceled {id}"),
+                Outcome::Approved => format!("approved {id}"),
                 Outcome::Set => needs_line(task),
                 Outcome::Extended => format!("extended {id}"),
                 Outcome::Ended => format!("ended {id}"),
                 Outcome::Unchanged => match inv.verb {
                     Verb::Unblock { .. } => format!("{id} wasn't blocked"),
                     Verb::Reopen { .. } => format!("{id} wasn't failed"),
+                    Verb::Approve { .. } => format!("{id} was approved already"),
                     Verb::Block { .. } => format!("{id} was blocked already"),
                     Verb::Needs { .. } => needs_line(task),
                     Verb::Assign { .. } => format!("{id} was assigned so already"),

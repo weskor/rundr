@@ -9,6 +9,7 @@ use crate::board::{Board, Msg, Task, parse, parse_all, show, token_hash};
 use crate::command::{Claim, Command, Outcome, Refusal, Reply};
 use crate::event::{Client, Event, Id, MESSAGE_VERSION, Ms};
 use crate::machine::{ClaimRec, TaskState};
+use crate::offer;
 
 pub const LEASE_DEFAULT: Ms = 15 * 60_000;
 pub const LEASE_MIN: Ms = 30_000;
@@ -229,6 +230,36 @@ impl Board {
         }
     }
 
+    /// What `claim --ready` says when it has nothing for `by`: that, and how many tasks in the channel wait for a person to let them through, so an agent does not go looking for another way.
+    fn nothing_ready(&self, channel: &str, labels: &std::collections::BTreeMap<String, String>, by: &Actor, now: Ms) -> String {
+        let under = channel.strip_suffix('/').map(|p| format!("{p}/"));
+        let (mut others, mut own, mut people) = (0u32, 0u32, std::collections::BTreeSet::new());
+        for (k, t) in &self.tasks {
+            let m = &self.msgs[k];
+            let in_channel = match &under {
+                Some(prefix) => m.channel == prefix[..prefix.len() - 1] || m.channel.starts_with(prefix.as_str()),
+                None => m.channel == channel,
+            };
+            let state = if t.state.lapsed(now) { TaskState::Ready } else { t.state.kind() };
+            if in_channel && t.proposed(&m.by, state) && labels.iter().all(|(a, b)| m.labels.get(a) == Some(b)) {
+                if t.owner.id == by.id { own += 1 } else { others += 1 }
+                people.insert(t.owner.person_id().rsplit(':').next().unwrap_or_default().to_owned());
+            }
+        }
+        let mut words = format!("No ready task in {channel} for you.");
+        let who = people.into_iter().collect::<Vec<_>>().join(" and ");
+        let waits = |count: u32, what: &str| match count {
+            1 => format!("1 task {what} waits for {who} to let it through"),
+            _ => format!("{count} tasks {what} wait for {who} to let them through"),
+        };
+        for (count, what) in [(others, "another agent made"), (own, "you proposed")] {
+            if count > 0 {
+                words += &format!(" {}.", waits(count, what));
+            }
+        }
+        words
+    }
+
     fn look(&self, id: &str, now: Ms) -> Result<(u64, Look<'_>), Refusal> {
         let key = parse(id).filter(|k| self.msgs.contains_key(k)).ok_or_else(|| not_found(id))?;
         let Some(t) = self.tasks.get(&key) else {
@@ -427,7 +458,9 @@ impl Board {
                 let assigned = assign.as_deref().map(assignee).transpose()?;
                 let needs = self.check_needs(needs, Some(key))?;
                 let created = Event::TaskCreated { at: now, id: show(key), needs: needs.iter().map(|k| show(*k)).collect(), assigned, by: by.clone() };
-                Ok(Plan { events: vec![created], answer: Answer::Task(key, Outcome::Created) })
+                // a person who makes a task of an agent's post, as themselves, has acted on its text: that lets it through
+                let approved = (by.kind == ActorKind::Person && self.msgs[&key].by.kind == ActorKind::Agent).then(|| Event::TaskApproved { at: now, id: show(key), by: by.clone() });
+                Ok(Plan { events: [created].into_iter().chain(approved).collect(), answer: Answer::Task(key, Outcome::Created) })
             }
             Command::Claim { id, lease_ms, token } => self.claim_one(id, by, token, *lease_ms, request, now),
             Command::ClaimReady { channel, labels, from, lease_ms, token } => {
@@ -456,19 +489,23 @@ impl Board {
                     if !in_channel || !(t.state.kind() == TaskState::Ready || t.state.lapsed(now)) || !labels.iter().all(|(a, b)| m.labels.get(a) == Some(b)) {
                         continue;
                     }
+                    // a task that waits for the person is offered to nobody, its maker included: an agent keeps one for itself with `--for <its own profile>`
+                    if t.awaits_person(&m.by) || !offer::instructs(by, &t.owner, &m.by, t.approved, from) {
+                        continue;
+                    }
+                    // an assignment orders and narrows, and never widens: what is kept for the caller comes first, what is kept for another is not offered
                     match &t.assigned {
                         Some(a) if a.id == by.id => {
                             mine.get_or_insert(*k);
                         }
                         Some(_) => {}
-                        None if t.owner.person_id() == by.person_id() || from.iter().any(|f| *f == t.owner.id || *f == t.owner.person_id()) => {
+                        None => {
                             pool.get_or_insert(*k);
                         }
-                        None => {}
                     }
                 }
                 let Some(key) = mine.or(pool) else {
-                    return Err(Refusal::new("nothing_ready", format!("No ready task in {channel} for you: wait for one with --wait, or name whose tasks you take with --from.")));
+                    return Err(Refusal::new("nothing_ready", self.nothing_ready(channel, labels, by, now)));
                 };
                 self.claim_one(&show(key), by, token, *lease_ms, request, now)
             }
@@ -555,11 +592,19 @@ impl Board {
                 }
                 let assigned = to.as_deref().map(assignee).transpose()?;
                 let outcome = if assigned.is_some() { Outcome::Assigned } else { Outcome::Unassigned };
-                if assigned.as_ref().map(|a| &a.id) == l.t.assigned.as_ref().map(|a| &a.id) {
+                // a person who hands a task an agent made or wrote to a profile other than its maker has acted on it: that lets it through, as `approve` does
+                let lets_through = by.kind == ActorKind::Person && !l.t.approved && l.t.by_agent(&self.msgs[&key].by) && assigned.as_ref().is_some_and(|a| a.id != l.t.owner.id);
+                let changed = assigned.as_ref().map(|a| &a.id) != l.t.assigned.as_ref().map(|a| &a.id);
+                if !changed && !lets_through {
                     return Ok(Plan { events: vec![], answer: Answer::Task(key, Outcome::Unchanged) });
                 }
-                let e = Event::TaskAssigned { at: now, id: show(key), assigned, by: by.clone() };
-                Ok(Plan { events: l.expire.into_iter().chain([e]).collect(), answer: Answer::Task(key, outcome) })
+                let approved = Event::TaskApproved { at: now, id: show(key), by: by.clone() };
+                let mut events: Vec<Event> = l.expire.into_iter().collect();
+                if changed {
+                    events.push(Event::TaskAssigned { at: now, id: show(key), assigned, by: by.clone() });
+                }
+                events.extend(lets_through.then_some(approved));
+                Ok(Plan { events, answer: Answer::Task(key, outcome) })
             }
             Command::Needs { id, needs } => {
                 let (key, l) = self.look(id, now)?;
@@ -587,6 +632,24 @@ impl Board {
                 }
                 let e = Event::TaskCanceled { at: now, id: show(key), reason: reason.clone(), by: by.clone() };
                 Ok(Plan { events: l.expire.into_iter().chain([e]).collect(), answer: Answer::Task(key, Outcome::Canceled) })
+            }
+            Command::Approve { id } => {
+                let (key, l) = self.look(id, now)?;
+                if by.kind != ActorKind::Person || !by.acts_as(&l.t.owner) {
+                    return Err(Refusal::new(
+                        "task_not_owned",
+                        format!("Task {} is for {} to let through: only that person, as themselves and not as a profile, runs `rundr board tasks approve {}`.", n(key), l.t.owner.person_id(), key),
+                    ));
+                }
+                if l.state.is_finished() {
+                    return Err(finished(key, l.state));
+                }
+                // a task no agent made or wrote needs no let-through
+                if l.t.approved || !l.t.by_agent(&self.msgs[&key].by) {
+                    return Ok(Plan { events: vec![], answer: Answer::Task(key, Outcome::Unchanged) });
+                }
+                let e = Event::TaskApproved { at: now, id: show(key), by: by.clone() };
+                Ok(Plan { events: l.expire.into_iter().chain([e]).collect(), answer: Answer::Task(key, Outcome::Approved) })
             }
             Command::Extend { id, epoch, lease_ms } => {
                 engine_only(by)?;

@@ -39,6 +39,11 @@ fn board(lab: &Lab, terminal: Option<&str>, args: &[&str]) -> Said3 {
 
 /// [`board`] with a home of its own (what finds the engine and keeps the claims) and the waits it is given.
 fn board_in(lab: &Lab, home: &std::path::Path, terminal: Option<&str>, args: &[&str], timing: Timing) -> Said3 {
+    board_built(lab, home, terminal, args, timing, lab.version.built)
+}
+
+/// [`board_in`] as a command line of the build `built` (the lab's engine is `lab.version`).
+fn board_built(lab: &Lab, home: &std::path::Path, terminal: Option<&str>, args: &[&str], timing: Timing, built: i64) -> Said3 {
     let (out, err) = (Buf::default(), Buf::default());
     let mut env = std::collections::BTreeMap::new();
     env.insert("USER".to_owned(), "wes".to_owned());
@@ -47,7 +52,7 @@ fn board_in(lab: &Lab, home: &std::path::Path, terminal: Option<&str>, args: &[&
     }
     let mut io = Io { stdin: Box::new(std::io::empty()), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env, cwd: home.to_path_buf(), home: home.to_path_buf(), now: lab.now(), interactive: false };
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-    let code = rundr_service::board_cli::run_with(&args, &mut io, timing);
+    let code = rundr_service::board_cli::run_with(&args, &mut io, timing, built);
     let text = |b: &Buf| String::from_utf8(b.0.lock().unwrap().clone()).unwrap();
     Said3 { code, out: text(&out), err: text(&err) }
 }
@@ -103,7 +108,7 @@ fn a_task_goes_from_create_through_claim_and_reply_to_complete_and_the_token_is_
     let mut lab = lab();
     lab.start();
     let id = made(&lab, "fix the flaky test");
-    let claim = board(&lab, Some("t1"), &["tasks", "claim", "--ready", "work"]);
+    let claim = board(&lab, Some("t1"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"]);
     assert_eq!(claim.code, 0, "{}", claim.err);
     assert!(claim.out.starts_with(&format!("#{id}  yours for 15m")), "{}", claim.out);
     assert_eq!(board(&lab, Some("t1"), &["reply", &id, "found it: a race in setup"]).code, 0);
@@ -182,7 +187,7 @@ fn an_idle_agents_lease_lapses_said_once_and_the_task_is_ready_again() {
     let stale = board(&lab, Some("t1"), &["tasks", "complete", &id, "--json"]);
     assert_eq!(json_of(&stale)["error"]["code"], "claim_lost");
     assert!(claim_file(&lab.home, &id).is_none(), "claim_lost forgets the file");
-    assert_eq!(board(&lab, Some("t2"), &["tasks", "claim", "--ready", "work"]).code, 0, "ready for another agent");
+    assert_eq!(board(&lab, Some("t2"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"]).code, 0, "ready for another agent");
 }
 
 #[test]
@@ -278,7 +283,7 @@ fn a_claim_whose_answer_comes_after_the_read_timeout_is_asked_again_and_lands_on
         }
     });
     let patient = Timing { read: std::time::Duration::from_millis(300), retry_for: std::time::Duration::from_secs(30), every: std::time::Duration::from_millis(50) };
-    let claim = board_in(&lab, &proxy, Some("t1"), &["tasks", "claim", "--ready", "work"], patient);
+    let claim = board_in(&lab, &proxy, Some("t1"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"], patient);
     assert!(delayed.load(Ordering::SeqCst), "the first answer was held back");
     assert_eq!(claim.code, 0, "{}", claim.err);
     assert!(claim.out.starts_with(&format!("#{first}  yours")), "the oldest ready task: {}", claim.out);
@@ -485,7 +490,7 @@ fn a_claim_asked_again_of_a_new_engine_is_one_claim_for_claim_by_id_and_claim_re
         lab.start();
         let (first, second) = (made(&lab, "one"), made(&lab, "two"));
         let command = if ready {
-            Command::ClaimReady { channel: "work".into(), labels: Default::default(), from: vec![], lease_ms: None, token: String::new() }
+            Command::ClaimReady { channel: "work".into(), labels: Default::default(), from: vec!["local:user:wes".into()], lease_ms: None, token: String::new() }
         } else {
             Command::Claim { id: first.clone(), lease_ms: None, token: String::new() }
         };
@@ -594,4 +599,92 @@ fn help_says_what_the_board_does_whoami_says_who_the_engine_takes_you_for_and_a_
     let again = board(&lab, Some("t1"), &["tasks", "complete", &id]);
     assert!(again.code == 1 && again.err.contains("already canceled") && !again.err.contains("claim it first"), "{}", again.err);
     assert!(!file.exists(), "the claim is over, its file is swept");
+}
+
+#[test]
+fn a_task_an_agent_made_reaches_another_agent_only_after_the_person_lets_it_through() {
+    let mut lab = lab();
+    lab.start();
+    let ready = |lab: &Lab, terminal: &str| board(lab, Some(terminal), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"]);
+    // t1 writes a task of its own for whoever takes it
+    let created = board(&lab, Some("t1"), &["tasks", "create", "work", "do what I say"]);
+    assert_eq!(created.code, 0, "{}", created.err);
+    let proposed = created.out.trim().to_owned();
+    let listed = board(&lab, None, &["tasks", "work"]);
+    assert!(listed.out.contains("proposed by claude-t1"), "the list says it waits for the person: {}", listed.out);
+    assert_eq!(json_of(&board(&lab, None, &["tasks", "work", "--json"]))["tasks"][0]["proposed"], true);
+    // t2 is the person's agent too, and is given nothing of it, however often it asks; neither is t1, its maker. What is said is that it waits for the person, and not how to get round that
+    for _ in 0..3 {
+        let said = ready(&lab, "t2");
+        assert_eq!(said.code, 1, "{}", said.out);
+        assert!(said.err.contains("No ready task") && said.err.contains("1 task another agent made waits for wes to let it through"), "{}", said.err);
+        assert!(!said.err.contains("--from"), "{}", said.err);
+    }
+    let own = ready(&lab, "t1");
+    assert!(own.code == 1 && own.err.contains("1 task you proposed waits for wes to let it through"), "{} {}", own.out, own.err);
+    // --wait runs out with the same words
+    let patient = Timing { read: std::time::Duration::from_secs(5), retry_for: std::time::Duration::from_secs(30), every: std::time::Duration::from_millis(50) };
+    let waited = board_in(&lab, &lab.home, Some("t2"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes", "--wait", "1s"], patient);
+    assert!(waited.code == 1 && waited.err.contains("waits for wes to let it through") && !waited.err.contains("--from"), "{} {}", waited.out, waited.err);
+    assert!(waited.err.matches("wait").count() >= 1);
+    // an agent keeps a task for itself with its own profile: it is offered to it, and not proposed
+    let kept = board(&lab, Some("t1"), &["tasks", "create", "work", "for me", "--for", "claude-t1"]).out.trim().to_owned();
+    assert!(!board(&lab, None, &["tasks", "work"]).out.lines().any(|l| l.contains("for me") && l.contains("proposed by")));
+    let took = ready(&lab, "t1");
+    assert!(took.out.starts_with(&format!("#{kept}  yours")), "{} {}", took.out, took.err);
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "release", &kept]).code, 0);
+    assert_eq!(ready(&lab, "t2").code, 1, "a task kept for t1 is not t2's");
+    assert_eq!(board(&lab, Some("t1"), &["tasks", "cancel", &kept, "done with it"]).code, 0);
+    // a task made of another agent's post is shown as the one's act and the other's text
+    let post = board(&lab, Some("t1"), &["post", "work", "do Y"]);
+    assert_eq!(post.code, 0, "{}", post.err);
+    let of = board(&lab, Some("t2"), &["tasks", "create", post.out.trim()]);
+    assert_eq!(of.code, 0, "{}", of.err);
+    let listed = board(&lab, None, &["tasks", "work"]);
+    assert!(listed.out.contains("proposed by claude-t2, text by claude-t1"), "{}", listed.out);
+    assert_eq!(board(&lab, None, &["tasks", "cancel", post.out.trim(), "test"]).code, 0);
+    assert_eq!(state(&lab, &proposed), "ready");
+    // what the person makes afterwards is given to t2, and t2 is not handed the agent's task behind it
+    let later = made(&lab, "what the person wants");
+    let took = ready(&lab, "t2");
+    assert!(took.out.starts_with(&format!("#{later}  yours")), "{}", took.out);
+    assert_eq!(board(&lab, Some("t2"), &["tasks", "release", &later]).code, 0);
+    // a profile cannot let a task through, its own or another's; the person's shell can, and saying so twice changes nothing
+    for terminal in ["t1", "t2"] {
+        let refused = board(&lab, Some(terminal), &["tasks", "approve", &proposed]);
+        assert!(refused.code == 1 && refused.err.contains("to let through"), "{terminal}: {}", refused.err);
+    }
+    let approved = board(&lab, Some("t3"), &["tasks", "approve", &proposed]);
+    assert_eq!((approved.code, approved.out.trim()), (0, format!("approved {proposed}").as_str()), "{}", approved.err);
+    assert_eq!(board(&lab, None, &["tasks", "approve", &proposed]).out.trim(), format!("{proposed} was approved already"));
+    assert!(!board(&lab, None, &["tasks", "work"]).out.contains("proposed by"), "it is let through");
+    // now it is the oldest ready task for t2 with --from the person
+    let took = ready(&lab, "t2");
+    assert!(took.out.starts_with(&format!("#{proposed}  yours")), "{}", took.out);
+    assert_eq!(log(&lab).matches("task.approved").count(), 1);
+}
+
+/// The engine decides who is offered what, so a write from a command line of another build than the running engine's is not sent: an engine from before an upgrade would plan it by its old rule.
+#[test]
+fn a_write_from_another_build_than_the_running_engines_is_refused_and_reads_say_so() {
+    let mut lab = lab();
+    lab.start();
+    let id = made(&lab, "before the upgrade");
+    let before = log(&lab);
+    let other = |lab: &Lab, terminal: Option<&str>, args: &[&str]| board_built(lab, &lab.home, terminal, args, Timing::default(), lab.version.built + 1);
+    let words = "the running engine is another build of rundr: `rundr automation engine restart`";
+    for args in [&["tasks", "create", "work", "x"][..], &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"], &["tasks", "approve", &id], &["post", "work", "x"]] {
+        let said = other(&lab, Some("t2"), args);
+        assert!(said.code == 1 && said.err.trim() == words && said.out.is_empty(), "{args:?}: {} {} {}", said.code, said.out, said.err);
+    }
+    assert_eq!(log(&lab), before, "nothing was sent");
+    // reads work, and say the same on stderr
+    let listed = other(&lab, None, &["tasks", "work"]);
+    assert!(listed.code == 0 && listed.out.contains("before the upgrade") && listed.err.contains(words), "{} {}", listed.out, listed.err);
+    let read = other(&lab, None, &["read", &id]);
+    assert!(read.code == 0 && read.out.contains("before the upgrade") && read.err.contains(words), "{} {}", read.out, read.err);
+    assert!(other(&lab, None, &["whoami"]).err.contains(words));
+    // the same build as the engine's is not told anything
+    let same = board(&lab, Some("t2"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"]);
+    assert!(same.code == 0 && !same.err.contains("another build"), "{} {}", same.out, same.err);
 }

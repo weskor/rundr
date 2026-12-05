@@ -11,6 +11,7 @@ mod command;
 mod event;
 mod fsutil;
 pub mod machine;
+mod offer;
 mod places;
 pub mod places_file;
 mod plan;

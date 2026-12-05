@@ -53,6 +53,8 @@ fn row(id: &str, state: TaskState, folder: Option<&str>) -> TaskRow {
         last_post_at: 0,
         replies: 0,
         epoch: 0,
+        proposed: false,
+        text_by: None,
     }
 }
 

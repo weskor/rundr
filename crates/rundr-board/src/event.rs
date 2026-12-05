@@ -69,6 +69,9 @@ pub enum Event {
         assigned: Option<Actor>,
         by: Actor,
     },
+    /// A person let a task an agent made through: other agents may claim it with `--from <the person>`. A fact of the task, not a state; an older build reads it as `Unknown`.
+    #[serde(rename = "task.approved")]
+    TaskApproved { at: Ms, id: Id, by: Actor },
     #[serde(rename = "task.needs_changed")]
     TaskNeedsChanged { at: Ms, id: Id, needs: Vec<Id>, by: Actor },
     /// Every prerequisite has completed.
@@ -149,7 +152,8 @@ impl Event {
             | Event::TaskBlocked { at, .. }
             | Event::TaskUnblocked { at, .. }
             | Event::TaskCanceled { at, .. }
-            | Event::TaskReopened { at, .. } => *at,
+            | Event::TaskReopened { at, .. }
+            | Event::TaskApproved { at, .. } => *at,
             Event::Unknown => 0,
         }
     }
@@ -171,7 +175,8 @@ impl Event {
             | Event::TaskBlocked { id, .. }
             | Event::TaskUnblocked { id, .. }
             | Event::TaskCanceled { id, .. }
-            | Event::TaskReopened { id, .. } => Some(id),
+            | Event::TaskReopened { id, .. }
+            | Event::TaskApproved { id, .. } => Some(id),
         }
     }
 }

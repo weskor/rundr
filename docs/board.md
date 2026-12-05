@@ -27,8 +27,25 @@ transport: no HTTP, no tokens, no grants, no sync, no watchers, no schemas. This
   `End { id, epoch, reason }` ends it at once, written as `task.expired` with the reason. Both are fenced by the epoch and need no token; any actor but an `engine` gets `task_not_owned`.
 - **Whose task it is:** the owner is the actor that made it a task. The owner (a person as themselves for any of their profiles, and for every task the engine made, as on one machine they stand where the
   reference's `manage` stands; a profile only for its own) assigns, holds, reopens, cancels and changes needs; anyone else gets `task_not_owned`. A task may be assigned to one agent, by its whole actor id
-  (`local:user:wes+fixer`: the wire field is the id; the CLI turns a bare word into `<the caller's person>+<word>`, `cli::assignee`); only that actor claims it, also after a lease ran out (`task_assigned`). **Taking someone else's task is a
-  choice:** `claim --ready` takes only tasks the caller's person owns unless `--from` names other owners by id.
+  (`local:user:wes+fixer`: the wire field is the id; the CLI turns a bare word into `<the caller's person>+<word>`, `cli::assignee`); only that actor claims it, also after a lease ran out (`task_assigned`).
+- **A task's text is instructions for whoever claims it,** so `claim --ready` offers an actor only the tasks whose text it may follow (`offer::instructs`, with its table test; the reference's rule, with one addition).
+  An instruction is two acts: someone wrote the text (the author of the root message) and someone made it a task (the owner), and the rule looks at both. A task is offered to an actor when
+  1. a person let it through and `--from` names that person's id; or
+  2. both its owner and the author of its text are ones the actor trusts: the actor itself, or an id `--from` names by its whole id (`--from local:user:wes` is what wes made and wrote himself, **not** what his agents did; `--from local:user:wes+claude-t1` is that agent's).
+
+  With no `--from`, only what the actor made of its own text. **A task that waits for the person (see Proposed) is offered to nobody**, its maker included: an agent keeps a task for itself with `--for <its own profile>`
+  (assigned to its maker, it is not proposed, and rule 2 offers it to that agent only). An assignment orders and narrows and never widens: of the offered tasks one assigned to the caller comes first, and one assigned to another is not offered.
+  `tasks claim <id>` is a deliberate act on one task and asks none of this. A person who makes a task of an agent's post, as themselves, has acted on it: the plan writes `task.approved` beside the task (a let-through).
+- **Letting through.** `Approve { id }` (`rundr board tasks approve <id>`, the event `task.approved { by, at }`: a build that does not know it reads it as `Unknown`) is for the person who may act as the task's owner, as themselves and not as a profile; anyone else
+  gets `task_not_owned`. It is idempotent, and changes nothing (`outcome: unchanged`, no event) for a task no agent made or wrote. A person's `assign` of such a task to a profile other than its maker lets it through as well, since they acted on it (the plan writes the approval beside the assignment); an assignment to its maker, or of a task that needs none, writes none.
+  A let-through is a fact of the task and not a state: it stays when the task goes back to the pool with `assign --pool`, and its maker claims it before or after.
+- **Proposed.** A task is *proposed* when an agent made it a task or wrote its text, nobody let it through, it is not assigned to the agent that made it a task (`--for <its own profile>` keeps one for itself) and it is `ready` or `waiting`: it waits for the person.
+  `TaskRow::proposed` says so and `TaskRow::text_by` names whose text it is when that is not the owner (an older snapshot without either field reads as not proposed, no other author), so `rundr board tasks` ("proposed by claude-t1", or "proposed by claude-t2, text by claude-t1")
+  and the page (under **Needs you**, "Proposed by claude-t1", with `rundr board tasks approve <id>` and `rundr board tasks cancel <id> "<reason>"` in the detail) agree. A proposed task that also waits shows both, and a task that waits on a proposed one says so ("Waits on #14, which waits for you"). The stall notice and the places are untouched.
+  When `claim --ready` has nothing for the caller, it says how many proposed tasks of the channel wait for the person ("2 tasks another agent made wait for wes to let them through"); it names no way round them.
+  **How an agent hands work on:** `tasks create <channel> "<text>"` proposes it to the person; `--for <own profile>` keeps one for itself; never `--as me`.
+- **One build.** The engine decides who is offered what, so a command line that is another build than the running engine's (the lease record's `version.built`) refuses every write before it is sent ("the running engine is another build of rundr: `rundr automation engine restart`");
+  reads still work and say the same on stderr.
 - **Reserved labels:** `board.` is the board's (the state); `rundr.` is the engine's: only an `engine` actor sets or removes a label under it (the engine writes `rundr.folder` and `rundr.branch` on a
   claimed task), anyone else gets `reserved_label`. A `claim --ready` label filter on `board.task` is `reserved_label` too: the label is drawn from the state, not stored.
 - **Idempotency:** a create, a post or a reply with a client `id` lands once; the same `id` again answers what landed (before anything is checked against today's board); the same `id` with other content is
@@ -69,6 +86,7 @@ the engine answers the same claim, and an engine that was started after the firs
 
 **What identity and tokens are.** Between processes of one user they are advisory. Any process of that user can read `<rundr home>/board/claims/*.json`, send `--as claude-t3` with `HC_TERMINAL_ID=t3`, unset `HC_TERMINAL_ID`
 to be the person, or append to `board.jsonl` (0600, the same user's) directly. The token is a fence against a stale or replaced holder settling a task by accident, not a wall against a process that means to.
+The same holds for letting a task through: an agent that runs `--as me` can approve its own task. That guard is against accident and against an agent that follows the skill, not a wall (the page's own button, through the window's session, would be the stronger one: not built here).
 
 **Leases follow the agent.** The engine hears each terminal's state from herdr-core. At each look, for a claim whose terminal it has itself seen live on this machine, it compares the claim's actor with who is in the terminal now
 (like with like: what the record of the terminal names its agent by now against what it named it by at the claim, kept as the label `rundr.agent`, one shared word being the same agent): another agent, or none (a shell), ends the claim at once (`End`, "its agent is gone"); a claim made with `--as`, or with no reading at the claim, is never ended for a different agent, and one made with `--as` not for a shell either (it may have been claimed from that shell): only its terminal going ends it; the first reading a claim without one gets is adopted; a terminal gone from the core ends it ("its terminal is gone"). The same agent `working`: it gives
@@ -126,7 +144,7 @@ tasks create <channel> "<text>" [--label k=v]… [--needs id]… [--for profile]
 tasks create <id>            tasks claim <id> [--lease 30s..1h]
 tasks claim --ready <channel> [--label k=v]… [--from id]… [--wait 10m]
 tasks renew|release <id>     tasks complete <id> ["<result>"]    tasks fail <id> "<reason>"
-tasks block <id> "<reason>" [--kind k]    tasks unblock|reopen <id>
+tasks block <id> "<reason>" [--kind k]    tasks unblock|reopen|approve <id>
 tasks assign <id> <profile|actor id>|--pool    tasks needs <id> <id>…|--none    tasks cancel <id> "<reason>"
 ```
 
@@ -139,7 +157,7 @@ tasks assign <id> <profile|actor id>|--pool    tasks needs <id> <id>…|--none  
 ## The page
 
 The window's Board page (`crates/features/board`, `docs/window-features.md`, "Board") shows every task and who holds it, read-only: the engine writes `snapshot.json` and `places.json` in the `board` folder of its own and the
-window reads them with its other engine files (`rundr_automations::client`, `Client::board()`). Tasks are grouped by what needs the person (needs you, working, ready, waiting, finished); the page changes no task.
+window reads them with its other engine files (`rundr_automations::client`, `Client::board()`). Tasks are grouped by what needs the person (needs you: held, or proposed by an agent; working, ready, waiting, finished); the page changes no task.
 
 ## Out of this slice
 

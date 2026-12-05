@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest, Sha256};
 
-use crate::actor::Actor;
+use crate::actor::{Actor, ActorKind};
 use crate::command::{Hold, Message, Snapshot, TaskRow, Thread};
 use crate::event::{Client, Event, Id, Ms};
 use crate::machine::{self, ClaimRec, Effect, State, TaskState};
@@ -40,6 +40,8 @@ pub(crate) struct Task {
     pub state: State,
     /// Raised by each claim.
     pub epoch: u64,
+    /// A person let it through (`task.approved`, or their own `assign` of it to a profile): a task an agent made reaches other agents only so.
+    pub approved: bool,
     pub created_at: Ms,
     pub changed_at: Ms,
 }
@@ -56,6 +58,7 @@ impl Task {
             needs: parse_all(needs),
             state: if waits { State::Waiting } else { State::Ready },
             epoch: 0,
+            approved: false,
             created_at: at,
             changed_at: at,
         }
@@ -63,6 +66,21 @@ impl Task {
 
     pub fn lease(&self) -> Option<Ms> {
         self.state.claim().map(|c| c.until)
+    }
+
+    /// Whether an agent is behind the task: it made the message a task or wrote its text (`author`).
+    pub fn by_agent(&self, author: &Actor) -> bool {
+        self.owner.kind == ActorKind::Agent || author.kind == ActorKind::Agent
+    }
+
+    /// Whether the task waits for the person, whatever it is doing: an agent is behind it, nobody let it through, and it is not kept for the agent that made it a task.
+    pub fn awaits_person(&self, author: &Actor) -> bool {
+        self.by_agent(author) && !self.approved && self.assigned.as_ref().is_none_or(|a| a.id != self.owner.id)
+    }
+
+    /// Whether the task waits for the person and `state` (as it reads now) is `ready` or `waiting`: what the list and the page call proposed.
+    pub fn proposed(&self, author: &Actor, state: TaskState) -> bool {
+        self.awaits_person(author) && matches!(state, TaskState::Ready | TaskState::Waiting)
     }
 
     fn live(&self, epoch: u64) -> bool {
@@ -79,6 +97,7 @@ impl Task {
                 self.assigned = assigned.clone();
                 self.changed_at = *at;
             }
+            Event::TaskApproved { .. } => self.approved = true,
             Event::TaskNeedsChanged { at, needs, .. } if before.is_open() && before != TaskState::Claimed => {
                 self.needs = parse_all(needs);
                 self.changed_at = *at;
@@ -347,6 +366,8 @@ impl Board {
             last_post_at: replies.and_then(|r| r.last()).and_then(|r| self.msgs.get(r)).map_or(m.at, |r| r.at),
             replies: replies.map_or(0, |r| r.len() as u32),
             epoch: t.epoch,
+            proposed: t.proposed(&m.by, state),
+            text_by: (m.by.id != t.owner.id).then(|| m.by.clone()),
         }
     }
 

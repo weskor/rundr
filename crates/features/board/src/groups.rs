@@ -5,7 +5,7 @@ use rundr_board::{TaskRow, TaskState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Group {
-    /// Held for a person (`blocked`).
+    /// Held for a person (`blocked`), or proposed by an agent and waiting for the person to let it through.
     NeedsYou,
     /// Claimed by an agent.
     Working,
@@ -41,8 +41,11 @@ impl Group {
     }
 }
 
-pub fn group_of(state: TaskState) -> Group {
-    match state {
+pub fn group_of(task: &TaskRow) -> Group {
+    if task.proposed {
+        return Group::NeedsYou;
+    }
+    match task.state {
         TaskState::Blocked => Group::NeedsYou,
         TaskState::Claimed => Group::Working,
         TaskState::Ready => Group::Ready,
@@ -53,7 +56,7 @@ pub fn group_of(state: TaskState) -> Group {
 
 /// The groups that hold a task, in order, each with its tasks as places in `tasks` (the snapshot lists them oldest first, which is the queue's order). A group with none is not listed.
 ///
-/// * **Needs you:** the one held longest first (by when it last changed).
+/// * **Needs you:** the one held longest first (by when it last changed); a task an agent proposed is in it, until the person lets it through.
 /// * **Working:** the lease that ends soonest first, so a lease that ran out is on top.
 /// * **Ready** and **Waiting:** as created, the queue's order.
 /// * **Finished:** the failed ones first (the group is folded, and a failure is the one finished thing that wants the person), then the rest; each the newest first (by when it last changed; of two at
@@ -61,7 +64,7 @@ pub fn group_of(state: TaskState) -> Group {
 pub fn grouped(tasks: &[TaskRow]) -> Vec<(Group, Vec<usize>)> {
     let mut out = Vec::new();
     for group in Group::ALL {
-        let mut places: Vec<usize> = (0..tasks.len()).filter(|&i| group_of(tasks[i].state) == group).collect();
+        let mut places: Vec<usize> = (0..tasks.len()).filter(|&i| group_of(&tasks[i]) == group).collect();
         if places.is_empty() {
             continue;
         }

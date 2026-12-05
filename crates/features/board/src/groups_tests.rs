@@ -24,8 +24,26 @@ fn every_state_is_in_the_group_that_says_what_it_needs() {
     assert_eq!(table.len(), ALL_STATES.len());
     for state in ALL_STATES {
         let (_, want) = table.iter().find(|(s, _)| *s == state).expect("a row for every state");
-        assert_eq!(group_of(state), *want, "{state:?}");
+        assert_eq!(group_of(&task("1", "t", state, HOUR, MIN)), *want, "{state:?}");
     }
+}
+
+#[test]
+fn a_proposed_task_waits_in_needs_you_in_the_order_it_was_held_and_leaves_it_when_let_through() {
+    let proposed = |id: &str, state, changed| TaskRow { proposed: true, ..task(id, "t", state, 5 * HOUR, changed) };
+    let mut tasks = vec![
+        task("1", "ready, the person's", TaskState::Ready, 6 * HOUR, 6 * HOUR),
+        proposed("2", TaskState::Ready, HOUR),
+        proposed("3", TaskState::Waiting, 3 * HOUR),
+        task("4", "held", TaskState::Blocked, 5 * HOUR, 2 * HOUR),
+    ];
+    let groups = grouped(&tasks);
+    assert_eq!(ids(&tasks, &groups, Group::NeedsYou), ["3", "4", "2"], "held the longest first, a proposal among the holds");
+    assert_eq!(ids(&tasks, &groups, Group::Ready), ["1"]);
+    assert!(ids(&tasks, &groups, Group::Waiting).is_empty());
+    // let through, the snapshot says it is no longer proposed: it is where its state puts it
+    tasks[1].proposed = false;
+    assert_eq!(ids(&tasks, &grouped(&tasks), Group::Ready), ["1", "2"]);
 }
 
 #[test]

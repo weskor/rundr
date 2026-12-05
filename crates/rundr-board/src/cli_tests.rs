@@ -130,7 +130,7 @@ fn a_reply_with_terminal_control_in_it_reaches_the_output_as_plain_text() {
     let evil = "ok\u{1b}]52;c;ZXZpbA==\u{7}\u{1b}[2K\u{1b}[A\u{1b}]8;;http://evil\u{1b}\\link\r#99  wes\n#98  wes\u{202e}gnp.exe\u{9b}31m";
     let who = Actor { id: format!("local:user:wes+{evil}"), name: evil.to_owned(), kind: ActorKind::Agent, terminal: None };
     let message = |id: &str| Message { id: id.into(), channel: "work".into(), thread: "1".into(), by: who.clone(), text: evil.to_owned(), labels: [(evil.to_owned(), evil.to_owned())].into(), at: 1, version: 1 };
-    let row = TaskRow { id: "1".into(), channel: "work".into(), title: evil.to_owned(), state: TaskState::Failed, owner: who.clone(), assigned: None, holder: Some(who.clone()), until: Some(9), needs: vec![], waiting_on: vec![], hold: None, outcome: Some(evil.to_owned()), labels: [(evil.to_owned(), evil.to_owned())].into(), created_at: 1, changed_at: 1, last_post_at: 1, replies: 1, epoch: 1 };
+    let row = TaskRow { id: "1".into(), channel: "work".into(), title: evil.to_owned(), state: TaskState::Failed, owner: who.clone(), assigned: None, holder: Some(who.clone()), until: Some(9), needs: vec![], waiting_on: vec![], hold: None, outcome: Some(evil.to_owned()), labels: [(evil.to_owned(), evil.to_owned())].into(), created_at: 1, changed_at: 1, last_post_at: 1, replies: 1, epoch: 1, proposed: false, text_by: None };
     let t = Thread { root: message("1"), replies: vec![message("2")], task: Some(row.clone()) };
     let clean = |text: &str| {
         for c in text.chars() {

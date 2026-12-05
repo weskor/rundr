@@ -63,8 +63,8 @@ pub enum Command {
         lease_ms: Option<Ms>,
         token: String,
     },
-    /// The oldest ready task in `channel` (a channel, or `prefix/` for everything under it) that has every label: assigned to the caller first, then unassigned ones the caller's person owns or
-    /// whose owner `from` names by id.
+    /// The oldest ready task in `channel` (a channel, or `prefix/` for everything under it) that has every label and whose text may instruct the caller (`offer::instructs`): one the caller made, one whose
+    /// owner `from` names by its whole id, or one a person let through when `from` names that person; of those, one assigned to the caller first, and never one assigned to another.
     ClaimReady {
         channel: String,
         #[serde(default)]
@@ -132,6 +132,10 @@ pub enum Command {
         id: Id,
         reason: String,
     },
+    /// Let a task an agent made through, so other agents may claim it with `--from <the person>`: its owner's person, as themselves (`task_not_owned` for anyone else, a profile included). Said twice, it changes nothing.
+    Approve {
+        id: Id,
+    },
     /// The engine's: the holder's terminal is still working, so the lease runs from now. Fenced by the epoch, no token; any actor but an engine gets `task_not_owned`.
     Extend {
         id: Id,
@@ -166,6 +170,7 @@ pub enum Outcome {
     Blocked,
     Unblocked,
     Reopened,
+    Approved,
     Assigned,
     Unassigned,
     Canceled,
@@ -286,6 +291,13 @@ pub struct TaskRow {
     /// How many claims the task has had: a claim file of a lower epoch is of a claim that is over.
     #[serde(default)]
     pub epoch: u64,
+    /// An agent made it a task or wrote its text, nobody let it through, and it is not kept for the agent that made it a task: it waits for the person (`rundr board tasks approve <id>`), and no
+    /// agent's `claim --ready` offers it.
+    #[serde(default)]
+    pub proposed: bool,
+    /// Who wrote its text, when that is not its owner (a task made of someone else's message). None for an older snapshot, which says nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_by: Option<Actor>,
 }
 
 /// What a window reads from a file: every task, oldest first, as of `at`.

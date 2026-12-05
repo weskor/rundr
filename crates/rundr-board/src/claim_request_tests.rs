@@ -15,7 +15,7 @@ fn board_with_two_tasks() -> Board {
 }
 
 fn ready() -> Command {
-    Command::ClaimReady { channel: "work".into(), labels: Default::default(), from: vec![], lease_ms: None, token: String::new() }
+    Command::ClaimReady { channel: "work".into(), labels: Default::default(), from: vec![Actor::person("wes").id], lease_ms: None, token: String::new() }
 }
 
 fn with_token(mut c: Command, token: &str) -> Command {

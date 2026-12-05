@@ -7,9 +7,9 @@ use rundr_ui::tokens::{space, ty};
 use rune::{El, Tx, col, row, text};
 use rune_kit::{ButtonVariant, ControlSize, Kit};
 
-use crate::list::{chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of};
+use crate::list::{behind_words, chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of, proposed_words};
 use rundr_board::plain::plain;
-use crate::{BoardHost, go_to, has_terminal, terminal_of, watching, words};
+use crate::{BoardHost, go_to, has_terminal, tasks, terminal_of, watching, words};
 
 /// The width of a row's label, and the gap after it.
 const LABEL_W: f32 = 88.0;
@@ -31,6 +31,9 @@ fn actor_words(a: &Actor) -> String {
 }
 
 fn state_words(task: &TaskRow, watching: bool) -> &'static str {
+    if task.proposed {
+        return if task.state == TaskState::Waiting { "Needs you, and waiting" } else { "Needs you" };
+    }
     match task.state {
         TaskState::Waiting => "Waiting",
         TaskState::Ready => "Ready",
@@ -48,7 +51,8 @@ pub fn pane<H: BoardHost>(s: &H, p: &Pal, k: &Kit, task: &TaskRow) -> El {
     facts = facts.child(fact(p, "Owner", words_of(p, actor_words(&task.owner))));
     facts = facts.child(fact(p, "Assigned to", match &task.assigned {
         Some(a) => words_of(p, actor_words(a)),
-        None => quiet(p, "Any agent"),
+        None if task.proposed => quiet(p, "No agent, until you let it through"),
+        None => quiet(p, "Agents told to take your tasks"),
     }));
     if let Some(holder) = &task.holder {
         let mut said = actor_words(holder);
@@ -72,7 +76,7 @@ pub fn pane<H: BoardHost>(s: &H, p: &Pal, k: &Kit, task: &TaskRow) -> El {
     facts = facts.child(fact(p, "Last post", quiet(p, format!("{}, {} {}", words::ago(task.last_post_at, now), task.replies, if task.replies == 1 { "reply" } else { "replies" }))));
     if !task.needs.is_empty() {
         facts = facts.child(fact(p, "Needs", words_of(p, ids_words(&task.needs))));
-        facts = facts.child(fact(p, "Waits on", if task.waiting_on.is_empty() { quiet(p, "nothing: all have completed") } else { words_of(p, ids_words(&task.waiting_on)) }));
+        facts = facts.child(fact(p, "Waits on", if task.waiting_on.is_empty() { quiet(p, "nothing: all have completed") } else { words_of(p, behind_words(&task.waiting_on, tasks(s))) }));
     }
     if task.state == TaskState::Blocked || task.hold.is_some() {
         facts = facts.child(fact(p, "Hold", words_of(p, hold_words(task))));
@@ -94,7 +98,20 @@ pub fn pane<H: BoardHost>(s: &H, p: &Pal, k: &Kit, task: &TaskRow) -> El {
     }
     let title = row().w_full().gap(space::S3).items_start().child(text(format!("#{}", plain(&task.id))).font(ty::UI_TNUM).color(p.faint).single_line()).child(text(plain(&task.title).into_owned()).font(ty::UI_MED).color(p.text).wrap().grow(1.0).shrink().min_w(0.0).selectable(true));
     let read = text(format!("rundr board read {}", plain(&task.id))).key("board-read").font(ty::CODE).color(p.faint).selectable(true).single_line();
-    col().key("board-detail").w_full().gap(space::S5).padding(space::S5).child(title).child(facts).child(read)
+    col().key("board-detail").w_full().gap(space::S5).padding(space::S5).child(title).children(task.proposed.then(|| proposal(p, task))).child(facts).child(read)
+}
+
+/// What a person does with a task an agent proposed: it reaches other agents only once they let it through, and the page changes no task, so the two commands are here to copy.
+fn proposal(p: &Pal, task: &TaskRow) -> El {
+    let id = plain(&task.id);
+    let command = |key: &'static str, said: String| text(said).key(key).font(ty::CODE).color(p.muted).selectable(true).single_line();
+    col()
+        .key("board-proposal")
+        .w_full()
+        .gap(space::S3)
+        .child(text(format!("{}: no agent is offered it until you let it through.", proposed_words(task))).font(ty::UI).color(p.text).wrap())
+        .child(command("board-approve", format!("rundr board tasks approve {id}")))
+        .child(command("board-decline", format!("rundr board tasks cancel {id} \"<reason>\"")))
 }
 
 /// Where the holder's terminal is, and how to get there: the button when it is in a space of this window; else why not ("its terminal is gone", or that the claim named none).

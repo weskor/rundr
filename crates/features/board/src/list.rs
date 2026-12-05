@@ -105,9 +105,12 @@ fn heading<H: BoardHost>(s: &H, p: &Pal, group: Group, count: usize, failed: usi
 
 /// The dot at a row's start: what the task is, in the colours of the Automations list (green for working, the warning ink for what needs the person, rings for what has not started or is over). A
 /// claim nobody looks after (the engine is not running) is not the working green.
-fn mark(p: &Pal, state: TaskState, watching: bool) -> El {
+fn mark(p: &Pal, task: &TaskRow, watching: bool) -> El {
     let dot = el().key("board-dot").size(8.0, 8.0).radius(radius::round(8.0)).a11y_hidden();
-    match state {
+    if task.proposed {
+        return dot.fill(p.warning);
+    }
+    match task.state {
         TaskState::Claimed if watching => dot.fill(p.success),
         TaskState::Claimed => dot.fill(p.icon_faint),
         TaskState::Blocked => dot.fill(p.warning),
@@ -245,14 +248,21 @@ fn holder_line<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow) -> El {
 /// What the second line says first: who holds it, what holds it, what it waits for, or how it ended.
 fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow) -> El {
     let plain_line = |words: String, ink: Color| text(words).font(ty::UI_SMALL).color(ink).truncate_fade().shrink().min_w(0.0);
+    if task.proposed {
+        let mut said = proposed_words(task);
+        if task.state == TaskState::Waiting {
+            said.push_str(&format!(" \u{b7} {}", waits_words(&task.waiting_on, tasks(s))));
+        }
+        return plain_line(said, p.cancelled);
+    }
     match task.state {
         TaskState::Claimed => holder_line(s, p, task),
         TaskState::Blocked => plain_line(hold_words(task), p.cancelled),
-        TaskState::Waiting => plain_line(format!("Waits on {}", ids_words(&task.waiting_on)), p.muted),
+        TaskState::Waiting => plain_line(waits_words(&task.waiting_on, tasks(s)), p.muted),
         TaskState::Ready => plain_line(
             match &task.assigned {
                 Some(a) => format!("For {}", plain(a.profile().unwrap_or(&a.name))),
-                None => "Ready for any agent".to_owned(),
+                None => "Ready for agents told to take your tasks".to_owned(),
             },
             p.muted,
         ),
@@ -260,6 +270,34 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow) -> El {
             let outcome = task.outcome.as_deref().filter(|o| !o.is_empty());
             plain_line(outcome.map_or_else(|| finished_word(task.state).to_owned(), |o| format!("{} \u{b7} {}", finished_word(task.state), plain(o))), if task.state == TaskState::Failed { p.danger } else { p.muted })
         }
+    }
+}
+
+/// `Proposed by claude-t1`, or `Proposed by claude-t2, text by claude-t1` when the task was made of a message another actor wrote: whose act and whose text the person lets through.
+pub fn proposed_words(task: &TaskRow) -> String {
+    let who = |a: &rundr_board::Actor| plain(a.profile().unwrap_or(&a.name)).into_owned();
+    match &task.text_by {
+        Some(author) => format!("Proposed by {}, text by {}", who(&task.owner), who(author)),
+        None => format!("Proposed by {}", who(&task.owner)),
+    }
+}
+
+/// `Waits on #12 #13`, as [`behind_words`] says it.
+pub fn waits_words(waiting_on: &[String], all: &[TaskRow]) -> String {
+    format!("Waits on {}", behind_words(waiting_on, all))
+}
+
+/// `#12 #13`; for those of them that wait for the person themselves (`proposed` in `all`) it says so: `#14, which waits for you`. A task behind a proposal does not start when the person does
+/// nothing, and this is what tells them.
+pub fn behind_words(waiting_on: &[String], all: &[TaskRow]) -> String {
+    let said = ids_words(waiting_on);
+    let theirs: Vec<String> = waiting_on.iter().filter(|id| all.iter().any(|t| t.proposed && t.id == **id)).cloned().collect();
+    match (theirs.len(), theirs.len() == waiting_on.len()) {
+        (0, _) => said,
+        (1, true) => format!("{said}, which waits for you"),
+        (_, true) => format!("{said}, which wait for you"),
+        (1, false) => format!("{said}; {} waits for you", ids_words(&theirs)),
+        (_, false) => format!("{said}; {} wait for you", ids_words(&theirs)),
     }
 }
 
@@ -297,7 +335,7 @@ pub fn task_row<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, selected: bool) ->
     {
         second = second.child(diff_counts(p, place)).children(overlap_mark(p, place));
     }
-    let state = format!("#{} {}, {}", plain(&task.id), title, task.state.word());
+    let state = format!("#{} {}, {}", plain(&task.id), title, if task.proposed { "proposed" } else { task.state.word() });
     // A press selects the row and shows its detail; Enter, a double press and the detail's button go to the terminal.
     reach(row().key(row_key(&task.id)))
         .role("button")
@@ -316,6 +354,6 @@ pub fn task_row<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, selected: bool) ->
             pick(s, &double, tx);
             go_to(s, &double, tx);
         })
-        .child(row().size(16.0, 16.0).center().child(mark(p, task.state, watching(s))))
+        .child(row().size(16.0, 16.0).center().child(mark(p, task, watching(s))))
         .child(col().grow(1.0).shrink().min_w(0.0).gap(space::S1).child(first).child(second))
 }

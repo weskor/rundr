@@ -14,6 +14,7 @@ pub fn register<H: BoardScenes>(r: &mut Registry<H>) {
     r.scene("board-empty", empty::<H>);
     r.scene("board", every_state::<H>);
     r.scene("board-stalled", stalled::<H>);
+    r.scene("board-proposed", proposed::<H>);
     r.scene("board-places", places::<H>);
     r.scene("board-narrow", narrow::<H>);
     r.scene("board-off", engine_off::<H>);
@@ -40,6 +41,14 @@ pub fn stalled<H: BoardScenes>(s: &mut H) {
     s.scene_board(fixtures::stalled(), false);
     if let Some(page) = s.board_mut() {
         page.selected = Some("5".to_owned());
+    }
+}
+
+/// Tasks the agents proposed, waiting under Needs you with the commands that let them through (the first is selected), beside one a person let through and one an agent kept for itself.
+pub fn proposed<H: BoardScenes>(s: &mut H) {
+    s.scene_board(fixtures::proposed(), false);
+    if let Some(page) = s.board_mut() {
+        page.selected = Some("14".to_owned());
     }
 }
 
