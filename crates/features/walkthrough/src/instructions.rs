@@ -12,11 +12,11 @@
 //!   (read where it can have changed: a view loads, the dialog saves, settings.json reloads, a run starts), and the dialog's text. Nothing reads
 //!   the disk in a frame.
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_change::instructions::{instructions_changed, repo_name};
 
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::UI;
 use rundr_ui::dialog::{self, Spec, cancel, field_box, focusable, primary};
 use rune::{El, TextEdit, Tx, col, row, text};
 use rundr_explain::instructions::{self, Instructions, MAX_CHARS};
@@ -184,7 +184,7 @@ pub fn dialog<H: WalkHost>(s: &H, p: &'static Pal, key: &str, name: &str) -> Vec
     use rundr_explain::instructions::MAX_CHARS;
     use rundr_explain::model::InstructionsScope;
     let nk = kit(p);
-    let small = rune::TextStyle::new(12.0, 440.0).lh(18.0);
+    let small = ty::NOTE;
     let applying = s.walk().instructions.applying(key).and_then(Option::as_ref);
     let own = applying.is_some_and(|i| i.scope == InstructionsScope::Repo);
     let mut body = col()
@@ -192,7 +192,7 @@ pub fn dialog<H: WalkHost>(s: &H, p: &'static Pal, key: &str, name: &str) -> Vec
         .w_full()
         .gap(12.0)
         .child(text(format!("Repository: {name}")).font(small).color(p.muted).single_line().key("instructions-repo"))
-        .child(text(rundr_change::instructions::applies_words(applying)).font(UI.lh(20.0)).color(p.text).wrap().key("instructions-applies"));
+        .child(text(rundr_change::instructions::applies_words(applying)).font(ty::BODY).color(p.text).wrap().key("instructions-applies"));
     // Where the global text is what applies, it is shown: the repository's own text, once saved, replaces it for this repository.
     if let Some(global) = applying.filter(|i| i.scope == InstructionsScope::Global) {
         body = body.child(rundr_ui::scrolls::area(

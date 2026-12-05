@@ -5,17 +5,17 @@
 //! The view behind it is both Changes views': this dialog is the window's.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_change::tellnotes::Preview;
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use rundr_ui::dialog::focusable;
 use rundr_automations::ask::{Agent, Choice, choose};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::UI;
 use rune::{El, Tx, col, row, text};
 use rune_kit::Checkbox;
 
-const CODE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(18.0);
+const CODE: rune::TextStyle = ty::MONO;
 
 /// Where the text goes, as one muted sentence, and the label of the button that sends it.
 pub fn target<H: ReviewHost>(s: &H, space: &str) -> (String, String) {
@@ -41,7 +41,7 @@ pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal, preview: &Preview) -> Vec<E
         .key("tell-body")
         .w_full()
         .gap(12.0)
-        .child(text(goes).font(UI.lh(20.0)).color(p.muted).wrap().key("tell-goes"))
+        .child(text(goes).font(ty::BODY).color(p.muted).wrap().key("tell-goes"))
         .child(col().key("tell-text-block").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer2).padding(12.0).child(text(draft.text.clone()).font(CODE).color(p.text).wrap().selectable(true).key("tell-text")));
     let mut counts = vec![if draft.text.is_empty() { "Nothing to send.".to_owned() } else { format!("{notes} in this message.") }];
     if draft.left > 0 {
@@ -50,7 +50,7 @@ pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal, preview: &Preview) -> Vec<E
     if draft.skipped > 0 {
         counts.push(format!("{} already sent, left out.", if draft.skipped == 1 { "1 note was".to_owned() } else { format!("{} notes were", draft.skipped) }));
     }
-    body = body.child(text(counts.join(" ")).font(UI.lh(20.0)).color(p.muted).wrap().key("tell-counts"));
+    body = body.child(text(counts.join(" ")).font(ty::BODY).color(p.muted).wrap().key("tell-counts"));
     let sent = preview.sent_count();
     if sent > 0 {
         let (label, again) = (if sent == 1 { "Include the note already sent".to_owned() } else { format!("Include the {sent} notes already sent") }, preview.again);

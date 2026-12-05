@@ -1,6 +1,7 @@
 //! What the Overview's sections are made of: a card of rows under a title (some of them virtual lists), the row's shell with the cursor, and the small marks.
 
 use crate::OverviewHost;
+use rundr_ui::tokens::ty;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
 use rundr_ui::buttons::leaves_keys;
@@ -16,10 +17,10 @@ pub const ROW_MIN: f32 = 48.0;
 /// What a compact row of a list measures with the 0.5 pt rule over it, and a roomy one.
 pub const COMPACT_ESTIMATE: f32 = H_LIST + 0.5;
 pub const ROOMY_ESTIMATE: f32 = ROW_MIN + 0.5;
-pub const MONO: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
+pub const MONO: rune::TextStyle = ty::MONO;
 
 pub fn muted(p: &Pal, key: &'static str, words: impl Into<String>) -> El {
-    text(words.into()).font(UI.lh(20.0)).color(p.muted).key(key).wrap()
+    text(words.into()).font(ty::BODY).color(p.muted).key(key).wrap()
 }
 
 pub fn dot(p: &Pal) -> El {

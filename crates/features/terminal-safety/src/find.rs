@@ -12,6 +12,7 @@
 //! With no marks the jump says so in a toast.
 
 use crate::SafetyHost;
+use rundr_ui::tokens::ty;
 use opencode_ui::odometer::odometer;
 use opencode_ui::palette::{Elevate as _, Pal};
 use opencode_ui::style::INSTANT;
@@ -29,9 +30,9 @@ pub struct Find {
 }
 
 /// `text-12-regular tabular-nums`: the count.
-const COUNT: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0).features("\"tnum\"");
+const COUNT: TextStyle = ty::UI_SMALL_TNUM;
 /// The field's text.
-const FIELD: TextStyle = TextStyle::new(14.0, 440.0).lh(20.0);
+const FIELD: TextStyle = ty::MD;
 
 /// The element key of the field: a script types into it, and `tx.focus` finds it.
 pub const INPUT: &str = "term-find-input";
@@ -170,7 +171,7 @@ pub fn term_find_bar<H: SafetyHost + 'static>(s: &H, key: &str) -> Option<El> {
         count.child(text("No results").key("term-find-none").font(COUNT).color(p.muted))
     };
 
-    let case = button(p, "term-find-case", "Match case", text("Aa").font(TextStyle::new(12.0, 520.0).lh(16.0)).color(if f.case { p.text } else { p.icon_muted }), true)
+    let case = button(p, "term-find-case", "Match case", text("Aa").font(ty::SECTION).color(if f.case { p.text } else { p.icon_muted }), true)
         .fill(if f.case { p.selection } else { rune::Color::TRANSPARENT })
         .on_press_tx(|s: &mut H, tx: &mut Tx| term_find_case(s, tx));
     let prev = rundr_ui::widgets::help_keys(step(p, "term-find-prev", "Previous match", true, any), ["Shift", "Enter"]);

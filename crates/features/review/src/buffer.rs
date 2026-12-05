@@ -8,11 +8,12 @@
 //! `]c` and `[c` between the runs of added lines, Enter on an added line jumps to it in the diff, `q`); `/` is the code view's own find over the file (`find`).
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_ui::caveat;
 use rundr_ui::buttons::ghost_button;
 use opencode_code_view::file::{CodeDocState, CodeViewer};
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{UI, UI_SMALL};
+use opencode_ui::style::UI;
 use rune::{El, Tx, col, icon, row, text};
 use rune_theme_opencode::tree_icons;
 
@@ -24,7 +25,7 @@ pub const HEAD_H: f32 = 32.0;
 /// Rows that stay in view between the cursor and the edge it is scrolled towards.
 const MARGIN: u32 = 3;
 
-const NAME: rune::TextStyle = rune::TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
+const NAME: rune::TextStyle = ty::UI_MED;
 
 fn doc<'a, H: ReviewHost>(s: &'a H, space: &str) -> &'a CodeDocState {
     s.view(space).map_or(&s.review().file_jump.none, |v| &v.views.review().file)
@@ -86,7 +87,7 @@ fn head<H: ReviewHost>(v: &CV<H>, p: &Pal) -> El {
         .fill(p.bg_base)
         .child(icon(tree_icons::file(path).icon(), 16.0).key("file-icon").color(p.icon_muted).a11y_hidden())
         .child(title)
-        .child(text(lines).key("buffer-said").font(UI_SMALL.lh(16.0)).color(p.muted).single_line())
+        .child(text(lines).key("buffer-said").font(ty::UI_SMALL).color(p.muted).single_line())
         .children(b.truncated.then(|| caveat::mark(kit(p), rundr_change::caveat::KEY_BUFFER, rundr_change::caveat::buffer())))
         .child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden())
         .child(back)

@@ -7,6 +7,7 @@
 //! the list of agents for the pane.
 
 use super::FilesPane;
+use rundr_ui::tokens::ty;
 use rundr_automations::ask::{ASK_INPUT, Ask, PICKER};
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use rundr_ui::dialog::field_box;
@@ -60,11 +61,11 @@ fn prompt<H: FilesView>(s: &H, p: &'static Pal, about: &About) -> Vec<El> {
         .build(rundr_ui::theme::kit(p.dark))
         .key(ASK_INPUT)
         .autofocus();
-    let place = text(about.place()).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().w_full().key("files-ask-place");
+    let place = text(about.place()).font(ty::MONO).color(p.muted).truncate_head().w_full().key("files-ask-place");
     let queueing = files_front(s).is_some_and(|space| rundr_automations::ask::queueing(s.ask_agents(space)).is_some());
     let mut spec = Spec::new("files-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
-        .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("files-ask-help")).child(rundr_ui::widgets::key_line(p, "files-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")])))
+        .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(ty::NOTE).color(p.muted).wrap().key("files-ask-help")).child(rundr_ui::widgets::key_line(p, "files-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")])))
         .button(cancel(p, "files-ask-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     if queueing {
         spec = spec.button(rundr_ui::buttons::ghost_button(p, "files-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| files_ask_send_now(s, tx)));
@@ -104,7 +105,7 @@ fn agents<H: FilesView>(s: &H, p: &'static Pal, pending: &Pending) -> Vec<El> {
     let list = col().key(PICKER).w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| files_key(s, ev, tx, false)).children(rows);
     let spec = Spec::new("files-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
-        .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("files-ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut H| files_ask_always(s)).build(rundr_ui::theme::kit(s.dark())).key("files-ask-always")))
+        .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(ty::BODY).color(p.muted).wrap().key("files-ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut H| files_ask_always(s)).build(rundr_ui::theme::kit(s.dark())).key("files-ask-always")))
         .lead(rundr_ui::widgets::key_line(p, "files-ask-agents-keys", &[("j k", "move"), ("Enter", "sends it to that terminal"), ("Esc", "cancels")]))
         .button(cancel(p, "files-ask-agents-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     dialog::layer(s, p, s.window_size(), spec)

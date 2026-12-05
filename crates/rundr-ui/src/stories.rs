@@ -7,7 +7,7 @@ use crate::story::{Ctx, Registry, Story, states};
 use crate::tokens::{self, border::Borders as _, radius, space, ty};
 use crate::{buttons, card, command, page, problem, when, widgets};
 use opencode_ui::odometer::odometer;
-use opencode_ui::style::{UI, UI_SMALL, activity_ring_sized};
+use opencode_ui::style::{UI, activity_ring_sized};
 use opencode_ui::widgets::status_dot;
 use rune::{Color, El, col, el, row, text};
 use rune_theme_opencode::icons as ic;
@@ -47,7 +47,7 @@ fn spinner<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
 
 fn odometer_story<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let p = ctx.p;
-    let font = UI_SMALL.lh(16.0);
+    let font = ty::UI_SMALL;
     let counter = |key: &'static str, value: f64, color: Color| odometer(key, format!("{}", value as u64), value, font, color);
     states(
         ctx,
@@ -95,7 +95,7 @@ fn avatars<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let tile = |i: usize, letter: &str| {
         let (bg, fg) = p.avatars[i % p.avatars.len()];
         // 18 pt, radius 5, the first letter in 10.5 pt at weight 700, in a 16 pt slot (1 pt overhangs each side).
-        el().size(18.0, 18.0).radius(radius::CONTROL).fill(bg).center().child(text(letter.to_owned()).font(rune::TextStyle::new(10.5, 700.0)).color(fg))
+        el().size(18.0, 18.0).radius(radius::CONTROL).fill(bg).center().child(text(letter.to_owned()).font(ty::COUNT).color(fg))
     };
     states(ctx, "story-avatars", ["R", "H", "C", "O", "T", "W"].into_iter().enumerate().map(|(i, l)| ("", tile(i, l))).collect())
 }

@@ -4,6 +4,7 @@
 //! and its rows are drawn anew.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use crate::commitpick::self;
 use rundr_change::commitpick::{ALL, Entry, FOOTER};
 use super::{fence};
@@ -19,7 +20,7 @@ const WIDTH: f32 = 560.0;
 const LIST_MAX: f32 = 336.0;
 
 /// A commit's id in the code's face, and the `+N −M` column.
-const ID: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
+const ID: rune::TextStyle = ty::MONO;
 
 /// The picker's popover (and the scrim that closes it) under the element keyed `anchor`.
 pub fn popover<H: ReviewHost>(s: &H, v: &CV<H>, layer: &mut Vec<El>, anchor: &str) {

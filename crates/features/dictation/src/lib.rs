@@ -20,6 +20,7 @@ mod machine;
 pub mod scenes;
 
 use hex::{DOWNLOAD, NOT_INSTALLED, NOT_RUNNING, OUTDATED};
+use rundr_ui::tokens::ty;
 pub use hex::Presence;
 pub use machine::{Heard, Phase};
 use machine::{Effect, Event, Halt, Machine};
@@ -28,7 +29,6 @@ use rundr_kernel::registry::Area;
 use rundr_settings::SettingsHost;
 use rundr_ui::post::{Post, Work};
 use rundr_ui::story::{Registry, Story};
-use opencode_ui::style::UI_SMALL;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
@@ -526,7 +526,7 @@ pub fn mic_in<H: DictationHost + 'static>(s: &H, k: &Kit, phase: &Phase) -> El {
     let c = &k.c;
     let words = status(phase).map(|w| {
         let ink = if matches!(phase, Phase::Failed(_)) { c.danger.fg } else { c.text_muted };
-        text(w).key("dictate-status").font(UI_SMALL.lh(16.0)).color(ink).single_line().truncate().max_w(160.0)
+        text(w).key("dictate-status").font(ty::UI_SMALL).color(ink).single_line().truncate().max_w(160.0)
     });
     let button = match phase {
         Phase::Transcribing { .. } | Phase::Inserting { .. } => row().key("dictate-mic").size(28.0, 28.0).center().child(rundr_ui::widgets::spinner(k, 14.0)),

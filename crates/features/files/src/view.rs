@@ -12,6 +12,7 @@
 //! one and on hover, a middle press closes). The tree is [`super::treeview`], the head and the body are here, a file's code or preview is [`super::code`] and
 //! [`super::preview`]. In a narrow window (`crate::narrow`) the pane shows the tree or the file, not both.
 
+use rundr_ui::tokens::ty;
 use super::kind::Mode;
 use super::tabs::{Body, Notice, Tab};
 use super::{FilesPane, TREE_DEFAULT, TREE_MAX, TREE_MIN};
@@ -19,7 +20,7 @@ use opencode_ui::panel_chrome::BAR_H;
 use rundr_ui::buttons::{CONTROL_H};
 use crate::*;
 use opencode_ui::palette::Pal;
-use opencode_ui::style::{INSTANT, UI, UI_MED, UI_SMALL};
+use opencode_ui::style::{INSTANT, UI, UI_MED};
 use rune::{Color, Cx, Drag, El, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl};
 use rune_theme_opencode::icons as ic;
@@ -32,7 +33,7 @@ const TAB_H: f32 = 28.0;
 const TAB_MAX_W: f32 = 200.0;
 /// The tree toggle's width (OpenCode's 36 x 28 ghost).
 const TOGGLE_W: f32 = 36.0;
-const TAB_NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
+const TAB_NAME: TextStyle = ty::UI_MED;
 
 /// The key of the card; the pane's width is read from its layout.
 pub const CARD: &str = "files-card";
@@ -244,7 +245,7 @@ fn empty(p: &Pal) -> El {
         .pb(120.0)
         .child(icon(&opencode_ui::panel_chrome::FILETREE, 20.0).color(p.faint).key("files-empty-icon"))
         .child(text("Select a file to open").font(UI_MED).color(p.text).key("files-empty-title"))
-        .child(text("Press a file in the tree, or search with Go to file.").font(UI.lh(20.0)).color(p.muted).key("files-empty-detail"))
+        .child(text("Press a file in the tree, or search with Go to file.").font(ty::BODY).color(p.muted).key("files-empty-detail"))
 }
 
 /// The head: where the file is (its folder muted, its name in the base ink), what it holds, the lines selected, and the tools.
@@ -252,12 +253,12 @@ fn head<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab
     let (dir, name) = tab.path.rsplit_once('/').map_or(("", tab.path.as_str()), |(d, n)| (&tab.path[..d.len() + 1], n));
     let mut crumb = row().key("files-crumb").grow(1.0).shrink().min_w(96.0).gap(0.0).center_y();
     if !dir.is_empty() {
-        crumb = crumb.child(text(dir.to_owned()).key("files-crumb-dir").font(UI_SMALL.lh(16.0)).color(p.muted).shrink().min_w(0.0).truncate_head());
+        crumb = crumb.child(text(dir.to_owned()).key("files-crumb-dir").font(ty::UI_SMALL).color(p.muted).shrink().min_w(0.0).truncate_head());
     }
     crumb = crumb.child(text(name.to_owned()).key("files-crumb-name").font(UI_MED).color(p.text).single_line().shrink().min_w(0.0).truncate_fade());
     if let Some(real) = &tab.real {
         // A file the person let in from outside the folder says where it really is.
-        crumb = crumb.child(text(format!("  \u{2192} {}", real.display())).key("files-crumb-real").font(UI_SMALL.lh(16.0)).color(p.faint).single_line().elide_middle());
+        crumb = crumb.child(text(format!("  \u{2192} {}", real.display())).key("files-crumb-real").font(ty::UI_SMALL).color(p.faint).single_line().elide_middle());
     }
     let mut meta = Vec::new();
     match &tab.body {
@@ -289,7 +290,7 @@ fn head<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab
     if let Some(sel) = tab.doc.selection().filter(|_| tab.is_source()) {
         let (a, b) = sel.ordered();
         let words = if a == b { format!("L{a}") } else { format!("L{a}\u{2013}{b}") };
-        row_ = row_.child(el().key("files-selection").px(5.0).py(1.0).radius(rundr_ui::tokens::radius::SMALL).fill(p.layer1).child(text(words).font(TextStyle::new(11.0, 450.0).mono().lh(15.0)).color(p.muted)));
+        row_ = row_.child(el().key("files-selection").px(5.0).py(1.0).radius(rundr_ui::tokens::radius::SMALL).fill(p.layer1).child(text(words).font(ty::MONO).color(p.muted)));
     }
     row_ = row_.children(switch);
     row_.children(tools(s, pane, p, space, tab))
@@ -344,7 +345,7 @@ fn tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, ta
 /// What is under the head: the file, the find bar over it, the notice chip, or the one-line state the file is in.
 fn body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab) -> El {
     let said = |key: &'static str, words: String| {
-        col().key(key).w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(80.0).child(text(words).font(UI.lh(20.0)).color(p.muted).key("files-state-text"))
+        col().key(key).w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(80.0).child(text(words).font(ty::BODY).color(p.muted).key("files-state-text"))
     };
     let reading = rundr_ui::loading::held(&format!("files-body-{}", tab.id), matches!(tab.body, Body::Loading));
     let content = match &tab.body {
@@ -375,10 +376,10 @@ fn notice<H: FilesView>(p: &'static Pal, space: &str, tab: &Tab) -> Option<El> {
     };
     let sp = space.to_owned();
     let path = tab.path.clone();
-    let mut pill = row().key("files-notice").h(28.0).px(10.0).gap(8.0).center_y().radius(rundr_ui::tokens::radius::round(28.0)).fill(p.layer1).edge(p.border).child(icon(&ic::WARNING, 14.0).color(p.warning).key("files-notice-icon")).child(text(words).key("files-notice-text").font(UI_MED.lh(16.0)).color(p.text));
+    let mut pill = row().key("files-notice").h(28.0).px(10.0).gap(8.0).center_y().radius(rundr_ui::tokens::radius::round(28.0)).fill(p.layer1).edge(p.border).child(icon(&ic::WARNING, 14.0).color(p.warning).key("files-notice-icon")).child(text(words).key("files-notice-text").font(ty::UI_MED).color(p.text));
     if reload {
         pill = pill.child(text("\u{b7}").font(UI).color(p.faint).key("files-notice-dot")).child(
-            rundr_ui::buttons::leaves_keys(row().key("files-reload").h(20.0).px(4.0).radius(rundr_ui::tokens::radius::SMALL).center().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label("Reload").child(text("Reload").font(UI_MED.lh(16.0)).color(p.text)))
+            rundr_ui::buttons::leaves_keys(row().key("files-reload").h(20.0).px(4.0).radius(rundr_ui::tokens::radius::SMALL).center().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label("Reload").child(text("Reload").font(ty::UI_MED).color(p.text)))
                 .on_press_tx(move |s: &mut H, tx: &mut Tx| files_reload(s, &sp, &path, tx)),
         );
     }

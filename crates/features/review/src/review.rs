@@ -6,6 +6,7 @@
 //! Below OpenCode's breakpoint (768 pt, `features/narrow`) the tree is not beside the diff but a sheet over it, which the toggle opens.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::caveat;
 use rundr_change::bar::{GAP, Id, Part, Plan};
@@ -36,8 +37,6 @@ pub fn tree_width<H: ReviewHost>(s: &H, v: &CV<H>, space: &str) -> Option<f32> {
     s.change_tree_width(v, space).map(|w| if !dragged && (w - rundr_change::tree::DEFAULT_W).abs() < 0.5 { TREE_W } else { w })
 }
 
-/// The weight of the source menu's words ("All changes ▾"): OpenCode's medium, 530 (`plugins/review/panel.luau`: 13/16, `weight = "medium"`).
-const SOURCE_WEIGHT: f32 = opencode_ui::style::UI_MED.weight;
 
 /// Whether the panel is under the breakpoint (the tree is a sheet over the diff): the panel's own width, that of the view's card; before the first layout it is not known, so wide.
 pub fn narrow<H: ReviewHost>(_s: &H, v: &CV<H>) -> bool {
@@ -114,7 +113,7 @@ impl<H: ReviewHost> ReviewActs for H {}
 /// The change's totals, `+7 −8`: 11 pt, in the colours of what they count.
 fn totals<V: ReviewViews>(v: &Change<V>, p: &Pal) -> El {
     let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
-    let font = rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1");
+    let font = ty::SMALL;
     row()
         .key("chg-totals")
         .gap(8.0)
@@ -126,7 +125,7 @@ fn totals<V: ReviewViews>(v: &Change<V>, p: &Pal) -> El {
 /// The width of [`totals`]: the two figures and the 8 pt between them.
 fn totals_w<V: ReviewViews>(v: &Change<V>) -> f32 {
     let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
-    let said = |words: &str| rune::text::measure(words, &[], rune::TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features("'tnum' 1"), None).0;
+    let said = |words: &str| rune::text::measure(words, &[], ty::SMALL, None).0;
     said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"))
 }
 
@@ -189,7 +188,7 @@ pub struct Bits {
     notes: Option<String>,
 }
 
-const FONT: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
+const FONT: rune::TextStyle = ty::SMALL;
 
 impl Bits {
     pub fn of<V: ReviewViews>(v: &Change<V>) -> Bits {
@@ -247,14 +246,13 @@ fn back<H: ReviewHost>(p: &Pal, label: String) -> El {
 
 /// The width of a piece of text in the bar's small type.
 fn said(words: &str) -> f32 {
-    rune::text::measure(words, &[], FONT.features("'tnum' 1"), None).0
+    rune::text::measure(words, &[], FONT, None).0
 }
 
 /// What Review's controls take in the bar in each of their forms (`rundr_change::bar::Id` says what the levels are), and the width of what does not give way: the tree toggle, the
 /// marks and the room the source's name has at least. Every width has the gap before it.
-pub fn parts<H: ReviewHost>(s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
+pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     let bits = Bits::of(v);
-    let k = rundr_ui::theme::kit(s.dark());
     let mut counts = 0.0;
     if bits.open > 0 {
         counts += GAP + 12.0 + said(&format!("{} open", bits.open));
@@ -270,7 +268,7 @@ pub fn parts<H: ReviewHost>(s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
         Part::new(Id::Layout, &[GAP + 4.0 + 80.0, 0.0]),
     ];
     if v.has_picker() {
-        parts.push(Part::new(Id::Source, &[GAP + crate::commitpick::natural_w(v, k).min(SOURCE_MAX), GAP + crate::commitpick::ICON_W]));
+        parts.push(Part::new(Id::Source, &[GAP + crate::commitpick::natural_w(v).min(SOURCE_MAX), GAP + crate::commitpick::ICON_W]));
     }
     if counts > 0.0 {
         parts.push(Part::new(Id::Counts, &[counts, 0.0]));
@@ -310,7 +308,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     let mut lead = vec![toggle];
     if v.has_picker() {
         let icon_only = plan.level(Id::Source) == 1;
-        let source = row().key("chg-source").min_w(0.0).child(crate::commitpick::build_with(s, v, k, layer, SOURCE_WEIGHT, icon_only));
+        let source = row().key("chg-source").min_w(0.0).child(crate::commitpick::build_with(s, v, k, layer, icon_only));
         lead.push(if icon_only { source } else { source.shrink() });
     }
     if plan.shown(Id::Totals) {
@@ -321,7 +319,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         lead.push(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "["));
         lead.push(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
         if plan.shown(Id::Index) {
-            lead.push(text(bits.index.clone()).font(FONT.features("'tnum' 1")).color(p.muted).single_line().key("chg-index"));
+            lead.push(text(bits.index.clone()).font(FONT).color(p.muted).single_line().key("chg-index"));
         }
     }
     // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
@@ -354,7 +352,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             .help(format!("{} (space h shows them)", rundr_change::caveat::hidden_tests(n)))
             .child(caveat::mark(nk, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)));
         if plan.shown(Id::Hidden) {
-            chip = chip.child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
+            chip = chip.child(text(words).font(FONT).color(p.muted).single_line());
         }
         lead.push(rundr_ui::buttons::leaves_keys(chip.on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx))));
     }
@@ -364,7 +362,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     // The counts that are to do something about sit beside the index, muted, and are buttons: "5 open" goes to the first thread that waits for an answer,
     // "2 notes" opens the notes of the change (also while it is open, with none).
     let link = |key: &'static str, words: String, tip: &'static str, on_press: Press<H>| {
-        let b = row().key(key).h(CONTROL_H).px(6.0).radius(rundr_ui::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT.features("'tnum' 1")).color(p.muted).single_line());
+        let b = row().key(key).h(CONTROL_H).px(6.0).radius(rundr_ui::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT).color(p.muted).single_line());
         rundr_ui::buttons::leaves_keys(b.on_press_tx(move |s: &mut H, tx: &mut Tx| on_press(s, tx)))
     };
     if plan.shown(Id::Counts) {

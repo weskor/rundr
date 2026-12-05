@@ -5,6 +5,7 @@
 //! letter would be (the name is `PIERRE`'s 12/500 in the muted ink).
 
 use crate::OpenSpot;
+use rundr_ui::tokens::ty;
 use crate::prelude::*;
 use rundr_change::tree::{Mark, Model, Node, Scope};
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
@@ -194,7 +195,7 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
         ticks,
         query: v.browse.tree.query.clone(),
     });
-    let mut style = tree_icons::style(nk);
+    let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref, model_mut, Node::label)
         .row(move |n, _| item(&decor, n))
@@ -262,14 +263,14 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     let slot = if viewed {
         slot.child(icon(&ic::CHECK, 14.0).color(d.success).key("viewed-check"))
     } else if updated {
-        slot.child(text("U").font(rune::TextStyle::new(11.0, 530.0).lh(11.0)).color(d.warning).key("updated"))
+        slot.child(text("U").font(ty::COUNT).color(d.warning).key("updated"))
     } else if let Some(letter) = letter {
-        slot.child(text(letter).font(rune::TextStyle::new(11.0, 530.0).lh(11.0).features("'tnum' 1")).color(ink).key("letter"))
+        slot.child(text(letter).font(ty::COUNT).color(ink).key("letter"))
     } else {
         slot.child(el().size(16.0, 16.0))
     };
     // The counts, `+N \u{2212}M` (a side that is 0 is left out), in tabular figures that end where the letter's slot begins: the same figures stand under each other.
-    let figures = rune::TextStyle::new(11.0, 450.0).lh(14.0).features("'tnum' 1");
+    let figures = ty::SMALL;
     let count = |key: &'static str, sign: &str, n: u32, ink: rune::Color| (n > 0).then(|| text(format!("{sign}{n}")).font(figures).color(ink).single_line().key(key));
     let tail = row().key("tail-counts").items_center().gap(6.0).children(count("adds", "+", e.added, d.adds)).children(count("dels", "\u{2212}", e.removed, d.dels)).child(slot);
     item.trailing(tail)

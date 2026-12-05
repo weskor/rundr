@@ -6,6 +6,7 @@
 //! The builders are generic over the window's state (`H: WorktreeHost`): rune's handlers run on it, so a handler is written `|s: &mut H, …|`.
 
 use crate::WorktreeHost;
+use rundr_ui::tokens::ty;
 use crate::dialog::{self, Phase, Run, row_key};
 use crate::model::{self, Choice, Facts, HEAD, Mode, Refusal, Verdict};
 use opencode_ui::dialog::DialogSize;
@@ -21,9 +22,9 @@ use rundr_ui::dialog::{self as ui, Spec, cancel, focusable};
 use rundr_ui::widgets::{spinner, tip};
 
 /// 12 on 18, the dialogs' small words.
-const SMALL: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0);
+const SMALL: TextStyle = ty::NOTE;
 /// The folder's path.
-const MONO: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
+const MONO: TextStyle = ty::MONO;
 /// The most height the branch list takes before it scrolls.
 const LIST_MAX: f32 = 272.0;
 /// The lines of git's message the dialog shows; "Copy details" has all of it.
@@ -61,7 +62,7 @@ fn reading<H: WorktreeHost>(p: &'static Pal, spec: Spec<H>) -> Spec<H> {
 fn refused<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, why: &Refusal) -> Spec<H> {
     let home = rundr_core::core_bin::home().to_string_lossy().into_owned();
     let words = why.words(&s.worktree().folder, &home);
-    let body = col().key("worktree-body").w_full().child(text(words).key("worktree-refusal").font(UI.lh(20.0)).color(p.text).wrap().selectable(true));
+    let body = col().key("worktree-body").w_full().child(text(words).key("worktree-refusal").font(ty::BODY).color(p.text).wrap().selectable(true));
     spec.body(body).button(close_button::<H>(p, "Close"))
 }
 

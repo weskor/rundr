@@ -8,7 +8,7 @@ use crate::{card as frame, theme};
 use rune::{El, Icon, col, el, icon, row, text};
 use rune_kit::Kit;
 use opencode_ui::palette::Pal;
-use opencode_ui::style::{UI, UI_MED};
+use opencode_ui::style::UI_MED;
 use rune_theme_opencode::icons as ic;
 
 /// The mark: the terminal glyph at 56 pt, at 10 % of the text ink.
@@ -97,7 +97,7 @@ pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, 
         .w(STATE_W)
         .gap(4.0)
         .child(text(title.to_owned()).font(UI_MED).color(p.text).key("state-title"))
-        .child(text(detail.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().key("state-detail"));
+        .child(text(detail.to_owned()).font(ty::BODY).color(p.muted).wrap().key("state-detail"));
     if busy {
         card = card.child(el().h(8.0)).child(opencode_ui::style::activity_ring(p));
     }

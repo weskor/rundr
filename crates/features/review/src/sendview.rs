@@ -6,6 +6,7 @@
 //! what happened and what was taken away, with `Open request` where drafts were left, and `Close`.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_ui::caveat;
 use rundr_change::send::{Phase, Sending, comments, notes_as_comments};
 use rundr_ui::dialog::{self, Spec, cancel, primary};
@@ -13,7 +14,7 @@ use rundr_ui::dialog::focusable;
 use rundr_ui::buttons::ghost_button;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{UI, UI_MED};
+use opencode_ui::style::UI_MED;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Checkbox, Markdown, MarkdownStyle};
 use rundr_explain::forge;
@@ -23,9 +24,9 @@ use rundr_change::send::Ready;
 use rune_kit::{Button, ButtonVariant, Kit};
 use rundr_explain::model::Note;
 
-const SMALL: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).lh(18.0);
-const CODE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
-const BODY: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
+const SMALL: rune::TextStyle = ty::NOTE;
+const CODE: rune::TextStyle = ty::MONO;
+const BODY: rune::TextStyle = ty::BODY;
 
 /// The dialog of the send in `Rundr.send`, in whatever phase it is.
 pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal) -> Vec<El> {
@@ -38,7 +39,7 @@ pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal) -> Vec<El> {
 }
 
 fn muted(p: &Pal, words: impl Into<String>) -> El {
-    text(words.into()).font(UI.lh(20.0)).color(p.muted).wrap()
+    text(words.into()).font(ty::BODY).color(p.muted).wrap()
 }
 
 fn preview<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending) -> Vec<El> {
@@ -124,7 +125,7 @@ fn working<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending, progress: Prog
 fn failed<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending, error: &PostError) -> Vec<El> {
     let plan = &send.plan;
     let url = forge::safe_url(&plan.url, &plan.host).map(str::to_owned);
-    let mut spec = Spec::new("send-review-failed", error.title(), DialogSize::Normal, H::change_send_dismiss).own_keys().body(text(error.explain()).font(UI.lh(20.0)).color(p.text).wrap().selectable(true).key("send-failure"));
+    let mut spec = Spec::new("send-review-failed", error.title(), DialogSize::Normal, H::change_send_dismiss).own_keys().body(text(error.explain()).font(ty::BODY).color(p.text).wrap().selectable(true).key("send-failure"));
     if let Some(url) = url.filter(|_| error.drafts_left() > 0) {
         spec = spec.lead(focusable(p, ghost_button(p, "send-open", "Open request").on_press(move |s: &mut H| s.open_url(&url))));
     }

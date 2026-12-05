@@ -2,7 +2,7 @@
 //! the setting changes; never on the UI thread, never in a scene or a test, which have no disk of the person's), keeps what the last job found, and tells the launch of an agent how to call this binary.
 
 use crate::state::Rundr;
-use opencode_ui::style::UI_SMALL;
+use rundr_ui::tokens::ty;
 use rune::{El, Tx, col, row as hrow, text};
 use rune_kit::{Kit, SegmentedControl};
 use rundr_feature_settings::{Entry, Section, always};
@@ -21,10 +21,10 @@ fn row(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         s.settings.agent_skills = AgentSkills::ALL[i.min(2)];
         s.settings_changed();
     });
-    let words = note("agent-skills-now", col().min_w(0.0).shrink().child(text(kept.lines(mode)).font(UI_SMALL.lh(18.0)).color(k.c.text_muted).wrap().key("agent-skills-words")));
+    let words = note("agent-skills-now", col().min_w(0.0).shrink().child(text(kept.lines(mode)).font(ty::NOTE).color(k.c.text_muted).wrap().key("agent-skills-words")));
     let mut rows = vec![stacked(k, "agent-skills", "rundr's skills for agents", mode.about(), hrow().child(choices.build(k))), words];
     if !kept.problems.is_empty() {
-        rows.push(note("agent-skills-problems", col().min_w(0.0).shrink().child(text(format!("Could not finish:\n{}", kept.problems.join("\n"))).font(UI_SMALL.lh(18.0)).color(k.c.text_base).wrap().selectable(true).key("agent-skills-problems-text"))));
+        rows.push(note("agent-skills-problems", col().min_w(0.0).shrink().child(text(format!("Could not finish:\n{}", kept.problems.join("\n"))).font(ty::NOTE).color(k.c.text_base).wrap().selectable(true).key("agent-skills-problems-text"))));
     }
     rows
 }

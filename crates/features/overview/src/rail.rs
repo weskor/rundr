@@ -10,7 +10,7 @@ use crate::view::state_word;
 use crate::OverviewHost;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
-use rundr_ui::tokens::ty::{COUNT, SECTION};
+use rundr_ui::tokens::ty::{self, COUNT, SECTION};
 use rundr_change::Change;
 use rundr_explain::forge::{self, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
 use rundr_ui::progress_row::{self, Progress};
@@ -100,7 +100,7 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
 
 /// A row of the block whose words wrap (the review's: it is the longest line).
 fn wrapped(p: &Pal, key: &str, mark: El, words: String) -> El {
-    shell(p, format!("needs-{key}"), false, H_LIST, 12.0).items_start().py(6.0).child(mark.mt(2.0)).child(text(words).font(UI.lh(20.0)).color(p.text).wrap().key("words").grow(1.0).min_w(0.0))
+    shell(p, format!("needs-{key}"), false, H_LIST, 12.0).items_start().py(6.0).child(mark.mt(2.0)).child(text(words).font(ty::BODY).color(p.text).wrap().key("words").grow(1.0).min_w(0.0))
 }
 
 // ---- the request ------------------------------------------------------------------------------------------------------------------------------
@@ -198,7 +198,7 @@ pub fn facts_line(p: &Pal, f: Facts) -> El {
 pub fn facts_block(f: Facts) -> El {
     let mut c = col().key("overview-state").w_full().gap(4.0).children(f.number.map(El::self_start));
     for (key, words, ink) in f.parts {
-        c = c.child(text(words).font(UI.lh(20.0)).color(ink).wrap().key(key));
+        c = c.child(text(words).font(ty::BODY).color(ink).wrap().key(key));
     }
     c
 }

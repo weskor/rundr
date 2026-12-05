@@ -3,6 +3,7 @@
 //! row a stale walkthrough puts at the top.
 
 use rundr_ui::tokens::border::line_end;
+use rundr_ui::tokens::ty;
 use crate::prelude::*;
 use rundr_ui::caveat;
 use rundr_change::rest::{RailItem, rail_key};
@@ -24,8 +25,8 @@ pub const LIST_W: f32 = rundr_change::layout::TREE_W;
 /// The walkthrough's list gives way to the button in the header under this card width (STUDY 4.5).
 pub const FOLDS_BELOW: f32 = 900.0;
 
-const NUMBER: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).lh(16.0).features("'tnum' 1");
-const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
+const NUMBER: rune::TextStyle = ty::UI_SMALL_TNUM;
+const SMALL: rune::TextStyle = ty::SMALL;
 
 /// Whether the steps are a list beside the page: the card is laid out and is wide enough (before the first layout it is not known, so wide).
 pub fn list_shown<V: WalkViews>(v: &Change<V>) -> bool {

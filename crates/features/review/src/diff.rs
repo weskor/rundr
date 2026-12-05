@@ -6,6 +6,7 @@
 //! tells the code view in [`ChangeView::code_sync`].
 
 use crate::OpenSpot;
+use rundr_ui::tokens::ty;
 use crate::prelude::*;
 use rundr_change::rows::Row;
 use rundr_change::Open;
@@ -25,10 +26,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 /// The status letters 11/530, the counts 11/440.
-const LETTER: rune::TextStyle = rune::TextStyle::new(11.0, 530.0).lh(11.0).tracking(-0.04);
-const COUNT: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(11.0).tracking(0.05);
-const FILE_NAME: rune::TextStyle = rune::TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
-const FILE_PATH: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
+const LETTER: rune::TextStyle = ty::COUNT;
+const COUNT: rune::TextStyle = ty::SMALL;
+const FILE_NAME: rune::TextStyle = ty::UI_MED;
+const FILE_PATH: rune::TextStyle = ty::UI;
 
 /// The code view's state of the view of `space`; for a space with no view, a state that is empty.
 fn doc<'a, H: ReviewHost>(s: &'a H, space: &str) -> &'a opencode_code_view::diff::DiffDocState {

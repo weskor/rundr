@@ -5,6 +5,7 @@
 //! the Overview's now, and the lists of hunks of the old summary are gone: a press on a row (or `j` `k` and Enter) goes to the first thing of it not read yet.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_change::layers::Panel;
 use crate::sendview as send;
 use rundr_ui::dialog::{self, Spec, cancel, primary};
@@ -165,9 +166,9 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: usize) -
     let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)));
     // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
     if let Some(words) = v.all_ref().lesson.walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note) {
-        body = body.child(text(words).font(UI.lh(20.0)).color(p.muted).wrap().key("summary-stale"));
+        body = body.child(text(words).font(ty::BODY).color(p.muted).wrap().key("summary-stale"));
     }
-    body = body.child(text("Exporting writes notes.md in the session\u{2019}s folder and copies it.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("export-says"));
+    body = body.child(text("Exporting writes notes.md in the session\u{2019}s folder and copies it.").font(ty::NOTE).color(p.muted).wrap().key("export-says"));
     let mut spec = Spec::new("change-summary", "Summary", Size::Normal, H::change_panel_close).own_keys().body(body);
     // The actions on the notes at the footer's left: "Send review…" where sending is allowed, and "Send to agent…" while there are notes (both open a preview).
     let send = s.change_front().and_then(|id| send_button(s, nk, p, id));

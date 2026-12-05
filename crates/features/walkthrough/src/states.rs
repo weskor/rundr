@@ -6,6 +6,7 @@
 //! of 28 pt rows in the step list's place, the header's tab says `Writing… 2/5`, the ring spins in the header, and Cancel is a faint text button.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_change::generate::machine::{Event, State};
 use rundr_change::generate::phase_label;
 use rundr_change::plan::Card;
@@ -21,7 +22,7 @@ use rundr_explain::generator::Phase;
 use rundr_explain::model::WalkthroughKind;
 use rune_theme_opencode::icons as ic;
 use rundr_change::generate::asked;
-use rundr_ui::layout::{self, control, space, ty};
+use rundr_ui::layout::{self, control, space};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rundr_explain::generator::llm::ModelCliError;
 
@@ -90,7 +91,7 @@ fn title(p: &Pal, words: &str) -> El {
 }
 
 fn detail(p: &Pal, words: &str) -> El {
-    text(words.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().w_full().key("state-detail")
+    text(words.to_owned()).font(ty::BODY).color(p.muted).wrap().w_full().key("state-detail")
 }
 
 fn actions(items: Vec<El>) -> El {
@@ -210,7 +211,7 @@ pub fn phases_column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
         .gap(6.0)
         .center_y()
         .child(text("Steps").font(UI_MED).color(p.text).single_line().key("steps-title"))
-        .child(text(format!("{now}/{total}")).font(rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1")).color(p.muted).single_line().key("steps-progress").help("Phases of the run"))
+        .child(text(format!("{now}/{total}")).font(ty::SMALL).color(p.muted).single_line().key("steps-progress").help("Phases of the run"))
         .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
         .child(cancel::<H>(p));
     col().key("step-list").w(LIST_W).h_full().fill(p.bg_base).child(head).child(phases(v, p))
@@ -236,7 +237,7 @@ pub fn failed<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
             // The first line of what the model CLI said, as the sentence under the title; the rest (a line for each CLI tried, what to do) behind Details.
             let whole = error.explain();
             let (first, rest) = whole.split_once('\n').map_or((whole.as_str(), ""), |(first, rest)| (first, rest.trim()));
-            c.push(text(first.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().w_full().selectable(true).key("generate-failure-reason"));
+            c.push(text(first.to_owned()).font(ty::BODY).color(p.muted).wrap().w_full().selectable(true).key("generate-failure-reason"));
             if !rest.is_empty() {
                 c.push(
                     leaves_keys(
@@ -478,7 +479,7 @@ pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
                     .items_center()
                     .label(format!("Uses {label}"))
                     .child(text("Uses").font(k.ty.ui).color(c.text_muted).single_line())
-                    .child(text(label).font(ty::row_title(k, true)).color(c.text_base).key("walk-plan-label").wrap().selectable(true)),
+                    .child(text(label).font(ty::BODY_MED).color(c.text_base).key("walk-plan-label").wrap().selectable(true)),
             )
         }
         Card::Failed(error) => Some(
@@ -486,7 +487,7 @@ pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
                 .key("walk-plan")
                 .gap(space::SM)
                 .label("No model can be used right now")
-                .child(text("No model can be used right now").font(ty::row_title(k, true)).color(c.text_base).key("walk-plan-label"))
+                .child(text("No model can be used right now").font(ty::BODY_MED).color(c.text_base).key("walk-plan-label"))
                 .child(failure_text(s, error, k)),
         ),
     }
@@ -506,7 +507,7 @@ pub fn failure_text<H: WalkHost>(s: &H, error: &ModelCliError, k: &Kit) -> El {
         .gap(space::SM)
         .radius(k.radius.md)
         .fill(c.layer_01)
-        .child(text(first.to_owned()).font(ty::card_title(k)).color(c.text_base).key("generate-failure-reason").wrap().selectable(true));
+        .child(text(first.to_owned()).font(ty::TITLE).color(c.text_base).key("generate-failure-reason").wrap().selectable(true));
     if !rest.is_empty() {
         let open = s.walk().details;
         let details = Button::new("Details")

@@ -10,6 +10,7 @@
 //! cursor change ([`ChangeView::walk_sync`]); the highlight of the lines the narration has reached in Play is the doc's selection.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use crate::read::Stop;
 use rundr_change::rows::Row;
 use opencode_code_view::diff::{DiffDocState, DiffViewer, RowLoc};
@@ -28,11 +29,11 @@ use std::rc::Rc;
 /// The most excerpts a step has.
 pub const MAX: usize = crate::read::MAX_BLOCKS;
 
-const COUNT: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(11.0).tracking(0.05);
-const FILE_NAME: rune::TextStyle = rune::TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
-const FILE_PATH: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
-const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
-const BODY: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
+const COUNT: rune::TextStyle = ty::SMALL;
+const FILE_NAME: rune::TextStyle = ty::UI_MED;
+const FILE_PATH: rune::TextStyle = ty::UI;
+const SMALL: rune::TextStyle = ty::SMALL;
+const BODY: rune::TextStyle = ty::BODY;
 
 /// An excerpt's lines as a file of one hunk, the side and number each is drawn with, what kind each is, and how many it adds and removes.
 type Built = (FileDiff, Vec<(Side, u32)>, Vec<LineKind>, usize, usize);
@@ -46,7 +47,7 @@ const TITLE_GAP: f32 = 6.0;
 const HEAD_GAP: f32 = 8.0;
 /// The words that stand for the directory's start when it is cut.
 const CUT: &str = "\u{2026}/";
-const SIGNATURE: rune::TextStyle = rune::TextStyle::new(12.0, 440.0).mono().lh(16.0);
+const SIGNATURE: rune::TextStyle = ty::MONO;
 const OPEN_WORDS: &str = "Open in Review";
 
 fn width_of(words: &str, style: rune::TextStyle) -> f32 {

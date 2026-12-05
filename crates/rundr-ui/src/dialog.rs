@@ -12,14 +12,13 @@ use crate::buttons::{danger_button, ghost_button, text_button};
 use crate::scrolls;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Elevate as _, Pal};
-use opencode_ui::style::UI;
 use opencode_ui::widgets::{DIALOG_CLOSE, Fit};
 use rune::{El, Key, KeyEvent, TextStyle, Tx, col, icon, row, text};
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// The title: 15 on 20, a little tighter (`dialog.css`).
-const TITLE: TextStyle = TextStyle { size: 15.0, weight: 530.0, tracking: -0.13, ..UI }.lh(20.0);
+const TITLE: TextStyle = crate::tokens::ty::TITLE;
 /// The padding round the title, the body and the footer.
 pub const PAD: f32 = 16.0;
 /// The window's edge is at least this far from a dialog: at most the window less 64 high.

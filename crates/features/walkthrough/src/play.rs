@@ -14,6 +14,7 @@
 //! keeps at least 150 pt, the narration is cut to three lines (two under 640 pt of height) that scroll with the word, and the code has about 40 % of the height.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use crate::diagram;
 use rundr_change::walk;
 use rundr_ui::buttons::leaves_keys;
@@ -32,7 +33,7 @@ use serde_json::json;
 use std::cell::Cell;
 use std::rc::Rc;
 
-const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
+const SMALL: rune::TextStyle = ty::SMALL;
 
 /// What the panes' sizes come to for the card as the last layout reported it.
 #[derive(Clone, Copy, Debug, PartialEq)]

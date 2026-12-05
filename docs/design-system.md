@@ -149,21 +149,29 @@ Retired: 3, 3.5 (but for dots), 5, 7, 9 and 14.
 
 ### Type (`tokens::ty`; Inter Variable, tracking −0.04 on 13)
 
+Sixteen roles and two tabular variants, three weights (440 and 530 in chrome, 600 in headings). **A text is a role: no size, weight, line height, tracking or feature string is set outside `tokens::ty`** (the `tokens` guardrail's `type` kind counts them; none is left). A row's or a control's height is its own (`.h(..)`, a row token), never its text's line height: where a text is taller than its row, the row is wrong.
+
 | Token | Size / weight / line | For |
 |---|---|---|
-| `UI`, `UI_MED` | 13 / 440 / 16, 13 / 530 / 16 | chrome words and secondary words; names, tab titles, header titles, buttons |
-| `SECTION` | 12 / 530 / 16 | sidebar section heads, and the count after the name in the same run |
-| `UI_SMALL` | 12 / 440 / 16 | captions under rows |
-| `COUNT` | 11 / 530 / 16, +0.05 | counts, avatar initials, keycaps, badges |
-| `BODY`, `TITLE` | 13 / 440 / 20; 15 / 530 / 20, −0.13 | the sentences and titles of a dialog or an empty state |
-| `MD`, `H1`, `H2`, `CODE` | 14 / 440 / 22.4; 17 / 600 / 24; 15 / 600 / 24; 13 mono / 440 / 20 | prose, code blocks |
-| `UI_TNUM`, `UI_SMALL_TNUM`, `TNUM` | `UI` and `UI_SMALL` with `'tnum' 1, 'lnum' 1` | a run that holds a number |
+| `UI`, `UI_MED` | 13 / 440 / 16, 13 / 530 / 16 | chrome words and secondary words; names, tab titles, header titles, buttons, paths |
+| `BODY`, `BODY_MED` | 13 / 440 / 20, 13 / 530 / 20 (OpenCode's) | the sentences of a dialog, a page, an empty state, a card; the kit's `ui` |
+| `UI_SMALL` | 12 / 440 / 16 | one line under a name, a status, a crumb |
+| `NOTE` | 12 / 440 / 18 | a hint, an explanation or a caption that wraps; the kit's `text_xsmall` |
+| `SECTION` | 12 / 530 / 16 | sidebar section heads, a group's name, a small label, the count after a name |
+| `SMALL` | 11 / 440 / 16, +0.05 | adds and removes, a chip's words, a step's figures, a caption in a card |
+| `COUNT` | 11 / 530 / 16, +0.05 | status letters, counts, avatar initials, keycaps, badges |
+| `TITLE` | 15 / 530 / 20, −0.13 | a dialog's title, the empty card's title, an item's title on a page |
+| `MD`, `H1`, `H2` | 14 / 440 / 22.4; 17 / 600 / 24; 15 / 600 / 24 | prose and its headings |
+| `CODE`, `MONO`, `MONO_NODE` | 13 mono / 440 / 20; 12 mono / 440 / 16; 13 mono / 440 / 16 | code blocks and the diff; a path, a hash, a signature, a short piece of code in chrome; a node's name in a drawn diagram |
+| `UI_TNUM`, `UI_SMALL_TNUM` | `UI` and `UI_SMALL` with `'tnum' 1, 'lnum' 1` | a run that holds a number |
+
+`tokens::ty::kit()` is the kit's own scale (`Kit::ty`: what every kit widget and `k.ty.*` read) set to these roles (`ui` is `BODY`, `small` is `SMALL`, `text_xsmall` is `NOTE`, `mono` is `MONO`), so a kit widget draws in a role too. What the vendored crates and the kit's widgets set themselves (OpenCode's Markdown headings, its code view's 24-point lines, the kit's rich text and tree rows) is theirs: the census counts it, the guardrail does not.
 
 **The code font** (`rundr_settings::code_font`; every `mono()` style, the kit's mono slot): **OpenMono**, by default, as OpenCode's; IBM Plex Mono, the system's monospace or an installed family are Settings choices. It is set at 13 / 440 in the diff and 12 / 440 elsewhere, and a mono style's weight lands on a cut by OpenCode's declaration (`rundr_ui::fonts`): **OpenMono Regular answers every weight below 600, Bold answers 600 and up**, so 400, 440, 450 and 530 are Regular and 600 and 700 are Bold; IBM Plex Mono has Regular and Medium and needs none. OpenMono's advance is 0.6 em (measured from the font: 600 of 1000 units), which the code view's gutter and sideways scroll width assume. The terminal's font is its own setting.
 
 **Text rendering** (`rundr_settings::rendering`, OpenCode's Appearance › Text rendering): the windows' own text is rasterised in one `rune::FontSmoothing` mode, picked live; the default is **the text without font smoothing on a Mac** (`FontSmoothing::default()` is the stem-thickened `On` there, which draws heavier and more saturated than OpenCode's) and rune's own elsewhere. The terminal's `Auto` follows the window's mode. Nothing is drawn in a mode this machine cannot draw: it says why and draws the default.
 
-Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a count or a time does not shift as it changes. Retired in chrome: 10.5, 11 / 440 / 12, 12 / 500 / 18, 12 / 400 / 18 and weight 700.
+Every style a number is set in is tabular (`SECTION`, `COUNT`, `SMALL`, the `*_TNUM`): a count or a time does not shift as it changes. Retired: 10.5, 11 / 440 / 12 and 14, 11 / 450, 11 / 530 / 11, 12 / 400 / 18, 12 / 440 / 20, 12 / 500 (16, 18, 28), 12.5, 13 / 400 / 24, 15 / 560, 14 / 500 and the weights 400, 420, 450, 500, 520, 560 and 700 in the app's own text.
 
 ### Motion (`tokens::motion`)
 
@@ -217,7 +225,7 @@ is the same: an 8 pt strip and the resize cursor, nothing drawn. An idle window 
 ## Density and one type voice
 
 - **One voice.** Chrome text, the words under the sidebar, the titlebar and a pane's header, is set in four styles only: `UI` 13/440/16, `UI_MED` 13/530/16, `SECTION` 12/530/16 and `COUNT` 11/530/16. A fifth is a defect to look for
-  (`scripts/look.sh shell`, dark and light). Dialogs and empty states add `BODY` and `TITLE`; pages add `UI_SMALL` and prose.
+  (`scripts/look.sh shell`, dark and light). Dialogs and empty states add `BODY` and `TITLE`; pages add `UI_SMALL`, `NOTE`, `SMALL` and prose.
 - **Density.** At rest the sidebar carries at most about 1.7 visible text runs per 100 × 100 pt (OpenCode's is 1.0–1.25; rundr's was 2.75), and a pane header at most one text run and one control (OpenCode's panel header: 2.64 and 0.99).
   What is not needed at rest is hover-only (below).
 - **Names fade, sentences end in an ellipsis.** A single-line name, title, label, subject or file name that is cut fades out over 1.5 em (`truncate_fade`, OpenCode's eased 16-stop mask); a path in a crumb is cut in the middle (`elide_middle`); a

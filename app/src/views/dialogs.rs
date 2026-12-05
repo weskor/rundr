@@ -3,6 +3,7 @@
 //! dialogs of a feature (the walkthrough's instructions, "Ask the agent", the summary, the review being sent) are drawn by the feature's own crate.
 
 use rundr_ui::dialog::{self, Spec, cancel, focusable, primary};
+use rundr_ui::tokens::ty;
 use crate::overlay::machine::Kind;
 use crate::state::Rundr;
 use opencode_ui::dialog::DialogSize;
@@ -31,7 +32,7 @@ pub fn confirm(s: &Rundr, p: &'static Pal, title: &str, detail: &str, action: &s
         s.run(&command, args.clone(), tx);
     };
     let spec = Spec::new("confirm", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))
-        .body(text(detail.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().w_full().key("confirm-detail"))
+        .body(text(detail.to_owned()).font(ty::BODY).color(p.muted).wrap().w_full().key("confirm-detail"))
         .own_keys();
     let spec = if destroys {
         spec.destroys(("confirm-cancel", "confirm-ok"), "Cancel", action, run)
@@ -54,7 +55,7 @@ pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str
         .on_submit(move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&again.0, &again.1, tx))
         .build(kit(p))
         .key("prompt-input");
-    let body = col().key("prompt-body").w_full().gap(8.0).child(input).child(text(hint.to_owned()).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).key("prompt-hint"));
+    let body = col().key("prompt-body").w_full().gap(8.0).child(input).child(text(hint.to_owned()).font(ty::NOTE).color(p.faint).key("prompt-hint"));
     let spec = Spec::new("prompt", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Prompt))
         .body(body)
         .own_keys()
@@ -116,9 +117,9 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
         }
     }
     if rows.is_empty() {
-        rows.push(text(format!("No key matches \u{201c}{}\u{201d}.", s.help_search.text.trim())).font(UI.lh(20.0)).color(p.muted).key("help-none"));
+        rows.push(text(format!("No key matches \u{201c}{}\u{201d}.", s.help_search.text.trim())).font(ty::BODY).color(p.muted).key("help-none"));
     }
-    let small = rune::TextStyle::new(12.0, 440.0).lh(18.0);
+    let small = ty::NOTE;
     let mut notes = col().key("help-notes").w_full().pt(12.0).gap(6.0);
     if !s.keys_problems.is_empty() {
         notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(p.danger).wrap());

@@ -6,6 +6,7 @@
 //! walkthrough's two. A card is a radio of its group; a press chooses it and writes `settings.json` as every row does.
 
 use rundr_settings::Settings;
+use rundr_ui::tokens::ty;
 use crate::*;
 use opencode_ui::palette::Pal;
 use rune::{Color, El, TextStyle, col, el, icon, row, text};
@@ -14,7 +15,7 @@ use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Kit;
 
 /// The card's name: 12 pt, medium (530), the compact line height.
-const NAME: TextStyle = TextStyle::new(12.0, 530.0).lh(16.0);
+const NAME: TextStyle = ty::SECTION;
 /// The cards' distance in their row (`gap: 10px`).
 pub const GAP: f32 = 10.0;
 /// A card's width and its window's height (`height: 56px`); the name starts 14 pt above its foot.

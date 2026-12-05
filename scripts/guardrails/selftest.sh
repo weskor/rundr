@@ -831,6 +831,58 @@ EOF
 run tokens
 fails "tokens: a feature crate holding a radius literal fails" "radius:crates/features/open-in/src/lib.rs"
 
+clean_tree
+put app/src/view.rs <<'EOF'
+use rundr_ui::tokens::ty;
+// a comment with TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04) and .weight(530.0) in it
+pub fn font() -> TextStyle { ty::UI }
+impl Mark for TextStyle { fn on(&self) {} }
+pub fn draw(p: &Pal) -> El {
+    let said = ty::UI_MED.features(ty::TNUM);
+    rich("a b", vec![Span::new(0, 1).weight(ty::UI.weight).size(ty::COUNT.size)]);
+    text("TextStyle::new(11.0, 530.0) in a string").font(ty::NOTE).color(p.muted)
+}
+EOF
+run tokens
+passes "tokens: roles, a TextStyle in a signature or an impl, and a style named in a comment or a string pass"
+
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El { text("a").font(rune::TextStyle::new(13.0, 440.0).lh(20.0)) }
+EOF
+run tokens
+fails "tokens: a TextStyle::new at the call site fails" "type:app/src/view.rs"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El { text("a").font(TextStyle { weight: 560.0, ..ty::UI }) }
+EOF
+run tokens
+fails "tokens: a TextStyle literal with struct update fails" "a type style set at the call site"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El { text("a").font(ty::UI.lh(20.0)) }
+EOF
+run tokens
+fails "tokens: a role with its own line height fails" "type:app/src/view.rs"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El { text("a").font(ty::UI.tracking(0.5)) }
+EOF
+run tokens
+fails "tokens: a role with its own tracking fails" "type:app/src/view.rs"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El { text("a").font(ty::UI.features("'tnum' 1")) }
+EOF
+run tokens
+fails "tokens: a role with its own features string fails" "type:app/src/view.rs"
+put app/src/view.rs <<'EOF'
+pub fn draw() -> El { rich("a b", vec![Span::new(0, 1).color(c).weight(600.0).size(12.0)]) }
+EOF
+run tokens
+fails "tokens: a span with its own weight and size fails" "type:app/src/view.rs"
+clean_tree
+put crates/rundr-ui/src/tokens/ty.rs <<'EOF'
+pub const COUNT: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
+EOF
+run tokens
+passes "tokens: the tokens module may define the roles"
+
 # ---- motion -----------------------------------------------------------------------------------------------------------------------------
 
 clean_tree

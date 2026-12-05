@@ -3,6 +3,7 @@
 //! its copy button, and the banner of a failure or of something that waits for the person. Colours are the theme's `Pal`.
 
 use opencode_ui::palette::Pal;
+use rundr_ui::tokens::ty;
 use opencode_ui::widgets::{BODY, BODY_MED};
 use rune::{Color, El, Span, TextStyle, Tx, col, el, icon, row, text};
 use rundr_ui::tokens::border::Borders as _;
@@ -24,13 +25,13 @@ impl Reach for El {
     }
 }
 
-pub const TITLE: TextStyle = TextStyle::new(15.0, 560.0).lh(20.0).tracking(-0.13);
-pub const META: TextStyle = TextStyle::new(12.0, 440.0).lh(20.0);
-pub const META_MED: TextStyle = TextStyle::new(12.0, 530.0).lh(20.0);
-pub const CODE: TextStyle = TextStyle::new(12.0, 440.0).lh(20.0).mono();
-pub const ROW_TITLE: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
-pub const ROW_SUB: TextStyle = TextStyle::new(11.0, 440.0).lh(14.0).tracking(-0.02);
-pub const GROUP: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).tracking(-0.04);
+pub const TITLE: TextStyle = ty::TITLE;
+pub const META: TextStyle = ty::NOTE;
+pub const META_MED: TextStyle = ty::SECTION;
+pub const CODE: TextStyle = ty::MONO;
+pub const ROW_TITLE: TextStyle = ty::UI_MED;
+pub const ROW_SUB: TextStyle = ty::SMALL;
+pub const GROUP: TextStyle = ty::SECTION;
 
 /// The width of a labelled row's label (OpenCode: `grid-cols-[88px_minmax(0,1fr)]`) and the gap after it.
 pub const LABEL_W: f32 = 88.0;

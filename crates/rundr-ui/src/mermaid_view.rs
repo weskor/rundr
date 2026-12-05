@@ -15,7 +15,8 @@
 //! `-fit`, `-copy` for the parts of a card and `-source`, `-note` for the parts of one that is not drawn.
 
 use crate::buttons::leaves_keys;
-use crate::layout::{control, space, ty};
+use crate::layout::{control, space};
+use crate::tokens::ty;
 use crate::mermaid::{self, Built, Fence, Run, Why};
 use rundr_kernel::host::ShellHost;
 use rune::{Cursor, Drag, El, MagnifyEvent, Phase, ScrollPos, Tx, col, el, row, text};
@@ -167,7 +168,7 @@ impl Site<'_> {
             Err(why) => {
                 let c = &self.k.c;
                 let code = Markdown::new(mermaid::fenced(&f.source)).style(self.style.clone()).scroll_wide(true).selectable(true).build(self.k).key(format!("ui-block-{id}-source"));
-                let note = text(ui.could_not).font(ty::caption(self.k)).color(c.text_muted).wrap().key(format!("ui-block-{id}-note")).help(why);
+                let note = text(ui.could_not).font(ty::SMALL).color(c.text_muted).wrap().key(format!("ui-block-{id}-note")).help(why);
                 col().key(format!("ui-block-{id}")).w_full().max_w(self.width).gap(space::XS).child(note).child(code)
             }
         }
@@ -188,7 +189,7 @@ impl Site<'_> {
     fn not_drawn(&self, id: &str, f: &Fence, why: &Why) -> El {
         let c = &self.k.c;
         let code = Markdown::new(mermaid::fenced(&f.source)).style(self.style.clone()).scroll_wide(true).selectable(true).build(self.k).key(format!("diagram-{id}-source"));
-        let note = text(COULD_NOT).font(ty::caption(self.k)).color(c.text_muted).wrap().key(format!("diagram-{id}-note")).help(why.words());
+        let note = text(COULD_NOT).font(ty::SMALL).color(c.text_muted).wrap().key(format!("diagram-{id}-note")).help(why.words());
         col().key(format!("diagram-{id}")).w_full().max_w(self.width).gap(space::XS).child(note).child(code)
     }
 
@@ -245,7 +246,7 @@ impl Site<'_> {
             .px(space::SM)
             .gap(space::XS)
             .center_y()
-            .child(text(caption.clone()).font(ty::caption(k)).color(c.text_muted).single_line().truncate().key(format!("diagram-{id}-caption")).grow(1.0).min_w(0.0))
+            .child(text(caption.clone()).font(ty::SMALL).color(c.text_muted).single_line().truncate().key(format!("diagram-{id}-caption")).grow(1.0).min_w(0.0))
             .child(button(&ic::OUTLINE_MAGNIFIER_MINUS, "Zoom out", "zoom-out", zoom <= ZOOM_MIN, act(Zoom::By(1.0 / STEP))))
             .child(button(&ic::OUTLINE_MAGNIFIER_PLUS, "Zoom in", "zoom-in", zoom >= ZOOM_MAX, act(Zoom::By(STEP))))
             .child(button(&crate::icons::RECENTRE, "Fit to the column", "fit", false, act(Zoom::Fit)))

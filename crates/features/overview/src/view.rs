@@ -12,6 +12,7 @@
 //!   the commits and the uncommitted files.
 
 use crate::checks::{check_key, commit_key, group_of, is_quiet, summary, took, visible};
+use rundr_ui::tokens::ty;
 use crate::keys::{press, toggle_checks, toggle_resolved};
 use crate::layout::{self, Layout};
 use crate::parts::{COMPACT_ESTIMATE, List, MONO, Part, ROOMY_ESTIMATE, disclosure, gone, muted, plain, pressable, section, shell, with_rule};
@@ -117,7 +118,7 @@ fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
             .py(12.0)
             .gap(2.0)
             .child(text("Could not read the request").font(UI_MED).color(p.text))
-            .child(text(error.to_string()).font(UI.lh(20.0)).color(p.muted).key("detail").wrap())
+            .child(text(error.to_string()).font(ty::BODY).color(p.muted).key("detail").wrap())
             .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("requests.refresh", serde_json::Value::Null, tx)))),
         _ => rundr_ui::motion::loading(row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(opencode_ui::style::activity_ring_sized(p, 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted))),
     }
@@ -128,7 +129,7 @@ fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, gro
     let stage = group.map(|g| text(g.to_owned()).font(UI).color(p.muted).truncate().key("description").shrink().min_w(0.0));
     let mut r = shell(p, check_key(i), cursor, H_LIST, 12.0).label(format!("{}, {}", check.name, check.status.word())).child(mark(p, check.status)).child(row().key("words").grow(1.0).min_w(0.0).gap(8.0).center_y().child(name).children(stage));
     if let Some(d) = check.duration {
-        r = r.child(text(took(d)).font(UI.features("'tnum' 1")).color(p.muted).single_line().key("took"));
+        r = r.child(text(took(d)).font(rundr_ui::tokens::ty::UI_TNUM).color(p.muted).single_line().key("took"));
     }
     if let Some(url) = check.link() {
         r = r.hover_group().child(rundr_ui::tokens::motion::reveal(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 16.0).color(p.icon_muted).key("open-icon").a11y_hidden()));

@@ -129,7 +129,7 @@ fn empty(p: &Pal) -> El {
         .w(420.0)
         .gap(space::S2)
         .child(text("The board is empty").font(opencode_ui::style::UI_MED).color(p.text).key("state-title"))
-        .child(text("A board is a queue of tasks you hand to agents: each one claims a task, works it and reports back. Start it with:").font(opencode_ui::style::UI.lh(20.0)).color(p.muted).wrap().key("state-detail"))
+        .child(text("A board is a queue of tasks you hand to agents: each one claims a task, works it and reports back. Start it with:").font(ty::BODY).color(p.muted).wrap().key("state-detail"))
         .child(text(CREATE).key("board-create").font(ty::CODE).color(p.text).wrap().selectable(true));
     col().key("board-empty").w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(160.0).child(card)
 }

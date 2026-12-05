@@ -7,6 +7,7 @@
 //! heads too), `find-empty`, `find-searching`.
 
 use crate::search::{self, Find, Row, Run};
+use rundr_ui::tokens::ty;
 use crate::FindFilesHost;
 use rundr_ui::dialog::max_h;
 use rundr_ui::quick_open::{LIST_MAX, SEARCH_ROW};
@@ -14,12 +15,12 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self, LIST, List, Opt, SLOT};
 use opencode_ui::widgets::{Fit, sized_modal};
-use opencode_ui::style::{UI, UI_MED, UI_SMALL};
+use opencode_ui::style::{UI, UI_MED};
 use rune::{Color, El, KeyEvent, Span, TextStyle, Tx, col, rich, row, text};
 use rune_kit::Kit;
 
 /// A match's line number and its text: the code's face at 12.
-const CODE: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
+const CODE: TextStyle = ty::MONO;
 /// The widths of the code's characters at 12: what a number column is counted in.
 const ADVANCE: f32 = 7.2;
 
@@ -67,7 +68,7 @@ fn head(p: &Pal, n: usize, path: &str, count: usize) -> El {
                 .children((!dir.is_empty()).then(|| text(dir.to_owned()).key("dir").font(UI).color(p.muted).shrink().min_w(0.0).truncate_head()))
                 .child(text(name.to_owned()).key("name").font(UI_MED).color(p.text).single_line()),
         )
-        .child(text(count.to_string()).key("count").font(UI_SMALL.lh(16.0)).color(p.muted).single_line())
+        .child(text(count.to_string()).key("count").font(ty::UI_SMALL).color(p.muted).single_line())
 }
 
 /// How many characters of a line may come before its first match before the line is cut at the front, and how many stay.
@@ -147,7 +148,7 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
         .py(6.0)
         .gap(6.0)
         .center_y()
-        .child(text(find.status()).font(UI_SMALL.lh(16.0)).color(ink).wrap().grow(1.0).min_w(0.0).key("find-status-text"));
+        .child(text(find.status()).font(ty::UI_SMALL).color(ink).wrap().grow(1.0).min_w(0.0).key("find-status-text"));
     let digits = find.hits.iter().map(|m| m.line).max().map_or(1, |n| n.ilog10() + 1);
     let number_w = (digits as f32 * ADVANCE).ceil();
     let lit = find.listed().get(find.active).copied();

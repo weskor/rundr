@@ -2,11 +2,11 @@
 //! them (the notifications and the terminal); only the debugger, which nobody needs unless they are chasing a glitch in the window, is in the last section.
 
 use rundr_settings::rows::note;
+use rundr_ui::tokens::ty;
 use rundr_settings::{DICTATION_MAX_DEFAULT, DICTATION_MAX_MAX, DICTATION_MAX_MIN};
 use rundr_feature_settings::rows::{stepper, switch};
 use rundr_feature_settings::{Entry, Section, always};
 use crate::state::Rundr;
-use opencode_ui::style::UI_SMALL;
 use rune::{El, text};
 use rune_kit::Kit;
 
@@ -61,7 +61,7 @@ fn dictation(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let detail = format!("{key}: hold it to talk and let go to stop, or press once to start and once to stop. The words go to the focused terminal, through the paste guard, or the text field that has the keyboard. Needs the Hex app, installed and running.");
     let mut rows = vec![switch::<Rundr>(k, "dictation", "Dictation", &detail, s.settings.dictation, |st| st.dictation = !st.dictation)];
     // What it is and where to get it: text only. rundr does not download, install or start Hex.
-    rows.push(note("dictation-hex", text(rundr_feature_dictation::hex_words(s.toolbox.dictation.presence)).font(UI_SMALL.lh(18.0)).color(k.c.text_muted).wrap().key("dictation-hex-words")));
+    rows.push(note("dictation-hex", text(rundr_feature_dictation::hex_words(s.toolbox.dictation.presence)).font(ty::NOTE).color(k.c.text_muted).wrap().key("dictation-hex-words")));
     // The longest a recording may be on: minutes and seconds.
     let (secs, detail) = (s.settings.dictation_max_secs, "A recording this long stops by itself and says so in a toast; what it heard is put in, as when the key comes up.");
     rows.push(stepper::<Rundr>(k, "dictation-max", "Longest recording", detail, format!("{}:{:02}", secs / 60, secs % 60), |st, d, reset| {

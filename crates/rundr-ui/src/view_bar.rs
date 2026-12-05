@@ -40,7 +40,7 @@ pub fn widths(items: &[Item]) -> [f32; 3] {
     let tab = |i: &Item, with_count: bool| {
         let mut w = 20.0 + words(if i.active { UI_MED } else { UI }, &i.name);
         if let (true, Some(c)) = (with_count, &i.count) {
-            w += 8.0 + words(UI.features("'tnum' 1"), c);
+            w += 8.0 + words(crate::tokens::ty::UI_TNUM, c);
         }
         w
     };
@@ -93,7 +93,7 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
             .focus_selected(i.active)
             .child(text(i.name.clone()).font(if i.active { UI_MED } else { UI }).color(ink).single_line().key("name"));
         if let (0, Some(count)) = (form, i.count.clone()) {
-            t = t.child(text(count).font(UI.features("'tnum' 1")).color(p.muted).single_line().key("count"));
+            t = t.child(text(count).font(crate::tokens::ty::UI_TNUM).color(p.muted).single_line().key("count"));
         }
         tabs = tabs.child(button(t, &i, press));
     }

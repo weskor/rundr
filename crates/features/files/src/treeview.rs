@@ -8,6 +8,7 @@
 //! device) dim and never opened.
 
 use super::list::Status;
+use rundr_ui::tokens::ty;
 use super::tree::{Dir, Index, Meta, Model, Node};
 use super::{FilesPane, Focus};
 use opencode_ui::panel_chrome::ROW_H;
@@ -172,7 +173,7 @@ fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit
         return if loading { rundr_ui::motion::loading(words) } else { words };
     }
     let decor = Rc::new(Decor { status: pane.status.clone(), dark: p.dark, faint: p.faint, muted: p.muted, text: p.text, success: p.success, danger: p.danger, icon_muted: p.icon_muted });
-    let mut style = tree_icons::style(nk);
+    let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref::<H>, model_mut::<H>, Node::label)
         .row(move |n, _| item(&decor, n))
@@ -225,7 +226,7 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     };
     let slot = row().key("tail").size(16.0, 16.0).center().help(tip);
     let slot = if let Some(l) = letter {
-        slot.child(text(l.glyph()).font(rune::TextStyle::new(11.0, 530.0).lh(11.0).features("'tnum' 1")).color(if meta.ignored { d.faint } else { letter_ink_of(&PalInks { success: d.success, danger: d.danger, muted: d.muted }, l) }).key("letter"))
+        slot.child(text(l.glyph()).font(ty::COUNT).color(if meta.ignored { d.faint } else { letter_ink_of(&PalInks { success: d.success, danger: d.danger, muted: d.muted }, l) }).key("letter"))
     } else if meta.link.is_some() {
         slot.child(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 12.0).color(d.faint).key("link"))
     } else {

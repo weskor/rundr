@@ -8,6 +8,7 @@
 //! (`Rundr::change_grep_key`, `change_grep_edited`, `change_grep_open`): only the drawing is new. The rows keep their keys `ids::grep_row_key(at)`.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_ui::caveat;
 use rundr_change::files::GrepRow;
 use rundr_change::ids::{self, GREP_INPUT};
@@ -15,12 +16,12 @@ use rundr_ui::dialog::{self, Spec, cancel};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::{self, SLOT};
-use opencode_ui::style::{UI_MED, UI_SMALL};
+use opencode_ui::style::UI_MED;
 use rune::{Color, El, KeyEvent, TextStyle, Tx, col, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 /// A hit's line number and its text: the code's face at 12.
-const CODE: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
+const CODE: TextStyle = ty::MONO;
 /// The widths of the code's characters at 12: what a number column is counted in.
 const ADVANCE: f32 = 7.2;
 const ROW_H: f32 = 32.0;
@@ -56,7 +57,7 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut Vec<
         .pt(8.0)
         .gap(6.0)
         .items_start()
-        .child(text(g.status()).font(UI_SMALL.lh(16.0)).color(ink).wrap().grow(1.0).min_w(0.0).key("grep-status-text"))
+        .child(text(g.status()).font(ty::UI_SMALL).color(ink).wrap().grow(1.0).min_w(0.0).key("grep-status-text"))
         .children(cut);
     // The numbers are right aligned to the widest line number there is.
     let digits = g.found.as_ref().and_then(|f| f.matches.iter().map(|m| m.line).max()).map_or(1, |n| n.ilog10() + 1);
@@ -103,7 +104,7 @@ fn head(p: &Pal, at: usize, path: &str, count: usize) -> El {
                 .children((!dir.is_empty()).then(|| text(dir.to_owned()).key("dir").font(opencode_ui::style::UI).color(p.muted).shrink().min_w(0.0).truncate_head()))
                 .child(text(name.to_owned()).key("name").font(UI_MED).color(p.text).single_line()),
         )
-        .child(text(count.to_string()).key("count").font(UI_SMALL.lh(16.0)).color(p.muted).single_line())
+        .child(text(count.to_string()).key("count").font(ty::UI_SMALL).color(p.muted).single_line())
 }
 
 /// One hit: the line number, and the line that matched, in the code's face. The lit row is the one the keys are on; a press opens it in the whole-file buffer.

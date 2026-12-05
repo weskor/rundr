@@ -77,22 +77,3 @@ pub mod dialog {
         (window_h - 2.0 * EDGE).max(0.0)
     }
 }
-
-/// The type scale by role, in the kit's tokens (rule 1): one style per role. A role's colour is the caller's.
-pub mod ty {
-    use rune::TextStyle;
-    use rune_kit::Kit;
-
-    /// The title of a card or a popover (a state card, a notice, the commit's card): 14 / 500 / 21.
-    pub fn card_title(k: &Kit) -> TextStyle {
-        k.ty.body_medium
-    }
-    /// A row's title: 13 / 20, medium for the current row.
-    pub fn row_title(k: &Kit, current: bool) -> TextStyle {
-        if current { k.ty.ui_medium } else { k.ty.ui }
-    }
-    /// A caption, a hint, a status word, a detail: 11 / 12.
-    pub fn caption(k: &Kit) -> TextStyle {
-        k.ty.small
-    }
-}

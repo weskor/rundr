@@ -4,7 +4,8 @@
 //! gives it its padding, its press and its fill: the Summary dialog's rows, "By kind" in both Overviews and the closing summary, the walkthrough's steps done.
 
 use opencode_ui::palette::Pal;
-use opencode_ui::style::{UI, UI_MED};
+use opencode_ui::style::UI_MED;
+use crate::tokens::ty;
 use rune::{El, col, el, row, text};
 
 /// The bar's height and the row's gap between its head and the bar.
@@ -64,8 +65,8 @@ pub fn build(p: &Pal, r: Progress) -> El {
         .min_w(0.0)
         .gap(2.0)
         .child(text(label.clone()).font(UI_MED).color(p.text).single_line().key("label"))
-        .children(detail.map(|d| text(d).font(UI.lh(20.0)).color(p.muted).wrap().key("detail")));
-    let figure = text(value.clone()).font(UI.features("'tnum' 1")).color(p.text).single_line();
+        .children(detail.map(|d| text(d).font(ty::BODY).color(p.muted).wrap().key("detail")));
+    let figure = text(value.clone()).font(ty::UI_TNUM).color(p.text).single_line();
     // Under a heading the value is a cell of its own width (its text is the cell's child); alone it is the text.
     let figure = match value_w {
         Some(w) => row().key(value_key).w(w).justify_end().child(figure),

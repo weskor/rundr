@@ -298,6 +298,14 @@ fn tinted_pal(base: &'static Pal, accent: Color) -> &'static Pal {
     p
 }
 
+/// OpenCode's file tree rows (`tree_icons::style`) with their names in `ty::SECTION` (the tree sets 12 / 500 on a 28 line itself; a row's height is `row_height`, the caller's): the
+/// same inks the tree takes from the theme.
+pub fn tree_style(k: &Kit) -> rune_kit::TreeStyle {
+    let t = rune_theme_opencode::theme(k.dark);
+    let v = |n: &str| t.color(&format!("v2-{n}"));
+    rune_theme_opencode::tree_icons::style(k).label(crate::tokens::ty::SECTION, v("text-text-muted"), v("text-text-base"))
+}
+
 /// The kit the window is built with: OpenCode's, its colours taken from [`pal`], so the kit's components, `opencode_ui`'s and the app's own follow one theme
 /// (and the person's accent, over the theme's). Its `border_weak`, a solid grey in every theme that `palette::kit_from` never maps, is the theme's own alpha
 /// hairline (`border_muted`): the kit's components, which draw with it, take the ground's hue as the rules of the window do ([`hairlined`]).
@@ -322,6 +330,8 @@ fn hairlined(p: &'static Pal) -> &'static Kit {
     }
     let mut k = palette::kit(p).clone();
     k.c.border_weak = p.border_muted;
+    // The kit's own type scale is the roles of `tokens::ty` (a kit widget and every `k.ty.*` draw in a role).
+    k.ty = crate::tokens::ty::kit();
     // The kit's words: the three steps are the readable ones of `p` (the default theme's kit keeps its own in `rune_theme_opencode`), and the status inks the kit draws text in
     // (`fg`) are the hue as words. `text_accent` stays the theme's accent: the kit derives its selection wash, a selected tree or table row and a link's underline from it, and those
     // are not words (words in the accent are `tokens::Colors::accent_text`).

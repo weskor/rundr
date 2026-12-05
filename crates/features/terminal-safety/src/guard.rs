@@ -32,12 +32,13 @@
 //! opener, and it shows what it opens, so nothing is asked, except for a file outside the space's folder (the Files pane's own question).
 
 use rundr_ui::dialog::{self, Spec, cancel, primary};
+use rundr_ui::tokens::ty;
 use rundr_ui::dialog::focusable;
 use crate::{Gate, SafetyHost};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{CODE, UI};
-use rune::{El, TextStyle, Tx, col, text};
+use opencode_ui::style::CODE;
+use rune::{El, Tx, col, text};
 use rune_kit::Checkbox;
 use rundr_term::LinkTarget;
 use rundr_term::links::{self, Doubt, Target};
@@ -253,10 +254,10 @@ pub fn paste_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> 
         preview = preview.child(text(line).key(format!("paste-line-{i}")).font(CODE).color(p.text));
     }
     if shown.count > shown.lines.len() {
-        preview = preview.child(text(format!("\u{2026} and {} more lines", shown.count - shown.lines.len())).key("paste-more").font(UI.lh(18.0)).color(p.muted));
+        preview = preview.child(text(format!("\u{2026} and {} more lines", shown.count - shown.lines.len())).key("paste-more").font(ty::UI).color(p.muted));
     }
     let preview = rundr_ui::scrolls::area(p, "paste-preview", rundr_ui::scrolls::Cue::List, col().w_full().max_h(220.0).radius(rundr_ui::tokens::radius::SMALL).fill(p.layer2), preview);
-    let body = col().key("paste-body").w_full().gap(8.0).child(text(why).key("paste-why").font(UI.lh(20.0)).color(p.muted).wrap().w_full()).child(preview);
+    let body = col().key("paste-body").w_full().gap(8.0).child(text(why).key("paste-why").font(ty::BODY).color(p.muted).wrap().w_full()).child(preview);
     let ticked = Checkbox::new(pending.dont_ask)
         .label("Don't ask again")
         .on_toggle(|s: &mut H| {
@@ -293,8 +294,8 @@ pub fn link_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> {
         (None, true, false) => "This link points to a different address than the text shown in the terminal.".to_owned(),
         (None, false, _) => format!("This is not a web page: it opens a {scheme} link with whatever program the system has for it."),
     };
-    let label = |t: &str| text(t.to_owned()).font(TextStyle::new(12.0, 520.0).lh(18.0)).color(p.muted);
-    let mut body = col().key("link-body").w_full().gap(8.0).child(text(why).key("link-why").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
+    let label = |t: &str| text(t.to_owned()).font(ty::SECTION).color(p.muted);
+    let mut body = col().key("link-body").w_full().gap(8.0).child(text(why).key("link-why").font(ty::BODY).color(p.muted).wrap().w_full());
     if let Some(shown) = &pending.shown {
         body = body
             .child(label("The terminal shows").key("link-shown-label"))

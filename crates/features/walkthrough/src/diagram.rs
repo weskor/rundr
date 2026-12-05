@@ -27,7 +27,7 @@
 use rundr_change::reveal::{self, EdgeState, NodeState, Plan};
 use labels::Chip;
 use rundr_explain::model::{NodeKind, WEdge, WNode, Walkthrough};
-use rune::{El, Icon, LineCap, Path, Shape, SpringPair, TextStyle, Transition, canvas, col, el, icon, text};
+use rune::{El, Icon, LineCap, Path, Shape, SpringPair, Transition, canvas, col, el, icon, text};
 use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Kit;
 use std::collections::{BTreeSet, HashMap};
@@ -41,12 +41,9 @@ const NODE_PAD: f32 = 12.0;
 /// What the kind line needs besides its words: the corner glyph and the gap before it.
 const GLYPH_ROOM: f32 = 26.0;
 const GRID: f32 = 8.0;
-/// Advance of the labels' font (the mono face, 0.6 of its size): 13 pt for a node's label, 12 pt for its kind and for an edge's label.
+/// Advance of the labels' font (the mono face, 0.6 of its size): `ty::MONO_NODE`'s 13 pt for a node's label, `ty::MONO`'s 12 pt for its kind and for an edge's label.
 pub const LABEL_ADV: f32 = 7.8;
 pub const SMALL_ADV: f32 = 7.2;
-/// The sizes those advances are of.
-const LABEL_SIZE: f32 = 13.0;
-const SMALL_SIZE: f32 = 12.0;
 const EDGE_LABEL_PAD: f32 = 6.0;
 pub const HEAD_LEN: f32 = 8.0;
 const HEAD_HALF: f32 = 3.5;
@@ -1100,8 +1097,8 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
     let c = &k.c;
     let walkthrough = f.walkthrough;
     let Some(step) = walkthrough.steps.get(f.step) else { return el().key("diagram") };
-    let mono = TextStyle { size: LABEL_SIZE, line_height: LABEL_LINE, ..k.ty.mono };
-    let small = TextStyle { size: SMALL_SIZE, line_height: 16.0, ..k.ty.mono };
+    let mono = rundr_ui::tokens::ty::MONO_NODE;
+    let small = rundr_ui::tokens::ty::MONO;
     let mut stage = el().key("diagram").size(p.extent[0], p.extent[1]);
     // The lines first, then the chips over them (a chip hides the line of its own edge and no other), then the boxes.
     let mut chips: Vec<El> = Vec::new();

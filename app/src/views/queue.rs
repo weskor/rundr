@@ -2,6 +2,7 @@
 //! list has the keyboard: Up and Down move, Alt+Up and Alt+Down move the message, Enter or `e` edits, `s` sends it now, Delete removes it, Escape closes.
 
 use opencode_ui::dialog::DialogSize;
+use rundr_ui::tokens::ty;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::UI;
 use rune::{El, Key, KeyEvent, Tx, col, row, text};
@@ -55,7 +56,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 .role("listitem")
                 .label(format!("{first}, {facts}"))
                 .help(whole)
-                .child(col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(text(first).font(UI).color(p.text).single_line().truncate_fade().key(format!("queue-text-{n}"))).child(text(facts).font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).single_line().truncate_fade().key(format!("queue-facts-{n}"))))
+                .child(col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(text(first).font(UI).color(p.text).single_line().truncate_fade().key(format!("queue-text-{n}"))).child(text(facts).font(ty::UI_SMALL).color(p.muted).single_line().truncate_fade().key(format!("queue-facts-{n}"))))
                 .child(buttons)
                 .on_press(move |s: &mut Rundr| s.queue_select(n))
         })
@@ -70,7 +71,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let title = format!("Queued for {}", q.agent);
     let spec = Spec::new("queue", title, DialogSize::Normal, |s: &mut Rundr| s.queue_close())
         .own_keys()
-        .body(col().key("queue-body").w_full().gap(8.0).child(list).child(text(hint).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).wrap().w_full().key("queue-hint")).child(keys))
+        .body(col().key("queue-body").w_full().gap(8.0).child(list).child(text(hint).font(ty::NOTE).color(p.faint).wrap().w_full().key("queue-hint")).child(keys))
         .button(cancel(p, "queue-close", "Close", |s: &mut Rundr| s.queue_close()));
     dialog::layer(s, p, window(s), spec)
 }

@@ -7,6 +7,7 @@
 //! the agent): this file draws it.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_ui::caveat;
 use crate::{diagram::{self, Frame}, layout};
 use rundr_ui::mermaid_view;
@@ -31,7 +32,7 @@ const GAP: f32 = 24.0;
 const MAP_MAX_H: f32 = 220.0;
 
 const HEAD: rune::TextStyle = opencode_ui::style::H1;
-const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
+const SMALL: rune::TextStyle = ty::SMALL;
 
 /// The width the rest page's content has (see [`layout::plan`]).
 fn page_width<V: WalkViews>(v: &Change<V>) -> f32 {

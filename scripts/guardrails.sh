@@ -6,7 +6,7 @@
 #   tables-check    commands <-> palette <-> shortcut editor, keys.json <-> keys.macos.json, Settings fields <-> Settings rows (cargo test),
 #                   scenes <-> the tests that draw them, vendor/opencode/REV <-> Cargo.toml / Cargo.lock, one anomalyco/rune rev
 #   theme-tokens    no colour literal in app/src, crates/rundr-ui and crates/features outside the token modules (rundr-ui's theme.rs, app/src/look.rs) and test code
-#   tokens          no border, radius, shadow, duration or hex literal chosen at the call site in app/src, crates/rundr-ui and crates/features outside the tokens module
+#   tokens          no border, radius, shadow, duration, type style or hex literal chosen at the call site in app/src, crates/rundr-ui and crates/features outside the tokens module
 #                   (rundr-ui's tokens/, theme.rs, app/src/look.rs) and test code; `border_weak` is gone: every kind is a ratchet that only shrinks
 #   motion          the window is instant unless a place is listed: no commit is made animated by hand and no curve, spring or easing is written at a call site (zero); the elements that
 #                   animate (a transition, a motion, a flight, a track, a loop) and the commits that ask for it are a ratchet per file with the reason each moves, and only shrink

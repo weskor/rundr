@@ -7,6 +7,7 @@
 //! and the machine would not take it; the core would refuse it as well.
 
 use rundr_automations::explicit::Answer;
+use rundr_ui::tokens::ty;
 use rundr_automations::gate::{self, Cause};
 
 use rundr_ui::dialog::{self, Spec, cancel, primary};
@@ -16,7 +17,7 @@ use rundr_ui::buttons::ghost_button;
 use crate::state::Rundr;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
-use opencode_ui::style::{CODE, UI};
+use opencode_ui::style::CODE;
 use rune::{El, Tx, col, text};
 
 /// The dialog, or nothing when no send asks.
@@ -29,13 +30,13 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .key("send-refused-body")
         .w_full()
         .gap(8.0)
-        .child(text(asked.why.cause.detail()).key("send-refused-detail").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
+        .child(text(asked.why.cause.detail()).key("send-refused-detail").font(ty::BODY).color(p.muted).wrap().w_full());
     // What rundr saw, where the title does not say it all (a report that never came, a status that is too old, a screen it does not know).
     if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Retry | Cause::Away) {
-        body = body.child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
+        body = body.child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(ty::BODY).color(p.muted).wrap().w_full());
     }
     if let Some(hint) = &asked.why.hint {
-        body = body.child(text(hint.clone()).key("send-refused-hint").font(UI.lh(20.0)).color(p.muted).wrap().w_full());
+        body = body.child(text(hint.clone()).key("send-refused-hint").font(ty::BODY).color(p.muted).wrap().w_full());
     }
     body = body.child(
         col()

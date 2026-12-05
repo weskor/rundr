@@ -12,7 +12,7 @@ use rundr_ui::layout::{self, space};
 use rundr_change::commitpick::{ALL_ID, Entry, WORKTREE_ID};
 use rundr_change::commits::{Listing, Pick as Source, short};
 use rundr_ui::buttons::leaves_keys;
-use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, icon, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::fuzzy::score;
@@ -92,14 +92,14 @@ pub(super) fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<
 
 /// About how wide the control draws with its words whole, between its least and most: the words in the weight it sets them in, the branch icon,
 /// the chevron, the gap between them and the button's padding. What the header budgets its first row with; the control itself flexes.
-pub(super) fn natural_w<V: ReviewViews>(v: &Change<V>, k: &Kit) -> f32 {
-    let words = rune::text::measure(&v.source_text(), &[], TextStyle { weight: 560.0, ..k.ty.ui }, None).0;
+pub(super) fn natural_w<V: ReviewViews>(v: &Change<V>) -> f32 {
+    let words = rune::text::measure(&v.source_text(), &[], rundr_ui::tokens::ty::UI_MED, None).0;
     (words + 2.0 * layout::icon::REGULAR + 2.0 * space::XS + 2.0 * LEAD).clamp(MIN_W, MAX_W)
 }
 
-/// [`build`] with the source's words in the weight `weight` (the Changes view sets them as OpenCode's source menu does, in 530). `icon_only`: the words are left out, the
+/// The source control with its words in `ty::UI_MED` (as OpenCode's source menu sets them). `icon_only`: the words are left out, the
 /// branch glyph and the chevron stay (the tooltip says what is shown).
-pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut Vec<El>, weight: f32, icon_only: bool) -> El {
+pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut Vec<El>, icon_only: bool) -> El {
     let muted = k.c.icon_muted;
     let words = v.source_text();
     let open = s.review().commits_pick.is_open();
@@ -112,11 +112,11 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         .control_size(ControlSize::Large)
         .icon(&ic::BRANCH)
         .expanded(open)
-        .label_with(move |font, ink| {
+        .label_with(move |_font, ink| {
             let chevron = icon(&ic::CHEVRON_DOWN, layout::icon::REGULAR).color(muted).key("source-chevron");
             let mut label = row().key("source").gap(space::XS).center_y().min_w(0.0).shrink();
             if !icon_only {
-                label = label.child(text(words).font(TextStyle { weight, ..font }).color(ink).truncate().shrink().min_w(0.0).key("source-text"));
+                label = label.child(text(words).font(rundr_ui::tokens::ty::UI_MED).color(ink).truncate().shrink().min_w(0.0).key("source-text"));
             }
             label.child(chevron)
         })

@@ -1,4 +1,4 @@
-// tokens: a border, radius, shadow, duration or colour in the window comes from `rundr_ui::tokens`, never from a literal (docs/design-system.md, "Tokens").
+// tokens: a border, radius, shadow, duration, colour or type style in the window comes from `rundr_ui::tokens`, never from a literal (docs/design-system.md, "Tokens").
 //
 // In app/src, crates/rundr-ui/src and crates/features, outside the tokens module (crates/rundr-ui/src/tokens/), the theme module (the 16 ANSI colours,
 // the kit's mapping onto the Pal), app/src/look.rs (the terminal's colours) and outside test code, each of these is a violation, counted per file and kind:
@@ -15,6 +15,8 @@
 //                and a 0.5 pt one that lands on a half pixel at 1x is not drawn; a rule is `border::rule_h`/`rule_v` (0.5 pt) or `line_h`/`line_v` (1 pt), or a side's `rule_*`/`line_*`, which are
 //                borders of rune's (snapped to whole device pixels like a CSS border: one crisp pixel at 1x, 1.25x, 1.5x and 2x).
 //   rule_literal `rune::rule(`, `rune::hairline(`, `.hairline(`, or `rule(<number>`: the width is the token's (docs/design-system.md, "Borders", rule 8).
+//   type         a type style set at the call site: `TextStyle::new(` or a `TextStyle { .. }` literal, `.lh(`, `.tracking(`, `.features("..")`, `.weight(<number>)` or a Span's `.size(<number>)`. A text is
+//                one of the roles of `tokens::ty` (`UI`, `UI_MED`, `BODY`, `SECTION`, `COUNT`, `SMALL`, `NOTE`, `MONO`, `TITLE`, ...; docs/design-system.md, "Type"); a row's height is the row's, not its text's line height.
 //   rule_ink     a rule or an edge (`rule_*`, `line_*`, `rule_h/v`, `line_h/v`, `.edge(`) drawn in a text, icon, fill or status colour: a rule is `border`, `border_muted`, `border_strong` or `focus`.
 // The leftovers are a ratchet per kind and file (tokens-exceptions.txt, `kind:path | occurrences | why it stays`): the numbers only go down.
 // Usage: scripts/guardrails.sh tokens [-v] [--update [--allow-raise]]
@@ -41,6 +43,7 @@ const IN_CODE = [
   ["hex", /\b0x[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b/g, "a 0xRRGGBB number"],
   ["rule_fill", RULE_FILL, "a rule drawn as a fill (use border::rule_h / rule_v / line_h / line_v)"],
   ["rule_literal", /\brune::(?:rule|hairline)\s*\(|\.hairline\s*\(|\brule\s*\(\s*[0-9]/g, "a rule with a width chosen at the call"],
+  ["type", /(?<!->\s)(?<!\bfor\s)\bTextStyle\s*(?:::new\s*\(|\{)|\.(?:lh|tracking)\s*\(|\.features\s*\(\s*"|\.weight\s*\(\s*[0-9]|\bSpan::new\s*\([^()]*\)(?:\s*\.\w+\([^()]*\))*\s*\.size\s*\(\s*[0-9]/g, "a type style set at the call site (a role of tokens::ty)"],
   ["rule_ink", /\b(?:rule_(?:top|bottom|start|end|cell|h|v)|line_(?:top|bottom|start|end|h|v)|edge)\s*\(\s*(?:[A-Za-z_][A-Za-z_0-9]*\.)*(?:text|text_base|text_muted|text_faint|muted|faint|icon|icon_muted|icon_faint|base|deep|bg_base|bg_deep|layer1|layer2|layer3|layer4|layer_0[1-4]|hover|pressed|accent|success|warning|danger|info|code_bg)\b/g, "a rule drawn in a text, icon or fill colour (a rule is a border token)"],
 ];
 // A duration on a `const` or `static` item is that item's name: the declaration is the token, its uses are not literals.
@@ -83,6 +86,7 @@ const WHY = {
   rule_fill: "",
   rule_literal: "",
   rule_ink: "",
+  type: "",
   border_weak: "",
   radius: "",
 };

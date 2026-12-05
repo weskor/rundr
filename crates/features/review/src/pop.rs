@@ -3,6 +3,7 @@
 //! the notes' list are the view's (`j` `k` `Enter` `e` `d d` `Escape`), as they are for the dialog it replaces.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_change::layers::Panel;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{UI, UI_MED};
@@ -44,7 +45,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
             .fill(if here { p.row_active } else { rune::Color::TRANSPARENT })
             .hover(p.row_active)
             .label(format!("{anchor}: {body}"))
-            .child(text(anchor).font(rune::TextStyle::new(12.0, 440.0).mono().lh(16.0)).color(p.muted).truncate_head().min_w(0.0).max_w(160.0).shrink().key("anchor"))
+            .child(text(anchor).font(ty::MONO).color(p.muted).truncate_head().min_w(0.0).max_w(160.0).shrink().key("anchor"))
             .child(text(first).font(UI).color(p.text).truncate().min_w(0.0).grow(1.0).key("body"))
             .on_press_tx(move |s: &mut H, tx: &mut Tx| {
                 if let Some(id) = s.change_front().map(str::to_owned) {
@@ -52,7 +53,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
                 }
             });
         if v.note_unanchored(n) {
-            r = r.child(text("unanchored").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("unanchored"));
+            r = r.child(text("unanchored").font(ty::SMALL).color(p.muted).single_line().key("unanchored"));
         }
         // Sent to an agent (`change::tellnotes`): the same quiet line as the card's, in short: what became of it.
         let note = v.writing.notes.get(n);
@@ -63,7 +64,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
             }
             r = r.child(row().key("send").shrink().min_w(0.0).w(116.0).child(crate::sends::line_short::<H>(v, p, "send-line", record)));
         } else if note.as_ref().is_some_and(|note| note.told.is_some()) {
-            r = r.child(text("sent to agent").font(rune::TextStyle::new(11.0, 440.0).lh(16.0)).color(p.muted).single_line().key("told"));
+            r = r.child(text("sent to agent").font(ty::SMALL).color(p.muted).single_line().key("told"));
         }
         rows.push(r);
     }

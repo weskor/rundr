@@ -7,7 +7,7 @@
 //! afterwards (`Tx::add_font` takes no declaration).
 
 use rune::text::FaceWeights;
-use rune::{El, Family, TextStyle, col, row, text};
+use rune::{El, Family, col, row, text};
 
 /// The weights the bundled mono faces answer.
 pub const FACE_WEIGHTS: &[FaceWeights] = &[
@@ -28,7 +28,7 @@ pub fn weights<H>(ctx: &crate::story::Ctx<H>, _layer: &mut Vec<El>) -> El {
     for family in ["OpenMono", "IBM Plex Mono"] {
         let mut column = col().key(format!("story-weights-{family}")).gap(6.0).child(text(family.to_owned()).font(ctx.k.ty.ui_medium).color(ctx.k.c.text_base));
         for weight in [400.0, 440.0, 450.0, 530.0, 600.0, 700.0] {
-            let style = TextStyle::new(13.0, weight).lh(20.0).family(Family::Named(family));
+            let style = crate::tokens::ty::weighed(weight).family(Family::Named(family));
             column = column.child(
                 row()
                     .key(format!("story-weights-{family}-{weight}"))

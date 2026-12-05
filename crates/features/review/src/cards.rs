@@ -9,6 +9,7 @@
 //! The cursor on a card is shown the way it is on a line: a 2 pt accent bar at its left edge and the `layer2` fill.
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_change::discuss::{Entry, fold_words, replies_words};
 use rundr_settings::seq::Act;
 use rundr_change::note::Target;
@@ -29,9 +30,9 @@ use rundr_explain::notes::note_anchor;
 /// The chord that adds a note: the platform's main modifier and Enter (`widgets::spell` writes it).
 const ADD_CHORD: [&str; 2] = ["mod", "Enter"];
 /// The small text OpenCode sets under and beside a card's words.
-const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
+const SMALL: rune::TextStyle = ty::SMALL;
 /// The body: 13 on 20.
-const BODY: rune::TextStyle = rune::TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
+const BODY: rune::TextStyle = ty::BODY;
 
 /// The card for `row` (a saved note, a thread or the composer) of the view `v`.
 pub fn card<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {

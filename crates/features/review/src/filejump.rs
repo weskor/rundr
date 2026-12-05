@@ -8,6 +8,7 @@
 //! lit row are the file jump's own (`Rundr.file_jump`).
 
 use crate::prelude::*;
+use rundr_ui::tokens::ty;
 use rundr_ui::quick_open::{EDGE, LIST_MAX, SEARCH_ROW, WIDTH, filtered, place, row_key};
 use rundr_change::files::Files;
 use opencode_code_view::file::CodeDocState;
@@ -18,7 +19,7 @@ use rune::{Color, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::ComboboxOption;
 
 /// `+N` and `−M`: 11/440 in the colours of what they count.
-const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05);
+const COUNT: TextStyle = ty::SMALL;
 
 /// What the Changes view keeps for these pieces, on the window: the file jump's field and lit row, and a code document for the whole-file buffer of a space
 /// with no view (a handler that outlives the view has something to read).

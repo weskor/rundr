@@ -2,6 +2,7 @@
 //! and the plain statement that this really types), a run's whole last output, and forgetting a workspace's overrides and state. A confirmation opens on its Cancel, so Enter keeps things as they are.
 
 use opencode_ui::dialog::DialogSize;
+use rundr_ui::tokens::ty;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::UI;
 use rune::{El, Tx, col, icon, row, text};
@@ -52,7 +53,7 @@ fn cancel_tx<H: AutosView>(p: &Pal, key: &'static str, label: &str) -> El {
 }
 
 fn plain(p: &Pal, key: &'static str, words: &str) -> El {
-    text(words.to_owned()).font(UI.lh(20.0)).color(p.muted).wrap().w_full().key(key)
+    text(words.to_owned()).font(ty::BODY).color(p.muted).wrap().w_full().key(key)
 }
 
 fn discard<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2]) -> Vec<El> {
@@ -111,7 +112,7 @@ fn run<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str, sample: us
     }
     let workspaces = autos_workspaces(s);
     if workspaces.len() > 1 && row_.as_ref().is_some_and(|r| r.is_global()) {
-        let mut list = col().key("run-workspaces").w_full().gap(2.0).child(text("In this workspace").font(rune::TextStyle::new(11.0, 530.0).lh(14.0)).color(p.faint));
+        let mut list = col().key("run-workspaces").w_full().gap(2.0).child(text("In this workspace").font(ty::COUNT).color(p.faint));
         for (key, name) in workspaces {
             let on = workspace == Some(key.as_str());
             let k2 = key.clone();
@@ -140,7 +141,7 @@ fn server_words(server: &str) -> String {
 /// The samples a run can be made on: a search field, then the events whose words contain what it holds, a group for each source, in a list of its own that scrolls.
 fn samples<H: AutosView>(s: &H, p: &'static Pal, picked: usize) -> El {
     use rune::{Key, KeyEvent, TextEdit};
-    let label_font = rune::TextStyle::new(11.0, 530.0).lh(14.0);
+    let label_font = ty::COUNT;
     let query = s.autos().run_query.text.trim().to_lowercase();
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
     for (i, (label, event)) in s.autos().run_samples.iter().enumerate() {

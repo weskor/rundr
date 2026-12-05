@@ -1,6 +1,7 @@
 //! Stories: what floats over the window: OpenCode's drawn menus, the toast stack, the dialog presets and the palette's list.
 
 use super::{Ctx, Story};
+use rundr_ui::tokens::ty;
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use crate::views::dialogs::window;
 use crate::state::{Overlay, Rundr};
@@ -69,7 +70,7 @@ fn toast(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 }
 
 fn confirm_body(ctx: &Ctx, words: &str) -> El {
-    text(words.to_owned()).font(UI.lh(20.0)).color(ctx.p.muted).wrap().w_full().key("story-dialog-words")
+    text(words.to_owned()).font(ty::BODY).color(ctx.p.muted).wrap().w_full().key("story-dialog-words")
 }
 
 fn dialog_normal(ctx: &Ctx, layer: &mut Vec<El>) -> El {
