@@ -10,9 +10,8 @@ use rundr_settings::rows::{ROW_MIN};
 use rundr_settings::keyedit::{Editor, Group, Press, Row};
 use rundr_settings::keysave::{self, Keyed};
 use crate::*;
-use rundr_ui::widgets::keycaps;
 use rune::{El, KeyEvent, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
 
 pub struct State {
@@ -165,14 +164,19 @@ fn chip_words<H: PageView>(s: &H, id: &str, key: &Press) -> (String, bool) {
     }
 }
 
-fn chip<H: PageView>(k: &Kit, key: String, label: String, words: String, on: bool, muted: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
+/// What a key's chip shows: words (a state, or the keys being recorded) or the key's caps.
+enum Say<'a> {
+    Words(String),
+    Caps(&'a [String]),
+}
+
+fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
     let c = &k.c;
     let mut caps = row().gap(4.0).center_y();
-    if on || muted {
-        caps = caps.child(text(words).font(k.ty.ui_medium).color(if on { c.text_base } else { c.text_muted }));
-    } else {
-        caps = caps.child(Keybind::new(&keycaps(&words)).build(k));
-    }
+    caps = match shown {
+        Say::Words(words) => caps.child(text(words).font(k.ty.ui_medium).color(if on { c.text_base } else { c.text_muted })),
+        Say::Caps(keys) => caps.child(rundr_ui::widgets::key_caps(rundr_ui::theme::pal(k.dark), keys, rundr_ui::widgets::KeySize::Md, rundr_ui::widgets::KeyTone::Row)),
+    };
     let e = row()
         .key(key)
         .role("button")
@@ -204,12 +208,12 @@ fn command_row<H: PageView>(s: &H, k: &Kit, r: &Row) -> El {
             _ => ("Unassigned".to_owned(), false),
         };
         let rid = id.clone();
-        chips = chips.child(chip(k, format!("shortcut-{id}-new"), format!("{}: {words}", r.title), words, on, true, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: None }, tx)));
+        chips = chips.child(chip(k, format!("shortcut-{id}-new"), format!("{}: {words}", r.title), Say::Words(words), on, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: None }, tx)));
     }
     for (n, key) in r.keys.iter().enumerate() {
         let (words, on) = chip_words(s, &id, key);
         let (rid, kw) = (id.clone(), key.words.clone());
-        chips = chips.child(chip(k, format!("shortcut-{id}-{n}"), format!("{}: {words}", r.title), words, on, on, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: Some(kw.clone()) }, tx)));
+        chips = chips.child(chip(k, format!("shortcut-{id}-{n}"), format!("{}: {words}", r.title), if on { Say::Words(words) } else { Say::Caps(&key.caps) }, on, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: Some(kw.clone()) }, tx)));
         if on {
             let (rid, kw) = (id.clone(), key.words.clone());
             chips = chips.child(small_icon(k, format!("shortcut-{id}-{n}-unbind"), &ic::OUTLINE_TRASH, "Take this key off", move |s: &mut H, tx| shortcut_event(s, Event::Unbind { id: rid.clone(), words: kw.clone() }, tx)));

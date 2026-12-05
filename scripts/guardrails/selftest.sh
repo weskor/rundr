@@ -545,6 +545,11 @@ run tables-check
 fails "tables-check: opencode-i18n off vendor/opencode/REV fails" "is not vendor/opencode/REV"
 
 clean_tree
+printf '%s\n' "ffffffffffffffffffffffffffffffffffffffff" | put vendor/opencode/GIT_REV
+run tables-check
+fails "tables-check: opencode-i18n off vendor/opencode/GIT_REV fails" "is not vendor/opencode/GIT_REV"
+
+clean_tree
 put Cargo.toml <<EOF
 [workspace.dependencies]
 opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }

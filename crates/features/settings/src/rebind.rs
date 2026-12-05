@@ -10,9 +10,8 @@ use opencode_ui::style::UI;
 use rundr_settings::keysave::{self, Keyed};
 use rundr_settings::recorder::{At, Event, Notice, State as Recorder};
 use rundr_ui::buttons::text_button;
-use rundr_ui::widgets::keycaps;
-use rune::{Color, El, Key, KeyEvent, KeyPlatform, Tx, row, text};
-use rune_kit::{Keybind, Kit};
+use rundr_ui::widgets::{KeySize, KeyTone, key_caps, key_hint};
+use rune::{Color, El, Key, KeyEvent, Tx, row, text};
 
 /// The height of the palette's foot.
 pub const FOOT: f32 = 36.0;
@@ -86,14 +85,14 @@ pub fn rebind_key<H: PageView>(s: &mut H, ev: &KeyEvent, action: Option<&str>, t
 }
 
 /// The keys that set and remove the lit row's shortcut, as caps: Ctrl+Enter and Ctrl+Shift+Enter (⌘ on a Mac). Enter alone runs the row.
-fn set_keys() -> [&'static str; 2] {
-    if KeyPlatform::current() == KeyPlatform::Mac { ["\u{2318}Enter", "\u{21e7}\u{2318}Enter"] } else { ["Ctrl+Enter", "Ctrl+Shift+Enter"] }
+fn set_keys() -> [&'static [&'static str]; 2] {
+    [&["mod", "Enter"], &["mod", "Shift", "Enter"]]
 }
 
 /// The palette's foot: what the lit row's keys do (Enter runs it; on a command Ctrl+Enter sets its shortcut, and Ctrl+Shift+Enter takes it off where it has one), or, while a shortcut
 /// is being set, what the recorder says (the Settings page's words: "Press keys…", why a key was refused, the command that has it with "Replace").
-pub fn foot<H: PageView>(s: &H, p: &Pal, k: &Kit, lit: Lit<'_>) -> El {
-    let bar = row().key("palette-foot").w_full().h(FOOT).px(LIST.label_x()).gap(8.0).center_y();
+pub fn foot<H: PageView>(s: &H, p: &Pal, lit: Lit<'_>) -> El {
+    let bar = row().key("palette-foot").w_full().h(FOOT).px(LIST.label_x()).gap(12.0).center_y();
     let words = |key: &'static str, ink: Color, words: String| text(words).key(key).font(UI).color(ink).grow(1.0).shrink().min_w(0.0).truncate();
     let rec = &s.page().shortcuts.rebind;
     if let Some(id) = rec.subject()
@@ -109,16 +108,23 @@ pub fn foot<H: PageView>(s: &H, p: &Pal, k: &Kit, lit: Lit<'_>) -> El {
         };
     }
     if rec.recording().is_some() {
-        return bar.child(words("foot-said", p.muted, "Press the keys for the shortcut. Esc stops, Backspace takes the last off.".to_owned()));
+        let said = |key: &'static str, what: &str| text(what.to_owned()).key(key).font(UI).color(p.muted).single_line();
+        let cap = |keys: &str| key_hint(p, keys, KeySize::Sm, KeyTone::Row);
+        return bar.child(
+            row().key("foot-said").gap(6.0).center_y().grow(1.0).shrink().min_w(0.0)
+                .child(said("foot-said-press", "Press the keys for the shortcut."))
+                .child(cap("Esc")).child(said("foot-said-stops", "stops,"))
+                .child(cap("Backspace")).child(said("foot-said-last", "takes the last off.")),
+        );
     }
     let [set, remove] = set_keys();
-    let hint = |key: &'static str, caps: &str, what: &str| row().key(key).gap(6.0).center_y().child(Keybind::new(&keycaps(caps)).build(k)).child(text(what.to_owned()).font(UI).color(p.muted));
+    let hint = |key: &'static str, caps: &[&str], what: &str| row().key(key).gap(6.0).center_y().child(key_caps(p, caps, KeySize::Sm, KeyTone::Row)).child(text(what.to_owned()).font(UI).color(p.muted));
     match lit {
         Lit::Command(a) => {
-            let bar = bar.child(hint("foot-run", "Enter", "Run")).child(hint("foot-set", set, "Set shortcut"));
+            let bar = bar.child(hint("foot-run", &["Enter"], "Run")).child(hint("foot-set", set, "Set shortcut"));
             if s.keymap().label_for(a).is_some() { bar.child(hint("foot-remove", remove, "Remove shortcut")) } else { bar }
         }
-        Lit::Other => bar.child(hint("foot-run", "Enter", "Go")),
+        Lit::Other => bar.child(hint("foot-run", &["Enter"], "Go")),
     }
 }
 

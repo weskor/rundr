@@ -65,11 +65,12 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     } else {
         col().key("queue-list").w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| queue_key(s, ev, tx)).children(rows)
     };
-    let hint = format!("Sent one at a time, in this order, each when {} is idle. Nothing is sent until then. Alt+Up and Alt+Down move a message, Enter edits it, S sends it now, Delete removes it.", q.agent);
+    let hint = format!("Sent one at a time, in this order, each when {} is idle. Nothing is sent until then.", q.agent);
+    let keys = rundr_ui::widgets::key_line(p, "queue-keys", &[("Alt+Up", "moves it up"), ("Alt+Down", "moves it down"), ("Enter", "edits"), ("S", "sends it now"), ("Delete", "removes")]);
     let title = format!("Queued for {}", q.agent);
     let spec = Spec::new("queue", title, DialogSize::Normal, |s: &mut Rundr| s.queue_close())
         .own_keys()
-        .body(col().key("queue-body").w_full().gap(8.0).child(list).child(text(hint).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).wrap().w_full().key("queue-hint")))
+        .body(col().key("queue-body").w_full().gap(8.0).child(list).child(text(hint).font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.faint).wrap().w_full().key("queue-hint")).child(keys))
         .button(cancel(p, "queue-close", "Close", |s: &mut Rundr| s.queue_close()));
     dialog::layer(s, p, window(s), spec)
 }

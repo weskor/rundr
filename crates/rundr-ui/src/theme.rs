@@ -250,15 +250,16 @@ fn reading(accent: Color, base: &Pal) -> Color {
     (0..=10).map(|i| palette::over(accent, base.text, i as f32 / 10.0)).find(|c| contrast(*c, base.bg_base) >= 4.5).unwrap_or(base.text)
 }
 
-/// What [`tinted_pal`] and [`tinted_kit`] keep: for each theme (its index and generation), appearance and accent, the value made for it.
-type Kept<T> = std::sync::Mutex<Vec<((usize, u64, bool, String), &'static T)>>;
+/// What [`tinted_pal`], [`hairlined`] and [`tinted_kit`] keep: for each palette they start from (its address: a palette is leaked once for each theme, generation, appearance and
+/// readability, so the address says all four) and the extra that changes the result (the accent, the blend), the value made for it.
+type Kept<T> = std::sync::Mutex<Vec<((usize, String), &'static T)>>;
 
 /// `base` with the person's accent where the theme has its own: the accent text and icons, links, the focus ring, the primary fill and the selection wash.
 /// Built once for each theme, appearance and accent. OpenCode's API takes its tokens as `&'static Pal` throughout (and its own `palette::pal` keeps them the same
 /// way), so a palette made here is kept for the run: one small struct for each distinct choice of theme, appearance and accent that was looked at.
 fn tinted_pal(base: &'static Pal, accent: Color) -> &'static Pal {
     static CACHE: Kept<Pal> = std::sync::Mutex::new(Vec::new());
-    let key = (base.theme, base.generation, base.dark, accent.hex());
+    let key = (base as *const Pal as usize, accent.hex());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, p)) = cache.iter().find(|(k, _)| *k == key) {
         return p;
@@ -296,7 +297,7 @@ pub fn kit(dark: bool) -> &'static Kit {
 /// `p`'s kit with the retired `border_weak` mapped onto the theme's `border_muted`; kept for the run like [`tinted_kit`].
 fn hairlined(p: &'static Pal) -> &'static Kit {
     static CACHE: Kept<Kit> = std::sync::Mutex::new(Vec::new());
-    let key = (p.theme, p.generation, p.dark, rune::theme::blends_srgb().to_string());
+    let key = (p as *const Pal as usize, rune::theme::blends_srgb().to_string());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, k)) = cache.iter().find(|(k, _)| *k == key) {
         return k;
@@ -311,7 +312,7 @@ fn hairlined(p: &'static Pal) -> &'static Kit {
 /// [`kit`] with the accent; kept for the run like [`tinted_pal`] (the kit is `&'static` in every component's builder).
 fn tinted_kit(base: &'static Kit, p: &'static Pal, accent: Color) -> &'static Kit {
     static CACHE: Kept<Kit> = std::sync::Mutex::new(Vec::new());
-    let key = (p.theme, p.generation, p.dark, accent.hex());
+    let key = (p as *const Pal as usize, accent.hex());
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, k)) = cache.iter().find(|(k, _)| *k == key) {
         return k;

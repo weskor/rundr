@@ -62,7 +62,7 @@ pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, _k: &Kit, v: &CV<H>, space: 
     }
     body = body.child(crate::diff::column(s, v, space, p));
     if let Some(w) = tree_w {
-        body = body.child(tree_handle::<H>(p, space, w));
+        body = body.child(tree_handle::<H>(space, w));
     }
     if sheet_open(s, v, space) {
         body = body.children(sheet(s, v, p, space));
@@ -73,9 +73,9 @@ pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, _k: &Kit, v: &CV<H>, space: 
 }
 
 /// OpenCode's `ResizeHandle` over the tree column's edge (`ui.panelSidebar`): a drag sets the width, between the tree's least and most; a double press gives the default back.
-fn tree_handle<H: ReviewHost>(p: &'static Pal, space: &str, width: f32) -> El {
+fn tree_handle<H: ReviewHost>(space: &str, width: f32) -> El {
     let (drag_space, reset_space) = (space.to_owned(), space.to_owned());
-    rundr_ui::pane::edge_handle(p, "change-tree-resize", width, false)
+    rundr_ui::pane::edge_handle("change-tree-resize", width)
         .on_drag(move |s: &mut H, d: &mut rune::Drag, _tx: &mut Tx| match d.phase {
             rune::Phase::Down => d.data = width,
             rune::Phase::Move => s.change_ui_mut(&drag_space).tree_width = Some(rundr_change::tree::clamp_width(d.data + d.dx)),

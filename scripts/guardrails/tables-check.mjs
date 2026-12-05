@@ -11,7 +11,8 @@
 //   scenes     every scene of `scenes::SCENES` (what `rundr --list-scenes` prints) is drawn by a test (its name as a literal in test code, a test that sweeps a name
 //              prefix of the scene list, or the smoke test: test code that reads `SCENES`, says `const SHARDS: usize = N;` and has the tests `smoke_scenes_0` to
 //              `smoke_scenes_<N-1>`, which draw every scene and story) or by a script of the repository, or is listed in scenes-proof-only.txt.
-//   revs       vendor/opencode/REV is the rev of `opencode-i18n` and `opencode-search` in every Cargo.toml and in Cargo.lock, and every
+//   revs       vendor/opencode/REV (or, where the file vendor/opencode/GIT_REV exists, that rev: the git dependencies on a Rune older than REV's) is the rev of
+//              `opencode-i18n`, `opencode-search` and `rune-parts` in every Cargo.toml and in Cargo.lock, and every
 //              `anomalyco/rune` dependency and patch of every Cargo.toml and of Cargo.lock is on one rev.
 // Usage: scripts/guardrails.sh tables-check [-v] [--update [--allow-raise]]
 import { spawnSync } from "node:child_process";
@@ -190,7 +191,8 @@ if (sceneNames.length) {
 // ---- revs --------------------------------------------------------------------------------------------------------------------------------
 
 {
-  const revFile = "vendor/opencode/REV";
+  // The rev the git dependencies are on: REV, unless `GIT_REV` says they stay behind it (their workspace's Rune pin is newer than rundr's).
+  const revFile = exists("vendor/opencode/GIT_REV") ? "vendor/opencode/GIT_REV" : "vendor/opencode/REV";
   const rev = exists(revFile) ? text(revFile).trim() : null;
   const cargoFiles = files().filter((f) => /(^|\/)Cargo\.toml$/.test(f) && !f.includes("node_modules/"));
   const lockFile = exists("Cargo.lock") ? "Cargo.lock" : null;

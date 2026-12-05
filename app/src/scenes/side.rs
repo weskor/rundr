@@ -43,7 +43,7 @@ pub fn split(s: &mut Rundr) {
     screen(s, "p9", "t9", AGENT_BUSY);
 }
 
-/// The divider being dragged: the pill is `icon` and a line runs along it.
+/// The divider being dragged: a line runs along it.
 pub fn dragging(s: &mut Rundr) {
     put(s, "change-review", beside(Changes, None, Focus::Panel));
     s.side.resize = resize::State::Dragging { from: 700.0, was: None };

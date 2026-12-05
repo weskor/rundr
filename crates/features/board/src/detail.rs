@@ -122,7 +122,7 @@ fn terminal_fact<H: BoardHost>(s: &H, p: &Pal, k: &Kit, task: &TaskRow) -> Optio
         let go = button("Go to terminal", ButtonVariant::Neutral).control_size(ControlSize::Small).on_press_tx(move |s: &mut H, tx: &mut Tx| {
             go_to(s, &id, tx);
         });
-        return Some(fact(p, "Terminal", go.build(k).key("board-go").help("Show the space, the tab and the pane of the agent holding this task (Enter)")));
+        return Some(fact(p, "Terminal", rundr_ui::widgets::help_keys(go.build(k).key("board-go").help("Show the space, the tab and the pane of the agent holding this task"), ["Enter"])));
     }
     let why = match terminal_of(task) {
         Some(_) => "Its terminal is gone: it was closed, or it is not in this window",

@@ -110,9 +110,24 @@ impl Keymap {
 
     /// The key that runs `action` (`pane.split:right`), as it's drawn on this platform.
     pub fn label_for(&self, action: &str) -> Option<String> {
+        self.binding_of(action).map(|b| b.chord.label()).or_else(|| crate::seq::sequence_label(action, &self.sequences))
+    }
+
+    /// The key that runs `action` written in a sentence, with the platform's names (`opencode_ui::keymap::sentence`: `Ctrl+Shift+G`, `⇧⌘G`).
+    pub fn sentence_for(&self, action: &str) -> Option<String> {
+        self.binding_of(action).map(|b| opencode_ui::keymap::sentence(b.chord)).or_else(|| crate::seq::sequence_label(action, &self.sequences))
+    }
+
+    /// The caps of the key that runs `action`: built from its chord (`rundr_ui::widgets::chord_caps`), so the platform spells them and a key like Page Down is one cap; the caps of a sequence's
+    /// keys (`space u`) where the command has only that.
+    pub fn caps_for(&self, action: &str) -> Option<Vec<String>> {
+        self.binding_of(action).map(|b| rundr_ui::widgets::chord_caps(b.chord)).or_else(|| crate::seq::sequence_label(action, &self.sequences).map(|l| rundr_ui::widgets::keycaps(&l)))
+    }
+
+    /// The binding that runs `action`: the one in the window-wide section when there are several. The Walkthrough's commands that are `space` keys have none: their key is a sequence.
+    fn binding_of(&self, action: &str) -> Option<&Binding> {
         let mut of = self.bindings.iter().filter(|b| b.text == action);
-        // The Walkthrough's commands that are `space` keys have no single key in the keymap: their sequence (`space u`) is the label.
-        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next()).map(|b| b.chord.label()).or_else(|| crate::seq::sequence_label(action, &self.sequences))
+        of.clone().find(|b| b.section == Section::Global).or_else(|| of.next())
     }
 
     /// Every binding as (section, label, action text), for the keys help.
@@ -124,8 +139,8 @@ impl Keymap {
 /// `e`'s tooltip: `label`, with the keycaps of `action`'s key in the live keymap when it has one.
 pub fn tip_keys(keymap: &Keymap, e: rune::El, label: &str, action: Option<&str>) -> rune::El {
     let e = rundr_ui::widgets::tip(e, label);
-    match action.and_then(|a| keymap.label_for(a)) {
-        Some(binding) => e.shortcut_hint(binding.clone()).help_keys(rundr_ui::widgets::keycaps(&binding)),
+    match action.and_then(|a| keymap.label_for(a).zip(keymap.caps_for(a))) {
+        Some((binding, caps)) => rundr_ui::widgets::help_keys(e.shortcut_hint(binding), caps),
         None => e,
     }
 }

@@ -161,7 +161,7 @@ pub fn maximised(p: &'static Pal, card: El) -> El {
     card::area("side", p).child(card)
 }
 
-/// The divider: `SEAM` wide, a resize cursor, OpenCode's pill. A press, a move and a release are the gesture's events; the stored width and the terminals' width at the press are what the
+/// The divider: `SEAM` wide, a resize cursor, a line along it while it is dragged. A press, a move and a release are the gesture's events; the stored width and the terminals' width at the press are what the
 /// drag starts from.
 fn divider<H: SideHost>(p: &'static Pal, widths: &Widths, stored: Option<f32>, dragging: bool) -> El {
     let from = widths.terminal;

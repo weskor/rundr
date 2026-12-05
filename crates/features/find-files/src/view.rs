@@ -40,7 +40,7 @@ fn toggle<H: FindFilesHost + 'static>(p: &Pal, key: &'static str, glyph: &'stati
             press(s.find_mut());
             search::restart(s);
         });
-    rundr_ui::widgets::tip(button, tip).shortcut_hint(chord.clone()).help_keys(rundr_ui::widgets::keycaps(&chord))
+    rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(button, tip).shortcut_hint(chord), search::switch_caps(letter))
 }
 
 /// A file's head in the list.

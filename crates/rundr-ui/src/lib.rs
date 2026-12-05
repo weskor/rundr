@@ -19,7 +19,7 @@
 //! - [`window`]: what a feature asks the window to start or keep (`Commands`, `Effects`).
 //! - [`post`]: the way back to the window's thread from a thread of a feature's own (`Post`, `Then`, `Work`).
 //! - [`story`]: what a feature needs to list one of the playground's stories (`Story`, `Ctx`) and the `Registry` that carries them.
-//! - [`pane`]: a pane card's chrome: the 24 pt header (title, mark, hover-revealed actions) and the seam between two cards with OpenCode's resize pill.
+//! - [`pane`]: a pane card's chrome: the 24 pt header (title, mark, hover-revealed actions) and the seam between two cards (a resize cursor and, while it is dragged, a line).
 //!
 //! Nothing here reads the window's state, the settings or the terminal; a feature crate depends on this one and on no other feature.
 

@@ -106,7 +106,7 @@ fn pane_body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str
     }
     // The resize handle lies over the tree's edge, above the content beside it.
     if show_tree && !narrow {
-        body = body.child(resize::<H>(p, space, width));
+        body = body.child(resize::<H>(space, width));
     }
     if let Some(dialog) = super::ask::dialogs(s, pane, p, space) {
         layer.extend(dialog);
@@ -117,10 +117,10 @@ fn pane_body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str
     col().key("files-main").w_full().grow(1.0).min_h(0.0).child(strip(s, pane, p, space, narrow, show_tree)).child(rundr_ui::tokens::border::rule_h(p.border).key("files-rule")).child(body)
 }
 
-/// The grab handle over the tree's edge (OpenCode's `ResizeHandle`: a pill after the pointer rests on it). A drag sets the width, a double press gives the default back.
-fn resize<H: FilesView>(p: &'static Pal, space: &str, width: f32) -> El {
+/// The grab handle over the tree's edge (OpenCode's `ResizeHandle`: a hit strip and the resize cursor). A drag sets the width, a double press gives the default back.
+fn resize<H: FilesView>(space: &str, width: f32) -> El {
     let (drag_space, reset_space) = (space.to_owned(), space.to_owned());
-    rundr_ui::pane::edge_handle(p, "files-tree-resize", width, false)
+    rundr_ui::pane::edge_handle("files-tree-resize", width)
         .on_drag(move |s: &mut H, d: &mut Drag, _tx: &mut Tx| match d.phase {
             Phase::Down => d.data = width,
             Phase::Move => {

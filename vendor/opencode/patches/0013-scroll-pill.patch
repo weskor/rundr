@@ -24,7 +24,7 @@
  use crate::palette::Pal;
  use crate::popover::{self, MENU, Opt};
  
-@@ -309,7 +310,7 @@
+@@ -317,7 +318,7 @@
          }
          None => surface,
      };

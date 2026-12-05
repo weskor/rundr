@@ -407,7 +407,7 @@ fn apply(s: &mut dyn TipsHost, event: Event) -> bool {
 
 /// The card in the stack: the tip's title and words, naming the key that is bound now.
 fn show(s: &mut dyn TipsHost, tip: Tip) -> u64 {
-    let body = tip.body(&|action: &str| s.keymap().label_for(action));
+    let body = tip.body(&|action: &str| s.keymap().sentence_for(action));
     s.show_card(&Card { title: tip.title(), body, action: tip.action() })
 }
 

@@ -1,6 +1,6 @@
 --- a/crates/opencode-ui/src/popup/menu.rs
 +++ b/crates/opencode-ui/src/popup/menu.rs
-@@ -387,6 +387,13 @@
+@@ -390,6 +390,13 @@
          self
      }
  

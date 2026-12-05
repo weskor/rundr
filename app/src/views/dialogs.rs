@@ -9,7 +9,7 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::UI;
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Keybind, TextInput};
+use rune_kit::TextInput;
 use rune_theme_opencode::icons as ic;
 use serde_json::Value;
 
@@ -71,7 +71,6 @@ fn search(p: &Pal, key: &'static str, edit: &rune::TextEdit, placeholder: &str) 
 /// The keys help (`?`): grouped under headings, each key one row (what it does, and its keys as keycaps at the right), found in by
 /// typing (what a row does, or its keys). The rows are the keymap's real bindings and the table the view's dispatch is built on (`views::overlays::help_groups`).
 pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
-    let nk = kit(p);
     let query = s.help_search.text.trim().to_lowercase();
     let (shell, field) = search(p, "help-search", &s.help_search, "Search the keys");
     let field = field.on_edit(|s: &mut Rundr| &mut s.help_search).autofocus();
@@ -95,10 +94,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
             }
         }
         for (key, keys, about) in merged {
-            let mut caps = row().key("keys").gap(8.0).center_y();
-            for k in &keys {
-                caps = caps.child(Keybind::new(&rundr_ui::widgets::keycaps(k)).build(nk));
-            }
+            let caps = rundr_ui::widgets::key_alternatives(p, keys.iter().map(|k| k.as_str()), rundr_ui::widgets::KeySize::Md, rundr_ui::widgets::KeyTone::Row).key("keys");
             rows.push(
                 row()
                     .key(key.clone())

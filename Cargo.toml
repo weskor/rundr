@@ -59,13 +59,15 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695
 # OpenCode (Rune) (anomalyco/opencode-rune, MIT; see THIRD_PARTY_NOTICES.md), at one revision (`vendor/opencode/REV`). `opencode-ui`, `opencode-code-view` and a
 # two-module cut of `opencode-kit` are vendored (`vendor/opencode/`, rebuilt by `scripts/vendor-opencode.sh`, patches in `vendor/opencode/PATCHES.md`): rundr
 # patches the viewer, and the crates' own workspace turns on `serde_json/preserve_order`, which, as a git dependency, would reorder the keys of every JSON
-# object rundr writes. `opencode-i18n` and `opencode-search` are the unmodified crates of that revision.
+# object rundr writes. `opencode-i18n`, `opencode-search` and `rune-parts` are the unmodified crates, still at `be828df`, the revision before `REV`: a git dependency
+# on a crate of that workspace takes the workspace's own `rune` pin, and at `REV` that is a newer Rune than ours (`opencode-i18n`'s `rune-i18n` would pull a second
+# `rune-core` and `rune-motion` into the build). Their changes since are locale strings of screens rundr has not, and one file of `opencode-search` it does not call.
 opencode-ui = { path = "vendor/opencode/crates/opencode-ui" }
 opencode-code-view = { path = "vendor/opencode/crates/opencode-code-view" }
 opencode-kit = { path = "vendor/opencode/crates/opencode-kit" }
 opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
 opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
-# The generated `ui` blocks' parser, checker and catalog (and, with its `view` feature, their drawing: `app`), unmodified at the same revision: it depends on nothing
+# The generated `ui` blocks' parser, checker and catalog (and, with its `view` feature, their drawing: `app`), unmodified at that revision too: it depends on nothing
 # but `rune` (the same revision as above, so the one crate), which the generator's checker (`rundr-explain`, without `view`) does not even link.
 rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "be828df6ee4bbbcacf712bb73d6c7960e633a6c3" }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }

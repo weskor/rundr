@@ -1,6 +1,6 @@
 # kind:path | sites | why it moves: the places the window animates (everything else lands at once: crates/rundr-ui/src/motion.rs, docs/design-system.md "Motion"). A listed file may not get worse, and every line says why.
 # Refresh with scripts/guardrails.sh motion --update.
-animate:app/src/change/host.rs | 3 | a toast arriving or leaving (TOAST_MOVE 0.28 s, TOAST_FADE 0.16 s) and a menu growing out of its trigger (POPOVER 0.12 s; it is gone in the frame it closes): OpenCode's own
+animate:app/src/change/host.rs | 3 | a toast taking its place, fading, pulsing and leaving (the vendored toast: move 0.28 s, fade 0.16 s, pulse 0.16 s, exit spring 0.25) and a menu growing out of its trigger (POPOVER 0.12 s; it is gone in the frame it closes): OpenCode's own
 animate:app/src/drag/mod.rs | 3 | a tab, a pane or a row being dragged: what it passes steps aside, the drop flies to its place and a cancel returns (CONTROL 0.2 s); the dragged thing follows the pointer exactly
 animate:app/src/narrow.rs | 1 | the narrow window's sidebar drawer opening and closing (OVERLAY 0.24 s, OpenCode's narrow drawer and its sheet)
 animate:app/src/side/mod.rs | 1 | the side panel opening, closing and maximising (PANEL 0.3 s, OpenCode's SIDE_SPRING), by key or by press
@@ -15,7 +15,6 @@ track:app/src/views/main_area.rs | 1 | the held offset a flying pane's content k
 track:app/src/views/mod.rs | 1 | passes the window's INSTANT hover curves on to the zoomed root; not a motion
 track:crates/features/settings/src/cards.rs | 1 | the picture card's hover ring fades in on HOVER_FADE: a hover-revealed thing, as OpenCode's
 track:crates/features/walkthrough/src/diagram.rs | 2 | the player's figure scales and shifts on DISCLOSURE when a step frames another part (stage and pan: content)
-track:crates/rundr-ui/src/pane.rs | 1 | the seam's resize pill: after a 0.2 s rest it fades in (PILL_IN), out on PILL_OUT: OpenCode's
 transition:app/src/narrow.rs | 2 | the drawer slides in from its edge and its scrim fades (OVERLAY): OpenCode's narrow drawer
 transition:crates/features/side/src/view.rs | 1 | the side panel's card fades in and out (PANEL)
 transition:crates/features/walkthrough/src/diagram.rs | 1 | the player's nodes rise 8 pt and fade in (OVERLAY): the figure is built up as the narration goes on

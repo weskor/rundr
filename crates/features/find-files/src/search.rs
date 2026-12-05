@@ -293,6 +293,11 @@ pub fn switch_label(letter: char) -> String {
     rundr_settings::keys::chord_of(&switch_chord(letter, cfg!(target_os = "macos"))).map(|c| c.label()).unwrap_or_default()
 }
 
+/// The caps of a switch's chord on this platform.
+pub fn switch_caps(letter: char) -> Vec<String> {
+    rundr_settings::keys::chord_of(&switch_chord(letter, cfg!(target_os = "macos"))).map(rundr_ui::widgets::chord_caps).unwrap_or_default()
+}
+
 /// A key typed in the field: Escape closes, Return opens the lit match, the arrows (and Ctrl+N, Ctrl+P) move it, the page keys jump, and Ctrl+Alt+C, Ctrl+Alt+W and
 /// Ctrl+Alt+R (Cmd+Option on macOS) are the case, whole-word and regular-expression switches. Whether it was taken.
 pub fn key(s: &mut dyn FindFilesHost, ev: &KeyEvent, tx: &mut Tx) -> bool {

@@ -511,7 +511,7 @@ fn rail<H: PageView>(s: &H, k: &Kit, query: &str, width: f32) -> El {
         .on_press(|s: &mut H| close_settings(s))
         .child(icon(&ic::ARROW_LEFT, 16.0).color(c.icon_muted))
         .child(text("Back to app").font(k.ty.ui).color(c.text_muted));
-    let back = rundr_ui::widgets::tip(back, "Back to app (Escape)");
+    let back = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(back, "Back to app"), ["Esc"]);
     let search = search_field(s, k);
     let counts: Vec<usize> = Section::ALL.iter().map(|sec| if query.is_empty() { 0 } else { H::registry().iter().filter(|e| e.section == *sec && (e.shown)() && matches(e, query)).count() }).collect();
     let mut list = col().key("settings-nav").w_full().gap(2.0);

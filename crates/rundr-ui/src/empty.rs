@@ -6,7 +6,7 @@
 use crate::tokens::{self, border::Borders as _, radius, space, ty};
 use crate::{card as frame, theme};
 use rune::{El, Icon, col, el, icon, row, text};
-use rune_kit::{Keybind, Kit};
+use rune_kit::Kit;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
 use rune_theme_opencode::icons as ic;
@@ -48,7 +48,7 @@ pub fn launcher(k: &Kit, key: &str, glyph: &'static Icon, title: &str, detail: &
         .child(text(title.to_owned()).key("title").font(ty::UI).color(c.text).single_line())
         .child(text(detail.to_owned()).key("detail").font(ty::UI).color(c.muted).truncate_fade().grow(1.0).min_w(0.0));
     if !keys.is_empty() {
-        r = r.child(el().key("keys").child(Keybind::new(keys).build(k)));
+        r = r.child(el().key("keys").child(crate::widgets::key_caps(crate::theme::pal(k.dark), keys, crate::widgets::KeySize::Md, crate::widgets::KeyTone::Row)));
     }
     r
 }

@@ -110,7 +110,7 @@ Measured on the window: the left edge of a pane card on the dark ground is `#080
 
 | Token | pt | For |
 |---|---|---|
-| `MARK` | 2 | a keycap, a badge, the resize pill, a scroll thumb |
+| `MARK` | 2 | a badge, a scroll thumb |
 | `SMALL` | 4 | a menu row, the 20 pt close, a 24 pt action, a 16 pt avatar tile, a skeleton bar |
 | `CONTROL` | 6 | a button, a tab, a row, a field, a menu's surface, a wash |
 | `CARD_INNER` | 8 | a toast, a launcher card, a settings group, the tab card, an inner card |
@@ -160,9 +160,7 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 | `CONTROL`, `OVERLAY`, `DISCLOSURE` | spring 0.2, 0.24, 0.3 | the kit's `k.motion.*`: what the few places that move use (the drag's targets, the drawer, the player's figure and its framing, a flying pane) |
 | `POPOVER`, `POPOVER_CLOSE` | spring 0.12, 0.096 | a popover or menu opening, closing (the vendored popup) |
 | `PANEL` | spring 0.3 | a side panel opening, closing, maximising |
-| `TOAST_MOVE`, `TOAST_FADE` | tween 0.28 `(0.2,0,0,1)`, 0.16 ease-out | a toast taking its place, fading |
 | `SHEET_IN`, `SHEET_OUT`, `SHEET_EASE` | 0.24 s, 0.2 s on `(0.2,0.8,0.2,1)` | a sheet sliding up, down |
-| `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s then tween 0.15 `(0.2,0.8,0.2,1)`; tween 0.11 `(0.4,0,1,1)` | the resize pill |
 | `CHEVRON` | tween 0.15 `(0.4,0,0.2,1)` | a disclosure chevron turning |
 | `LOADING_DELAY`, `LOADING_FADE` | 0.25 s, 0.15 s | a loading indicator (a spinner, skeleton rows, a "Reading…" line) shows only after this long (OpenCode's placeholder delay), then fades in |
 | `LOADING_HOLD` | 0.3 s | a loading indicator that has shown stays this long after its work ends (`rundr_ui::loading`), so a result landing just after it appeared does not make it flash; the rows then land at once |
@@ -198,9 +196,9 @@ Every style a number is set in is tabular (`SECTION`, `COUNT`, the `*_TNUM`): a 
 corners (`focus_visible_within_ring`; a click does not draw it). A single pane has no ring.
 
 **The seam** (`rundr_ui::pane::seam`, key `divider-<container>-<n>`): `SEAM` (8 pt) of the ground between two cards, nothing drawn in it at rest. The pointer over it is a resize cursor (`ResizeColumn` for cards side by side, `ResizeRow` one over the
-other). After resting 0.2 s OpenCode's resize pill fades in on it (4 by 40, `radius::MARK`, `icon_muted`, a plain fill: OpenCode draws no shadow on it; `PILL_IN` 0.15 s, out in `PILL_OUT` 0.11 s; `seam-pill`); while the seam is dragged the pill is `icon` and a 1 pt `focus` line runs along
-it. The drag resizes the two siblings as before (`geometry::resize_pair`), the keyboard's resize is unchanged, and a split whose container is not resizable has neither cursor nor pill. Every fade settles: an idle window draws no frame
-(`app/tests/all/slow/idle.rs`).
+other). There is no pill: OpenCode removed its resize pill (`77eb24f`), and the strip is the hit area and the cursor; while the seam is dragged a 1 pt `focus` line runs along it.
+The drag resizes the two siblings as before (`geometry::resize_pair`), the keyboard's resize is unchanged, and a split whose container is not resizable has no cursor. The edge of a sidebar column (the review tree, the Files tree: `pane::edge_handle`)
+is the same: an 8 pt strip and the resize cursor, nothing drawn. An idle window draws no frame (`app/tests/all/slow/idle.rs`).
 
 ## Density and one type voice
 
@@ -219,7 +217,7 @@ it. The drag resizes the two siblings as before (`geometry::resize_pair`), the k
   "Connecting to herdr-core…" card, which has nothing else on it and draws it at 20). A spinner is for what the person waits on or what an agent is doing, not for what usually takes 150 ms.
 - **A command to the automation engine** (`crates/features/automations-ui/src/calls.rs`): the control that sent it is disabled at once and, after `LOADING_DELAY`, the one busy glyph (`rundr_ui::widgets::spinner`) stands beside it; where the store is the truth and the engine only has to notice (the settings, a pause) the row already shows the result. A refusal, or no answer in two seconds, is an inline danger banner on the row it was for (the inspector, the page, the held message's strip, the dialog's field) with the engine's words and "Try again" (the same command, sent again) and "Dismiss"; never a toast the person has to catch. The migration of the old switches says "Updating the automation engine\u2026" on the page while it waits.
 - **One focus ring**: 2 pt `focus`, outside a control with room round it (`focus_default`, the view's default) or inside a row, tab or card that clips (`focus_inset`); the colour is the theme's `Pal::v2.border_focus`; it is keyboard-only and never a selection.
-- **Keycaps** in tooltips: a control that has a key says its label, then its keys as `Keybind` caps (`views::tip_keys`).
+- **Keycaps** in tooltips: a control that has a key says its label, then its keys as the small caps of "Buttons, keycaps, tooltips" (`widgets::help_keys`, `views::tip_keys`); the keys are never in the label's words.
 - **Cursors**: the arrow on every control (rune's default); a resize cursor on a seam and a divider; grab on a pane's header and while a pane or row is lifted; the I-beam on text; the pointing hand only on a picture card and on a link-like jump in a
   diff.
 
@@ -231,7 +229,7 @@ The Changes view and the Files pane are panels of a **side region** to the right
 |---|---|
 | Strip | `H_BAR` 48, 12 in from each side, a 0.5 `border` rule under it. A tab for each open panel: 28 high, `radius::CONTROL`, padding 10/4, an icon, the name in `UI_MED` (the base ink while the panel has the keyboard, `muted` while not: OpenCode's resting label), a `COUNT` faint count, a 20×20 cross (always on the front tab, on `HOVER_FADE` on the other); the front tab is `layer2`. `+` (28×28 ghost) only while a panel is closed |
 | End of the strip | the maximise or restore button (`ic::EXPAND`/`COLLAPSE`, as a pane's zoom; no restore button while a narrow window keeps it maximised) and the close button (`icons::PANEL_RIGHT`), both 28×28 ghost with their keys in the tooltip |
-| Divider | `SEAM` 8 in the gap, `ResizeColumn`; the pill (4×40, `radius::MARK`, `icon_muted`) fades in after `PILL_DELAY` 0.2 s over `PILL_IN` 0.15 s and out over `PILL_OUT` 0.11 s; while dragged it is `icon` with a 1 pt `focus` line; a double press resets the width |
+| Divider | `SEAM` 8 in the gap, `ResizeColumn`, nothing drawn at rest; while dragged a 1 pt `focus` line; a double press resets the width |
 | Focus | the focused terminal's header is in the base ink (`UI_MED`) and the others faint, **also beside a single pane**; the panel's front tab label is the base ink while it has the keyboard; the keyboard ring (2 pt `focus`, inside the corners, an overlay after the content, keyboard-only) is drawn on a pane card that a key focused, beside a panel or in a split; the panel's card draws none (OpenCode's `#review-panel` opts out: `no_focus_ring`): its content takes the focus itself |
 | Motion | the card comes in on `PANEL` (spring 0.3, opacity) and goes the same way, what it shows lands at once; the terminals' column lands at once so each program gets one resize, and the divider is `tx.instant()` while dragged |
 
@@ -290,8 +288,18 @@ parent" faded; Keep and ×). It opens and closes at once.
 
 ### Buttons, keycaps, tooltips
 
-Every button is 28 high (`H_CONTROL`), icon buttons 28×28 (24 in a header or a bar), `CONTROL` radius; a ghost button is clear with a `hover` wash; the filled primary is `layer4` with `lift`; a destructive confirm is `danger`. A keycap is 14 high,
-`radius::MARK`, `layer3`, `COUNT` caps, gap 2. Every icon button has a tooltip (`views::tip`, `tip_keys`).
+Every button is 28 high (`H_CONTROL`), icon buttons 28×28 (24 in a header or a bar), `CONTROL` radius; a ghost button is clear with a `hover` wash; the filled primary is `layer4` with `lift`; a destructive confirm is `danger`. Every icon button has a tooltip (`views::tip`, `tip_keys`).
+
+**Keycaps** are OpenCode's (`opencode_ui::keycap`, Compact Square), and every key hint of the window is drawn by one function, `widgets::key_hint` (or `key_caps` for keys already split, `help_keys` for a tooltip's, `key_line`
+for a line of hints in words): one square per key, 18×18 (`Size::Md`: `r 4`, gap 3, 11/530 tabular; the caps of a menu, the palette, the keys help, Settings › Shortcuts, a launcher) or 15×15 (`Size::Sm`: `r 3.5`, gap 2.5, 10/530; a
+tooltip's and a hint line's); a key of more than one character (`Ctrl`, `Shift`, `Esc`, `Page Down`) grows with 5 (4) pt either side. The fill is `text` at α 0.082 dark / 0.062 light on a plain row (`Tone::Row`), 0.135 / 0.098 on the lit row
+(`Tone::Selected`, which also takes `text` ink: the lit palette row keeps its caps), 0.05 / 0.04 for a quiet one (`Tone::Quiet`): not a theme layer, so the caps follow any theme's neutral. **One case and one spelling**: the cap draws
+every name in capitals, and `widgets::spell` is the one function that writes a key, for every caller and every platform (`Enter` is `⏎`, `Escape` `Esc`, `space` `Space`; a modifier is the Mac's glyph `⌃ ⌥ ⇧ ⌘` on a Mac and
+OpenCode's word `Ctrl`, `Alt`, `Shift` elsewhere; `mod` is the platform's main modifier). Where a `Chord` exists the caps are built from it (`widgets::chord_caps`, `Keymap::caps_for`), so `Page Down` alone is one cap; a label is
+split into caps (`widgets::keycaps`) only where no chord is behind it (a sequence, the grammar's literal keys). A key hint is one group named as a person says it ("Control Shift N", "Enter", "Page Down") and its caps are hidden from the
+accessibility tree. Two chords for one command are parted by "or"; the gap between two hint groups is 12 pt (`key_line`, the palette's foot), and a hint line and a foot use `Sm` caps, a row and a launcher `Md`. No surface writes a key as text
+in a label or builds a cap of its own; a sentence that names a key in prose (a tip, a help paragraph) takes the platform's names from `Keymap::sentence_for` (a toast is the vendored one: text only). The tooltips' caps (`widgets::tooltips`) are the `Sm` row caps,
+drawn by rune's tooltip, which does not use the pixel scale; the window gives that scale each frame (`keycap::set_scale`) to the caps drawn in the tree (the palette, menus, the keys help), which centre their glyphs on it.
 
 ### Send lines, queue strips and the "would be active" dot
 
@@ -331,11 +339,11 @@ What moves, and how long (`rundr_ui::tokens::motion`):
 |---|---|---|
 | The side panel opening, closing, maximising (by key or by press); what it shows lands at once | `Reason::SidePanel`, `PANEL` | spring 0.3 s |
 | A menu or popover growing out of its trigger; it is gone in the frame it closes | `Reason::Popover`, `POPOVER` (the vendored popup's knobs) | 0.12 s |
-| A toast arriving, moving over, leaving | `Reason::Toast`, `TOAST_MOVE`, `TOAST_FADE` | 0.28 s, 0.16 s |
+| A toast taking its place, fading in and out, pulsing when a second one like it comes, and leaving when its time is up (a key or a press that closes it is at once) | `Reason::Toast`; OpenCode's `toast` (vendored values): the move a tween `(0.2,0,0,1)`, the fade ease-out, the content's fade, the pulse to ×1.025 and back, the exit down on `Spring::new(0.25, 0.0)` | move 0.28 s, fade 0.16 s, content 0.4 s, pulse 0.16 s, exit spring 0.25 (no bounce) |
+| A number or a word changing in place (an agent's age, a count) | the vendored odometer, `roll::ROLL` | spring 0.36 (Motion's `visualDuration` 0.30 s), no bounce |
 | The narrow window's sidebar drawer and its scrim | `Reason::Drawer`, `OVERLAY` | spring 0.24 s |
 | A tab, a pane or a row dragged: what it passes steps aside, where it would land moves to its target, the drop flies to its place; the dragged thing follows the pointer exactly | `Reason::Drag`, `Reason::Flight`, `CONTROL`, `flight()` | 0.2 s, 0.3 s |
 | What is revealed by the pointer or the keyboard (a header's actions, a row's close and chevron, a card's hover ring) | `reveal`, `conceal`, `fade_group`, `HOVER_FADE` | 0.15 s |
-| The resize pill of a seam | `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s rest, 0.15 s in, 0.11 s out |
 | The walkthrough player's own choreography: the figure's nodes rise and fade in, its framing and pan glide (content, not chrome) | `Reason::Player`, `OVERLAY`, `DISCLOSURE` | 0.24 s, 0.3 s |
 | A loading indicator appearing | `LOADING_DELAY`, `LOADING_FADE` | after 0.25 s, 0.15 s |
 | A loading indicator that has shown, once its work ends | `LOADING_HOLD` | held 0.3 s, then the rows land at once |
@@ -378,7 +386,7 @@ in one smaller faint line, and a small neutral **Cancel**; failed: the reason in
 ## What is hover-only
 
 On `HOVER_FADE`, shown by the pointer or the keyboard being in the group: a pane header's zoom, split, ⋯, the automation's words and the dictation mic; a tab's ×; a sidebar head's `+` and sort; a space row's change chip; an agent row's age and
-chevron; the seam's resize pill (after 0.2 s). **What moved to a tooltip or a menu**: the words "Open changes" and "Open files" (the buttons' tooltips and the palette), the "Needs you" pill (the dot), "asleep" and "Not connected" (the machine
+chevron. **What moved to a tooltip or a menu**: the words "Open changes" and "Open files" (the buttons' tooltips and the palette), the "Needs you" pill (the dot), "asleep" and "Not connected" (the machine
 head's dot), ahead and behind in words and the request line (the row's tooltip and menu), placeholder sentences (the empty card). **Never hover-only**: close on a pane, a recording that is on, a warning dot for a message waiting on a terminal.
 
 ## The terminal's exceptions

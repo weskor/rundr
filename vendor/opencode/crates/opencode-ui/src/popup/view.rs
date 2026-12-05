@@ -10,7 +10,7 @@ use super::keys::key;
 use super::menu::{Entry, Glyph, Look, Menu, hug_width, key_at, row_key};
 use super::rows::{self, CHEVRON, detail_row, diff_note};
 use super::search::{SEARCH_H, search_field};
-use super::state::{choose, choose_at, close, hover_focus, left, moved, open_sub_at};
+use super::state::{choose, choose_at, close, hover_row, left, moved, open_sub_at};
 use super::{CARD, CONTEXT_MIN_W, GAP, GROUP, GROUP_H, PRESS_ON_DOWN, PopupHost, SELECT, SURFACE, focus, standard};
 
 /// The drawn menu and the scrim under it that dismisses it, for the window's top layer.
@@ -167,9 +167,16 @@ fn build<S: PopupHost + 'static>(
         list.other(search_field(s, p, placeholder), SEARCH_H);
     }
     let role = if menu.selected.is_some() { "menuitemradio" } else { "menuitem" };
+    let item_look = if menu.card {
+        CARD
+    } else if menu.select {
+        SELECT
+    } else {
+        popover::Look { pad_l: menu.item_inset.unwrap_or(MENU.pad_l), pad_r: menu.item_end.unwrap_or(MENU.pad_r), ..MENU }
+    };
     for (n, entry) in menu.entries.iter().enumerate() {
         match entry {
-            Entry::Item(i) if i.detail => list.other(detail_row(p, &row_key(&i.id), i), MENU.row_h),
+            Entry::Item(i) if i.detail => list.other(detail_row(p, item_look, &row_key(&i.id), i), item_look.row_h),
             Entry::Item(i) => {
                 let o = Opt::new(row_key(&i.id), i.title.clone())
                     .role(if i.radio { "menuitemradio" } else { role })
@@ -202,10 +209,11 @@ fn build<S: PopupHost + 'static>(
                     }
                     None => o,
                 };
-                let o = match &i.shortcut {
-                    _ if !i.keycaps.is_empty() => o.trailing(crate::keymap::view::chips(p, i.keycaps.clone())),
-                    Some(keys) => o.trailing(popover::hint(p, keys)),
-                    None => o,
+                let tone = if active == Some(n) { crate::keycap::Tone::Selected } else { crate::keycap::Tone::Row };
+                let o = if i.keycaps.is_empty() {
+                    o
+                } else {
+                    o.trailing(crate::keycap::chord(p, &i.keycaps, crate::keycap::Size::Md, tone))
                 };
                 let o = match &i.hint {
                     // `ServerLabel`'s `gap-1`: 4 from the name.
@@ -219,7 +227,6 @@ fn build<S: PopupHost + 'static>(
                 };
                 // A server row keeps its check's column when unchecked, as a radio item's indicator does.
                 let o = if matches!(i.glyph, Some(Glyph::Status(_))) && !i.checked { o.trailing(el().size(16.0, 16.0)) } else { o };
-                let look = if menu.card { CARD } else if menu.select { SELECT } else { popover::Look { pad_l: menu.item_inset.unwrap_or(MENU.pad_l), pad_r: menu.item_end.unwrap_or(MENU.pad_r), ..MENU } };
                 let o = match i.diff {
                     Some((a, d)) => o.after(diff_note(p, a, d)),
                     None => o,
@@ -232,9 +239,9 @@ fn build<S: PopupHost + 'static>(
                     _ => o,
                 };
                 let row = if nested {
-                    popover::option_tx::<S>(p, look, o, move |s, tx| hover_focus(s, level, n, tx), move |s, tx| choose_at(s, level, n, tx))
+                    popover::option_hover_tx::<S>(p, item_look, o, move |s, inside, tx| hover_row(s, level, n, inside, tx), move |s, tx| choose_at(s, level, n, tx))
                 } else {
-                    popover::option_tx::<S>(p, look, o, move |s, tx| hover_focus(s, 0, n, tx), move |s, tx| choose(s, n, tx))
+                    popover::option_hover_tx::<S>(p, item_look, o, move |s, inside, tx| hover_row(s, 0, n, inside, tx), move |s, tx| choose(s, n, tx))
                 };
                 list.row(if i.enabled { takes_focus(row) } else { row });
             }
@@ -263,12 +270,13 @@ fn build<S: PopupHost + 'static>(
                     .child(text(title.clone()).font(GROUP).color(p.faint).shrink().truncate_fade());
                 list.other(label, GROUP_H);
             }
-            // A row that opens its menu beside it (`Menu.SubTrigger`), lit while that menu shows,
-            // its chevron in the muted ink, at any depth.
+            // A row that opens its menu beside it (`Menu.SubTrigger`), lit while active or while
+            // its submenu is open with no other row active (`packages/ui/src/navigation/menu/menu.css`
+            // `:not(:has([data-highlighted])) [data-component="menu-v2-item"][data-expanded]`).
             Entry::Sub(sub) => {
                 let o = Opt::new(row_key(&sub.id), sub.title.clone())
                     .role("menuitem")
-                    .active(sub.enabled && (active == Some(n) || open == Some(n)))
+                    .active(sub.enabled && (active == Some(n) || (active.is_none() && open == Some(n))))
                     .disabled(!sub.enabled)
                     .middle_split(sub.split_at)
                     .trailing(icon(&CHEVRON, 16.0).key("chevron").color(p.icon_muted).mirror_in_rtl());
@@ -277,11 +285,11 @@ fn build<S: PopupHost + 'static>(
                     None => o,
                 };
                 let look = if menu.card { CARD } else if menu.select { SELECT } else { popover::Look { pad_r: menu.item_end.unwrap_or(MENU.pad_r), ..MENU } };
-                let row = popover::option_tx::<S>(
+                let row = popover::option_hover_tx::<S>(
                     p,
                     look,
                     o,
-                    move |s, tx| hover_focus(s, level, n, tx),
+                    move |s, inside, tx| hover_row(s, level, n, inside, tx),
                     move |s, tx| open_sub_at(s, level, n, false, tx),
                 );
                 list.row(if sub.enabled { takes_focus(row) } else { row });

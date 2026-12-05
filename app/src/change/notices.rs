@@ -188,7 +188,7 @@ fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
     };
     let color = if caveat { c.text_base } else { c.text_muted };
     let r = if words.is_empty() { r } else { r.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden()) };
-    leaves_keys(rundr_ui::widgets::tip(r, "Notices").help_keys(["space", "r"]))
+    leaves_keys(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(r, "Notices"), ["space", "r"]))
 }
 
 #[derive(Clone, Copy)]

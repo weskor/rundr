@@ -1,6 +1,6 @@
 --- a/crates/opencode-ui/src/palette.rs
 +++ b/crates/opencode-ui/src/palette.rs
-@@ -188,6 +188,8 @@
+@@ -190,6 +190,8 @@
      /// A changed line's 2 pt bar and number.
      pub add_bar: Color,
      pub del_bar: Color,
@@ -9,7 +9,7 @@
      /// The quiet row between hunks.
      pub separator: Color,
      /// An unchanged line under the pointer (Pierre's `lineHoverHighlight`: the diff's
-@@ -229,6 +231,8 @@
+@@ -231,6 +233,8 @@
      pub constant: Color,
      pub punctuation: Color,
      pub variable: Color,
@@ -18,7 +18,7 @@
      /// `variable.parameter`: the v1 `text-base`.
      pub parameter: Color,
      /// `link_text` in Markdown.
-@@ -349,6 +353,7 @@
+@@ -351,6 +355,7 @@
          punctuation: c("syntax-punctuation"),
          variable: c("syntax-variable"),
          parameter: code_text_base,
@@ -26,7 +26,7 @@
          // The default theme names no `syntax-info`; Desktop's resolves it to these.
          info: t.try_color("syntax-info").unwrap_or_else(|| rune::color::hex(if dark { "#facffe" } else { "#8c1896" }).unwrap_or(text)),
          operator: c("syntax-operator"),
-@@ -377,7 +382,7 @@
+@@ -380,7 +385,7 @@
          code_bg,
          danger_bg: c("state-bg-danger"),
          danger_border: c("state-border-danger"),
@@ -35,7 +35,7 @@
          v2: {
              let state = |n: &str| {
                  let fg = c(&format!("state-fg-{n}"));
-@@ -551,7 +556,7 @@
+@@ -556,7 +561,7 @@
  /// Pierre's diff colours over Desktop's v2 green and red ramps; a theme without those ramps
  /// tints with its own diff colours instead.
  #[allow(clippy::too_many_arguments)]
@@ -44,7 +44,7 @@
      let ramp = |name: &str, or: Color| if themed { or } else { t.try_color(name).unwrap_or(or) };
      let hex = |s: &str, or: Color| if themed { or } else { rune::color::hex(s).unwrap_or(or) };
      let (green, red) = (ramp("green-600", add), ramp("red-600", del));
-@@ -574,6 +579,7 @@
+@@ -579,6 +584,7 @@
          del_word_text: if dark { text } else { ramp("red-1200", text) },
          add_bar: if dark { ramp("green-400", add) } else { ramp("green-900", add) },
          del_bar: if dark { ramp("red-500", del) } else { ramp("red-800", del) },
@@ -52,7 +52,7 @@
          separator: mix_lab(bg, mixer, if dark { 0.05 } else { 0.02 }),
          hover: mix_lab(bg, mixer, if dark { 0.09 } else { 0.03 }),
          selected: over(bg, t.color("background-bg-accent"), 0.2),
-@@ -606,7 +612,7 @@
+@@ -611,7 +617,7 @@
  
  /// `t` of the way from `a` to `b` in CIE Lab, as CSS `color-mix(in lab, a, b t)` mixes:
  /// session-ui's `--diffs-bg-separator-override`.
@@ -63,7 +63,7 @@
      const WHITE: [f32; 3] = [0.9505, 1.0, 1.089];
 --- a/crates/opencode-ui/src/style.rs
 +++ b/crates/opencode-ui/src/style.rs
-@@ -339,7 +339,7 @@
+@@ -433,7 +433,7 @@
          // Kit's default code margins are Desktop's: 12 over a block, 24 under it, so two blocks in a
          // row stand 24 apart (`markdown.css:486-488`, `pre { margin: 12px 0 24px }`).
          // Code no token colours: Pierre's `editor.foreground`, the v1 `text-base`.

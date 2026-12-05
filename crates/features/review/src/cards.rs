@@ -26,8 +26,8 @@ use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::Note;
 use rundr_explain::notes::note_anchor;
 
-/// The platform's chord that adds a note, as its tooltip says it.
-const ADD_CHORD: &str = if cfg!(target_os = "macos") { "\u{2318}\u{21a9}" } else { "Ctrl+Enter" };
+/// The chord that adds a note: the platform's main modifier and Enter (`widgets::spell` writes it).
+const ADD_CHORD: [&str; 2] = ["mod", "Enter"];
 /// The small text OpenCode sets under and beside a card's words.
 const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0);
 /// The body: 13 on 20.
@@ -92,7 +92,7 @@ fn compose<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {
         .build(nk)
         .key(COMPOSE_INPUT);
     let add_label = if editing { "Save note" } else { "Add note" };
-    let add = leaves_keys(
+    let add = leaves_keys(rundr_ui::widgets::help_keys(
         row()
             .key("compose-add")
             .h(24.0)
@@ -103,11 +103,12 @@ fn compose<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {
             .hover_motion(INSTANT, INSTANT)
             .role("button")
             .label(add_label.to_owned())
-            .help(format!("{add_label} ({ADD_CHORD})"))
+            .help(add_label.to_owned())
             .child(text(add_label.to_owned()).font(UI_MED).color(p.on_fill)),
-    )
+        ADD_CHORD,
+    ))
     .on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
-    let cancel = ghost(p, "compose-cancel", "Cancel", "Cancel (Escape)".to_owned()).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
+    let cancel = rundr_ui::widgets::help_keys(ghost(p, "compose-cancel", "Cancel", "Cancel".to_owned()), ["Esc"]).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
     let mut buttons = row().key("buttons").w_full().gap(8.0).center_y().justify_end();
     if v.ask_composer().is_some() {
         buttons = buttons.child(ghost(p, "compose-ask", "Ask agent", "Ask the agent about these lines instead".to_owned()).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_composer(tx)));

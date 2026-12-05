@@ -1,6 +1,6 @@
 --- a/crates/opencode-ui/src/palette.rs
 +++ b/crates/opencode-ui/src/palette.rs
-@@ -185,6 +185,8 @@
+@@ -187,6 +187,8 @@
      /// A changed word's text.
      pub add_word_text: Color,
      pub del_word_text: Color,
@@ -9,7 +9,7 @@
      /// A changed line's 2 pt bar and number.
      pub add_bar: Color,
      pub del_bar: Color,
-@@ -577,6 +579,7 @@
+@@ -582,6 +584,7 @@
          del_word: t.alpha(red, word),
          add_word_text: if dark { text } else { ramp("green-1200", text) },
          del_word_text: if dark { text } else { ramp("red-1200", text) },

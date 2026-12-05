@@ -90,7 +90,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
             s.run("change.walk", json!({ "to": "open" }), tx);
             tx.blur();
         });
-        trail.push(rundr_ui::widgets::tip(open, label).help_keys(["Enter"]));
+        trail.push(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(open, label), ["Enter"]));
     }
     trail.push(if plan.level(Id::Read) == 0 { crate::stepsview::layout_pair(s, p, layout) } else { crate::stepsview::layout_toggle(s, p, layout) });
     Controls { lead, trail }

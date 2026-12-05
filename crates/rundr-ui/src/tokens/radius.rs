@@ -1,7 +1,7 @@
 //! Corner radii by the role each is for (OpenCode writes them as literals, 223 times a `6.0`; its consistency is convention, and here a name is what keeps it).
 //! Retired: 3, 3.5 (but for dots), 5, 7, 9 and 14.
 
-/// A keycap, a badge, a group square, the resize pill, the scroll thumb.
+/// A badge, a group square, the scroll thumb.
 pub const MARK: f32 = 2.0;
 /// A menu row, the 20 pt close, a 24 pt small action, a 16 pt avatar tile, a skeleton bar.
 pub const SMALL: f32 = 4.0;

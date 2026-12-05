@@ -50,6 +50,8 @@ pub struct Press {
     pub words: String,
     /// As it is drawn: `Ctrl+Shift+T`, `space f`.
     pub label: String,
+    /// The caps it is drawn as: its chord's (`rundr_ui::widgets::chord_caps`), or a sequence's keys.
+    pub caps: Vec<String>,
     pub sequence: bool,
     /// The same key on this platform, whichever way it is spelled: what two keys are compared by.
     canon: String,
@@ -313,12 +315,12 @@ fn seq_id(act: Act) -> String {
 }
 
 fn key_of_binding(b: &crate::keys::Binding) -> Press {
-    Press { section: section_of(b.section), words: chord_words(&b.chord), label: b.chord.label(), sequence: false, canon: canon_chord(&b.chord) }
+    Press { section: section_of(b.section), words: chord_words(&b.chord), label: b.chord.label(), caps: rundr_ui::widgets::chord_caps(b.chord), sequence: false, canon: canon_chord(&b.chord) }
 }
 
 fn key_of_sequence(tokens: &[String]) -> Press {
     let words = tokens.join(" ");
-    Press { section: "change", words: words.clone(), label: words.clone(), sequence: true, canon: format!("seq {words}") }
+    Press { section: "change", words: words.clone(), label: words.clone(), caps: rundr_ui::widgets::keycaps(&words), sequence: true, canon: format!("seq {words}") }
 }
 
 /// The key a one-word sequence and a chord of one key are the same key as: `]` is `]` whichever way it is bound.
@@ -431,7 +433,7 @@ impl Editor {
             let action = id.to_owned();
             (tokens.join(" "), true, action)
         };
-        let key = if sequence { key_of_sequence(&words.split(' ').map(str::to_owned).collect::<Vec<_>>()) } else { Press { section: home_static(home), words: words.clone(), label: strokes[0].chord.label(), sequence: false, canon: canon_chord(&strokes[0].chord) } };
+        let key = if sequence { key_of_sequence(&words.split(' ').map(str::to_owned).collect::<Vec<_>>()) } else { Press { section: home_static(home), words: words.clone(), label: strokes[0].chord.label(), caps: rundr_ui::widgets::chord_caps(strokes[0].chord), sequence: false, canon: canon_chord(&strokes[0].chord) } };
         if home == "global" && matches!(chord_words(&strokes[0].chord).as_str(), "escape") {
             return Err(Refusal::Said("Escape belongs to the window: it closes what is open".into()));
         }

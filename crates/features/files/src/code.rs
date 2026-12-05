@@ -12,8 +12,8 @@ use crate::*;
 use opencode_code_view::file::{CodeDocState, CodeViewer};
 use opencode_code_view::find_bar::{FindBar, find_bar, over};
 use opencode_ui::palette::{Elevate as _, Pal};
-use opencode_ui::style::{INSTANT, UI};
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, text};
+use opencode_ui::style::INSTANT;
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row};
 use rune_kit::TextInput;
 use rune_theme_opencode::icons as ic;
 
@@ -135,7 +135,7 @@ fn goto_bar<H: FilesView>(pane: &FilesPane, p: &Pal, space: &str, top: f32) -> O
             .hover_motion(INSTANT, INSTANT)
             .child(icon(&ic::ARROW_DOWN_TO_LINE, 14.0).color(p.icon_muted))
             .child(input)
-            .child(text("Enter goes").font(UI.lh(16.0)).color(p.faint).key("files-goto-hint")),
+            .child(rundr_ui::widgets::key_line(p, "files-goto-hint", &[("Enter", "goes")])),
     )
 }
 

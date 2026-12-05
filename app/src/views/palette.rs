@@ -5,7 +5,7 @@
 //! The ranking is OpenCode's: `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2, the matcher Desktop's lists filter with, ported line for line), so a query finds
 //! what OpenCode's finds and ranks it the same. Before anything is typed the commands last run come first, under "Recent".
 
-use rundr_ui::widgets::keycaps;
+use rundr_ui::widgets::{KeySize, KeyTone, key_caps, key_hint};
 use rundr_ui::palette_list::{Entry, Line, List, Pick, rows_for};
 use rundr_ui::quick_open::{LIST_MAX, SEARCH_ROW, WIDTH, place};
 use crate::overlay::machine::Kind;
@@ -14,7 +14,7 @@ use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self, LIST, Opt};
 use opencode_ui::style::UI;
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, row, text};
-use rune_kit::{Keybind, Kit};
+use rune_kit::Kit;
 use rundr_feature_settings::rebind;
 use rundr_settings::recorder::record_words;
 
@@ -209,23 +209,24 @@ fn row_key(n: usize) -> String {
 
 /// One row: the command's name, what it does after it (muted, on the lit row only, so the list stays as quiet as OpenCode's), its keys as caps at the end. A command's lit row has
 /// "Set shortcut" before its keys; while its key is being recorded the keys give way to what is typed and how to stop.
-fn entry(s: &Rundr, p: &Pal, k: &Kit, e: &Entry, n: usize, lit: bool) -> El {
+fn entry(s: &Rundr, p: &Pal, e: &Entry, n: usize, lit: bool) -> El {
     let action = command_of(e);
     let recording = action.and_then(|a| s.page.shortcuts.rebind.recording().filter(|(id, _, _)| *id == a));
+    let tone = if lit { KeyTone::Selected } else { KeyTone::Row };
     let mut opt = Opt::new(row_key(n), e.title.clone()).role("option").active(lit);
     if lit && !e.about.is_empty() && recording.is_none() {
         // At most 280 wide, so the name is never what is squeezed: the description gives way to it.
         opt = opt.after(text(e.about).key("about").font(UI).color(p.muted).shrink().min_w(0.0).max_w(280.0).truncate());
     }
     if let Some((_, _, strokes)) = recording {
-        opt = opt.trailing(text(format!("{}  Esc to cancel", record_words(strokes))).key("recording").font(UI).color(p.text).shrink().min_w(0.0).truncate());
+        opt = opt.trailing(row().key("recording").gap(8.0).center_y().shrink().min_w(0.0).child(text(record_words(strokes)).font(UI).color(p.text).shrink().min_w(0.0).truncate()).child(key_hint(p, "Esc", KeySize::Md, tone)).child(text("to cancel").font(UI).color(p.muted).single_line()));
     } else {
         if let (true, Some(a)) = (lit, action) {
             let a = a.to_owned();
             opt = opt.trailing(rundr_ui::buttons::text_button(p, "set-shortcut", "Set shortcut", false).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rebind::rebind_start(s, &a, tx)));
         }
-        if let Some(label) = action.and_then(|a| s.keymap.label_for(a)) {
-            opt = opt.trailing(Keybind::new(&keycaps(&label)).build(k).key("keys"));
+        if let Some(caps) = action.and_then(|a| s.keymap.caps_for(a)) {
+            opt = opt.trailing(key_caps(p, &caps, KeySize::Md, tone).key("keys"));
         }
     }
     let pick = e.pick.clone();
@@ -239,8 +240,6 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         return rundr_feature_automations_ui::ask::build(s, k.dark, layer);
     }
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
-    // The rows are built later, in layout, so they hold the theme's kit and not the caller's.
-    let k: &'static Kit = rundr_ui::theme::kit(k.dark);
     let rows = rows_for(entries(s), &s.palette.edit.text, &s.ui.recent);
     let field = popover::search_field(p, "palette-input", &s.palette.edit, "Type a command\u{2026}")
         .label("Command palette")
@@ -270,7 +269,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
                         let top = if i == 0 { (LIST.head - LIST.inset).max(0.0) } else { LIST.head };
                         popover::group_header(p, LIST, format!("palette-group-{}", group.to_lowercase()), group, top)
                     }
-                    Line::Row(n) => entry(s, p, k, &build.all[build.shown[n].entry], n, n == s.palette.active.min(build.shown.len().saturating_sub(1))),
+                    Line::Row(n) => entry(s, p, &build.all[build.shown[n].entry], n, n == s.palette.active.min(build.shown.len().saturating_sub(1))),
                 },
             )
             .virtual_rows_version(rows.version)
@@ -288,7 +287,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .child(popover::search_row(p, "palette-search", field, Vec::new()))
         .child(list_in(p, list, list_h, room))
         .child(popover::divider(p, "palette-foot-rule"))
-        .child(rebind::foot(s, p, k, lit.and_then(command_of).map_or(rebind::Lit::Other, rebind::Lit::Command)));
+        .child(rebind::foot(s, p, lit.and_then(command_of).map_or(rebind::Lit::Other, rebind::Lit::Command)));
     shell(s, p, content, "Command palette", (|s: &mut Rundr| s.cancel_overlay(Kind::Palette), |s: &mut Rundr, _tx: &mut Tx| s.cancel_overlay(Kind::Palette)), layer);
 }
 

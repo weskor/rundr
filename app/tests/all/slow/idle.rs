@@ -48,6 +48,8 @@ const HEADER_OVER: &str = r#"[{"t": 1.0, "type": "move", "key": "header-p1"}]"#;
 const HEADER_OVER_AND_AWAY: &str = r#"[{"t": 1.0, "type": "move", "key": "header-p1"}, {"t": 2.0, "type": "move", "x": 640.0, "y": 600.0}]"#;
 const HEADER_P2_OVER: &str = r#"[{"t": 0.3, "type": "move", "key": "header-p2"}]"#;
 const SEAM_OVER: &str = r#"[{"t": 0.3, "type": "move", "key": "divider-tab1-0"}]"#;
+// The same seam, pressed and dragged: it refits the terminals, so the quiet seam above was reached by its key and not missed by a renamed one.
+const SEAM_DRAG: &str = r#"[{"t": 0.3, "type": "down", "key": "divider-tab1-0"}, {"t": 0.5, "type": "move", "x": 700, "y": 400}, {"t": 0.8, "type": "up", "x": 700, "y": 400}]"#;
 /// The pointer rests on a tab: its card shows after 0.75 s.
 const TAB_CARD: &str = r#"[{"t": 0.2, "type": "move", "key": "t-tab2"}]"#;
 /// The first space is pressed.
@@ -137,7 +139,7 @@ idle! {
     a_header_fading_in_under_the_pointer_settles: Case::new("split", HEADER_OVER, (1.5, 6.0), Settles);
     a_header_fading_out_after_the_pointer_left_settles: Case::new("split", HEADER_OVER_AND_AWAY, (2.6, 6.0), Settles);
     a_header_under_the_pointer_in_the_wide_window_settles: Case::new("split", HEADER_P2_OVER, (3.0, 4.0), Moves).sized("1280x800");
-    a_seam_pill_fading_in_after_its_rest_settles: Case::new("split", SEAM_OVER, (3.0, 4.0), Moves).sized("1280x800");
+    a_seam_under_the_pointer_draws_no_frames: Case::new("split", SEAM_OVER, (3.0, 4.0), Quiet).sized("1280x800");
     the_palette_once_shown_costs_no_frames: Case::new("split", PALETTE, (2.5, 4.0), Settles);
     a_confirm_once_shown_costs_no_frames: Case::new("confirm", NOTHING, (2.5, 4.0), Settles);
     a_toast_once_shown_costs_no_frames: Case::new("toast", NOTHING, (2.5, 4.0), Settles);
@@ -158,6 +160,12 @@ fn grid_changes(scene: &str, script: &str, at: f64) -> u32 {
     let label = "grid size changes";
     let found = stderr.find(label).unwrap_or_else(|| panic!("no {label:?} in\n{stderr}"));
     stderr[..found].split_whitespace().next_back().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no number before {label:?} in\n{stderr}"))
+}
+
+// The seam `a_seam_under_the_pointer_draws_no_frames` moves the pointer to is the seam that resizes the panes when it is pressed: a renamed key would leave that test passing with nothing under the pointer.
+#[test]
+fn the_seam_the_quiet_test_points_at_is_there_and_resizes_the_panes_when_dragged() {
+    assert!(grid_changes("split", SEAM_DRAG, 3.0) > grid_changes("split", NOTHING, 3.0), "dragging the seam refits a terminal");
 }
 
 /// A terminal's grid is fitted when it is first shown and again once for each layout change that resizes it, never for the frames of the animation on the way: a program is told its

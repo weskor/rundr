@@ -7,4 +7,5 @@ mod scratch;
 mod slow {
     mod change;
     mod idle;
+    mod keys;
 }

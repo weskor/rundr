@@ -2,11 +2,12 @@
 
 use super::{Ctx, Story};
 use rundr_ui::story::states;
+use rundr_ui::widgets::{KeySize, KeyTone, key_hint};
 use crate::state::Rundr;
 use opencode_ui::popover;
 use rune::{El, TextEdit, col, el, row, text};
 use rundr_ui::tokens::border::Borders as _;
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Keybind, SegmentedControl, Switch, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SegmentedControl, Switch, TextArea, TextInput};
 use rune_theme_opencode::icons as ic;
 
 pub const STORIES: &[Story] = &[
@@ -17,7 +18,7 @@ pub const STORIES: &[Story] = &[
     Story::new("text-area", "Controls", "TextArea: the walkthrough instructions field", text_area),
     Story::new("switch", "Controls", "Switch: on, off, disabled", switch),
     Story::new("segmented-control", "Controls", "SegmentedControl: two and three segments, with icons", segmented),
-    Story::new("keybind", "Controls", "Keybind: keycaps for a chord and a sequence", keybind),
+    Story::new("keybind", "Controls", "Keycaps: a chord, a key and a sequence, on a row, the lit row and a quiet one, at both sizes", keybind),
     Story::new("tooltip", "Controls", "Tooltips: a label, a label with its keycaps (hover a button)", tooltip),
     Story::new("focus-ring", "Controls", "The focus ring: 2 pt of border-focus, 2 out (press Tab)", focus_ring),
     Story::new("chips", "Controls", "Badges and chips: counts, a mark, a notice", chips),
@@ -122,15 +123,18 @@ fn segmented(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 }
 
 fn keybind(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
-    let k = ctx.k;
+    let p = ctx.p;
     states(
         ctx,
         "story-keybind",
         vec![
-            ("a chord", Keybind::new(&["Ctrl", "Shift", "P"]).build(k)),
-            ("a key", Keybind::new(&["?"]).build(k)),
-            ("a sequence", row().gap(6.0).center_y().child(Keybind::new(&["Space"]).build(k)).child(Keybind::new(&["F"]).build(k))),
-            ("the rewind chord", Keybind::new(&["Ctrl", "Alt", "Shift", "R"]).build(k)),
+            ("a chord", key_hint(p, "Ctrl+Shift+P", KeySize::Md, KeyTone::Row)),
+            ("a key", key_hint(p, "?", KeySize::Md, KeyTone::Row)),
+            ("a sequence", key_hint(p, "space f", KeySize::Md, KeyTone::Row)),
+            ("the rewind chord", key_hint(p, "Ctrl+Alt+Shift+R", KeySize::Md, KeyTone::Row)),
+            ("on the lit row", key_hint(p, "Ctrl+Enter", KeySize::Md, KeyTone::Selected)),
+            ("quiet", key_hint(p, "Esc", KeySize::Md, KeyTone::Quiet)),
+            ("small, in a tooltip", key_hint(p, "Ctrl+Shift+P", KeySize::Sm, KeyTone::Row)),
         ],
     )
 }

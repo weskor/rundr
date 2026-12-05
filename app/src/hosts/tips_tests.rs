@@ -24,7 +24,7 @@ fn a_card_has_its_words_its_button_and_dont_show_tips_and_its_button_runs_the_co
     assert!(entry.persistent, "it stays until closed");
     let labels: Vec<&str> = entry.buttons.iter().map(|b| b.label.as_str()).collect();
     assert_eq!(labels, ["Search", "Don't show tips"]);
-    let key = s.keymap.label_for("files.search").expect("the shipped key");
+    let key = s.keymap.sentence_for("files.search").expect("the shipped key");
     assert!(entry.description.unwrap().starts_with(&key), "the card names the key that is bound: {key}");
     assert!(matches!(&entry.buttons[0].action, ToastAct::TipDo { action, .. } if action == "files.search"));
     // The tips name real features: every command a card runs exists.

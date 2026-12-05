@@ -9,9 +9,7 @@
 //! | `CONTROL`, `OVERLAY`, `DISCLOSURE` | spring 0.2, 0.24, 0.3 | a state change, an open or close, layout that moves (the kit's `k.motion.*`) |
 //! | `POPOVER`, `POPOVER_CLOSE` | spring 0.12, 0.096 | a popover or menu opening, closing |
 //! | `PANEL` | spring 0.3 | a side panel or the sidebar opening, closing |
-//! | `TOAST_MOVE`, `TOAST_FADE` | tween 0.28 `(0.2,0,0,1)`, 0.16 ease-out | a toast taking its place, fading |
 //! | `SHEET_IN`, `SHEET_OUT` | 0.24 s, 0.2 s on `(0.2,0.8,0.2,1)` | a sheet sliding up, down |
-//! | `PILL_DELAY`, `PILL_IN`, `PILL_OUT` | 0.2 s then tween 0.15; tween 0.11 | the resize pill |
 //! | `CHEVRON` | tween 0.15 `(0.4,0,0.2,1)` | a disclosure chevron turning |
 //! | `PEEK_DELAY`, `PEEK_IN`, `PEEK_OUT` | 0.08 s, 0.18, 0.13 | the sidebar peeking from a collapsed rail |
 //! | `TAB_PULSE` | tween 0.18 ease-out | a busy tab |
@@ -45,19 +43,10 @@ pub const POPOVER_CLOSE: Spring = Spring::new(0.096, 0.0);
 /// The side panel and the sidebar (`SIDE_SPRING`, `SIDEBAR_SPRING`).
 pub const PANEL: Spring = Spring::new(0.3, 0.0);
 
-/// A toast moving into its place (`toast.css`: 280 ms) and fading (160 ms ease-out).
-pub const TOAST_MOVE: Anim = Anim::new(Curve::tween(rune_kit::toast_stack::MOVE_SECS, Easing::cubic(0.2, 0.0, 0.0, 1.0)));
-pub const TOAST_FADE: Anim = Anim::new(Curve::tween(rune_kit::toast_stack::FADE_SECS, Easing::EASE_OUT));
-
 /// A sheet sliding up and down, in seconds, on [`SHEET_EASE`] (`sheet.rs`).
 pub const SHEET_IN: f32 = opencode_ui::sheet::SLIDE_IN;
 pub const SHEET_OUT: f32 = opencode_ui::sheet::SLIDE_OUT;
 pub const SHEET_EASE: Easing = Easing::cubic(0.2, 0.8, 0.2, 1.0);
-
-/// The resize pill shows after resting this long on the seam, fades in over 0.15 s and out over 0.11 s.
-pub const PILL_DELAY: f32 = 0.2;
-pub const PILL_IN: Anim = Anim { delay: PILL_DELAY, ..Anim::new(Curve::tween(0.15, Easing::cubic(0.2, 0.8, 0.2, 1.0))) };
-pub const PILL_OUT: Anim = Anim::new(Curve::tween(0.11, Easing::cubic(0.4, 0.0, 1.0, 1.0)));
 
 /// A disclosure chevron turning (`pinned_area.rs:301`).
 pub const CHEVRON: Anim = Anim::new(Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0)));

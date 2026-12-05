@@ -50,7 +50,7 @@ fn header<H: BoardHost>(s: &H, p: &Pal) -> El {
         .focusable(true)
         .preserve_focus_on_press(false)
         .label("Back to app")
-        .help("Back to app (Escape)")
+        .help("Back to app")
         .size(28.0, 28.0)
         .center()
         .radius(radius::CONTROL)
@@ -58,6 +58,7 @@ fn header<H: BoardHost>(s: &H, p: &Pal) -> El {
         .press(p.pressed)
         .on_press(|s: &mut H| close_board(s))
         .child(icon(&ic::ARROW_LEFT, 16.0).color(p.icon_muted));
+    let back = rundr_ui::widgets::help_keys(back, ["Esc"]);
     let count = tasks(s).len();
     let mut bar = row().key("board-header").w_full().h(space::H_BAR).px(space::S5).gap(space::S4).center_y().window_drag().child(back).child(text("Board").key("board-title").font(opencode_ui::widgets::LABEL).color(p.text)).child(el().grow(1.0));
     if count > 0 {

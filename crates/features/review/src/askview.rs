@@ -41,7 +41,7 @@ pub fn ask<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El> {
     let queueing = s.change_front().is_some_and(|id| rundr_automations::ask::queueing(s.ask_agents(id)).is_some());
     let mut spec = Spec::new("change-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| s.change_dialog_close())
         .own_keys()
-        .body(col().key("ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code. Enter asks, Escape cancels.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("change-ask-help")))
+        .body(col().key("ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(rune::TextStyle::new(12.0, 440.0).lh(18.0)).color(p.muted).wrap().key("change-ask-help")).child(rundr_ui::widgets::key_line(p, "change-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")])))
         .button(cancel(p, "change-ask-cancel", "Cancel", |s: &mut H| s.change_dialog_close()));
     if queueing {
         spec = spec.button(rundr_ui::buttons::ghost_button(p, "change-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_send_now(tx)));
@@ -87,7 +87,7 @@ pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El
     let spec = Spec::new("change-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut H| s.change_dialog_close())
         .own_keys()
         .body(col().key("ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(UI.lh(20.0)).color(p.muted).wrap().key("ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut H| s.change_ask_always()).build(nk).key("ask-agents-always")))
-        .lead(text("j k move \u{b7} Enter sends it to that terminal \u{b7} Escape cancels").font(rune::TextStyle::new(12.0, 440.0).lh(16.0)).color(p.muted).wrap().shrink().min_w(0.0).key("ask-agents-keys"))
+        .lead(rundr_ui::widgets::key_line(p, "ask-agents-keys", &[("j k", "move"), ("Enter", "sends it to that terminal"), ("Esc", "cancels")]))
         .button(cancel(p, "change-ask-agents-cancel", "Cancel", |s: &mut H| s.change_dialog_close()));
     dialog::layer(s, p, s.window_size(), spec)
 }

@@ -139,7 +139,7 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         (rundr_change::commits::Source::Since(kind), None) => format!("What changed in the working tree {}", v.since_text().unwrap_or_else(|| rundr_change::since::words(*kind).to_owned())),
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
-    let button = rundr_ui::widgets::tip(leaves_keys(button), &tip).help_keys(["space", "c"]);
+    let button = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(leaves_keys(button), &tip), ["space", "c"]);
     let anchor = row().key("change-commits-trigger").ml(-LEAD).child(button);
     let anchor = if icon_only { anchor } else { anchor.shrink().min_w(MIN_W) };
     if open {

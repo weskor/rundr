@@ -136,13 +136,14 @@ fn header<H: AutosView>(s: &H, p: &Pal, k: &Kit, narrow: bool, window: f32) -> E
         .role("button")
         .reach()
         .label("Back to app")
-        .help("Back to app (Escape)")
+        .help("Back to app")
         .size(28.0, 28.0)
         .center().radius(rundr_ui::tokens::radius::CONTROL)
         .hover(p.hover)
         .press(p.pressed)
         .on_press(|s: &mut H| close_autos(s))
         .child(icon(&ic::ARROW_LEFT, 16.0).color(p.icon_muted));
+    let back = rundr_ui::widgets::help_keys(back, ["Esc"]);
     let mut title = row().gap(8.0).center_y().min_w(0.0).shrink().child(text("Automations").key("autos-title").font(opencode_ui::widgets::LABEL).color(p.text));
     if let Some((_, name)) = &workspace {
         title = title.child(text("\u{b7}").font(BODY).color(p.faint)).child(text(name.clone()).key("autos-workspace").font(BODY).color(p.muted).truncate_fade());

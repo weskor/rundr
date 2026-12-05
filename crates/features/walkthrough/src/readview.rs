@@ -231,7 +231,7 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
     let w = v.lesson.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
     let open = map_open(s, v, plan);
     let words = format!("Map \u{b7} {} node{}", w.nodes.len(), if w.nodes.len() == 1 { "" } else { "s" });
-    let head = leaves_keys(
+    let head = leaves_keys(rundr_ui::widgets::help_keys(
         row()
             .key("read-map-head")
             .h(ROW_H)
@@ -243,10 +243,10 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
             .role("button")
             .label(format!("{words}, {}", if open { "open" } else { "collapsed" }))
             .help(if open { "Collapse the map" } else { "Open the map" })
-            .help_keys(["space", "m"])
             .child(text(words).font(UI).color(p.muted).single_line().key("read-map-words"))
             .child(arrow(p, open)),
-    )
+        ["space", "m"],
+    ))
     .on_press_tx(|s: &mut H, tx: &mut Tx| {
         s.run("change.walk", json!({ "to": "map" }), tx);
         tx.blur();
@@ -388,11 +388,11 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
             s.run("change.walk", json!({ "to": "next" }), tx);
         }
     });
-    let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::tip(next, "The next page").help_keys(["l"]) };
+    let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(next, "The next page"), ["l"]) };
     let mut bar = row().key("read-footer").w_full().gap(12.0).center_y();
     if rest || v.lesson.walk.step > 0 {
         let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
-        bar = bar.child(rundr_ui::widgets::tip(previous, "The previous page").help_keys(["h"]));
+        bar = bar.child(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(previous, "The previous page"), ["h"]));
     }
     bar = bar.child(el().key("space").grow(1.0).a11y_hidden());
     if let Some(title) = next_title {

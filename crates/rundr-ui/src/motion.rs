@@ -30,7 +30,7 @@ pub enum Reason {
     Flight,
     /// A menu or popover opening from its trigger (OpenCode's popover: it grows in 0.12 s and is gone in the frame it closes; `POPOVER`).
     Popover,
-    /// A toast arriving, moving over and leaving (`TOAST_MOVE`, `TOAST_FADE`).
+    /// A toast taking its place, fading, pulsing and leaving when its time is up: OpenCode's `toast` (a tween of 0.28 s to move over, 0.16 s to fade, a pulse of 0.16 s, the exit down on a zero-bounce spring of 0.25); a key or a press that closes it is at once.
     Toast,
     /// The walkthrough player's own choreography: the figure's nodes, its framing, the pan (content, not chrome).
     Player,

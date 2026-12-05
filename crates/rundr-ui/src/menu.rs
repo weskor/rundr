@@ -8,12 +8,5 @@ pub fn cmd(id: &str, title: &str, keys: &str, enabled: bool) -> Item {
     if keys.is_empty() {
         return item;
     }
-    let cap = |word: &str| match word {
-        "space" => "Space".to_owned(),
-        "ctrl" => "Ctrl".to_owned(),
-        "enter" => "Enter".to_owned(),
-        w if w.chars().count() == 1 => w.to_uppercase(),
-        w => w.to_owned(),
-    };
-    item.keycaps(keys.split([' ', '+']).filter(|w| !w.is_empty()).map(cap).collect())
+    item.keycaps(crate::widgets::keycaps(keys))
 }

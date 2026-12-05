@@ -317,7 +317,7 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
             s.run("change.walk", json!({ "to": "mute" }), tx);
             tx.blur();
         });
-        bar = bar.child(rundr_ui::widgets::tip(b, tip).help_keys(["space", "u"]));
+        bar = bar.child(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(b, tip), ["space", "u"]));
     }
     col().key("walk-transport-bar").w_full().padding(12.0).items_center().child(bar)
 }

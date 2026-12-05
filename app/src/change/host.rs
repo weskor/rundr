@@ -155,12 +155,12 @@ impl Rundr {
         }
     }
 
-    /// The poll's turn for the stack and the menus: queued toasts show, timed ones close, a submenu's aim is followed; true when the toasts changed.
+    /// The poll's turn for the stack and the menus: queued toasts show, timed ones close, a submenu's aim is followed; true when the view must be committed (a toast came or went, or a submenu timer changed the drawn menu).
     pub(crate) fn pump_oc_toasts(&mut self, tx: &mut Tx) -> bool {
         self.oc.clock = tx.clock();
         let before: Vec<u64> = self.oc.toast.stack.entries().iter().map(|e| e.id).collect();
         self.show_queued_toasts();
-        popup::poll(self, tx);
+        let menu = popup::poll(self, tx);
         let now = tx.clock();
         let ran = toast::poll(self, now, tx);
         let moved = before != self.oc.toast.stack.entries().iter().map(|e| e.id).collect::<Vec<_>>();
@@ -168,7 +168,7 @@ impl Rundr {
         if moved {
             rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Toast);
         }
-        ran || moved
+        ran || moved || menu
     }
 
     /// The window was hidden or minimised, or shown again: no toast's time runs while it is hidden.

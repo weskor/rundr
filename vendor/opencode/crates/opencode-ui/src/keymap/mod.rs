@@ -18,7 +18,8 @@ pub mod view;
 
 pub use base::{caps, label, sentence};
 pub use rune::Chord;
-pub use view::{LABEL, chips, keycaps};
+pub use crate::keycap::{self, Size as KeycapSize, Tone as KeycapTone};
+pub use view::{LABEL, chips, chips_with, keycaps};
 
 use KeyPlatform::{Linux, Mac, Windows};
 
@@ -271,7 +272,7 @@ fn table() -> Vec<Binding> {
         hidden(CopySelection, "edit.copy", key!("ui.message.copy"), General, on("mod+c")),
         // The terminal's own keys (`terminal-key-event.ts`, `terminal.tsx`): ⌘ chords on macOS;
         // elsewhere Ctrl belongs to the shell, so copy and paste add Shift.
-        hidden(TerminalCopy, "terminal.copy", key!("ui.message.copy"), Terminal, on("super+c, ctrl+shift+c")),
+        hidden(TerminalCopy, "terminal.copy", key!("ui.message.copy"), Terminal, on("super+c, ctrl+shift+c").on(Windows, "ctrl+shift+c, super+c").on(Linux, "ctrl+shift+c, super+c")),
         hidden(TerminalPaste, "terminal.paste", key!("desktop.menu.paste"), Terminal, on("super+v").on(Windows, "ctrl+shift+v, super+v").on(Linux, "ctrl+shift+v, super+v")),
         hidden(TerminalSelectAll, "terminal.selectAll", key!("desktop.menu.selectAll"), Terminal, on("super+a")),
         hidden(TerminalKillLine, "terminal.killLine", key!("rune.command.terminal.killLine"), Terminal, on("super+backspace")),
@@ -449,12 +450,6 @@ impl Bind {
     pub fn shortcut(self) -> Option<rune::Shortcut> {
         self.chord().and_then(|c| c.to_string().parse().ok())
     }
-
-    /// `text` with this command's label after it in parentheses, for a tooltip: "Reload page (⌘R)".
-    pub fn tip(self, text: &str) -> String {
-        let keys = self.label();
-        if keys.is_empty() { text.to_owned() } else { format!("{text} ({keys})") }
-    }
 }
 
 /// A built-in plugin's command that the shell's own menus and key routing name: its id and the
@@ -506,6 +501,12 @@ impl PluginBind {
     /// Whether `ev` is one of its chords here.
     pub fn matches(self, ev: &KeyEvent) -> bool {
         sequence::fired_is(self.id).unwrap_or_else(|| self.keybind().matches(ev))
+    }
+
+    /// `matches`, following the keyboard layout (`Keybind::matches_tx`, including physical-key
+    /// fallback on non-Latin layouts, `packages/app/src/shell/commands/keymap.ts`, `opencode#66179`).
+    pub fn matches_tx(self, ev: &KeyEvent, tx: &Tx) -> bool {
+        sequence::fired_is(self.id).unwrap_or_else(|| self.keybind().matches_tx(ev, tx))
     }
 }
 

@@ -4,8 +4,8 @@
 //! - The header has the card's own fill and a 0.5 pt `border` rule under it (OpenCode's `pane.rs`: `rune::rule(0.5, p.border)`). Its title is `UI_MED` in `text` on the focused pane and `UI` in `faint` on the others, and
 //!   fades out at the cut. Everything it reveals (zoom, split, menu, the dictation mic) fades in on `HOVER_FADE` while the pointer or the keyboard is in
 //!   the header; the close button is the one control that is always there.
-//! - The seam is `SEAM` of the deep ground between two cards. At rest nothing is drawn in it; after resting on it 0.2 s, OpenCode's resize pill (4 by 40, r2, `icon_muted`) fades in
-//!   (`PILL_IN`, out on `PILL_OUT`), and while it is dragged the pill is `icon` and a 1 pt `focus` line runs along it.
+//! - The seam is `SEAM` of the deep ground between two cards. At rest nothing is drawn in it (OpenCode removed its resize pill, `77eb24f`): the strip is the hit area and the resize
+//!   cursor, and while it is dragged a 1 pt `focus` line runs along it.
 
 use crate::tokens::{border::{self, Borders as _}, motion, radius, space, ty};
 use opencode_ui::palette::Pal;
@@ -92,7 +92,7 @@ fn grip(k: &Kit, pane: &str, dragging: bool) -> El {
 }
 
 /// The seam between two sibling cards: the hit area of the resize, `SEAM` wide (`horizontal`: the cards are side by side) or tall, keyed `key`. When `resizable` the pointer is a
-/// resize cursor over it and the pill shows; the drag is the caller's.
+/// resize cursor over it and, while it is dragged, a line along it; the drag is the caller's.
 pub fn seam(p: &Pal, key: String, horizontal: bool, dragging: bool, resizable: bool) -> El {
     let hit = if horizontal { row().w(space::SEAM).h_full() } else { col().w_full().h(space::SEAM) }.key(key).center();
     if !resizable {
@@ -101,23 +101,11 @@ pub fn seam(p: &Pal, key: String, horizontal: bool, dragging: bool, resizable: b
     // While it is dragged the seam takes OpenCode's split-pane colour (`border_focus`, `split_pane.rs`), as a 1 pt rule down (or along) its middle.
     let ink = if dragging { opencode_ui::focus::color(p) } else { Color::TRANSPARENT };
     let line = if horizontal { border::line_v(ink) } else { border::line_h(ink) };
-    pilled(hit.cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).child(line), p, horizontal, dragging)
+    hit.cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow }).child(line)
 }
 
 /// OpenCode's `ResizeHandle` over the inner edge of a sidebar column (the review tree, the Files tree: `ui.panelSidebar`): `SEAM` wide, centred on the column's 1 pt edge at `edge` (the
-/// column's width), pinned over the content beside it, a resize cursor and the pill after the pointer has rested on it. The drag is the caller's.
-pub fn edge_handle(p: &Pal, key: &str, edge: f32, dragging: bool) -> El {
-    pilled(el().key(key.to_owned()).pin(Some(edge - space::SEAM / 2.0), Some(0.0), None, Some(0.0)).w(space::SEAM).cursor(Cursor::ResizeColumn), p, true, dragging)
-}
-
-/// `hit` with the pill that shows after the pointer has rested on it (`PILL_IN`, out on `PILL_OUT`).
-fn pilled(hit: El, p: &Pal, horizontal: bool, dragging: bool) -> El {
-    hit.hover_group_pointer().hover_motion(crate::motion::curve(motion::PILL_IN), crate::motion::curve(motion::PILL_OUT)).child(pill(p, horizontal, dragging))
-}
-
-/// OpenCode's `resize_pill`: 4 by 40 across the seam's length, `icon_muted` after the pointer has rested on the seam, `icon` while it drags. A plain fill: OpenCode draws no shadow on it.
-fn pill(p: &Pal, horizontal: bool, dragging: bool) -> El {
-    let (w, h) = if horizontal { (4.0, 40.0) } else { (40.0, 4.0) };
-    let bar = el().key("seam-pill").size(w, h).radius(radius::MARK).fill(if dragging { p.icon } else { p.icon_muted }).group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0);
-    row().absolute(0.0, 0.0).w_full().h_full().center().inert().a11y_hidden().child(bar)
+/// column's width), pinned over the content beside it, with the resize cursor and nothing drawn. The drag is the caller's.
+pub fn edge_handle(key: &str, edge: f32) -> El {
+    el().key(key.to_owned()).pin(Some(edge - space::SEAM / 2.0), Some(0.0), None, Some(0.0)).w(space::SEAM).cursor(Cursor::ResizeColumn)
 }

@@ -54,7 +54,7 @@ fn empty(s: &Rundr, k: &Kit) -> El {
         return card::raised(theme).key("empty-card").w_full().h_full().child(card::clipped(col().key("empty")).child(rundr_ui::empty::note(k, &slot.error.clone().unwrap_or_else(|| "Reading the layout\u{2026}".into()))));
     }
     let launch = |key: &str, glyph: &'static rune::Icon, title: &str, detail: &str, command: &'static str| {
-        let keys = s.keymap.label_for(command).map(|label| rundr_ui::widgets::keycaps(&label)).unwrap_or_default();
+        let keys = s.keymap.caps_for(command).unwrap_or_default();
         rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
     };
     let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder to work in, with its first terminal", "space.new");
@@ -137,7 +137,7 @@ fn node(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, tab: &Tab, multi: bool
     }
 }
 
-/// The seam between two siblings, which resizes them when dragged: `SEAM` of the deep ground between two cards (`pane::seam`), space and not a line; the resize pill fades in on it, and a line while it is dragged.
+/// The seam between two siblings, which resizes them when dragged: `SEAM` of the deep ground between two cards (`pane::seam`), space and not a line; the resize cursor over it, and a line while it is dragged.
 fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown: &[&Node]) -> El {
     let horizontal = axis == Axis::Row;
     let dragging = s.drag.divider.as_ref().is_some_and(|d| d.container == container.id && d.index == index);

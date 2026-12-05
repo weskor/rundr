@@ -13,8 +13,8 @@ use serde_json::json;
 /// A row for the command `action`, with the keys the keymap binds it to as keycaps.
 fn keyed(s: &Rundr, id: &str, title: &str, action: &str) -> Item {
     let item = Item::new(id, title);
-    match s.keymap.label_for(action) {
-        Some(label) => item.keycaps(rundr_ui::widgets::keycaps(&label)),
+    match s.keymap.caps_for(action) {
+        Some(caps) => item.keycaps(caps),
         None => item,
     }
 }
