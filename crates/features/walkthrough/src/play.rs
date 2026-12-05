@@ -72,7 +72,19 @@ pub fn geo<H: WalkHost>(s: &H, v: &CV<H>, n: usize) -> Geo {
     let [w, h] = room(v);
     let words = v.steps().get(n).map_or("", |st| st.narration.as_str());
     let p = layout::play(stacked(v), w, h, s.around().walk_split, |measure| lines_of(words, measure));
-    Geo { w: p.pair, h, stacked: p.stacked, code: p.code, narration_w: p.measure, lines: p.lines, lines_shown: p.lines_shown }
+    // Stacked, the code pane is no taller than its excerpts (and at least a share of the card), unless the divider was dragged: what the code does not need is the stage's.
+    let code = if p.stacked && s.around().walk_split.is_none() { p.code.min(content_h(v).max(layout::CODE_MIN_SHARE * h)) } else { p.code };
+    Geo { w: p.pair, h, stacked: p.stacked, code, narration_w: p.measure, lines: p.lines, lines_shown: p.lines_shown }
+}
+
+/// How tall the code pane's excerpts are: each a header and a row a line, in the pane's padding and gap (the height the code view draws them at, as the pane lays them out).
+fn content_h<V: WalkViews>(v: &Change<V>) -> f32 {
+    let list = &v.views.walk().ex.list;
+    if list.is_empty() {
+        return f32::MAX;
+    }
+    let cards: f32 = list.iter().map(|e| layout::EXCERPT_HEAD + e.kinds.len() as f32 * layout::EXCERPT_ROW).sum();
+    2.0 * 12.0 + cards + 16.0 * (list.len() - 1) as f32
 }
 
 /// What a view keeps of the code pane's scroll: its offset, its end and its viewport's height, as the last frame laid them out.

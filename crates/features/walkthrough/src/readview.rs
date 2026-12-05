@@ -95,13 +95,6 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     row().key("read-center").w_full().justify_center().px(SIDE).child(page)
 }
 
-/// What orients the person on the page, for a step that asks for a close look: the kind of judgement it is ("A contract to check"). Where the person is in the walkthrough (`Step 2 of 4`) is the bar's, and
-/// the callout under the prose says why, so the page has no eyebrow of its own for an ordinary step.
-fn eyebrow(p: &Pal, look: Option<&StepLook>) -> Option<El> {
-    let look = look?;
-    Some(row().key("read-eyebrow").gap(6.0).center_y().child(icon(&ic::EYE, 14.0).color(p.icon).a11y_hidden()).child(text(look.kind().label()).font(UI_MED).color(p.text).single_line().key("read-eyebrow-look")))
-}
-
 /// The files the step quotes, a chip each: a press goes to that excerpt on the page.
 fn files<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> Option<El> {
     let count = step.excerpt_count().min(read::MAX_BLOCKS);
@@ -148,7 +141,7 @@ fn files<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> 
 }
 
 /// The lead of the page: where the step is, the title and the narration (spoken, the word being said is lit; at rest the prose is plain; a fenced ```` ```mermaid ```` block in the narration is a
-/// diagram, see `mermaid_view`), the callout for a step that needs a close look, and the files the step quotes. All of it is as wide as the prose measure.
+/// diagram, see `mermaid_view`), the callout for a step that needs a close look, and the files the step quotes. The prose is as wide as the measure; a diagram in it is as wide as the Map.
 #[allow(clippy::too_many_arguments)]
 fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &Step, plan: &layout::Plan, cursor: Option<Stop>) -> El {
     let width = plan.prose;
@@ -167,12 +160,11 @@ fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &St
         };
         prose.wrap().key(key).max_w(width.min(layout::READ_MEASURE))
     };
-    let site = mermaid_view::Site { panes: v.views.mermaid(), home: mermaid_view::Home::Change, ui: Some(&rundr_ui::richview::BLOCKS), k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
+    let site = mermaid_view::Site { panes: v.views.mermaid(), home: mermaid_view::Home::Change, ui: Some(&rundr_ui::richview::BLOCKS), k: nk, style: markdown_style(p, p.text, plan.page), space, scope: format!("read-{n}"), width: plan.page };
     let head = col()
         .key("read-head")
         .w_full()
         .gap(12.0)
-        .children(eyebrow(p, step.look.as_ref()))
         .child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
     let mut head = match site.flow::<H>(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
         Some(runs) => head.children(runs),
@@ -265,10 +257,30 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
             let drawing = diagram::draw(&placed, &frame, nk);
             let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border);
             section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
-            section = section.child(text("Lit: this step \u{b7} grey: earlier steps \u{b7} not drawn: not introduced yet").font(ty::UI_SMALL).color(p.muted).single_line().key("read-map-legend"));
+            let words = legend(v, w, n);
+            if !words.is_empty() {
+                section = section.child(text(words).font(ty::UI_SMALL).color(p.muted).single_line().key("read-map-legend"));
+            }
         }
     }
     Some(section)
+}
+
+/// What lit, grey and absent mean at step `n`, for the states the picture has: a grey part was lit by an earlier step, or is context (introduced here, not in focus); a clause whose state is absent is left out.
+fn legend<V: WalkViews>(v: &Change<V>, w: &rundr_explain::model::Walkthrough, n: usize) -> String {
+    let (mut lit, mut earlier, mut context, mut absent) = (false, false, false, false);
+    if let Some(step) = w.steps.get(n) {
+        for node in &w.nodes {
+            match v.lesson.plan.node(step, n, &node.id) {
+                NodeState::Hidden => absent = true,
+                NodeState::Lit => lit = true,
+                NodeState::Dim if n > 0 && w.steps.get(n - 1).is_some_and(|before| v.lesson.plan.node(before, n - 1, &node.id) != NodeState::Hidden) => earlier = true,
+                NodeState::Dim => context = true,
+            }
+        }
+    }
+    let clauses = [(lit, "Lit: this step"), (earlier, "grey: earlier steps"), (context, "grey: context"), (absent, "not drawn: not introduced yet")];
+    clauses.iter().filter(|(on, _)| *on).map(|(_, words)| *words).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// Whether the Map is open: the setting says where the page has room; a narrow panel folds it until the person opens it there.
@@ -410,7 +422,7 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
     let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(next, "The next page"), ["l"]) };
     let mut bar = row().key("read-footer").w_full().gap(12.0).center_y();
     if rest || v.lesson.walk.step > 0 {
-        let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
+        let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").ml(-11.0).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
         bar = bar.child(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(previous, "The previous page"), ["h"]));
     }
     bar = bar.child(el().key("space").grow(1.0).a11y_hidden());

@@ -82,8 +82,9 @@ pub fn starting(k: &Kit) -> El {
     col().key("empty-pane").w_full().grow(1.0).min_h(0.0).items_center().justify_center().gap(space::S5).pb(space::PB_NOTE).child(mark(k)).child(crate::motion::loading(crate::widgets::spinner(k, space::ICON)).key("starting-busy"))
 }
 
-/// A state with nothing to read: a title and a line under it, sitting high in the pane, and what can be done about it. OpenCode's empties: 13/530,
-/// then 13/440 in the muted ink, at most 282 wide, with 160 under them.
+/// A state with nothing to read: a title and a line under it, and what can be done about it (`action`: the page's primary, or a ghost button, never the `layer2` plate, which is the
+/// disabled primary's look). OpenCode's empties: 13/530, then 13/440 in the muted ink, at most 282 wide. It sits where `problem::Failed` and `Waiting` sit (`problem::placed`), so a pane
+/// that has nothing to show has one place for it.
 pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, action: Option<El>) -> El {
     let mut card = col()
         .key(format!("{key}-card"))
@@ -98,7 +99,7 @@ pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, 
     if let Some(action) = action {
         card = card.child(el().h(12.0)).child(row().gap(8.0).child(action));
     }
-    col().key(key).w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(160.0).child(card)
+    crate::problem::placed(crate::theme::kit(p.dark), key, None, vec![card])
 }
 
 /// The width of a state's text: OpenCode's empty states hold theirs to 282.

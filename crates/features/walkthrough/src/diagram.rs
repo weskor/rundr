@@ -1111,7 +1111,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         // An edge is lit only when both its ends are: a dim node's edge goes dim with it (a lit line out of a grey box says the box is part of this step).
         let ends_lit = [e.from, e.to].iter().all(|i| f.plan.node(step, f.step, &p.nodes[*i].id) == NodeState::Lit);
         let active = state == EdgeState::Active && ends_lit;
-        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_base) };
+        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_strong) };
         let mut shape = Shape::new().stroke_path(&path_of(&e.points), width, LineCap::Round, color);
         shape = shape.fill(e.head.to_vec(), color);
         let (from, to) = (&p.nodes[e.from].id, &p.nodes[e.to].id);

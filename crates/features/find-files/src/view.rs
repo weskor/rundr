@@ -16,7 +16,7 @@ use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self, LIST, List, Opt, SLOT};
 use opencode_ui::widgets::{Fit, sized_modal};
 use opencode_ui::style::{UI, UI_MED};
-use rune::{Color, El, KeyEvent, Span, TextStyle, Tx, col, rich, row, text};
+use rune::{Color, El, KeyEvent, Span, TextEdit, TextStyle, Tx, col, rich, row, text};
 use rune_kit::Kit;
 
 /// A match's line number and its text: the code's face at 12.
@@ -130,7 +130,9 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
     let find = s.find();
     let refused = matches!(find.run, Run::Refused(_));
-    let field = popover::search_field(p, "find-input", &find.query, if refused { "Search runs only for spaces on this computer" } else { "Search in files\u{2026}" })
+    // Where nothing can be searched the field is empty and disabled, and its placeholder says why: a typed word with a caret would read as live.
+    let blank = TextEdit::new("");
+    let field = popover::search_field(p, "find-input", if refused { &blank } else { &find.query }, if refused { "Search runs only for spaces on this computer" } else { "Search in files\u{2026}" })
         .label("Search in files")
         .on_edit(|s: &mut H| &mut s.find_mut().query)
         .on_input_change(|s: &mut H, _tx: &mut Tx| search::restart(s))
@@ -187,7 +189,7 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
         .shrink()
         .min_h(0.0)
         .child(popover::search_row(p, "find-search", if refused { field.disabled(true) } else { field }, switches))
-        .child(status)
+        .children((!refused).then_some(status))
         .children(body);
     if narrow {
         layer.extend(opencode_ui::sheet::sheet::<H>(p, "find-sheet", false, 0.0, win[1], content, |s: &mut H, _tx: &mut Tx| search::close(s)));

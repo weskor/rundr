@@ -48,7 +48,7 @@ impl<H: 'static> Action<H> {
 
 /// The place of both compositions: a scrolling column that starts `min(TOP_EMPTY, a fifth of its height)` under the top and holds `children` centred, at most `W_EMPTY` wide. Its own size, as the last frame
 /// laid it out, is what the inset and the stacking read (`memo::layout_size`: reactive, so a resize builds it again).
-fn placed(k: &Kit, key: &str, top: Option<f32>, children: Vec<El>) -> El {
+pub fn placed(k: &Kit, key: &str, top: Option<f32>, children: Vec<El>) -> El {
     let [_, h] = rune::memo::layout_size(key).unwrap_or([space::W_EMPTY, space::TOP_EMPTY * 5.0]);
     let top = top.unwrap_or_else(|| space::TOP_EMPTY.min(h * 0.2));
     let column = col().w_full().max_w(space::W_EMPTY).items_center().px(space::S6).gap(space::S6).children(children);

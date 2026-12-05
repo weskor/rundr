@@ -124,6 +124,11 @@ pub fn file_under(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     let Some(tab) = s.files().panes.get(space).and_then(|p| p.tabs.shown()) else { return };
     let (source, wrap, path) = (tab.is_source(), tab.doc.wrap(), tab.path.clone());
     let mut menu = Menu::new("File").align(Align::End).min_width(260.0);
+    // What the file holds, at the head: nothing else on screen says its size.
+    let meta = super::view::meta_of(tab);
+    if !meta.is_empty() {
+        menu = menu.group(meta.join(" \u{b7} "));
+    }
     if source {
         menu = menu.item(Item::new("wrap", if wrap { "Stop wrapping long lines" } else { "Wrap long lines" }).icon(&ic::TEXT_WRAP)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
     }

@@ -37,8 +37,8 @@ changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempt
 changes/disabled-text:light | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/small-hit-boxes | 1118 | pressable boxes under 24 pt on a side
 changes/small-hit-kinds | 9 | kinds of pressable thing under 24 pt on a side
-changes/text-runs:dark | 4027 | text runs measured: a floor, it may not fall without --update
-changes/text-runs:light | 4027 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:dark | 4016 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:light | 4016 | text runs measured: a floor, it may not fall without --update
 changes/text-under-3:dark | 0 | text runs under 3:1
 changes/text-under-3:light | 0 | text runs under 3:1
 changes/text-under-4.5:dark | 80 | text runs under 4.5:1 on what is under them
@@ -53,8 +53,8 @@ diagrams/disabled-text:dark | 0 | text runs under a disabled control (WCAG exemp
 diagrams/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 diagrams/small-hit-boxes | 10 | pressable boxes under 24 pt on a side
 diagrams/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-diagrams/text-runs:dark | 323 | text runs measured: a floor, it may not fall without --update
-diagrams/text-runs:light | 323 | text runs measured: a floor, it may not fall without --update
+diagrams/text-runs:dark | 326 | text runs measured: a floor, it may not fall without --update
+diagrams/text-runs:light | 326 | text runs measured: a floor, it may not fall without --update
 diagrams/text-under-3:dark | 0 | text runs under 3:1
 diagrams/text-under-3:light | 0 | text runs under 3:1
 diagrams/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
@@ -101,8 +101,8 @@ files/disabled-text:dark | 17 | text runs under a disabled control (WCAG exempts
 files/disabled-text:light | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 files/small-hit-boxes | 124 | pressable boxes under 24 pt on a side
 files/small-hit-kinds | 10 | kinds of pressable thing under 24 pt on a side
-files/text-runs:dark | 1667 | text runs measured: a floor, it may not fall without --update
-files/text-runs:light | 1667 | text runs measured: a floor, it may not fall without --update
+files/text-runs:dark | 1696 | text runs measured: a floor, it may not fall without --update
+files/text-runs:light | 1696 | text runs measured: a floor, it may not fall without --update
 files/text-under-3:dark | 0 | text runs under 3:1
 files/text-under-3:light | 0 | text runs under 3:1
 files/text-under-4.5:dark | 3 | text runs under 4.5:1 on what is under them
@@ -117,8 +117,8 @@ find-files/disabled-text:dark | 0 | text runs under a disabled control (WCAG exe
 find-files/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 find-files/small-hit-boxes | 24 | pressable boxes under 24 pt on a side
 find-files/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-find-files/text-runs:dark | 147 | text runs measured: a floor, it may not fall without --update
-find-files/text-runs:light | 147 | text runs measured: a floor, it may not fall without --update
+find-files/text-runs:dark | 146 | text runs measured: a floor, it may not fall without --update
+find-files/text-runs:light | 146 | text runs measured: a floor, it may not fall without --update
 find-files/text-under-3:dark | 0 | text runs under 3:1
 find-files/text-under-3:light | 0 | text runs under 3:1
 find-files/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
@@ -197,8 +197,8 @@ shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts
 shell/disabled-text:light | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 shell/small-hit-boxes | 532 | pressable boxes under 24 pt on a side
 shell/small-hit-kinds | 12 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2369 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2369 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2368 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2368 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 40 | text runs under 4.5:1 on what is under them
@@ -213,8 +213,8 @@ terminal/disabled-text:dark | 0 | text runs under a disabled control (WCAG exemp
 terminal/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 terminal/small-hit-boxes | 86 | pressable boxes under 24 pt on a side
 terminal/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
-terminal/text-runs:dark | 347 | text runs measured: a floor, it may not fall without --update
-terminal/text-runs:light | 347 | text runs measured: a floor, it may not fall without --update
+terminal/text-runs:dark | 348 | text runs measured: a floor, it may not fall without --update
+terminal/text-runs:light | 348 | text runs measured: a floor, it may not fall without --update
 terminal/text-under-3:dark | 0 | text runs under 3:1
 terminal/text-under-3:light | 0 | text runs under 3:1
 terminal/text-under-4.5:dark | 4 | text runs under 4.5:1 on what is under them
@@ -245,8 +245,8 @@ walkthrough/disabled-text:dark | 0 | text runs under a disabled control (WCAG ex
 walkthrough/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 walkthrough/small-hit-boxes | 167 | pressable boxes under 24 pt on a side
 walkthrough/small-hit-kinds | 2 | kinds of pressable thing under 24 pt on a side
-walkthrough/text-runs:dark | 1606 | text runs measured: a floor, it may not fall without --update
-walkthrough/text-runs:light | 1606 | text runs measured: a floor, it may not fall without --update
+walkthrough/text-runs:dark | 1609 | text runs measured: a floor, it may not fall without --update
+walkthrough/text-runs:light | 1609 | text runs measured: a floor, it may not fall without --update
 walkthrough/text-under-3:dark | 0 | text runs under 3:1
 walkthrough/text-under-3:light | 0 | text runs under 3:1
 walkthrough/text-under-4.5:dark | 10 | text runs under 4.5:1 on what is under them

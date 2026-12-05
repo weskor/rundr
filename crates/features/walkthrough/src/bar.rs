@@ -4,11 +4,12 @@
 
 use crate::prelude::*;
 use rundr_change::bar::{GAP, Id, Part, Plan};
-use rundr_ui::buttons::{CONTROL_H, ghost_button, icon_button};
+use rundr_ui::buttons::{CONTROL_H, icon_button};
 use rundr_settings::WalkLayout;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::UI_MED;
-use rune::{El, Tx};
+use opencode_ui::style::INSTANT;
+use rune::{El, Tx, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
@@ -43,7 +44,7 @@ pub fn parts<H: WalkHost>(s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
         parts.push(Part::new(Id::Speak, &[GAP + 28.0, 0.0]));
     }
     if !s.walk_is_read() {
-        parts.push(Part::new(Id::Open, &[GAP + 2.0 * 11.0 + said("Open in Review", UI_MED), GAP + 28.0, 0.0]));
+        parts.push(Part::new(Id::Open, &[GAP + 2.0 * 11.0 + OPEN_ICON + 6.0 + said("Open in Review", UI_MED) + SEPARATE, GAP + 28.0 + SEPARATE, 0.0]));
     }
     parts.push(Part::new(Id::Read, &[GAP + crate::stepsview::pair_w(), GAP + crate::stepsview::toggle_w()]));
     (parts, unseen(v).iter().flatten().count() as f32 * (GAP + rundr_ui::caveat::SIZE))
@@ -55,6 +56,29 @@ fn unseen<V: WalkViews>(v: &Change<V>) -> [Option<(&'static str, String)>; 2] {
     let (Some(w), Some(index)) = (v.lesson.walkthrough.as_ref(), v.subject.index.as_ref()) else { return [None, None] };
     let unseen = w.meta.unseen_hunks(index);
     [rundr_change::caveat::omitted(&unseen.omitted).map(|what| (rundr_change::caveat::KEY_OMITTED, what)), rundr_change::caveat::cut(&unseen.cut).map(|what| (rundr_change::caveat::KEY_CUT, what))]
+}
+
+/// The width of the rule between "Open in Review" and the layout pair: 6 pt either side of a hairline.
+const SEPARATE: f32 = 12.5;
+const OPEN_ICON: f32 = 16.0;
+
+/// "Open in Review": a ghost button with its arrow, so it is read as a way out of the player, not a third layout.
+fn open_in_review(p: &Pal) -> El {
+    let b = row()
+        .key("walk-code-open")
+        .h(CONTROL_H)
+        .px(11.0)
+        .gap(6.0)
+        .center()
+        .radius(rundr_ui::tokens::radius::CONTROL)
+        .hover(p.hover)
+        .press(p.pressed)
+        .hover_motion(INSTANT, INSTANT)
+        .role("button")
+        .label("Open in Review")
+        .child(icon(&ic::ARROW_UP_RIGHT, OPEN_ICON).color(p.icon_muted).a11y_hidden())
+        .child(text("Open in Review").font(UI_MED).color(p.text));
+    rundr_ui::buttons::leaves_keys(b)
 }
 
 pub struct Controls {
@@ -81,7 +105,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
     if !read && plan.level(Id::Open) < 2 {
         let label = "Open this step in Review";
         let open = if plan.level(Id::Open) == 0 {
-            ghost_button(p, "walk-code-open", "Open in Review")
+            open_in_review(p)
         } else {
             icon_button(p, "walk-code-open", &ic::CODE, "Open in Review", CONTROL_H, false)
         };
@@ -90,6 +114,8 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
             tx.blur();
         });
         trail.push(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(open, label), ["Enter"]));
+        // What leaves the player is set apart from the Read | Play pair, which is a choice of layout.
+        trail.push(el().key("walk-open-rule").w(rundr_ui::tokens::border::HAIR).h(16.0).mx(6.0).fill(p.border).a11y_hidden());
     }
     trail.push(if plan.level(Id::Read) == 0 { crate::stepsview::layout_pair(s, p, layout) } else { crate::stepsview::layout_toggle(s, p, layout) });
     Controls { lead, trail }

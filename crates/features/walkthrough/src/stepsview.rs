@@ -132,9 +132,12 @@ pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -
 
 /// What the list says is done, as the row under its header: `4 steps`, `2 done` and the bar. The bar's own position (`Step 2 of 4`) is the bar's; a step is done once its page was reached and stayed on.
 fn progress<V: WalkViews>(v: &Change<V>, p: &Pal) -> El {
-    let (done, total) = v.steps_done();
-    let share = if total == 0 { 0.0 } else { done as f32 / total as f32 };
-    let row = rundr_ui::progress_row::Progress::new("steps-progress", format!("{total} {}", if total == 1 { "step" } else { "steps" }), format!("{done} done"), share);
+    let (done, counted) = v.steps_done();
+    let share = if counted == 0 { 0.0 } else { done as f32 / counted as f32 };
+    let total = v.steps().len();
+    let outdated = (0..v.steps().len()).filter(|n| v.check_of(*n) == Check::Outdated).count();
+    let label = format!("{total} {}{}", if total == 1 { "step" } else { "steps" }, if outdated > 0 { format!(" \u{b7} {outdated} outdated") } else { String::new() });
+    let row = rundr_ui::progress_row::Progress::new("steps-progress", label, format!("{done} done"), share);
     rundr_ui::progress_row::build(p, row).px(BAR_PAD).py(8.0).help("A step is done once you reached its page yourself and stayed on it for a moment")
 }
 
@@ -179,10 +182,13 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
     };
     let ink = p.text;
     let font = if current { UI_MED } else { UI };
-    let file_words = if outdated { format!("{file} \u{b7} outdated") } else { file.clone() };
+    let file_words = file.clone();
     // The title has the room first: the file name is what is cut, with an ellipsis, or left out where there is none to spare.
-    let trailing = usize::from(v.look_of(n).is_some() && check != Check::Done) + usize::from(check == Check::Done);
-    let room = ROW_INNER - NUMBER_W - GAP * (3 + trailing) as f32 - TRAILING_W * trailing as f32 - 1.0;
+    // The mark of an outdated step takes the eye's place.
+    let look = v.look_of(n).filter(|_| check != Check::Done && !outdated);
+    let trailing = usize::from(look.is_some()) + usize::from(check == Check::Done);
+    let mark_w = if outdated { measure("outdated", UI_SMALL) + GAP } else { 0.0 };
+    let room = ROW_INNER - NUMBER_W - GAP * (3 + trailing) as f32 - TRAILING_W * trailing as f32 - mark_w - 1.0;
     let (title_natural, file_natural) = (measure(&step.title, font), measure(&file_words, UI));
     let (title_w, file_w) = share(title_natural, file_natural, room);
     let mut title = text(step.title.clone()).key("label").font(font).color(ink).truncate_fade().min_w(0.0).shrink().a11y_hidden();
@@ -226,8 +232,11 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
         .children(file_el);
     r = r.child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
     // The eye marks a step that asks for a close look and is not done yet: where most steps ask for it, a mark on every row sorts nothing.
-    if let (Some(reason), true) = (v.look_of(n), check != Check::Done) {
+    if let Some(reason) = look {
         r = r.child(el().key("look").size(14.0, 14.0).center().role("status").label(format!("Look closely: {reason}")).help(reason.to_owned()).child(icon(&ic::EYE, 14.0).color(p.icon_muted)));
+    }
+    if outdated {
+        r = r.child(text("outdated").key("outdated").font(UI_SMALL).color(p.muted).single_line().help("Its files changed since the walkthrough was written"));
     }
     if check == Check::Done {
         r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.accent)));
@@ -254,12 +263,12 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("listitem")
         .label(format!("{}, {count}{}: {}", group.title, if open { ", open" } else { "" }, group.note))
-        .help(group.note.clone())
+        .help(format!("{count}: {}", group.note))
         .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).key("chevron").color(p.icon_muted))
         .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink())
         .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), rundr_change::caveat::KEY_APPENDED, what)))
         .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
-        .child(text(count).key("count").font(UI).color(p.muted).single_line());
+        .child(text(group.files.len().to_string()).key("count").font(NUMBER).color(p.muted).single_line());
     // Where any group has a check, the others keep its place, so the counts of every row end at the same edge.
     let reserve = (0..v.rest().len()).any(|i| v.group_figures(i).is_some());
     r = r.children(match v.group_figures(g) {
@@ -370,14 +379,14 @@ fn regenerating_row<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
         return None;
     }
     let (now, total) = crate::states::written(v).unwrap_or((1, 5));
-    let said = format!("Regenerating\u{2026} {now} of {total}");
+    let said = format!("Writing\u{2026} {now} of {total}");
     Some(
         row()
             .key("walk-regenerating")
             .w_full()
             .h(32.0)
             .px(8.0)
-            .gap(6.0)
+            .gap(8.0)
             .center_y()
             .role("status")
             .label(said.clone())
@@ -428,9 +437,9 @@ pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
             .gap(2.0)
             .role("status")
             .label(said.clone())
-            .help(said)
-            .child(row().gap(6.0).center_y().h(24.0).child(icon(&ic::WARNING, 13.0).key("stale-mark").color(p.warning)).child(text(head).font(UI).color(p.muted).single_line().min_w(0.0).shrink().key("stale-words")))
-            .children((!running).then(|| row().key("stale-action").pl(19.0).child(regenerate))),
+            .help(said.clone())
+            .child(row().gap(6.0).center_y().h(24.0).child(caveat::mark(kit(p), "stale-mark", said.clone())).child(text(head).font(UI).color(p.muted).single_line().min_w(0.0).shrink().key("stale-words")))
+            .children((!running).then(|| row().key("stale-action").pl(11.0).child(regenerate))),
     )
 }
 
@@ -532,7 +541,7 @@ pub fn popover_layer<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut
                             .label(format!("The rest: {}, {}", group.title, files_word(group.files.len())))
                             .child(el().key("lead").w(16.0).items_center().child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)))
                             .child(text(group.title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label"))
-                            .child(text(files_word(group.files.len())).font(UI).color(p.muted).single_line().key("count")),
+                            .child(text(group.files.len().to_string()).font(NUMBER).color(p.muted).single_line().key("count")),
                     )
                     .on_press_tx(|s: &mut H, tx: &mut Tx| {
                         s.walk_rest_page(tx);

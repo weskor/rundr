@@ -27,6 +27,7 @@ use rundr_change::generate::asked;
 use rundr_ui::layout::{self, control, space};
 use rune_kit::Kit;
 use rundr_explain::generator::llm::ModelCliError;
+use rundr_explain::model::Cli;
 
 /// The phases a run has, in the order it goes through them: what "2/5" counts.
 const PHASES: [Phase; 5] = [Phase::Resolve, Phase::Diff, Phase::Call, Phase::Validate, Phase::Write];
@@ -41,9 +42,10 @@ pub fn written<V: WalkViews>(v: &Change<V>) -> Option<(usize, usize)> {
     Some((said.max(1), PHASES.len()))
 }
 
-/// The Walkthrough tab's name and count: while a run is going on, `Writing… 2 of 5` (phases of the run, not steps); else `Walkthrough` and `2/4 done`, the steps done.
+/// The Walkthrough tab's name and count: `Writing… 2 of 5` (phases of the run, not steps) while a run is all there is; else `Walkthrough` and `2/4 done`, the steps done.
 pub fn tab<V: WalkViews>(v: Option<&Change<V>>) -> (&'static str, Option<String>) {
-    if let Some((now, total)) = v.and_then(written) {
+    // The tab names a run only where the run is all there is: with steps on the page they are what it counts (the run is announced once, in the list's row).
+    if let Some((now, total)) = v.filter(|v| v.steps().is_empty()).and_then(written) {
         return ("Writing\u{2026}", Some(format!("{now} of {total}")));
     }
     let count = v.filter(|v| !v.steps().is_empty()).map(|v| {
@@ -53,16 +55,7 @@ pub fn tab<V: WalkViews>(v: Option<&Change<V>>) -> (&'static str, Option<String>
     ("Walkthrough", count)
 }
 
-/// "Cancel": a ghost text button. It ends the run; the keys stay with the view.
-pub fn cancel<H: WalkHost>(p: &Pal) -> El {
-    let b = ghost(p, CANCEL, "Cancel").on_press_tx(|s: &mut H, tx: &mut Tx| {
-        s.change_generate_cancel();
-        tx.blur();
-    });
-    rundr_ui::widgets::tip(leaves_keys(b), "Stop writing the walkthrough")
-}
-
-/// "Cancel" as a 24 pt text button, for a row that has the room of a row.
+/// "Stop" as a 24 pt text button, for a row that has the room of a row.
 pub fn cancel_small<H: WalkHost>(p: &Pal) -> El {
     leaves_keys(
         row()
@@ -74,9 +67,9 @@ pub fn cancel_small<H: WalkHost>(p: &Pal) -> El {
             .hover(p.hover)
             .hover_motion(INSTANT, INSTANT)
             .role("button")
-            .label("Cancel")
+            .label("Stop writing")
             .help("Stop writing the walkthrough")
-            .child(text("Cancel").font(UI_MED).color(p.text)),
+            .child(text("Stop").font(UI_MED).color(p.text)),
     )
     .on_press_tx(|s: &mut H, tx: &mut Tx| {
         s.change_generate_cancel();
@@ -94,8 +87,9 @@ fn review<H: WalkHost>(p: &Pal) -> El {
 }
 
 /// A state in the page: a block `w` wide, centred, sitting high, as OpenCode's empties do.
-fn centred(key: &'static str, w: f32, content: Vec<El>) -> El {
-    col().key(key).w_full().grow(1.0).min_h(0.0).items_center().justify_center().pb(160.0).child(col().key(format!("{key}-card")).w(w).gap(4.0).children(content))
+fn centred(p: &Pal, key: &'static str, w: f32, content: Vec<El>) -> El {
+    let card = col().key(format!("{key}-card")).w_full().max_w(w).gap(4.0).children(content);
+    rundr_ui::problem::placed(kit(p), key, None, vec![card])
 }
 
 fn title(p: &Pal, words: &str) -> El {
@@ -170,16 +164,45 @@ pub fn none<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str) -> El {
         c.push(line);
     }
     c.push(actions(vec![text_button(p, GENERATE, "Generate walkthrough", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx)), review::<H>(p)]));
-    centred("walk-none", 282.0, c)
+    centred(p, "walk-none", 282.0, c)
 }
 
 /// No model can be used before a run: who was tried and why, in a sentence, "Choose model…" as the one filled button and "Read the diff" beside it, the library's whole words behind "Show details".
 fn plan_failed<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
+    no_model(s, p, error)
+}
+
+/// What a person can do about a model that cannot be used, in at most 80 characters: sign in, or choose another.
+fn no_model_sentence(error: &ModelCliError) -> &'static str {
+    match (error.reason, error.cli) {
+        (Reason::NotFound, _) => "It is not installed. Install it, or choose another model.",
+        (Reason::NotSubscription, Cli::Omp) => "omp is not signed in. Sign in, or choose another model.",
+        (Reason::NotSubscription, Cli::Claude) => "Claude Code is not on a subscription. Sign in, or choose another model.",
+        (Reason::NotSubscription, Cli::None) => "No model is signed in. Sign in, or choose another model.",
+        (Reason::NoModel, _) => "No model is set. Choose one.",
+        _ => "It cannot be used here. Choose another model.",
+    }
+}
+
+/// The command that fixes a failure, from its fix's words (the first `run \`…\``): shown as a command block.
+fn fix_command(error: &ModelCliError) -> Option<String> {
+    let fix = error.fix_text();
+    let at = fix.to_ascii_lowercase().find("run `")? + "run `".len();
+    let len = fix[at..].find('`')?;
+    Some(fix[at..at + len].to_owned())
+}
+
+/// No model can write the walkthrough (before a run, or after one): what is wrong in a sentence, the command that signs in, "Choose model…" as the one filled button and "Read the diff" as the way out; the library's whole words, with the
+/// path and the options it names, behind Details.
+fn no_model<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
     let whole = error.explain();
     let toggle = |b: El| b.on_press_tx(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
     let read = |s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx);
-    rundr_ui::problem::Failed::<H>::new("walk-failed", "No model can be used right now", &told(&whole))
-        .details_behind(&product_words(&whole), s.walk().details, toggle)
+    let mut failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "No model can write the walkthrough", no_model_sentence(error)).details_behind(&product_words(&whole), s.walk().details, toggle);
+    if let Some(command) = fix_command(error) {
+        failed = failed.command(&command);
+    }
+    failed
         .fix(CHOOSE_MODEL, "Choose model\u{2026}", |s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx))
         .quiet("walk-read-diff", "Read the diff", read)
         .build(kit(p))
@@ -202,9 +225,9 @@ pub fn phases<V: WalkViews>(k: &Kit, v: &Change<V>, p: &Pal) -> El {
     }
     for (i, (label, mark)) in labels.into_iter().enumerate() {
         let lead = match mark {
-            0 => icon(&ic::CHECK, 14.0).key("done").color(p.icon_faint).a11y_hidden(),
+            0 => icon(&ic::CHECK, 14.0).key("done").color(p.accent).a11y_hidden(),
             1 => rundr_ui::widgets::spinner(k, 14.0),
-            _ => el().key("later").size(4.0, 4.0).radius(rundr_ui::tokens::radius::round(4.0)).fill(p.border).a11y_hidden(),
+            _ => rundr_ui::agent_mark::agent_mark(k, "later", rundr_ui::agent_mark::AgentState::Idle, rundr_ui::agent_mark::MarkSize::Glyph),
         };
         list = list.child(
             row()
@@ -240,12 +263,12 @@ pub fn phases_column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
 
 /// The page while a run goes on over a change that has no steps yet: what is happening, and Cancel beside "Read the diff". The busy mark is the current phase's, in the list.
 pub fn generating<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
-    let c = vec![
-        title(p, "Writing the walkthrough\u{2026}"),
-        detail(p, &format!("{} is writing it for this change. Its answer is checked against the diff before anything is saved, and the steps appear here when it is.", who(s, v))),
-        actions(vec![cancel::<H>(p), review::<H>(p)]),
-    ];
-    centred("walk-generating", 282.0, c)
+    let stop = |s: &mut H, tx: &mut Tx| {
+        s.change_generate_cancel();
+        tx.blur();
+    };
+    let meanwhile = format!("{} is writing it for this change. Its answer is checked against the diff before anything is saved, and the diff can be read in Review meanwhile.", who(s, v));
+    rundr_ui::problem::Waiting::<H>::new("walk-generating", "Writing the walkthrough\u{2026}").meanwhile(&meanwhile).quiet(CANCEL, "Stop writing", stop).build(kit(p))
 }
 
 /// What a failed run said, as a person reads it: who was tried and why for each program, then what to do. The library's lines (`explain`) name the programs as the shell does.
@@ -268,15 +291,14 @@ pub fn failed<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     let again = |s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx);
     let choose = |s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx);
     let problem = match &v.lesson.generation.state {
+        // Trying again helps only where the program did run: for a missing or signed-out one, the fix is another model.
+        State::Failed(error) if !matches!(error.reason, Reason::Timeout | Reason::Exit | Reason::Envelope | Reason::Empty | Reason::TooLarge | Reason::Spawn) => return no_model(s, p, error),
         State::Failed(error) => {
             let whole = error.explain();
-            let failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "The walkthrough could not be made", &told(&whole)).details_behind(&product_words(&whole), open, toggle);
-            // Trying again helps only where the program did run: for a missing or signed-out one, the fix is another model.
-            if matches!(error.reason, Reason::Timeout | Reason::Exit | Reason::Envelope | Reason::Empty | Reason::TooLarge | Reason::Spawn) {
-                failed.fix(TRY_AGAIN, "Try again", again).quiet(CHOOSE_MODEL, "Choose model\u{2026}", choose)
-            } else {
-                failed.fix(CHOOSE_MODEL, "Choose model\u{2026}", choose).quiet(TRY_AGAIN, "Try again", again)
-            }
+            rundr_ui::problem::Failed::<H>::new("walk-failed", "The walkthrough could not be made", &told(&whole))
+                .details_behind(&product_words(&whole), open, toggle)
+                .fix(TRY_AGAIN, "Try again", again)
+                .quiet(CHOOSE_MODEL, "Choose model\u{2026}", choose)
         }
         State::Summary { reasons } | State::Kept { reasons } => rundr_ui::problem::Failed::<H>::new("walk-failed", "The model\u{2019}s answer failed its checks", "It failed them twice, so nothing was written. Try again, or choose another model.")
             .details_behind(&reasons.join("\n"), open, toggle)
@@ -330,7 +352,7 @@ pub fn summary<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     let mut buttons = vec![text_button(p, GENERATE, "Try again", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx))];
     buttons.push(review::<H>(p));
     c.push(actions(buttons));
-    centred("walk-summary", 360.0, c)
+    centred(p, "walk-summary", 360.0, c)
 }
 
 /// What a regeneration that failed left, over a walkthrough that was kept: one 32 pt row in the step list, with Dismiss.
@@ -376,8 +398,8 @@ pub fn kept_row<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
             .center_y()
             .role("status")
             .label(words)
-            .help(why)
-            .child(icon(&ic::WARNING, 13.0).key("kept-mark").color(p.warning))
+            .help(why.clone())
+            .child(rundr_ui::caveat::mark(kit(p), "kept-mark", why.clone()))
             .child(text(words).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("kept-words"))
             .child(dismiss),
     )
@@ -462,7 +484,7 @@ pub fn source<H: WalkHost>(v: &CV<H>, p: &Pal) -> El {
             );
         }
     }
-    centred(if worktree { "worktree-walkthrough" } else { "commit-walkthrough" }, 320.0, c)
+    centred(p, if worktree { "worktree-walkthrough" } else { "commit-walkthrough" }, 320.0, c)
 }
 
 /// The key a script presses the button by (the states' and the header's, only one of which is drawn at once).
@@ -506,7 +528,7 @@ pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
         Card::Idle | Card::Loading => None,
         Card::Ready(plan) => {
             let label = product_words(&plan.label());
-            let change = rundr_ui::buttons::ghost_button(rundr_ui::theme::pal(k.dark), "walk-plan-change", "Change\u{2026}").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx));
+            let change = rundr_ui::buttons::ghost_button(rundr_ui::theme::pal(k.dark), "walk-plan-change", "Change\u{2026}").ml(-11.0).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx));
             Some(
                 col()
                     .key("walk-plan")

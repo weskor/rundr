@@ -75,6 +75,10 @@ pub const NARRATION_PAD: f32 = 12.0;
 pub const CAPSULE_H: f32 = 44.0;
 /// The measure of the Read page's prose, OpenCode's readability preset's 560 pt: about 70 characters of the 14 pt prose a line (the preset's own 14.5 pt face is not used: it adds a type style and a weight for a half point).
 pub const READ_MEASURE: f32 = 560.0;
+/// The least the stacked code pane is, as a share of the card's height, when its excerpts are short; and what an excerpt takes (its header, a line of it).
+pub const CODE_MIN_SHARE: f32 = 0.30;
+pub const EXCERPT_HEAD: f32 = 48.0;
+pub const EXCERPT_ROW: f32 = 24.0;
 /// The step's title over the narration (one line of `H1`) and the gap under it.
 pub const TITLE_H: f32 = 24.0 + 8.0;
 

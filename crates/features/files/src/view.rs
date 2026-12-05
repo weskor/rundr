@@ -49,6 +49,14 @@ pub fn bytes(n: u64) -> String {
     if u == 0 { format!("{n} B") } else if v >= 100.0 { format!("{v:.0} {}", UNITS[u]) } else { format!("{v:.1} {}", UNITS[u]) }
 }
 
+/// The pane width from which "Go to file" is a button in words, not an icon.
+const WORDS_FROM: f32 = 1000.0;
+
+/// A limit in size words: "about 2 MB" for what is 2 MiB (a figure that reads as chosen, not as a power of two).
+fn limit(n: u64) -> String {
+    if n >= 1_000_000 { format!("about {} MB", (n as f64 / 1e6).round()) } else { bytes(n) }
+}
+
 /// A 24 x 24 ghost tool of the head, 6 pt corners, `layer2` while it is on.
 pub fn tool(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, on: bool) -> El {
     let b = el()
@@ -115,7 +123,7 @@ fn pane_body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str
     if pane.jump.is_some() {
         super::jump::palette(s, space, p, s.window_size(), layer);
     }
-    col().key("files-main").w_full().grow(1.0).min_h(0.0).child(strip(s, pane, p, space, narrow, show_tree)).child(rundr_ui::tokens::border::rule_h(p.border).key("files-rule")).child(body)
+    col().key("files-main").w_full().grow(1.0).min_h(0.0).child(strip(s, pane, p, space, narrow, show_tree, card_w)).child(rundr_ui::tokens::border::rule_h(p.border).key("files-rule")).child(body)
 }
 
 /// The grab handle over the tree's edge (OpenCode's `ResizeHandle`: a hit strip and the resize cursor). A drag sets the width, a double press gives the default back.
@@ -141,7 +149,7 @@ fn resize<H: FilesView>(space: &str, width: f32) -> El {
 
 // ---- the strip -----------------------------------------------------------------------------------------------------------------------------------
 
-fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, narrow: bool, tree_on: bool) -> El {
+fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, narrow: bool, tree_on: bool, card_w: f32) -> El {
     let hidden = s.ui_files().get(space).is_some_and(|u| u.tree_hidden);
     let on = if narrow { tree_on } else { !hidden };
     let sp = space.to_owned();
@@ -150,14 +158,17 @@ fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, na
     let shown = pane.tabs.active;
     let mut tabs = row().key("files-tabs").grow(1.0).min_w(0.0).h_full().gap(2.0).center_y().scroll_x();
     for (i, t) in pane.tabs.list.iter().enumerate() {
-        tabs = tabs.child(tab(s, p, space, i, t, shown == Some(i)));
+        tabs = tabs.child(tab(s, p, space, i, t, shown == Some(i), !tree_on));
     }
     let sp = space.to_owned();
-    let jump = tool_wide(p, "files-jump-button", &ic::MAGNIFYING_GLASS, "Go to file", false).on_press_tx(move |s: &mut H, tx: &mut Tx| files_jump_open(s, &sp, tx));
+    // With the room, "Go to file" is a ghost button in words; without it, an icon, and Find in the file is then another glyph: never two magnifiers side by side.
+    let wide = card_w >= WORDS_FROM;
+    let jump = if wide { rundr_ui::buttons::ghost_button(p, "files-jump-button", "Go to file") } else { tool_wide(p, "files-jump-button", &ic::MAGNIFYING_GLASS, "Go to file", false) };
+    let jump = jump.on_press_tx(move |s: &mut H, tx: &mut Tx| files_jump_open(s, &sp, tx));
     let jump = rundr_settings::keys::tip_keys(s.keymap(), jump, "Go to file", Some("change.files"));
     let mut bar = row().key("files-strip").w_full().h(BAR_H).px(8.0).gap(8.0).center_y().fill(p.bg_base).child(toggle).child(tabs).child(jump);
     if let Some(tab) = pane.tabs.shown() {
-        bar = bar.children(file_tools(s, pane, p, space, tab));
+        bar = bar.children(file_tools(s, pane, p, space, tab, wide));
     }
     bar
 }
@@ -167,7 +178,7 @@ fn tool_wide(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str
 }
 
 /// One tab. A press shows it, a double press keeps it, a middle press closes it, a right press opens its menu.
-fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, active: bool) -> El {
+fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, active: bool, folded: bool) -> El {
     let name_font = if t.pinned { TAB_NAME } else { TAB_NAME.italic() };
     let key = format!("files-tab-{}", t.path);
     let (press_sp, double_sp, close_sp, menu_sp, middle_sp) = (space.to_owned(), space.to_owned(), space.to_owned(), space.to_owned(), space.to_owned());
@@ -191,9 +202,14 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
             .shrink()
             .min_w(0.0),
     );
-    // A file that changed on disk under a reader who had scrolled, or that is gone: a small mark after its name.
-    if changed {
-        label = label.child(el().key("files-tab-dot").size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(p.warning).help("Changed on disk").a11y_hidden());
+    // With the tree folded nothing else says where the shown file lives: its folder before its name, in the dim ink that reads on the shown tab's own fill.
+    if let (true, true, Some((dir, _))) = (folded, active, t.path.rsplit_once('/')) {
+        let dim = rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER2);
+        label = label.child(text(format!("{dir}/")).key("files-tab-dir").font(ty::UI_SMALL).color(dim).single_line().truncate_head().shrink().min_w(0.0));
+    }
+    // A file that changed on disk while another tab is shown: the row's triangle after its name (the shown tab has the notice row under the bar, which says it).
+    if changed && !active {
+        label = label.child(icon(&ic::WARNING, 14.0).key("files-tab-changed").color(p.warning).help("Changed on disk"));
     }
     let e = row()
         .key(key)
@@ -240,7 +256,7 @@ fn empty(p: &Pal) -> El {
 }
 
 /// What a file holds, in a few words: its lines and size, or a picture's size.
-fn meta_of(tab: &Tab) -> Vec<String> {
+pub fn meta_of(tab: &Tab) -> Vec<String> {
     let mut meta = Vec::new();
     match &tab.body {
         Body::Text | Body::Table(_) => {
@@ -299,7 +315,7 @@ fn switch<H: FilesView>(s: &H, _pane: &FilesPane, p: &'static Pal, space: &str, 
 }
 
 /// The file's part of the bar, at its right: the lines selected, Source | Preview, Find in the file, and the `⋯` menu (wrap, go to line, copy the path, open in the editor, ask the agent).
-fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab) -> Vec<El> {
+fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab, wide: bool) -> Vec<El> {
     let mut out = Vec::new();
     if let Some(sel) = tab.doc.selection().filter(|_| tab.is_source()) {
         let (a, b) = sel.ordered();
@@ -308,7 +324,7 @@ fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &st
     }
     out.extend(switch(s, pane, p, space, tab));
     if tab.is_source() {
-        let find = tool_wide(p, "files-find", &ic::MAGNIFYING_GLASS_MENU, "Find in the file", tab.doc.find_open());
+        let find = tool_wide(p, "files-find", if wide { &ic::MAGNIFYING_GLASS_MENU } else { &ic::WINDOW_CURSOR }, "Find in the file", tab.doc.find_open());
         let sp = space.to_owned();
         out.push(rundr_settings::keys::tip_keys(s.keymap(), find.on_press_tx(move |s: &mut H, tx: &mut Tx| files_find_open(s, &sp, tx)), "Find in the file", Some("change.search:begin")));
     }
@@ -323,7 +339,7 @@ fn body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab
     let _ = pane;
     let open = |key: &'static str| {
         let sp = space.to_owned();
-        rundr_ui::buttons::text_button(p, key, "Open in editor", false).on_press_tx(move |s: &mut H, tx: &mut Tx| files_open_in_editor(s, &sp, tx))
+        rundr_ui::buttons::text_button(p, key, "Open in editor", true).on_press_tx(move |s: &mut H, tx: &mut Tx| files_open_in_editor(s, &sp, tx))
     };
     let state = |key: &'static str, title: &str, detail: &str, action: Option<El>| rundr_ui::empty::state(p, key, title, detail, false, action);
     let waiting = || {
@@ -337,7 +353,7 @@ fn body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab
         _ if reading => waiting(),
         Body::Missing => state("files-missing", "Deleted on disk", tab.name(), None),
         Body::Binary(n) => state("files-binary", "Binary file", &format!("{}. Files that are not text or a picture are not shown.", bytes(*n)), Some(open("files-binary-open"))),
-        Body::TooLarge(n) => state("files-too-large", "Too large to show", &format!("{} is over the {} limit.", bytes(*n), bytes(tab.kind.cap() as u64)), Some(open("files-large-open"))),
+        Body::TooLarge(n) => state("files-too-large", "Too large to show", &format!("{} is over the limit of {}.", bytes(*n), limit(tab.kind.cap() as u64)), Some(open("files-large-open"))),
         Body::Refused(why) => state("files-refused", "Not shown", why, None),
         Body::Failed(why) => state("files-failed", "Could not read this file", why, None),
         Body::Text | Body::Table(_) | Body::Picture(_) => super::code::content(s, pane, p, space, tab),
