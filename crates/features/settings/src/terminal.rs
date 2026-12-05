@@ -1,4 +1,4 @@
-//! Settings › Terminal: the room round a terminal's text, its background opacity, the minimum contrast and line height of its text, its text smoothing and whether a paste that would run commands is asked about.
+//! Settings › Terminal: the colours of a terminal (`colours`), the room round its text, its background opacity, the minimum contrast and line height of its text, its text smoothing whether a paste that would run commands is asked about, and how long closed terminals are kept.
 
 use rundr_settings::rows::{line};
 use super::rows::{segments, stepper, switch};

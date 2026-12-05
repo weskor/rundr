@@ -72,12 +72,26 @@ pub enum Target {
     Url(String),
 }
 
-/// The address a link is, if it has a scheme (`https:`, `mailto:`, `ssh:`...); a word without one is not an address.
+/// The schemes the system's opener is ever handed, from a terminal or a file: web and mail addresses. The one list; nothing else (a `file:` URL, `smb:`, `vscode:`,
+/// `x-apple.systempreferences:`, a path...) is resolved locally by `open`/`xdg-open`, which on macOS runs an app or a `.command`.
+pub const OPENABLE: [&str; 3] = ["http", "https", "mailto"];
+
+/// The scheme of `link`, trimmed and lower-cased (`https:`, `mailto:`, `ssh:`...); None for a word without one (a path).
+pub fn scheme(link: &str) -> Option<String> {
+    let (s, _) = link.trim().split_once(':')?;
+    let valid = s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    valid.then(|| s.to_ascii_lowercase())
+}
+
+/// Whether the system's opener may be handed `url`: one of [`OPENABLE`] after trimming and lower-casing its scheme, and no control character in it.
+pub fn is_openable(url: &str) -> bool {
+    let url = url.trim();
+    !url.chars().any(char::is_control) && scheme(url).is_some_and(|s| OPENABLE.contains(&s.as_str()))
+}
+
+/// The address a link is, if it has a scheme (`https:`, `mailto:`, `ssh:`...); a word without one is not an address. Trimmed.
 pub fn url(link: &str) -> Option<Target> {
-    let scheme = link.split_once(':').is_some_and(|(s, _)| {
-        s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-    });
-    scheme.then(|| Target::Url(link.to_owned()))
+    scheme(link).map(|_| Target::Url(link.trim().to_owned()))
 }
 
 /// What a link's target says that makes it worth asking about before it opens (OpenCode's OSC 8 rule,
@@ -99,14 +113,13 @@ pub fn doubt(target: &Target, shown: Option<&str>) -> Option<Doubt> {
     let Target::Url(url) = target;
     let bare = |s: &str| s.trim().trim_end_matches('/').to_owned();
     let text_differs = shown.is_some_and(|text| bare(text) != bare(url));
-    let scheme = url.split_once(':').map_or("", |(s, _)| s);
-    let odd_scheme = !["http", "https"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
+    let odd_scheme = !scheme(url).is_some_and(|s| s == "http" || s == "https");
     (text_differs || odd_scheme).then_some(Doubt { text_differs, odd_scheme })
 }
 
 /// Whether `url` is a `file:` URL.
 pub fn is_file(url: &str) -> bool {
-    url.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
+    scheme(url).is_some_and(|s| s == "file")
 }
 
 /// The path on this computer a `file:` URL names (`file:///a/b`, `file://localhost/a/b`, `file:/a/b`), percent-decoded, without a query or fragment. None for
@@ -116,7 +129,7 @@ pub fn file_path(url: &str) -> Option<String> {
     if !is_file(url) {
         return None;
     }
-    let rest = url.get("file:".len()..)?;
+    let rest = url.trim().get("file:".len()..)?;
     let path = match rest.strip_prefix("//") {
         Some(authority) => {
             let (host, path) = authority.split_at(authority.find('/')?);
@@ -159,13 +172,15 @@ pub fn set_opener(opener: Option<Opener>) {
     OPENER.with(|o| *o.borrow_mut() = opener);
 }
 
-/// Hands the target to the system (xdg-open, open on macOS, explorer on Windows). Never a `file:` URL: the system would open or run the file; it is dropped.
+/// Hands the target to the system (xdg-open, open on macOS, explorer on Windows), trimmed. Only an address of [`OPENABLE`]: anything else (a `file:` URL, a path, another scheme)
+/// the system would resolve locally, open or run; it is dropped, whoever asks.
 pub fn open(target: &Target) {
     let Target::Url(url) = target;
-    if is_file(url) {
-        tracing::warn!("a file: link is not handed to the system");
+    if !is_openable(url) {
+        tracing::warn!("a link that is not a web or mail address is not handed to the system");
         return;
     }
+    let target = &Target::Url(url.trim().to_owned());
     if OPENER.with(|o| o.borrow().as_ref().map(|f| f(target)).is_some()) {
         return;
     }
@@ -388,14 +403,53 @@ mod tests {
         ] {
             assert_eq!(file_path(url).as_deref(), path, "{url}");
         }
+    }
+
+    /// What the system's opener is handed from a terminal: only web and mail addresses, whatever the caller checked before.
+    #[test]
+    fn the_system_opener_is_handed_only_web_and_mail_addresses() {
+        let cases: &[(&str, Option<&str>)] = &[
+            ("http://example.com/a", Some("http://example.com/a")),
+            ("https://example.com/a", Some("https://example.com/a")),
+            ("mailto:a@b.c", Some("mailto:a@b.c")),
+            ("HTTP://EXAMPLE.COM/", Some("HTTP://EXAMPLE.COM/")),
+            ("  https://example.com/a \n", Some("https://example.com/a")),
+            ("file:///tmp/x.command", None),
+            ("FILE:///Applications/Some.app", None),
+            (" file:///tmp/x.command", None),
+            ("/Applications/Some.app", None),
+            ("Some.app/Contents", None),
+            ("~/x.command", None),
+            ("javascript:alert(1)", None),
+            ("vscode://file/etc/passwd", None),
+            ("x-apple.systempreferences:com.apple.preference.security", None),
+            ("smb://host/share", None),
+            ("ssh://host", None),
+            ("", None),
+            ("https://example.com/\x1b[31m", None),
+            ("https://example.com/\r\nfile:///tmp/x", None),
+            ("mailto:a@b.c\0", None),
+        ];
         let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let log = seen.clone();
         set_opener(Some(Box::new(move |t| log.borrow_mut().push(t.clone()))));
-        open(&Target::Url("file:///tmp/x.command".into()));
-        open(&Target::Url("FILE:///Applications/Some.app".into()));
-        open(&Target::Url("https://example.com/".into()));
+        for (link, opened) in cases {
+            seen.borrow_mut().clear();
+            open(&Target::Url((*link).to_owned()));
+            let expected: Vec<Target> = opened.iter().map(|u| Target::Url((*u).to_owned())).collect();
+            assert_eq!(*seen.borrow(), expected, "{link:?}");
+        }
         set_opener(None);
-        assert_eq!(*seen.borrow(), [Target::Url("https://example.com/".into())]);
+    }
+
+    #[test]
+    fn an_address_with_space_or_odd_case_is_still_the_scheme_it_is() {
+        assert_eq!(url(" FILE:///tmp/x"), Some(Target::Url("FILE:///tmp/x".into())));
+        assert!(is_file(" FILE:///tmp/x"));
+        assert_eq!(file_path(" FILE:///tmp/a%20b").as_deref(), Some("/tmp/a b"));
+        assert_eq!(url("/Applications/X.app"), None);
+        assert_eq!(url("~/x.command"), None);
+        assert!(doubt(&Target::Url(" HTTPS://example.com".into()), None).is_none());
     }
 
     #[test]

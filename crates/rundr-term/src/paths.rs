@@ -275,7 +275,8 @@ impl Queue {
                         }
                     };
                     drop(line);
-                    job();
+                    // A look that panics costs that look, never the worker: the thread goes on to the next.
+                    drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)));
                 }
             });
         }
@@ -453,5 +454,25 @@ mod tests {
         }
         assert_eq!(queue.shared.0.lock().unwrap().len(), WAITING);
         drop(stuck);
+    }
+
+    #[test]
+    fn a_look_that_panics_does_not_stop_the_looks_after_it() {
+        use std::sync::mpsc;
+        let queue = Queue::start("rundr-test-look", 1);
+        let (done, ran) = mpsc::channel::<usize>();
+        for n in 0..4 {
+            let done = done.clone();
+            queue.push(Box::new(move || {
+                if n % 2 == 0 {
+                    panic!("a look that fails");
+                }
+                done.send(n).unwrap();
+            }));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut got = vec![ran.recv_timeout(Duration::from_secs(10)).unwrap(), ran.recv_timeout(Duration::from_secs(10)).unwrap()];
+        got.sort();
+        assert_eq!(got, [1, 3]);
     }
 }

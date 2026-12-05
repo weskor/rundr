@@ -157,9 +157,9 @@ pub fn files_md_link(s: &mut dyn FilesHost, space: &str, from: &str, url: &str, 
     if url.is_empty() || url.starts_with('#') {
         return;
     }
-    let scheme = url.split_once(':').filter(|(s, _)| s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))).map(|(s, _)| s.to_ascii_lowercase());
+    let scheme = rundr_term::links::scheme(url);
     match scheme.as_deref() {
-        Some("http" | "https" | "mailto") => files_confirm_link(s, from, url),
+        Some(scheme) if rundr_term::links::OPENABLE.contains(&scheme) => files_confirm_link(s, from, url),
         Some(other) => s.toast("Link", &format!("Links that start with {other}: are not opened from a file."), false),
         None => match resolve_link(from, url) {
             None => s.toast("Link", &Refusal::Escapes.words(), false),
@@ -193,8 +193,7 @@ pub fn files_show_dir(s: &mut dyn FilesHost, space: &str, rel: &str, tx: &mut Tx
 
 /// A web or mail address in a file: the link dialog asks before it opens (a file's words are not the person's), whatever the address.
 pub fn files_confirm_link(s: &mut dyn FilesHost, from: &str, url: &str) {
-    let scheme = url.split_once(':').map_or("", |(s, _)| s);
-    let odd_scheme = !["http", "https"].iter().any(|ok| scheme.eq_ignore_ascii_case(ok));
+    let odd_scheme = rundr_term::links::doubt(&rundr_term::links::Target::Url(url.to_owned()), None).is_some_and(|d| d.odd_scheme);
     s.confirm_link(url, from, odd_scheme);
 }
 

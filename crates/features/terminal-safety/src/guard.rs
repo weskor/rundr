@@ -20,7 +20,8 @@
 //!
 //! A link opens at once when it is what it says and is a web one: found in the text (its text is its target), or marked by the program (OSC 8)
 //! with text equal to its target, and `http` or `https`. Otherwise (the text shown differs from the target, or the scheme is
-//! another one: `ssh`, `mailto`, `tel`, `magnet`, ...) the dialog says both and asks.
+//! another one: `mailto`) the dialog says both and asks. Only `http`, `https` and `mailto` (`rundr_term::links::OPENABLE`, after trimming and lower-casing the scheme) ever reach the system's
+//! opener, which `links::open` itself enforces: a link with another scheme (`ssh`, `smb`, `vscode`, `x-apple.systempreferences`, ...), or a control character, opens nothing and a toast names the scheme.
 //!
 //! A `file:` URL (in the text, or marked by the program) is a path: when it names a file of this computer that exists, it is taken as a path in the text is (below);
 //! otherwise (a terminal on another computer, no such file) nothing opens and a toast says so. The system's opener never gets one: on macOS it would run a `.command`.
@@ -173,7 +174,7 @@ pub fn open_link(s: &mut dyn SafetyHost, link: LinkTarget, shown: Option<&str>) 
         // A path never gets here: it opens in the window's own viewer (`Rundr::open_path`), never through the system's opener, and what it shows is what it opens.
         LinkTarget::Path(_) => {}
         LinkTarget::External(target) => {
-            if refuses_file(s, &target) {
+            if refuses(s, &target) {
                 return;
             }
             match links::doubt(&target, shown) {
@@ -190,14 +191,24 @@ pub fn open_link(s: &mut dyn SafetyHost, link: LinkTarget, shown: Option<&str>) 
 /// What a toast says when a `file:` URL could not be taken as a path.
 pub const FILE_LINK: &str = "A file: link opens only a file that exists on this computer, from a terminal on this computer";
 
-/// A `file:` URL that got here is one the path route could not take (`rundr_term::Terminal` routes the others): it opens nothing, and the toast says why.
-fn refuses_file(s: &mut dyn SafetyHost, target: &Target) -> bool {
+/// A target the system's opener may not be handed (`links::is_openable`: only web and mail addresses): it opens nothing, and the toast says why. A `file:` URL that got here is one the path
+/// route could not take (`rundr_term::Terminal` routes the others).
+fn refuses(s: &mut dyn SafetyHost, target: &Target) -> bool {
     let Target::Url(url) = target;
-    let file = links::is_file(url);
-    if file {
-        s.toast("Not opened", FILE_LINK, false);
+    if links::is_openable(url) {
+        return false;
     }
-    file
+    if links::is_file(url) {
+        s.toast("Not opened", FILE_LINK, false);
+    } else {
+        let why = match links::scheme(url) {
+            Some(scheme) if links::OPENABLE.contains(&scheme.as_str()) => "A link with control characters in it is not opened".to_owned(),
+            Some(scheme) => format!("Links that start with {scheme}: are not opened from a terminal, only web and mail addresses are"),
+            None => "A link without a scheme is not opened from a terminal, only web and mail addresses are".to_owned(),
+        };
+        s.toast("Not opened", &why, false);
+    }
+    true
 }
 
 /// Escape, the cross, a press outside and Cancel: nothing opens.
@@ -210,7 +221,7 @@ pub fn link_cancel<H: SafetyHost>(s: &mut H) {
 pub fn link_confirm(s: &mut dyn SafetyHost, tx: &mut Tx) {
     let Some(p) = s.safety_mut().link.take() else { return };
     s.finish_gate(Gate::Link);
-    if !refuses_file(s, &p.target) {
+    if !refuses(s, &p.target) {
         links::open(&p.target);
     }
     s.focus_element(tx);
