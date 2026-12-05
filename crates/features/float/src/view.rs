@@ -117,7 +117,8 @@ pub fn card_at<H: FloatHost>(k: &Kit, rect: Rect, id: &str, face: Face, body: El
         .child(edge("float-edge-t", CORNER, 0.0, w - 2.0 * CORNER - space::S4 - 3.0 * space::HIT, EDGE, Grip::Size { x: None, y: n }, Cursor::ResizeRow))
         .child(edge("float-edge-b", CORNER, h - EDGE, w - 2.0 * CORNER, EDGE, Grip::Size { x: None, y: f }, Cursor::ResizeRow))
         .child(edge("float-corner-tl", 0.0, 0.0, CORNER, CORNER, Grip::Size { x: n, y: n }, Cursor::ResizeNwse))
-        .child(edge("float-corner-tr", w - CORNER, 0.0, CORNER, CORNER, Grip::Size { x: f, y: n }, Cursor::ResizeNesw))
+        // The top right corner is the header's right padding: a full corner would lie over the top right 6 pt of the Close button.
+        .child(edge("float-corner-tr", w - space::S4, 0.0, space::S4, CORNER, Grip::Size { x: f, y: n }, Cursor::ResizeNesw))
         .child(edge("float-corner-bl", 0.0, h - CORNER, CORNER, CORNER, Grip::Size { x: n, y: f }, Cursor::ResizeNesw))
         .child(edge("float-corner-br", w - CORNER, h - CORNER, CORNER, CORNER, Grip::Size { x: f, y: f }, Cursor::ResizeNwse))
 }

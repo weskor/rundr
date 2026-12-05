@@ -2049,6 +2049,18 @@ armed=0
 for script in test.sh look.sh perf.sh; do grep -q '^tripwire_arm ' "$here/../$script" && armed=$((armed + 1)); done
 [ "$armed" -eq 3 ] && verdict "tripwire: test.sh, look.sh and perf.sh each arm it" ok || verdict "tripwire: test.sh, look.sh and perf.sh each arm it" fail "$armed of 3"
 
+# ---- scripts/census-cover.mjs: what the census counts as a cover (the centre, a quarter, a third of a side of a small control), each clause both ways ----------------------
+
+out="$(node "$here/../census-cover.selftest.mjs" 2>&1)"
+rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "ok "*) verdict "census-cover: ${line#ok }" ok ;;
+    "FAIL "*) verdict "census-cover: ${line#FAIL }" fail "" ;;
+  esac
+done <<<"$out"
+passes "census-cover: the cases ran and held"
+
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
 # ---- tables-check: a command that says it may destroy declares whether it does -------------------------------------------------------------
