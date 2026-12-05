@@ -82,9 +82,9 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
         head = head.child(row().key(format!("{key}-{i}-warned")).gap(4.0).center_y().help("The agent was no longer at rest when the text went in (the core cannot send only to an agent that is done). It was not sent again").child(dot(p, super::model::Dot::Waiting)).child(text("sent into a changed state").font(META).color(p.muted)));
     }
     head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate_fade().dir(Direction::Auto));
-    // The tab a message went to is a machine id; a person is told only that it went to the agent's tab.
+    // The tab a message went to is named by what its agent is doing (its title): the address is a machine id, and with two agents in a space the line says which one got the message.
     let to = match &line.to {
-        Some(_) => format!("{} \u{b7} in the agent's tab", line.output),
+        Some(address) => format!("{} \u{b7} in {}", line.output, s.terminal_label(address, 40).map_or_else(|| "the agent's tab".to_owned(), |label| format!("\u{201c}{label}\u{201d}"))),
         None => line.output.clone(),
     };
     let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { parts::danger(p) } else { p.muted }).w_full().wrap());

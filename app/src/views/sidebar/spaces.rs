@@ -8,6 +8,7 @@ use super::{Ctx, small_action};
 use rundr_change::Entry;
 use rundr_settings::space_colors;
 use rundr_explain::forge::space_requests::Request;
+use rundr_core::machine_state::Reach;
 use rundr_core::spaces::{self, Placed, Tail};
 use crate::state::Rundr;
 use rundr_ui::theme;
@@ -233,7 +234,8 @@ fn machine_state<'a>(s: &'a Rundr, name: &str) -> Option<&'a str> {
 /// A machine's head (`None`: this computer): its name and how many spaces, folding it; one that is connected has its own New space on hover, one that is not says "not connected" or
 /// "asleep" after its name, and why in a tooltip.
 fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: bool, id: &str) -> El {
-    let connected = name.is_none_or(|n| machine_state(s, n) == Some("connected"));
+    let reach = s.machine_reach(name);
+    let connected = reach == Reach::Connected;
     let key = format!("machine-{}", name.unwrap_or("local"));
     let mut head = Head::new(key.clone(), name.unwrap_or("This computer").to_owned()).sub().count(count).folded(folded).pressable().inset(space::S4);
     let mut why = String::new();
@@ -242,9 +244,9 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
         let label = format!("New space on {}", name.unwrap_or("this computer"));
         head = head.action(small_action(k, &ic::PLUS, &label, &format!("{key}-add"), move |s: &mut Rundr, tx: &mut Tx| s.run("space.new", machine.as_ref().map_or(Value::Null, |m| json!({ "machine": m })), tx)));
     } else {
-        why = name.and_then(|n| machine_state(s, n)).unwrap_or("asleep").replace('_', " ");
-        // The word is in the head, after the name: a 0 and a grey dot said nothing.
-        head = head.note(rundr_core::machine_state::Reach::of(name.and_then(|n| machine_state(s, n)).unwrap_or("asleep")).word());
+        why = name.and_then(|n| machine_state(s, n)).filter(|w| *w != "connected").map_or("its spaces are not here yet".to_owned(), |w| w.replace('_', " "));
+        // The word is in the head, after the name, and no count: a 0 and a grey dot said nothing.
+        head = head.note(reach.word());
     }
     let id = id.to_owned();
     let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));

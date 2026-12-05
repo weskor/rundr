@@ -17,6 +17,9 @@ pub const SECTION: TextStyle = TextStyle::new(12.0, 530.0).lh(16.0).features(TNU
 pub const COUNT: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05).features(TNUM);
 /// 11/440/16, tabular, tracked +0.05: a caption, a chip's words, a figure beside a name (adds and removes, a step's phases).
 pub const SMALL: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05).features(TNUM);
+/// [`SECTION`] and [`SMALL`] for a run that holds a name (a space's, a folder's, a program's): the tabular feature widens the hyphen of "herdr-core" into a gap, so a name is drawn without it.
+pub const SECTION_NAME: TextStyle = SECTION.features("'lnum' 1");
+pub const SMALL_NAME: TextStyle = SMALL.features("'lnum' 1");
 /// 12/440/18: a hint, a note or a caption that wraps (a dialog's help line, a field's explanation, a card's detail).
 pub const NOTE: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0);
 /// [`UI`] and [`UI_SMALL`] for a run that holds a number (a value, a size, a time).

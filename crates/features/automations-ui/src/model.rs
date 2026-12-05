@@ -84,6 +84,8 @@ pub struct Row {
     pub next: Option<Ms>,
     pub runs: u64,
     pub last_output: Option<String>,
+    /// `last_output` is the engine's note that a message waits (`Info::waiting` is set), not what a run printed or returned.
+    pub last_waits: bool,
     pub last_outcome: Option<Outcome>,
     /// Why it cannot work in the workspace seen (another machine, switched off).
     pub unavailable: Option<String>,
@@ -280,6 +282,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
             next,
             runs: shown.iter().map(|(_, i)| i.run_count).sum(),
             last_output: newest.and_then(|(_, i)| i.last_output.clone()).or_else(|| shown_info.and_then(|i| i.last_output.clone())),
+            last_waits: newest.map(|(_, i)| i).or(shown_info).is_some_and(|i| i.waiting.is_some()),
             last_outcome: newest.and_then(|(_, i)| i.last_outcome),
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
             waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),

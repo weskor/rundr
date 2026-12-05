@@ -106,7 +106,7 @@ limit: a caller's own claim command can still take a lapsed task while the engin
 board; on a handover (or a lost lease) the old engine closes the log before it releases the lease. After an append the engine folds exactly the events it wrote, with no read of the log (`Keeper::write`). The snapshot is written when the log
 moved, not on every push from the core. A write of the engine's own that fails (disk full) is tried again after 5 seconds, doubling to a minute, and said once until the error changes.
 
-**A stalled task is said once.** When a claim's lease runs out or its agent or terminal is gone, the engine posts one reply in the task's thread as `rundr:engine` ("claude-t3's lease ran out after 15 minutes without activity",
+**A stalled task is said once.** When a claim's lease runs out or its agent or terminal is gone, the engine posts one reply in the task's thread as `rundr:engine` ("claude-t3's lease ran out after 15 min without activity",
 "claude-t3's terminal is gone", "claude-t3's agent is gone") and one notification of the `Notice` kind (the Settings switch "Automation notice"). A rate-limited screen is not told apart from an idle agent yet: the screen guard
 has no such pattern.
 

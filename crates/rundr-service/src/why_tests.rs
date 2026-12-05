@@ -140,7 +140,7 @@ fn stub_source() -> Result<Box<dyn Source>, String> {
 fn an_idle_agent_is_one_an_automation_would_call_the_core_for_and_the_core_facts_come_first() {
     let (code, out, err) = run(&["t1"], stub_source);
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    for want in ["t1 in herdr-core: Claude Code (claude), an agent", "idle", "1 min ago", "Ever reported", "Unattended send  would be attempted with if: \"idle\": the core says it is idle", "the screen asks nothing a sent line could answer"] {
+    for want in ["t1 in herdr-core: Claude Code (claude), an agent", "idle", "1 min 30 s ago", "Ever reported", "Unattended send  would be attempted with if: \"idle\": the core says it is idle", "the screen asks nothing a sent line could answer"] {
         assert!(out.contains(want), "{want:?} in:\n{out}");
     }
     assert!(out.find("Status word").unwrap() < out.find("Screen guard").unwrap(), "the core's facts first, the screen guard second:\n{out}");

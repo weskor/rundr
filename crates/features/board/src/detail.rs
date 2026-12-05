@@ -8,9 +8,9 @@ use rundr_ui::{theme, when};
 use rune::{El, Tx, col, row, text};
 use rune_kit::{ButtonVariant, ControlSize, Kit};
 
-use crate::list::{agent_name, behind_words, chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of, proposed_words};
+use crate::list::{behind_words, chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of};
 use rundr_board::plain::plain;
-use crate::{BoardHost, go_to, has_terminal, tasks, terminal_of, watching, words};
+use crate::{who, BoardHost, go_to, has_terminal, tasks, terminal_of, watching, words};
 
 /// The width of a fact's label, and the gap after it.
 const LABEL_W: f32 = 88.0;
@@ -34,11 +34,11 @@ fn time_of(k: &Kit, at: i64, now: i64) -> El {
     when::stamp(ty::UI, tokens::colors(k.dark).text, at, now)
 }
 
-/// An actor as a person says it: an agent's profile by the name of its program ("Claude Code via wes"), a person as written.
-fn actor_words(a: &Actor) -> String {
-    match a.name.split_once(" via ") {
-        Some((profile, login)) => format!("{} via {}", agent_name(profile), plain(login)),
-        None => plain(&a.name).into_owned(),
+/// An actor as a person says it: an agent by its program and what tells it apart ("Claude Code (t3) via wes"), a person as written; the whole id is the tooltip's.
+fn actor_words(s: &dyn BoardHost, a: &Actor) -> String {
+    match (a.kind, a.name.split_once(" via ")) {
+        (rundr_board::ActorKind::Agent, Some((_, login))) => format!("{} via {}", who::of(s, a), plain(login)),
+        _ => who::of(s, a),
     }
 }
 
@@ -61,21 +61,21 @@ pub fn pane<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> El {
     let p = theme::pal(k.dark);
     let (now, watching, c) = (s.now_ms(), watching(s), tokens::colors(k.dark));
     let mut facts = col().key("board-facts").w_full().gap(space::S4);
-    facts = facts.child(fact(k, "Owner", words_of(k, actor_words(&task.owner))));
+    facts = facts.child(fact(k, "Owner", words_of(k, actor_words(s, &task.owner)).help(task.owner.id.clone())));
     facts = facts.child(fact(k, "Assigned to", match &task.assigned {
-        Some(a) => words_of(k, actor_words(a)),
+        Some(a) => words_of(k, actor_words(s, a)).help(a.id.clone()),
         None if task.proposed => quiet(k, "No agent, until you let it through"),
         None => quiet(k, "Agents told to take your tasks"),
     }));
     if let Some(holder) = &task.holder {
-        let mut said = actor_words(holder);
+        let mut said = actor_words(s, holder);
         if let Some(address) = terminal_of(task) {
-            match s.terminal_space(address) {
-                Some(space) => said.push_str(&format!(" in {}", plain(&space))),
+            match s.terminal_seat(address) {
+                Some(seat) => said.push_str(&format!(" in {}", plain(&seat.space))),
                 None => said.push_str(", terminal gone"),
             }
         }
-        facts = facts.child(fact(k, "Holder", words_of(k, said)));
+        facts = facts.child(fact(k, "Holder", words_of(k, said).help(holder.id.clone())));
         if let Some(until) = task.until {
             // A lease has time left only while the engine runs: nothing else extends it or ends it.
             facts = facts.child(fact(k, "Lease", if watching { words_of(k, words::lease(until, now)).help(when::full(until)) } else { quiet(k, "Not known: the engine is not running") }));
@@ -118,20 +118,20 @@ pub fn pane<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> El {
         .child(row().w_full().gap(space::S3).items_start().child(text(format!("#{id}")).font(ty::TITLE).color(c.muted).single_line()).child(text(plain(&task.title).into_owned()).key("board-detail-title").font(ty::TITLE).color(c.text).wrap().grow(1.0).shrink().min_w(0.0).selectable(true)))
         .child(row().gap(space::S3).child(chip(p, state_words(task, watching))));
     let read = command_block::<H>(k, "board-read", &format!("rundr board read {id}"), On::Card);
-    col().key("board-detail").w_full().gap(space::S6).child(title).children(task.proposed.then(|| proposal::<H>(k, task))).child(card).child(read)
+    col().key("board-detail").w_full().gap(space::S6).child(title).children(task.proposed.then(|| proposal(s, k, task))).child(card).child(read)
 }
 
 /// What a person does with a task an agent proposed: it reaches other agents only once they let it through, and the page changes no task, so the two commands are here to copy, first.
-fn proposal<H: BoardHost>(k: &Kit, task: &TaskRow) -> El {
+fn proposal<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> El {
     let (id, c) = (plain(&task.id), tokens::colors(k.dark));
     let step = |key: &'static str, said: &str, command: String| col().gap(space::S2).w_full().child(text(said.to_owned()).font(ty::UI_SMALL).color(c.muted).single_line()).child(command_block::<H>(k, key, &command, On::Card));
     col()
         .key("board-proposal")
         .w_full()
         .gap(space::S4)
-        .child(text(format!("{}: no agent is offered it until you let it through.", proposed_words(task))).font(ty::BODY).color(c.text).wrap())
+        .child(text(format!("{}: no agent is offered it until you let it through.", who::proposed_words(s, task))).font(ty::BODY).color(c.text).wrap())
         .child(step("board-approve", "Let it through", format!("rundr board tasks approve {id}")))
-        .child(step("board-decline", "Or cancel it", format!("rundr board tasks cancel {id} <reason>")))
+        .child(step("board-decline", "Or cancel it", format!("rundr board tasks cancel {id} \"no longer needed\"")))
 }
 
 /// Where the holder's terminal is, and how to get there: the button when it is in a space of this window; else why not ("its terminal is gone", or that the claim named none).

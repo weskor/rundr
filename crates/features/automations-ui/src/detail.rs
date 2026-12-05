@@ -47,7 +47,6 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let status_ink = match r.dot {
         Dot::Active => p.text,
         Dot::Failed => parts::danger(p),
-        Dot::Waiting => warn(p),
         _ => p.muted,
     };
     let status = row().gap(6.0).center_y().child(row_dot(p, r.dot, &r.listens)).child(text(r.status.clone()).font(BODY).color(status_ink));
@@ -84,10 +83,10 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let menu_row = r.clone();
     let more = more_button(p, &anchor, open).menu_button(anchor.clone(), move |s: &mut H, tx: &mut Tx| {
         let menu: Menu = super::list::menu_of(&menu_row).align(Align::End);
-        let id = menu_row.id.clone();
+        let row = menu_row.clone();
         s.show_menu(menu, "auto-detail-more", tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, tx: &mut Tx| {
             if let Some(picked) = picked {
-                super::list::act(s, &id, picked, tx);
+                super::list::act(s, &row, picked, tx);
             }
         }));
     });
@@ -198,7 +197,7 @@ fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         let line = match (allowed, approved) {
             (false, _) => "Shell actions are off: turn on \u{201c}Allow shell actions in automations\u{201d} in Settings.",
             (true, false) => "This exact command is not approved yet: open Edit and approve it.",
-            (true, true) => "Approved by you, exactly as shown. It runs in the space folder with no input, for at most 60 seconds.",
+            (true, true) => "Approved by you, exactly as shown. It runs in the space's folder with no input, for at most 60 seconds.",
         };
         content = content.child(text(line).font(META).color(if allowed && approved { p.muted } else { warn(p) }).wrap());
     }
@@ -216,7 +215,7 @@ fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
         // One short line is a status ("Held for you", "Sent"): said as a line with its time, not a block to copy. What a script returned or printed is the block.
         let status = out.lines().count() == 1 && out.chars().count() <= 80;
         // "Waiting: …" is the engine's note that a message waits for the agent: said quietly, led by the mark of something that waits for the person.
-        let waits = status && out.starts_with("Waiting");
+        let waits = status && r.last_waits;
         let mut line = row().key("auto-last-run").w_full().flex_wrap().gap(8.0).center_y();
         if waits {
             line = line.child(rundr_ui::agent_mark::agent_mark(rundr_ui::theme::kit(s.dark()), "auto-last-waiting", rundr_ui::agent_mark::AgentState::NeedsYou, rundr_ui::agent_mark::MarkSize::Glyph));

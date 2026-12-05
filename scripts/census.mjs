@@ -4,12 +4,14 @@
 //     theme. A text under a DISABLED control (the accessibility tree says `disabled`, WCAG exempts it) is found by the control's own path and counted in a line of its own;
 //   - TYPE: the distinct type styles (family, size, weight, line height, tracking, italic) and the distinct weights of the scenes' text (stories and fallback families left out);
 //   - HIT BOXES: the kinds of pressable thing (role and key, digits folded) with a box under 24 pt on a side, and how many boxes there are;
-//   - COVERED CONTROLS: a pressable or editable element whose box (as far as it shows, 4 pt or more each way) is covered a quarter or more by a LATER element that is not its ancestor or its
+//   - COVERED CONTROLS: a pressable or editable element whose box (as far as it shows, 4 pt or more each way) is covered, over 4 pt by 4 pt or more, by a LATER element that is not its ancestor or its
 //     descendant, is not text and is not `inert` (itself or an ancestor): it takes the press, or lets it fall to what it is in, and the control under it never has it (rune's a11y-hidden elements draw
 //     and take input as well). A hover-revealed piece is in the tree at rest, at opacity 0: it is counted as it is. Not counted: a control under a modal, a menu or a toast (another layer of the root:
 //     they cover on purpose, with a scrim), under the float (`float-host/float`), the cards of one toast stack (Sonner's stack: the front one takes the press) and the scrubber of Rune's rewind
 //     (the framework's own layer). A box is cut by the window, and by the scroll areas, `-scroll`s, `-stage`s, the Files strip's tab row and keyless wrappers it is in. The same count is made at 860 pt wide (the trees
 //     named `...@860`, read only for this count);
+//   - COVERED BY A FLOATING LAYER: the same, across layers, for the layers that are not modal (the toast stack and the float: they cover on no one's say-so, and nothing under them is dimmed): a
+//     control of the window, of a dialog or of a menu that a later element of a toast or of the float covers over 4 pt by 4 pt. Counted apart (`covered-by-floating`): a press under a toast lands on it;
 //   - NAMES: the kinds of pressable or editable thing the accessibility tree gives no name, and how many there are;
 //   - WHAT WAS MEASURED: how many trees and how many text runs: these may not fall (a deleted scene would lower every other count) except with --update;
 //   - the framework's warnings.
@@ -62,6 +64,10 @@ function collect(node, f, acc = []) {
 // The controls whose box a later element that takes input covers (see the header): [{kind, by, share, path}].
 const CONTROL = new Set([...PRESSABLE, "textbox"]);
 const EXEMPT = new Set(["kit-root/toast-stack", "kit-root/rewind"]);
+// The layers that cover what is under them without a scrim: a toast, the float. A control under one of them has the press go to it.
+const FLOATING = (layer) => layer === "kit-root/toast-stack" || layer.startsWith("float-host/");
+// How much of a control a cover must take to count: a 4 pt by 4 pt square, the least a pointer lands on.
+const LEAST = 4;
 const CLIP = /(^|-)(scroll-area|scroll|stage)$|^#\d+$|^files-tabs$/;
 function covered(els, [vw, vh]) {
   const byPath = new Map(els.map((e) => [e.path, e]));
@@ -87,18 +93,21 @@ function covered(els, [vw, vh]) {
   const live = els.map((e, i) => ({ e, i, box: shown(e), layer: layer(e) })).filter(({ e, box }) => !e.inert && !inert.some((p) => e.path.startsWith(p)) && box[2] >= 4 && box[3] >= 4);
   const takes = live.filter(({ e }) => e.role !== "text");
   const found = [];
+  const floating = [];
   for (const a of live.filter(({ e }) => CONTROL.has(e.role))) {
     for (const b of takes) {
-      if (b.i <= a.i || a.layer !== b.layer || EXEMPT.has(a.layer)) continue;
+      if (b.i <= a.i || EXEMPT.has(a.layer)) continue;
+      const across = a.layer !== b.layer;
+      if (across && !FLOATING(b.layer)) continue;
       if (b.e.path.startsWith(`${a.e.path}/`) || a.e.path.startsWith(`${b.e.path}/`)) continue;
       const [ax, ay, aw, ah] = a.box;
       const [bx, by, bw, bh] = b.box;
       const [iw, ih] = [Math.min(ax + aw, bx + bw) - Math.max(ax, bx), Math.min(ay + ah, by + bh) - Math.max(ay, by)];
-      if (iw <= 0 || ih <= 0 || (iw * ih) / (aw * ah) < 0.25) continue;
-      found.push({ kind: `${a.e.role}:${fold(a.e.key)} under ${b.e.role}:${fold(b.e.key)}`, path: stable(a.e.path), by: stable(b.e.path) });
+      if (iw < LEAST || ih < LEAST) continue;
+      (across ? floating : found).push({ kind: `${a.e.role}:${fold(a.e.key)} under ${b.e.role}:${fold(b.e.key)}`, path: stable(a.e.path), by: stable(b.e.path) });
     }
   }
-  return found;
+  return { found, floating };
 }
 
 function analyse(file) {
@@ -107,9 +116,9 @@ function analyse(file) {
   const t = JSON.parse(readFileSync(join(treesDir, file), "utf8"));
   const els = t.elements ?? [];
   const [vw, vh] = t.viewport ?? [1280, 800];
-  const covers = covered(els, [vw, vh]);
+  const { found: covers, floating } = covered(els, [vw, vh]);
   // The 860 pt wide trees count only here: nothing else of them is measured.
-  if (narrow) return { kind, name, theme, narrow: true, covers };
+  if (narrow) return { kind, name, theme, narrow: true, covers, floating };
   // The controls the accessibility tree calls disabled, each found among the elements by its own key and box: the element's path is what a text under it starts with.
   let unmatched = 0;
   const disabledPaths = collect(t.accessibility, (n, acc) => {
@@ -157,7 +166,7 @@ function analyse(file) {
   const unnamed = collect(t.accessibility, (n, acc) => {
     if (NAMED.has(n.role) && !(n.name ?? "").trim() && !(n.states ?? []).includes("hidden")) acc.push({ kind: `${n.role}:${fold(n.key)}` });
   });
-  return { kind, name, theme, covers, runs, occluded, hiddenBy, unmatched, styles, small, unnamed, warnings: (t.warnings ?? []).map((w) => w.split(" under ")[0].slice(0, 70)) };
+  return { kind, name, theme, covers, floating, runs, occluded, hiddenBy, unmatched, styles, small, unnamed, warnings: (t.warnings ?? []).map((w) => w.split(" under ")[0].slice(0, 70)) };
 }
 
 // ---- scopes -------------------------------------------------------------------------------------------------------------------------------
@@ -208,6 +217,7 @@ function measure(scope) {
   m["unnamed-kinds"] = new Set(dark.flatMap((t) => t.unnamed.map((s) => s.kind))).size;
   m["unnamed-controls"] = dark.reduce((n, t) => n + t.unnamed.length, 0);
   m["covered-controls"] = all.reduce((n, t) => n + t.covers.length, 0);
+  m["covered-by-floating"] = all.reduce((n, t) => n + t.floating.length, 0);
   m["warnings"] = dark.reduce((n, t) => n + t.warnings.length, 0);
   // What was measured: these may not fall.
   const floor = { trees: ts.length, "text-runs:dark": runs.filter((r) => r.theme === "dark").length, "text-runs:light": runs.filter((r) => r.theme === "light").length };
@@ -262,6 +272,10 @@ function report(scope, s) {
   s.all.forEach((t) => t.covers.forEach((x) => { const e = cv.get(x.kind) ?? { n: 0, ex: `${t.kind}-${t.name}@${t.theme}${t.narrow ? " 860" : ""}`, path: x.path, by: x.by }; e.n++; cv.set(x.kind, e); }));
   p(`\n### Controls covered by another that takes input: ${s.m["covered-controls"]} (a press there lands on the wrong control)`);
   [...cv].sort((a, b) => b[1].n - a[1].n).slice(0, verbose ? 1e9 : 10).forEach(([k, e]) => p(`- ${k}: ${e.n}\u00d7, e.g. ${e.ex} \`${e.path}\` under \`${e.by}\``));
+  const fl = new Map();
+  s.all.forEach((t) => t.floating.forEach((x) => { const e = fl.get(x.kind) ?? { n: 0, ex: `${t.kind}-${t.name}@${t.theme}${t.narrow ? " 860" : ""}`, path: x.path, by: x.by }; e.n++; fl.set(x.kind, e); }));
+  p(`\n### Controls under a toast or the float: ${s.m["covered-by-floating"]} (a press there lands on the toast or the float)`);
+  [...fl].sort((a, b) => b[1].n - a[1].n).slice(0, verbose ? 1e9 : 10).forEach(([k, e]) => p(`- ${k}: ${e.n}\u00d7, e.g. ${e.ex} \`${e.path}\` under \`${e.by}\``));
   const w = new Map();
   dk.forEach((t) => t.warnings.forEach((x) => w.set(x, (w.get(x) ?? 0) + 1)));
   p(`\n### Framework warnings: ${s.m.warnings}`);
@@ -284,7 +298,8 @@ const NOTES = {
   "small-hit-kinds": "kinds of pressable thing under 24 pt on a side",
   "unnamed-kinds": "kinds of pressable or editable thing with no accessible name",
   warnings: "framework warnings",
-  "covered-controls": "pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)",
+  "covered-controls": "pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)",
+  "covered-by-floating": "pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)",
 };
 const noteOf = (metric) => NOTES[metric.split(":")[0]];
 const HEADER = `# scope/metric | n | note: what scripts/census.sh counts over the app's element trees (scripts/census.mjs says how). A number may only fall: a worse one fails, and one that could

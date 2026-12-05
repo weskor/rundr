@@ -54,6 +54,27 @@ fn body(command: &str) -> &str {
     command.trim_end_matches(['\n', '\r'])
 }
 
+/// The command as it is drawn: a space inside quotes is a non-breaking one, so a line breaks only at the spaces that separate words (a quoted sentence is one word, to a line and to the shell). What is
+/// copied is [`body`], not this.
+fn drawn(command: &str) -> String {
+    let mut quote = None;
+    command
+        .chars()
+        .map(|c| match (quote, c) {
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                c
+            }
+            (Some(q), _) if c == q => {
+                quote = None;
+                c
+            }
+            (Some(_), ' ') => '\u{a0}',
+            _ => c,
+        })
+        .collect()
+}
+
 /// The copy button, keyed `<key>-copy`: 24 pt, the copy icon, a check for [`COPIED_FOR`] after it copies `body`.
 pub fn copy_button<H: 'static>(k: &Kit, key: &str, text_to_copy: &str) -> El {
     let c = tokens::colors(k.dark);
@@ -85,7 +106,7 @@ pub fn command_block<H: 'static>(k: &Kit, key: &str, command: &str, on: On) -> E
     let c = tokens::colors(k.dark);
     let fill = if matches!(on.raised(), On::Surface(Surface::Layer2, _)) { c.layer2 } else { c.layer1 };
     let command = body(command);
-    let words = text(command.to_owned()).key(format!("{key}-text")).font(ty::CODE).color(c.text).wrap_anywhere().selectable(true).grow(1.0).shrink().min_w(0.0);
+    let words = text(drawn(command)).key(format!("{key}-text")).font(ty::CODE).color(c.text).wrap_anywhere().selectable(true).grow(1.0).shrink().min_w(0.0);
     row()
         .key(key.to_owned())
         .w_full()
@@ -102,4 +123,18 @@ pub fn command_block<H: 'static>(k: &Kit, key: &str, command: &str, on: On) -> E
 /// A block that shows its check, for a story (the clock is the story's).
 pub(crate) fn show_copied(key: &str) {
     COPIED.with_borrow_mut(|c| c.until.insert(key.to_owned(), f64::INFINITY));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quoted_sentence_is_one_word_to_the_line_and_the_copy_is_the_command_as_it_reads() {
+        let command = "rundr board tasks cancel 14 \"no longer needed\" --x 'a b'\n";
+        assert_eq!(drawn(command), "rundr board tasks cancel 14 \"no\u{a0}longer\u{a0}needed\" --x 'a\u{a0}b'\n");
+        assert_eq!(body(command), "rundr board tasks cancel 14 \"no longer needed\" --x 'a b'");
+        // A quote of the other kind inside a quote does not close it.
+        assert_eq!(drawn("echo \"it's a b\" c d"), "echo \"it's\u{a0}a\u{a0}b\" c d");
+    }
 }

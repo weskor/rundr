@@ -368,6 +368,33 @@ fn closing_a_changed_form_asks_first_and_keyboard_only_use_gets_back_where_it_wa
     assert!(has(&rt, "auto-list"), "the list is back");
 }
 
+#[test]
+fn the_keyboard_alone_reaches_and_ticks_i_approve_this_exact_command_and_an_unapproved_command_is_not_saved() {
+    let (mut rt, _home) = window("automations", (1280.0, 4500.0));
+    let before = rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().len();
+    tap(&mut rt, "automations-new");
+    rt.update(|s, _| {
+        let d = s.autos.draft.as_deref_mut().unwrap();
+        (d.name, d.kind, d.shell, d.instruction) = (rune::TextEdit::new("Test it"), rundr_feature_automations_ui::draft::Kind::Shell, rune::TextEdit::new("make test"), rune::TextEdit::new("x"));
+        rundr_feature_automations_ui::autos_recheck(s);
+    });
+    frames(&mut rt, 3);
+    let focused = |rt: &Runtime<Rundr>| rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
+    for _ in 0..60 {
+        if focused(&rt).as_deref() == Some("editor-shell-approve") {
+            break;
+        }
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        frames(&mut rt, 2);
+    }
+    assert_eq!(focused(&rt).as_deref(), Some("editor-shell-approve"), "Tab reaches it");
+    rt.update(|s, tx| rundr_feature_automations_ui::autos_save(s, tx));
+    assert_eq!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().len(), before, "an unapproved command is not saved");
+    rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+    frames(&mut rt, 3);
+    assert!(rt.state.autos.draft.as_deref().unwrap().shell_approved, "Space ticks it");
+}
+
 // ---- the rest of the page ---------------------------------------------------------------------------------------------------------------
 
 /// A message that cannot be sent says why in its row, and nothing is sent: not to an agent that asks, not to one that reports nothing. The row offers "Show terminal" (and not "Deliver now": sending
@@ -383,7 +410,7 @@ fn a_message_that_is_not_sent_says_why_in_its_row_offers_the_terminal_and_leaves
         let words = texts(&rt, "auto-waiting-words").join(" ");
         assert!(words.contains(why), "{scene}: the row says why: {words}");
         assert!(!has(&rt, &format!("auto-deliver-{id}")), "{scene}: a retry now would find the same thing");
-        assert!(has(&rt, &format!("auto-show-{id}")) && has(&rt, &format!("auto-waiting-menu-{id}")), "{scene}: it offers the terminal, and skipping and the why in its menu");
+        assert!(has(&rt, &format!("auto-show-{id}")) && has(&rt, &format!("auto-menu-{id}")), "{scene}: it offers the terminal, and skipping and the why in its menu");
         assert!(rt.state.delivery.sent.last("sp2").is_none(), "{scene}: nothing sent");
         assert_eq!(held_count(&rt.state), 0, "{scene}: Send holds nothing");
         if let Some(agent) = rt.state.autos.scene_agents.get("t2") {
@@ -420,7 +447,7 @@ fn show_terminal_focuses_the_terminal_the_message_waits_for_and_types_nothing() 
 fn why_isnt_it_sending_says_what_rundr_sees_in_the_terminal_the_message_waits_for() {
     let (mut rt, _home) = window("automations-blocked", (1280.0, 800.0));
     let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
-    pick(&mut rt, &format!("auto-waiting-menu-{id}"), "why");
+    pick(&mut rt, &format!("auto-menu-{id}"), "why");
     frames(&mut rt, 3);
     assert!(has(&rt, "why-fact-0") && has(&rt, "why-decision-0") && has(&rt, "why-copy"), "the answer is shown");
     let all: String = rt.state.why.diagnosis().expect("an answer").render();
@@ -551,21 +578,23 @@ fn discarding_a_held_message_asks_from_the_row_the_strip_and_the_palette_and_onl
     }
 }
 
-/// The Discard confirm discards what the person was asked about: its yes carries what was held when it asked, and a hold that is not that any more is not dropped, in words.
+/// The Discard confirm discards what the person was asked about: its yes carries what was held when it asked, and the engine drops a hold that is not that any more, saying why where the held message is shown.
 #[test]
-fn the_discard_confirm_refuses_in_words_when_what_is_held_changed_since_it_asked() {
+fn the_discard_confirm_is_refused_by_the_engine_in_words_when_what_is_held_changed_since_it_asked() {
     let (mut rt, _home) = window("automations-mark", (1280.0, 800.0));
     let key = rundr_feature_automations_ui::autos_workspaces(&rt.state).into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
     let stamp = rundr_feature_automations_ui::autos_held_stamp(&rt.state, &key, "t2").expect("held");
     let discard = |rt: &mut Runtime<Rundr>, held: String| {
-        let mut reply = Value::Null;
-        rt.update(|s, tx| reply = s.run_as("automations.held_discard", json!({ "workspace": key, "terminal": "t2", "held": held, "confirmed": true }), false, tx));
+        rt.update(|s, tx| {
+            s.run_as("automations.held_discard", json!({ "workspace": key, "terminal": "t2", "held": held, "confirmed": true }), false, tx);
+        });
         pump(rt);
-        reply
     };
     for asked in [format!("{stamp}|another:1:5"), String::new(), "other:1:1".to_owned()] {
-        assert!(discard(&mut rt, asked.clone())["error"].as_str().is_some_and(|e| e.contains("changed since you were asked")), "{asked:?}");
+        discard(&mut rt, asked.clone());
         assert_eq!(held_count(&rt.state), 1, "{asked:?}: nothing was dropped");
+        let why = rt.state.autos.calls.failure(&rundr_feature_automations_ui::calls::keys::held("t2")).map(str::to_owned);
+        assert!(why.is_some_and(|e| e.contains("changed since you were asked")), "{asked:?}");
     }
     discard(&mut rt, stamp);
     assert_eq!(held_count(&rt.state), 0, "what was asked about is dropped");
@@ -606,16 +635,16 @@ fn a_waiting_row_that_cannot_be_helped_from_the_terminal_offers_only_skip_this_e
     let (rt, _home) = window("automations-unavailable", (1280.0, 800.0));
     let stopped = id_of(&rt.state, "Agent stopped \u{2192} tell it");
     assert!(!has(&rt, &format!("auto-deliver-{stopped}")) && !has(&rt, &format!("auto-show-{stopped}")), "neither: nothing a retry or the terminal could change");
-    assert!(has(&rt, &format!("auto-waiting-menu-{stopped}")) && has(&rt, "auto-waiting-words"));
+    assert!(has(&rt, &format!("auto-menu-{stopped}")) && has(&rt, "auto-waiting-words"));
     let words = texts(&rt, "auto-waiting-words").join(" ");
     assert!(words.contains("not available on vps"), "{words}");
     // The agent is working: "Skip this event" passes the message over and the row stops waiting.
     let (mut rt, _home) = window("automations-waiting", (1280.0, 800.0));
     let reviewer = id_of(&rt.state, "Reviewer commented \u{2192} look");
     assert!(has(&rt, &format!("auto-deliver-{reviewer}")), "a working agent may be done by the time it is asked again");
-    pick(&mut rt, &format!("auto-waiting-menu-{reviewer}"), "skip");
+    pick(&mut rt, &format!("auto-menu-{reviewer}"), "skip");
     pump(&mut rt);
-    assert!(!has(&rt, &format!("auto-waiting-menu-{reviewer}")), "nothing waits any more");
+    assert!(!has(&rt, "auto-waiting-words"), "nothing waits any more");
     let key = rundr_feature_automations_ui::autos_workspaces(&rt.state)[0].0.clone();
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().list(&key).into_iter().all(|i| i.waiting.is_none()));
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().history(&key).iter().any(|r| r.automation == reviewer && r.outcome == rundr_automations::model::Outcome::Skipped), "and the history says it was skipped");
@@ -627,7 +656,7 @@ fn a_waiting_message_is_sent_by_itself_once_the_core_says_the_agent_is_idle() {
     for scene in ["automations-blocked", "automations-busy"] {
         let (mut rt, _home) = window(scene, (1280.0, 800.0));
         let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
-        assert!(has(&rt, &format!("auto-waiting-menu-{id}")) && rt.state.delivery.sent.last("sp2").is_none(), "{scene}: it waits");
+        assert!(has(&rt, &format!("auto-menu-{id}")) && rt.state.delivery.sent.last("sp2").is_none(), "{scene}: it waits");
         // The person answered, the agent finished, the line was cleared: it reports between turns at an empty input line.
         rt.update(|s, _| {
             let at = rundr_feature_automations_ui::autos_now(s);

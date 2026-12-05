@@ -1,7 +1,7 @@
 //! The interface icons rundr draws itself (the few OpenCode's set has no equivalent of: the statics below, on the pixel grid they are shown at), what swaps the kit's own for OpenCode's,
 //! and a file's badge (the coloured file-type logo, or the grey glyph the trees draw).
 
-use rune::Icon;
+use rune::{Color, Icon};
 use rune_theme_opencode::icons as ic;
 
 /// The titlebar's Changes button (herdr-app's `changes.svg`: a node at the top left and one at the bottom right, a line from the first
@@ -142,3 +142,36 @@ pub static MINIMISE: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M4 11.5H12" stroke="currentColor" fill="none" stroke-linecap="round"/>"#,
 };
+
+/// `svg` with every painted fill and stroke (and `currentColor`) in `hex`: the icon as a
+/// one-colour mask drawn in that colour, which is what herdr-app's tinted icons are. A root
+/// without a `fill` gets one, since the drawing's paths inherit it.
+pub fn tinted(svg: &str, hex: &str) -> String {
+    let mut out = svg.replace("currentColor", hex);
+    for attribute in ["fill=\"", "stroke=\""] {
+        let mut done = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(at) = rest.find(attribute) {
+            let value_at = at + attribute.len();
+            let Some(len) = rest[value_at..].find('"') else { break };
+            let value = &rest[value_at..value_at + len];
+            done.push_str(&rest[..value_at]);
+            done.push_str(if value == "none" || value.starts_with("url(") { value } else { hex });
+            rest = &rest[value_at + len..];
+        }
+        done.push_str(rest);
+        out = done;
+    }
+    if let Some(start) = out.find("<svg") {
+        let end = out[start..].find('>').map_or(out.len(), |e| start + e);
+        if !out[start..end].contains("fill=") {
+            out.insert_str(start + 4, &format!(" fill=\"{hex}\""));
+        }
+    }
+    out
+}
+
+/// A colour as `#rrggbb` (sRGB).
+pub fn hex(color: Color) -> String {
+    color.hex().chars().take(7).collect()
+}

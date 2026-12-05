@@ -1556,6 +1556,28 @@ arch_edit() {
     process.stdout.write(JSON.stringify(m));
   ' "$T/arch-meta.json" "$1" | put arch-meta.next && mv "$T/arch-meta.next" "$T/arch-meta.json"
 }
+# A base crate (rundr-when) is pure: it depends on no workspace crate; the layers above the kernel reach a time through the kernel, never through the crate.
+arch_base() { # arch_base <edit over m, by(name), edge(from, to)>
+  arch_tree
+  printf 'rundr-when | base | the time words\n' >>"$T/scripts/guardrails/arch-layers.txt"
+  arch_edit 'm.packages.push({ name: "rundr-when", manifest_path: "crates/rundr-when/Cargo.toml", dependencies: [] }); '"$1"
+}
+arch_base ''
+run arch
+passes "arch: a base crate with no workspace dependency passes"
+arch_base 'by("rundr-when").dependencies.push({ name: "rundr-core", kind: null })'
+run arch
+fails "arch: a base crate with a workspace dependency fails" "rundr-when (base) depends on rundr-core (domain): a base crate is pure"
+arch_base 'by("rundr-feature-a").dependencies.push({ name: "rundr-when", kind: null })'
+run arch
+fails "arch: a feature naming rundr-when directly fails" "rundr-feature-a (feature) depends on rundr-when directly"
+arch_base 'by("rundr").dependencies.push({ name: "rundr-when", kind: null })'
+run arch
+fails "arch: the app naming rundr-when directly fails" "rundr (app) depends on rundr-when directly"
+arch_base 'by("rundr-ui").dependencies.push({ name: "rundr-when", kind: null })'
+run arch
+fails "arch: the ui layer naming rundr-when directly fails" "rundr-ui (ui) depends on rundr-when directly"
+
 arch_tree
 printf 'crate | rundr-feature-b | a measurement crate\nfeature | rundr-core:fake | a fake core\nfeature | rundr:dev | the developer build\n' >"$T/scripts/guardrails/arch-dev-only.txt"
 run arch --update --allow-raise

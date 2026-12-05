@@ -685,28 +685,21 @@ pub fn autos_held_discard_ask(s: &mut dyn AutosHost, workspace: &str, terminal: 
     s.run("automations.held_discard", serde_json::json!({ "workspace": workspace, "terminal": terminal }), tx);
 }
 
-/// What is held for `terminal` in `workspace` as the confirm of a discard names it: each message by its automation, its time and its length. The engine discards everything held for the terminal as one, so a message
-/// that arrives between the question and the answer changes this.
+/// What is held for `terminal` in `workspace` as the confirm of a discard names it ([`rundr_automations::engine::stamp`]): the window's read copy at the time of the question.
 pub fn autos_held_stamp(s: &dyn AutosHost, workspace: &str, terminal: &str) -> Option<String> {
-    let held = s.engine()?.held_of(workspace, terminal)?;
-    Some(held.items.iter().map(|i| format!("{}:{}:{}", i.automation, i.at, i.text.len())).collect::<Vec<_>>().join("|"))
+    Some(rundr_automations::engine::stamp(&s.engine()?.held_of(workspace, terminal)?.items))
 }
 
-/// The yes of the Discard confirm: what is held for the terminal is dropped only if it is what was held when the person was asked (`asked`, the confirm's stamp); otherwise nothing is dropped and the words say
-/// why. No stamp: the call said `confirmed` itself (a script or a key binding that means it).
-pub fn autos_held_discard_confirmed(s: &mut dyn AutosHost, workspace: &str, terminal: &str, asked: Option<&str>) -> Result<(), String> {
-    if let Some(asked) = asked
-        && autos_held_stamp(s, workspace, terminal).as_deref() != Some(asked)
-    {
-        return Err("What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.".to_owned());
-    }
-    autos_held_discard(s, workspace, terminal);
-    Ok(())
+/// The yes of the Discard confirm: the command carries what the person was asked about (`asked`, the confirm's stamp) and the engine drops what is held only if it is that (it checks its own state, which the
+/// window's copy may trail), saying why when it is not. No stamp: the call said `confirmed` itself (a script or a key binding that means it).
+pub fn autos_held_discard_confirmed(s: &mut dyn AutosHost, workspace: &str, terminal: &str, asked: Option<&str>) {
+    let action = asked.map_or(HeldAction::Discard, |a| HeldAction::DiscardAsked(a.to_owned()));
+    autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action });
 }
 
-/// "Discard" on a message held for a terminal: it is dropped, and the history says so.
+/// "Discard" on a message held for a terminal, with no question asked about it: it is dropped, and the history says so.
 pub fn autos_held_discard(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
-    autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action: HeldAction::Discard });
+    autos_held_discard_confirmed(s, workspace, terminal, None);
 }
 
 /// "Add the shipped automations" in the empty state: the defaults the file lacks, paused.

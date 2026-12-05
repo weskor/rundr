@@ -26,6 +26,7 @@ pub mod groups;
 pub mod list;
 pub mod lines;
 pub mod mode;
+pub mod who;
 pub mod scenes;
 pub mod view;
 pub mod words;
@@ -52,14 +53,22 @@ pub trait BoardHost: Commands + 'static {
     /// The window's clock in ms (a scene pins it, so the times read the same in every render).
     fn now_ms(&self) -> Ms;
 
-    /// The name of the space the terminal at `address` is in; none when it is in no space (gone).
-    fn terminal_space(&self, address: &str) -> Option<String>;
+    /// Where the terminal at `address` is: its space's name and what its agent is doing, as the sidebar's row names it ([`Seat`]); none when it is in no space (gone).
+    fn terminal_seat(&self, address: &str) -> Option<Seat>;
 
     /// The logo of the program a profile names (`claude`), at `size` in `color`, where rundr has one (not an agent's state: that is `rundr_ui::agent_mark`).
     fn program_mark(&self, profile: &str, size: f32, color: Color) -> Option<El>;
 
     /// The other pages (Settings, Automations) leave when this page opens: one page is in front, and the window says which are shut in one place.
     fn leave_other_pages(&mut self);
+}
+
+/// Where an agent's terminal is, as the window names it.
+pub struct Seat {
+    /// The name of the space it is in.
+    pub space: String,
+    /// What the agent in it is doing (`rundr_core::titles::terminal_label`): its title, else its tab, else its program.
+    pub label: String,
 }
 
 /// What the page keeps.
@@ -184,13 +193,13 @@ pub fn terminal_of(task: &TaskRow) -> Option<&str> {
 
 /// Whether the task's holder has a terminal on this machine, in a space of this window: where "Go to terminal" can go.
 pub fn has_terminal(s: &dyn BoardHost, task: &TaskRow) -> bool {
-    terminal_of(task).is_some_and(|address| s.terminal_space(address).is_some())
+    terminal_of(task).is_some_and(|address| s.terminal_seat(address).is_some())
 }
 
 /// Goes to the terminal of the task's holder when it is in a space; true when it did. The window's own command does it (it shows the space, the tab and the pane).
 pub fn go_to(s: &mut dyn BoardHost, id: &str, tx: &mut Tx) -> bool {
     let Some(address) = tasks(s).iter().find(|t| t.id == id).and_then(terminal_of).map(str::to_owned) else { return false };
-    if s.terminal_space(&address).is_none() {
+    if s.terminal_seat(&address).is_none() {
         return false;
     }
     s.run("agent.focus", serde_json::json!({ "terminal": address }), tx);

@@ -36,10 +36,10 @@ pub const LIMITS: Limits = Limits { wall: Duration::from_secs(2), polls: 500_000
 /// The tools a program may call: `(namespace, tool, what it does)`. Every one reads and none writes, posts or runs a process.
 pub const CATALOGUE: &[(&str, &str, &str)] = &[
     ("forge", "job_log", "the last lines of the failing job's log: `{ job?: name, lines?: n }` -> text (read-only, capped)"),
-    ("forge", "request", "the request the space's branch has: `{}` -> `{ request, number, title, state, url, target }`, `state` being `blocked` (failing checks, conflicts or changes requested), `done` (approved) or `idle`; null when it has none"),
+    ("forge", "request", "the request the workspace's branch has: `{}` -> `{ request, number, title, state, url, target }`, `state` being `blocked` (failing checks, conflicts or changes requested), `done` (approved) or `idle`; null when it has none"),
     ("forge", "thread", "the thread of the event's comment: `{}` -> `{ file, line, notes: [{ login, body? }] }`; bodies only from allowlisted logins"),
     ("git", "status", "`{}` -> `{ branch, head, target, behindTarget, dirty }`"),
-    ("agent", "state", "`{}` -> `{ status, since }` of the space's agent"),
+    ("agent", "state", "`{}` -> `{ status, since }` of the workspace's agent"),
 ];
 
 /// The workspace a script is told it runs in.

@@ -89,8 +89,9 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
     /// The ids of the window's spaces.
     fn space_ids(&self) -> Vec<String>;
 
-    /// The addresses of the terminals that are live.
-    fn live_addresses(&self) -> HashSet<String>;
+    /// What the agent in the terminal at `address` is doing, as the sidebar's row names it (`rundr_core::titles::terminal_label`), cut to `cap` characters: how a history line names the tab a message went to.
+    /// None when the terminal is in no space.
+    fn terminal_label(&self, address: &str, cap: usize) -> Option<String>;
 
     /// The agents rundr can start, `(key, name)`, the one a fresh-agent automation names first.
     fn startable(&self) -> Vec<(String, String)>;
@@ -100,6 +101,7 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
 
     /// The terminal a workspace has waiting for a person, if one.
     fn auto_waiting_terminal(&self, workspace: &str) -> Option<String>;
+
 
     /// Opens the dialog that edits the messages held for the terminal at `address` of workspace `workspace` (the engine is told they are being edited).
     fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx);

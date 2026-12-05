@@ -73,6 +73,24 @@ fn discarding_drops_the_messages_and_the_history_says_so() {
     assert_eq!(last.outcome, Outcome::Skipped);
 }
 
+/// The Discard confirm names what was held when it asked: a message that arrived between the question and the yes is not discarded unseen, and the engine says so.
+#[test]
+fn a_message_that_arrives_between_the_question_and_the_yes_is_not_discarded() {
+    use rundr_automations::engine::{By, Command, stamp};
+    let (mut h, a, _) = setup("wait");
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    let asked = stamp(&h.engine.held_of(&a.key, "t1").expect("held").items);
+    h.forge(&a, vec![failed_event("unit", "test", "e2")]);
+    let yes = |asked: &str| Command::Held { workspace: a.key.clone(), terminal: "t1".into(), action: HeldAction::DiscardAsked(asked.to_owned()) };
+    let why = h.engine.command(By::Window, yes(&asked), h.now).expect_err("what is held is not what was asked about");
+    assert!(why.contains("changed since you were asked"), "{why}");
+    assert_eq!(h.engine.held_in(&a.key)[0].items.len(), 2, "nothing was discarded");
+    let now_asked = stamp(&h.engine.held_of(&a.key, "t1").expect("held").items);
+    let (_, outs) = h.engine.command(By::Window, yes(&now_asked), h.now).expect("what was asked about is discarded");
+    h.run(outs);
+    assert!(h.engine.held_in(&a.key).is_empty());
+}
+
 #[test]
 fn a_message_held_past_its_time_expires_and_is_recorded_as_expired_and_never_sent() {
     let (mut h, a, _) = setup("wait");

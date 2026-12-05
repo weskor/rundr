@@ -1,7 +1,8 @@
 # scope/metric | n | note: what scripts/census.sh counts over the app's element trees (scripts/census.mjs says how). A number may only fall: a worse one fails, and one that could
 # be lowered fails with --strict. trees and text-runs are floors: what was measured may not fall (--update, with the reason in the commit). Only areas are stored: `all` is the
 # total over areas that overlap, reported and not kept. Refresh with scripts/census.sh <area> --update; it writes lower numbers and refuses a rise.
-automations/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+automations/covered-by-floating | 18 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+automations/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 automations/disabled-text:dark | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 automations/disabled-text:light | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 automations/small-hit-boxes | 319 | pressable boxes under 24 pt on a side
@@ -11,14 +12,15 @@ automations/text-runs:light | 2583 | text runs measured: a floor, it may not fal
 automations/text-under-3:dark | 0 | text runs under 3:1
 automations/text-under-3:light | 0 | text runs under 3:1
 automations/text-under-4.5:dark | 39 | text runs under 4.5:1 on what is under them
-automations/text-under-4.5:light | 14 | text runs under 4.5:1 on what is under them
+automations/text-under-4.5:light | 2 | text runs under 4.5:1 on what is under them
 automations/trees | 112 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 automations/type-styles | 14 | distinct type styles of the scenes' text
 automations/type-weights | 2 | distinct weights of the scenes' text
 automations/unnamed-controls | 0 | pressable or editable controls with no accessible name
 automations/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 automations/warnings | 0 | framework warnings
-board/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+board/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+board/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 board/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 board/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 board/small-hit-boxes | 54 | pressable boxes under 24 pt on a side
@@ -35,7 +37,8 @@ board/type-weights | 2 | distinct weights of the scenes' text
 board/unnamed-controls | 0 | pressable or editable controls with no accessible name
 board/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 board/warnings | 0 | framework warnings
-changes/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+changes/covered-by-floating | 10 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+changes/covered-controls | 300 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/disabled-text:light | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/small-hit-boxes | 1118 | pressable boxes under 24 pt on a side
@@ -52,7 +55,8 @@ changes/type-weights | 4 | distinct weights of the scenes' text
 changes/unnamed-controls | 0 | pressable or editable controls with no accessible name
 changes/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 changes/warnings | 0 | framework warnings
-diagrams/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+diagrams/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+diagrams/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 diagrams/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 diagrams/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 diagrams/small-hit-boxes | 10 | pressable boxes under 24 pt on a side
@@ -69,13 +73,14 @@ diagrams/type-weights | 4 | distinct weights of the scenes' text
 diagrams/unnamed-controls | 0 | pressable or editable controls with no accessible name
 diagrams/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 diagrams/warnings | 0 | framework warnings
-dialogs/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+dialogs/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+dialogs/covered-controls | 44 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 dialogs/disabled-text:dark | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dialogs/disabled-text:light | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-dialogs/small-hit-boxes | 386 | pressable boxes under 24 pt on a side
-dialogs/small-hit-kinds | 12 | kinds of pressable thing under 24 pt on a side
-dialogs/text-runs:dark | 1110 | text runs measured: a floor, it may not fall without --update
-dialogs/text-runs:light | 1110 | text runs measured: a floor, it may not fall without --update
+dialogs/small-hit-boxes | 382 | pressable boxes under 24 pt on a side
+dialogs/small-hit-kinds | 11 | kinds of pressable thing under 24 pt on a side
+dialogs/text-runs:dark | 1112 | text runs measured: a floor, it may not fall without --update
+dialogs/text-runs:light | 1112 | text runs measured: a floor, it may not fall without --update
 dialogs/text-under-3:dark | 0 | text runs under 3:1
 dialogs/text-under-3:light | 0 | text runs under 3:1
 dialogs/text-under-4.5:dark | 23 | text runs under 4.5:1 on what is under them
@@ -86,7 +91,8 @@ dialogs/type-weights | 3 | distinct weights of the scenes' text
 dialogs/unnamed-controls | 0 | pressable or editable controls with no accessible name
 dialogs/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 dialogs/warnings | 0 | framework warnings
-dictation/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+dictation/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+dictation/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 dictation/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dictation/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dictation/small-hit-boxes | 16 | pressable boxes under 24 pt on a side
@@ -103,7 +109,8 @@ dictation/type-weights | 2 | distinct weights of the scenes' text
 dictation/unnamed-controls | 0 | pressable or editable controls with no accessible name
 dictation/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 dictation/warnings | 0 | framework warnings
-files/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+files/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+files/covered-controls | 93 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 files/disabled-text:dark | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 files/disabled-text:light | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 files/small-hit-boxes | 124 | pressable boxes under 24 pt on a side
@@ -120,7 +127,8 @@ files/type-weights | 3 | distinct weights of the scenes' text
 files/unnamed-controls | 1 | pressable or editable controls with no accessible name
 files/unnamed-kinds | 1 | kinds of pressable or editable thing with no accessible name
 files/warnings | 0 | framework warnings
-find-files/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+find-files/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+find-files/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 find-files/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 find-files/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 find-files/small-hit-boxes | 24 | pressable boxes under 24 pt on a side
@@ -137,7 +145,8 @@ find-files/type-weights | 2 | distinct weights of the scenes' text
 find-files/unnamed-controls | 0 | pressable or editable controls with no accessible name
 find-files/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 find-files/warnings | 0 | framework warnings
-overview/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+overview/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+overview/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 overview/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 overview/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 overview/small-hit-boxes | 33 | pressable boxes under 24 pt on a side
@@ -154,7 +163,8 @@ overview/type-weights | 6 | distinct weights of the scenes' text
 overview/unnamed-controls | 0 | pressable or editable controls with no accessible name
 overview/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 overview/warnings | 0 | framework warnings
-ports/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+ports/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+ports/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 ports/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 ports/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 ports/small-hit-boxes | 12 | pressable boxes under 24 pt on a side
@@ -171,7 +181,8 @@ ports/type-weights | 2 | distinct weights of the scenes' text
 ports/unnamed-controls | 0 | pressable or editable controls with no accessible name
 ports/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 ports/warnings | 0 | framework warnings
-rewind/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+rewind/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+rewind/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 rewind/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 rewind/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 rewind/small-hit-boxes | 4 | pressable boxes under 24 pt on a side
@@ -188,7 +199,8 @@ rewind/type-weights | 3 | distinct weights of the scenes' text
 rewind/unnamed-controls | 4 | pressable or editable controls with no accessible name
 rewind/unnamed-kinds | 2 | kinds of pressable or editable thing with no accessible name
 rewind/warnings | 0 | framework warnings
-settings/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+settings/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+settings/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 settings/disabled-text:dark | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 settings/disabled-text:light | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 settings/small-hit-boxes | 74 | pressable boxes under 24 pt on a side
@@ -205,13 +217,14 @@ settings/type-weights | 2 | distinct weights of the scenes' text
 settings/unnamed-controls | 0 | pressable or editable controls with no accessible name
 settings/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 settings/warnings | 0 | framework warnings
-shell/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+shell/covered-by-floating | 28 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+shell/covered-controls | 185 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 shell/disabled-text:light | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-shell/small-hit-boxes | 532 | pressable boxes under 24 pt on a side
-shell/small-hit-kinds | 12 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2367 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2367 | text runs measured: a floor, it may not fall without --update
+shell/small-hit-boxes | 524 | pressable boxes under 24 pt on a side
+shell/small-hit-kinds | 11 | kinds of pressable thing under 24 pt on a side
+shell/text-runs:dark | 2366 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2366 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 40 | text runs under 4.5:1 on what is under them
@@ -222,7 +235,8 @@ shell/type-weights | 4 | distinct weights of the scenes' text
 shell/unnamed-controls | 2 | pressable or editable controls with no accessible name
 shell/unnamed-kinds | 2 | kinds of pressable or editable thing with no accessible name
 shell/warnings | 0 | framework warnings
-terminal/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+terminal/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+terminal/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 terminal/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 terminal/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 terminal/small-hit-boxes | 86 | pressable boxes under 24 pt on a side
@@ -239,7 +253,8 @@ terminal/type-weights | 3 | distinct weights of the scenes' text
 terminal/unnamed-controls | 3 | pressable or editable controls with no accessible name
 terminal/unnamed-kinds | 1 | kinds of pressable or editable thing with no accessible name
 terminal/warnings | 0 | framework warnings
-tips/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+tips/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+tips/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 tips/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 tips/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 tips/small-hit-boxes | 18 | pressable boxes under 24 pt on a side
@@ -256,7 +271,8 @@ tips/type-weights | 2 | distinct weights of the scenes' text
 tips/unnamed-controls | 0 | pressable or editable controls with no accessible name
 tips/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 tips/warnings | 0 | framework warnings
-walkthrough/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+walkthrough/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+walkthrough/covered-controls | 48 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 walkthrough/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 walkthrough/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 walkthrough/small-hit-boxes | 167 | pressable boxes under 24 pt on a side
@@ -273,11 +289,12 @@ walkthrough/type-weights | 6 | distinct weights of the scenes' text
 walkthrough/unnamed-controls | 0 | pressable or editable controls with no accessible name
 walkthrough/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 walkthrough/warnings | 0 | framework warnings
-worktree/covered-controls | 0 | pressable or editable controls a later element that takes input covers by a quarter or more (dark and light at 1280 pt, and 860 pt wide)
+worktree/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
+worktree/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 worktree/disabled-text:dark | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 worktree/disabled-text:light | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-worktree/small-hit-boxes | 73 | pressable boxes under 24 pt on a side
-worktree/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
+worktree/small-hit-boxes | 60 | pressable boxes under 24 pt on a side
+worktree/small-hit-kinds | 5 | kinds of pressable thing under 24 pt on a side
 worktree/text-runs:dark | 161 | text runs measured: a floor, it may not fall without --update
 worktree/text-runs:light | 161 | text runs measured: a floor, it may not fall without --update
 worktree/text-under-3:dark | 2 | text runs under 3:1

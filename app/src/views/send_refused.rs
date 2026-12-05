@@ -29,7 +29,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     // A title is a short question; where sending anyway is the choice, that is the question, and what rundr sees is the first line of the body.
     let title = if asked.options.anyway { "Send anyway?".to_owned() } else { headline.clone() };
     let mut body = col().key("send-refused-body").w_full().gap(8.0);
-    // Where sending anyway is the choice: one sentence of why it is asked, then the text; what rundr saw, and how to put it right, is the foot's "Why?".
+    // Where sending anyway is the choice: one sentence of why it is asked, then the text; what rundr saw is the line after it, and how to put it right is the foot's "Why?" tooltip.
     let mut why = None;
     if asked.options.anyway {
         let sentence = match asked.why.cause {
@@ -37,6 +37,8 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
             _ => "Rundr doesn\u{2019}t know this terminal as an agent, so it can\u{2019}t tell whether it is at an input line.".to_owned(),
         };
         body = body.child(text(sentence).key("send-refused-headline").font(ty::BODY).color(p.muted).wrap().w_full());
+        // What rundr saw is in the body, not behind a hover: a person who sends anyway has read it. How to put it right is the tooltip of "Why?".
+        body = body.child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(ty::BODY).color(p.muted).wrap().w_full());
         let tip = format!("What rundr saw: {}.{}", asked.why.words, asked.why.hint.as_ref().map(|h| format!(" {h}")).unwrap_or_default());
         why = Some(focusable(p, ghost_button(p, "send-refused-why", "Why?").help(tip)));
     } else {

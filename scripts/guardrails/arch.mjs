@@ -2,6 +2,7 @@
 //
 //   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, base, domain, engine, service, kernel, ui, settings, model, feature, app, testkit) and
 //              depends, in its normal and build dependencies (from `cargo metadata`), only on crates of a strictly lower layer; there is no cycle
+//              a `base` crate (pure helpers) depends on no workspace crate at all, and a ui, feature or app crate never names `rundr-when` itself: it reaches the one way a time is written through `rundr_kernel::when`
 //   features   zero feature -> feature dependencies, of any kind and resolved transitively (decouple through the Host traits of `rundr-kernel`, never by a dependency)
 //   app        no crate other than `rundr` depends on `rundr`, and a feature never does, whatever the kind of dependency
 //   unsafe     every crate of the kernel, ui, settings, model and feature layers has `#![forbid(unsafe_code)]` at the root of its `src/lib.rs`; the exceptions are listed with their reason
@@ -32,6 +33,7 @@ const report = new Report("arch");
 const LAYERS_FILE = "scripts/guardrails/arch-layers.txt";
 const EXCEPTIONS = "scripts/guardrails/arch-exceptions.txt";
 const ORDER = ["vendor", "base", "domain", "engine", "service", "kernel", "ui", "settings", "model", "feature", "app"];
+const TIME = "rundr-when";
 const FORBID = new Set(["kernel", "ui", "settings", "model", "feature"]);
 
 // ---- the workspace -----------------------------------------------------------------------------------------------------------------------
@@ -95,6 +97,8 @@ for (const [name, p] of packages) {
     }
     if (d.kind === "dev") continue;
     if (layerOf.get(name) === "testkit" || layerOf.get(name) === "vendor") continue;
+    if (layerOf.get(name) === "base") report.error(`${name} (base) depends on ${d.name} (${to}): a base crate is pure and depends on no crate of the workspace`);
+    if (d.name === TIME && ["ui", "feature", "app"].includes(layerOf.get(name))) report.error(`${name} (${layerOf.get(name)}) depends on ${TIME} directly: a time is written through \`rundr_kernel::when\` (or \`rundr_ui::when\`), so the layers above the kernel have one way in`);
     if (!(rank(d.name) < rank(name))) report.error(`${name} (${layerOf.get(name)}) depends on ${d.name} (${to}): layers only depend downward (${ORDER.join(" > ")})`);
   }
 }

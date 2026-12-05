@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 # The one way a time is written (`when`): "3 min ago", "in 23 h", "12 min left", the full date and time of a tooltip in the person's zone. Pure, so the engine and the board's command line
-# write their times with it, and `rundr_kernel::when` re-exports it for the layers above (layer `domain` in docs/architecture.md).
+# write their times with it, and `rundr_kernel::when` re-exports it for the layers above (layer `base` in docs/architecture.md: it depends on no crate of the workspace).
 [dependencies]
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 

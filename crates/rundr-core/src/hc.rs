@@ -48,7 +48,8 @@ pub struct Pushed {
 impl EventLines {
     /// From `events.subscribe`'s reply: its `seq` and `terminals`.
     pub fn new(snapshot: &Value) -> Self {
-        let terminals = snapshot["terminals"].as_array().cloned().unwrap_or_default();
+        let mut terminals = snapshot["terminals"].as_array().cloned().unwrap_or_default();
+        terminals.iter_mut().for_each(crate::listing::clean_record);
         EventLines { pending: Vec::new(), seq: snapshot["seq"].as_u64().unwrap_or(0), terminals }
     }
 
@@ -87,6 +88,7 @@ impl EventLines {
             match line["method"].as_str() {
                 Some("missed") => {
                     self.terminals = p["terminals"].as_array().cloned().unwrap_or_default();
+                    self.terminals.iter_mut().for_each(crate::listing::clean_record);
                     self.seq = p["seq"].as_u64().unwrap_or(self.seq);
                     pushed.docs = true;
                     pushed.terminals = true;
@@ -115,9 +117,11 @@ impl EventLines {
             _ => None,
         };
         if let Some(record) = whole {
+            let mut record = record.clone();
+            crate::listing::clean_record(&mut record);
             match at {
-                Some(i) => self.terminals[i] = record.clone(),
-                None => self.terminals.push(record.clone()),
+                Some(i) => self.terminals[i] = record,
+                None => self.terminals.push(record),
             }
             return true;
         }
@@ -145,7 +149,10 @@ impl EventLines {
                 }
             }
             "turn" => set(&["turn"]),
-            "title" => set(&["title"]),
+            "title" => {
+                set(&["title"]);
+                crate::listing::clean_record(t);
+            }
             "labels" => set(&["labels"]),
             "keep" => set(&["keep"]),
             "size" => set(&["cols", "rows"]),
@@ -531,6 +538,17 @@ mod tests {
         assert!(got.terminals && !got.docs);
         assert_eq!(addresses(&lines), ["t1", "t2"]);
         assert_eq!(lines.live()["terminals"][0]["title"], "hi");
+        // What a program or a stranger names a terminal is made safe where it enters, in every way it enters: a snapshot, an event, the whole record of one, a missed batch.
+        let hostile = "\u{202e}gnp\u{1b}\n.exe\u{200b}";
+        let mut seen = EventLines::new(&json!({"seq": 0, "terminals": [json!({"address": "t1", "state": "live", "title": hostile, "name": hostile})]}));
+        let shown = |l: &EventLines, k: &str| l.live()["terminals"][0][k].as_str().unwrap().to_owned();
+        assert_eq!((shown(&seen, "title"), shown(&seen, "name")), ("gnp .exe".into(), "gnp .exe".into()));
+        seen.push(event(1, "title", "t1", json!({"title": format!("\u{2733} {hostile}")})).as_bytes());
+        assert_eq!(shown(&seen, "title"), "gnp .exe");
+        seen.push(event(2, "labels", "t1", json!({"record": {"address": "t1", "state": "live", "title": hostile, "name": hostile}})).as_bytes());
+        assert_eq!((shown(&seen, "title"), shown(&seen, "name")), ("gnp .exe".into(), "gnp .exe".into()));
+        seen.push(format!("{}\n", json!({"method": "missed", "params": {"seq": 9, "terminals": [{"address": "t1", "state": "live", "title": hostile, "name": hostile}]}})).as_bytes());
+        assert_eq!((shown(&seen, "title"), shown(&seen, "name")), ("gnp .exe".into(), "gnp .exe".into()));
         lines.push(event(8, "status", "t2", json!({"status": {"state": "working"}, "records": {}, "reported": true})).as_bytes());
         lines.push(event(9, "foreground", "t2", json!({"pid": 7, "name": "vim", "argv": ["vim"], "cwd": "/src"})).as_bytes());
         assert_eq!(lines.live()["terminals"][1]["status"]["state"], "working");

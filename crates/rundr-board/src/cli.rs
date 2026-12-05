@@ -612,7 +612,7 @@ fn refusal(verb: &Verb, r: &Refusal, json: bool) -> (String, i32) {
     (out, 1)
 }
 
-/// What a write answers: their lines (`#812  yours for 15m  fix CVE-123`, `completed 812`), JSON as `{ task, claim }` (the claim without its token) or `{ task, outcome }`, and for a
+/// What a write answers: their lines (`#812  yours for 15 min  fix CVE-123`, `completed 812`), JSON as `{ task, claim }` (the claim without its token) or `{ task, outcome }`, and for a
 /// refusal their three parts: what failed, why, and the command that is the way out. Exit 1 for a refusal, 0 otherwise.
 pub fn render(inv: &Invocation, result: &Result<Reply, Refusal>, json: bool) -> (String, i32) {
     let reply = match result {

@@ -5,7 +5,7 @@ use crate::state::Rundr;
 use rundr_automations::boardfiles::BoardFiles;
 use rundr_automations::client::Client;
 use rundr_automations::model::Ms;
-use rundr_feature_board::{BoardHost, BoardScenes, Page};
+use rundr_feature_board::{BoardHost, BoardScenes, Page, Seat};
 use rune::{Color, El, el};
 
 static CLOSED: Page = Page::closed();
@@ -27,9 +27,10 @@ impl BoardHost for Rundr {
         self.activity_clock.now() as Ms
     }
 
-    fn terminal_space(&self, address: &str) -> Option<String> {
+    fn terminal_seat(&self, address: &str) -> Option<Seat> {
         let space = self.model.space_of(&self.model.pane_of(address)?)?;
-        Some(self.model.space_name(space, &self.home()))
+        let label = rundr_core::titles::terminal_label(&self.model, self.live.get(address), address, rundr_core::titles::ROW).unwrap_or_default();
+        Some(Seat { space: self.model.space_name(space, &self.home()), label })
     }
 
     fn program_mark(&self, profile: &str, size: f32, color: Color) -> Option<El> {

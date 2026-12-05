@@ -8,7 +8,6 @@ use rundr_automations::client::Client;
 use rundr_automations::model::Ms;
 use rundr_feature_automations_ui::{AutosHost, Later, Page, Pick};
 use rune::Tx;
-use std::collections::HashSet;
 
 impl AutosHost for Rundr {
     fn autos(&self) -> &Page {
@@ -43,8 +42,8 @@ impl AutosHost for Rundr {
         self.model.spaces.iter().map(|sp| sp.id.clone()).collect()
     }
 
-    fn live_addresses(&self) -> HashSet<String> {
-        self.terms.values().map(|t| t.address.clone()).collect()
+    fn terminal_label(&self, address: &str, cap: usize) -> Option<String> {
+        rundr_core::titles::terminal_label(&self.model, self.live.get(address), address, cap)
     }
 
     fn startable(&self) -> Vec<(String, String)> {

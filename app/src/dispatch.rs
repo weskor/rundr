@@ -453,7 +453,7 @@ impl Rundr {
                 let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to rename") };
                 let Some(name) = arg(a, "name") else { return self.fail("space.rename needs name (empty: automatic)") };
                 let Some(p) = self.model.space_mut(&id) else { return self.fail(format!("no space {id:?}")) };
-                p.name = name.trim().to_owned();
+                p.name = rundr_core::titles::strip(name.trim());
             }
             "space.move" => {
                 let (Some(id), Some(target)) = (arg(a, "id"), arg(a, "target")) else { return self.fail("space.move needs id and target") };
@@ -517,7 +517,7 @@ impl Rundr {
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };
                 let Some(name) = arg(a, "name") else { return self.fail("tab.rename needs name (empty: its number)") };
                 let Some(c) = self.model.tab_mut(&id) else { return self.fail(format!("no tab {id:?}")) };
-                c.name = name.trim().to_owned();
+                c.name = rundr_core::titles::strip(name.trim());
             }
             "tab.move" => {
                 let (Some(id), Some(i)) = (arg(a, "id"), a.get("index").and_then(Value::as_u64)) else { return self.fail("tab.move needs id and index") };
@@ -1108,7 +1108,7 @@ impl Rundr {
                 match name {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, tx),
-                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, arg(a, "held")).unwrap_or_else(|why| self.fail(why)),
+                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, arg(a, "held")),
                     _ => self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": rundr_feature_automations_ui::autos_held_stamp(self, &workspace, &terminal), "confirmed": true })),
                 }
                 return;

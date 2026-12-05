@@ -5,6 +5,7 @@ use rundr_feature_review::traits::*;
 use rundr_feature_walkthrough::traits::*;
 use crate::state::Rundr;
 use opencode_ui::popup::Menu;
+use rundr_core::machine_state::Reach;
 use rundr_feature_settings::machines::Machine;
 use crate::settings_page::AppPage;
 use rundr_feature_settings::{Entry, Later, Page, PageHost, PageView, Pick};
@@ -38,6 +39,12 @@ impl Rundr {
         self.skills_follow();
     }
 
+    /// How a machine (`None`: this computer) is reached, as the sidebar and the lists say it: the core's word, and whether its spaces have come.
+    pub fn machine_reach(&self, name: Option<&str>) -> Reach {
+        let state = name.and_then(|n| self.machines.iter().find(|m| m["name"] == n).and_then(|m| m["state"].as_str())).unwrap_or("connected");
+        Reach::of(state, name.is_none() || self.documents.get(name.unwrap_or_default()).is_some_and(|sl| sl.layout() == "ready"))
+    }
+
     /// This computer first, then the machines of the layout documents, then the ones core lists that have none.
     pub fn machine_list(&self) -> Vec<Machine> {
     let mut names: Vec<Option<String>> = vec![None];
@@ -53,19 +60,18 @@ impl Rundr {
             let key = name.clone().unwrap_or_default();
             let slot = self.documents.get(&key);
             let state = name.as_ref().and_then(|n| self.machines.iter().find(|m| m["name"] == n.as_str()).and_then(|m| m["state"].as_str())).unwrap_or("connected").to_owned();
-            let connected = state == "connected";
-            let layout = slot.map(|sl| sl.layout()).unwrap_or("unavailable");
-            let spaces = self.model.spaces.iter().filter(|sp| sp.machine == name).count();
-            let detail = match slot.and_then(|sl| sl.error.clone()) {
-                Some(e) if !connected || layout != "ready" => e,
-                _ if layout != "ready" => "Its spaces are not available yet".to_owned(),
-                _ => match spaces {
+            let reach = self.machine_reach(name.as_deref());
+            let error = slot.and_then(|sl| sl.error.clone());
+            let detail = match &error {
+                Some(e) if reach != Reach::Connected => e.clone(),
+                _ if reach == Reach::Connecting => "Its spaces are not available yet".to_owned(),
+                _ => match self.model.spaces.iter().filter(|sp| sp.machine == name).count() {
                     0 => "No spaces yet".to_owned(),
                     1 => "1 space".to_owned(),
                     n => format!("{n} spaces"),
                 },
             };
-            Machine { name, state, detail, connected }
+            Machine { name, state, detail, reach, error }
         })
         .collect()
     }

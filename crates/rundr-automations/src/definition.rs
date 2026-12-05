@@ -174,7 +174,7 @@ pub fn make(request: Request, maker: &Maker<'_>, settings: &Settings, paused: bo
     let scope = request.scope.unwrap_or_default();
     let directory = match scope {
         Scope::All => None,
-        Scope::Workspace => Some(request.directory.clone().or_else(|| maker.directory.map(str::to_owned)).ok_or_else(|| "A directory is needed: the space folder it runs in".to_owned())?),
+        Scope::Workspace => Some(request.directory.clone().or_else(|| maker.directory.map(str::to_owned)).ok_or_else(|| "A directory is needed: the space's folder it runs in".to_owned())?),
     };
     if let Some(d) = &directory
         && !(d.starts_with('/') || d.chars().nth(1) == Some(':'))

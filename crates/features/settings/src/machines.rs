@@ -3,7 +3,10 @@
 use rundr_settings::rows::{ROW_MIN, words};
 use super::{Entry, Section, always};
 use crate::*;
-use rune::{El, Tx, el, row, text};
+use rundr_core::machine_state::Reach;
+use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
+use rundr_ui::tokens::{Ground, Hue, On, Surface};
+use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 use serde_json::Value;
 
@@ -34,25 +37,37 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
     ]
 }
 
-/// One machine of the list: its name (None: this computer), the core's word for its state, the words under its name, and whether it is connected.
+/// One machine of the list: its name (None: this computer), the core's word for its state, the words under its name, how it is reached, and what the core said when it could not be.
 pub struct Machine {
     pub name: Option<String>,
     pub state: String,
     pub detail: String,
-    pub connected: bool,
+    pub reach: Reach,
+    pub error: Option<String>,
+}
+
+/// A machine's state at the end of its row, in Settings and in the Machines dialog (each in its own small size): one word (`Reach`), the Idle ring beside it unless it is connected, the sign-in failure in the danger ink and
+/// with the failed mark; the core's own word, and its error where it gave one, are the tooltip.
+pub fn state_cell(k: &Kit, key: &str, m: &Machine, font: rune::TextStyle) -> El {
+    let c = rundr_ui::tokens::colors(k.dark);
+    let ink = if m.reach.needs_you() { c.words_on(Hue::Danger, Surface::Layer1, Ground::Base) } else { c.dim(On::LAYER1) };
+    let mark = match m.reach {
+        Reach::Connected => None,
+        Reach::SignInFailed => Some(AgentState::Failed),
+        _ => Some(AgentState::Idle),
+    };
+    let core = m.state.replace('_', " ");
+    let why = m.error.as_ref().map_or(format!("The core says: {core}"), |e| format!("The core says: {core}. {e}"));
+    row().key(key.to_owned()).gap(6.0).center_y().children(mark.map(|state| agent_mark(k, &format!("{key}-mark"), state, MarkSize::Dot))).child(text(m.reach.word()).font(font).color(ink)).help(why)
 }
 
 fn list<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let c = &k.c;
-    let hues = rundr_ui::tokens::colors(k.dark);
     s.machines()
         .into_iter()
         .enumerate()
         .map(|(i, m)| {
             let title = m.name.clone().unwrap_or_else(|| "This computer".into());
             // The state is one word with its dot at the row's end, as in the Machines dialog; the words under the name say what is true besides.
-            let state = rundr_core::machine_state::Reach::of(&m.state).word();
-            let ink = hues.dim(rundr_ui::tokens::On::LAYER1);
             row()
                 .key(format!("machine-row-{i}"))
                 .w_full()
@@ -62,7 +77,7 @@ fn list<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
                 .gap(12.0)
                 .center_y()
                 .child(words(k, format!("machine-row-{i}-words"), &title, &m.detail).grow(1.0))
-                .child(row().key(format!("machine-row-{i}-state")).gap(6.0).center_y().child(if m.connected { el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(c.success.fg).a11y_hidden() } else { rundr_ui::agent_mark::agent_mark(k, &format!("machine-row-{i}-mark"), rundr_ui::agent_mark::AgentState::Idle, rundr_ui::agent_mark::MarkSize::Dot) }).child(text(state).font(k.ty.small).color(ink)))
+                .child(state_cell(k, &format!("machine-row-{i}-state"), &m, k.ty.small))
         })
         .collect()
 }

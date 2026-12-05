@@ -245,7 +245,7 @@ fn a_remote_workspace_says_why_a_forge_automation_is_not_available_there() {
     h.run(out);
     resume(&mut h, "pipeline-failed");
     let i = info(&h, &remote, "pipeline-failed");
-    assert_eq!(i.unavailable.as_deref(), Some("not available on vps: rundr reads requests on this computer only"));
+    assert_eq!(i.unavailable.as_deref(), Some("not available on vps: rundr reads merge requests on this computer only"));
     h.forge(&remote, vec![failed_event("unit", "test", "1")]);
     assert!(h.typed.is_empty());
     // An agent event works anywhere rundr can type.

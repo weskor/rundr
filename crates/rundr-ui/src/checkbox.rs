@@ -1,6 +1,6 @@
 //! The one checkbox the window draws on a dialog or a card (`docs/design-system.md`, "Rules"): a 16 pt box with a ring of its own (`border_strong`: the kit's unchecked box has an edge that
 //! does not show on a dialog's fill) that is filled with the text ink and carries a check in the ground's ink once it is on, and its words, one control in a 24 pt row (more where the words wrap).
-//! The caller gives it its press (`.on_press`, `.on_press_tx`), as the kit's `Checkbox` has `on_toggle`.
+//! It is a Tab stop and Space presses it (a form is completed with the keyboard); so is the pointer's press. The caller gives it its press (`.on_press`, `.on_press_tx`), as the kit's `Checkbox` has `on_toggle`.
 
 use crate::tokens::border::Borders as _;
 use crate::tokens::{radius, space, ty};
@@ -19,5 +19,5 @@ pub fn checkbox(p: &Pal, key: &str, label: &str, on: bool) -> El {
         .fill(if on { p.text } else { Color::TRANSPARENT })
         .a11y_hidden()
         .children(on.then(|| icon(&ic::CHECK, 14.0).color(p.bg_base)));
-    crate::buttons::leaves_keys(row().key(key.to_owned()).min_h(space::HIT).gap(space::S4).center_y().radius(radius::SMALL).role("checkbox").checked(on).label(label.to_owned()).hover(p.hover).child(tick).child(text(label.to_owned()).font(ty::UI).color(p.text).wrap().shrink().min_w(0.0).a11y_hidden()))
+    row().key(key.to_owned()).min_h(space::HIT).gap(space::S4).center_y().radius(radius::SMALL).role("checkbox").checked(on).label(label.to_owned()).hover(p.hover).child(tick).child(text(label.to_owned()).font(ty::UI).color(p.text).wrap().shrink().min_w(0.0).a11y_hidden()).focusable(true).preserve_focus_on_press(false)
 }

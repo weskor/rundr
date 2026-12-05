@@ -42,18 +42,27 @@ pub fn shape_record(obj: &mut serde_json::Map<String, Value>) {
     obj.insert("report".into(), report);
 }
 
+/// A record as the core sent it, made safe where it enters: its `title` (as the panes show it: a spinning title would change every listing) and its `name` are text from programs and people, so what
+/// the rest of the app reads of them has no control, no bidi override and no zero-width character ([`titles::strip`]). The length is cut by whoever draws it.
+pub fn clean_record(record: &mut Value) {
+    if let Some(Value::String(title)) = record.get_mut("title") {
+        *title = titles::shown_title(&titles::strip(title)).to_owned();
+    }
+    if let Some(Value::String(name)) = record.get_mut("name") {
+        *name = titles::strip(name);
+    }
+}
+
 /// A live record as the model sees it, shaped like herdr-app's `terminals_listed`.
 pub fn shape_listing(list: &Value) -> HashMap<String, Value> {
     let mut live = HashMap::new();
     for t in list.get("terminals").and_then(Value::as_array).into_iter().flatten() {
         let Some(mut obj) = t.as_object().cloned() else { continue };
         shape_record(&mut obj);
-        // As the panes show it: a spinning title would change every listing.
-        if let Some(title) = obj.get("title").and_then(Value::as_str).map(|t| titles::shown_title(&titles::strip(t)).to_owned()) {
-            obj.insert("title".into(), title.into());
-        }
-        if let Some(a) = obj.get("address").and_then(Value::as_str) {
-            live.insert(a.to_owned(), Value::Object(obj));
+        let mut record = Value::Object(obj);
+        clean_record(&mut record);
+        if let Some(a) = record.get("address").and_then(Value::as_str) {
+            live.insert(a.to_owned(), record);
         }
     }
     live

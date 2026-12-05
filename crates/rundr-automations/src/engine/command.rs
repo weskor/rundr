@@ -129,6 +129,7 @@ impl Engine {
             Command::DeliverNow { workspace } => done(self.deliver_now(&workspace, now)),
             Command::SkipWaiting { id, workspace } => done(self.skip_waiting(&id, &workspace, now)?),
             Command::ForgetWorkspace { workspace } => done(self.forget_workspace(&workspace, now)?),
+            Command::Held { workspace, terminal, action: HeldAction::DiscardAsked(asked) } if !self.held_is(&workspace, &terminal, &asked) => return Err(super::holds::DISCARD_CHANGED.to_owned()),
             Command::Held { workspace, terminal, action } => done(self.handle(Input::Held { workspace, terminal, now, action })),
             Command::Queue { workspace, terminal, text, origin, record } => done(self.handle(Input::Queue { workspace, terminal, now, text, origin, record })),
             Command::Replay { id } => {

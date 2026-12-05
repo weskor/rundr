@@ -125,6 +125,7 @@ impl Engine {
                     super::HeldAction::EditDone(text) => Some(held::Event::EditDone { text }),
                     super::HeldAction::EditCancel => Some(held::Event::EditCancel),
                     super::HeldAction::Discard => Some(held::Event::Discard),
+                    super::HeldAction::DiscardAsked(asked) => self.held_is(&workspace, &terminal, &asked).then_some(held::Event::Discard),
                     super::HeldAction::EditOne(uid) => id_of(self, &uid).map(|id| held::Event::Edit { only: Some(id) }),
                     super::HeldAction::SendOne(uid) => id_of(self, &uid).map(|id| held::Event::SendOne { id }),
                     super::HeldAction::Remove(uid) => id_of(self, &uid).map(|id| held::Event::Remove { id }),

@@ -23,6 +23,8 @@ pub enum HeldAction {
     EditCancel,
     /// Drop them (recorded).
     Discard,
+    /// Drop them (recorded) if they are what the person was asked about: the stamp ([`stamp`]) of the messages held when the confirm opened. Any other, and nothing is dropped: the engine says so.
+    DiscardAsked(String),
     /// Open one queued message (named by its `uid`) in the dialog: what comes back replaces it, and it stays queued.
     EditOne(String),
     /// Send one queued message now (never forced; no `if`).
@@ -59,6 +61,14 @@ pub struct HeldView {
     /// What would be sent: the messages joined, as one plain line.
     pub text: String,
 }
+
+/// What a Discard confirm names: each message by who held it, when and how long it is. A message that arrives after the question changes it; an edit that keeps the length does not change the time.
+pub fn stamp(items: &[Item]) -> String {
+    items.iter().map(|i| format!("{}:{}:{}:{}", i.uid, i.automation, i.at, i.text.len())).collect::<Vec<_>>().join("|")
+}
+
+/// What the engine says when a Discard was asked about messages that are no longer what is held.
+pub const DISCARD_CHANGED: &str = "What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.";
 
 impl HeldView {
     /// The earliest time one of them expires.
@@ -111,6 +121,11 @@ impl Engine {
             .collect();
         out.sort_by_key(|v| v.items.first().map(|i| i.at));
         out
+    }
+
+    /// Whether what is held for `terminal` is what `asked` names ([`stamp`]): the one check a Discard that was asked about messages goes by, made on the engine's own state.
+    pub(crate) fn held_is(&self, workspace: &str, terminal: &str, asked: &str) -> bool {
+        self.held_of(workspace, terminal).is_some_and(|v| stamp(&v.items) == asked)
     }
 
     /// The messages held in one workspace.

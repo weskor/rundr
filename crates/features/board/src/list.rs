@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 
 use opencode_ui::palette::Pal;
 use rundr_board::{Place, TaskRow, TaskState};
+use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
+use rundr_ui::theme;
 use rundr_ui::tokens::{self, Hue, On, border::Borders as _, radius, space, ty};
 use rune::{Anim, Color, El, GrowthSpec, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -14,7 +16,7 @@ use crate::lines::Line;
 use rundr_board::plain::plain;
 use crate::words;
 use rundr_ui::when;
-use crate::{BoardHost, go_to, lines, pick, places, tasks, terminal_of, version, watching};
+use crate::{who, BoardHost, go_to, lines, pick, places, tasks, terminal_of, version, watching};
 
 /// The widest a chip of a label, and a profile's or a branch's name, is: a longer one fades out and says the whole of it in its help.
 pub const CHIP_MAX_W: f32 = 160.0;
@@ -106,17 +108,18 @@ fn heading<H: BoardHost>(s: &H, p: &Pal, group: Group, count: usize, failed: usi
         .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
 }
 
-/// The dot at a row's start: what the task is, in the sidebar's inks (`icon` for working, as the Working grid, the warning ink for what needs the person, rings for what has not started or is over). A
-/// claim nobody looks after (the engine is not running) is not the working ink.
+/// The mark at a row's start: what the task is, in the sidebar's marks where the words are the same ones (Needs you is the triangle, a claim that is looked after is the Working grid: `agent_mark`), else a
+/// dot in the Board's own inks (rings for what has not started or is over; the faint dot for a claim nobody looks after: the engine is not running).
 fn mark(p: &Pal, task: &TaskRow, watching: bool) -> El {
+    let agent = |state| agent_mark(theme::kit(p.dark), "board-dot", state, MarkSize::Glyph);
     let dot = el().key("board-dot").size(8.0, 8.0).radius(radius::round(8.0)).a11y_hidden();
     if task.proposed {
-        return dot.fill(p.warning);
+        return agent(AgentState::NeedsYou);
     }
     match task.state {
-        TaskState::Claimed if watching => dot.fill(p.icon),
+        TaskState::Claimed if watching => agent(AgentState::Working),
         TaskState::Claimed => dot.fill(p.icon_faint),
-        TaskState::Blocked => dot.fill(p.warning),
+        TaskState::Blocked => agent(AgentState::NeedsYou),
         TaskState::Ready => dot.ring(p.muted),
         TaskState::Waiting => dot.ring(p.icon_faint),
         TaskState::Completed => dot.ring(p.faint),
@@ -241,10 +244,10 @@ fn holder_line<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
     if let Some(mark) = s.program_mark(profile, 14.0, p.icon_muted) {
         line = line.child(mark);
     }
-    line = line.child(name(&agent_name(profile), ty::UI_SMALL, p.text));
+    line = line.child(name(&who::of(s, holder), ty::UI_SMALL, p.text).help(holder.id.clone()));
     match terminal_of(task) {
-        Some(address) => match s.terminal_space(address) {
-            Some(space) => line.child(text(format!("\u{b7} {}", plain(&space))).font(ty::UI_SMALL).color(dim).truncate_fade().shrink().min_w(0.0)),
+        Some(address) => match s.terminal_seat(address) {
+            Some(seat) => line.child(text(format!("\u{b7} {}", plain(&seat.space))).font(ty::UI_SMALL).color(dim).truncate_fade().shrink().min_w(0.0)),
             None => line.child(text("\u{b7} terminal gone").font(ty::UI_SMALL).color(words_on(p, Hue::Warning, on)).single_line().help("The terminal this agent claimed the task from is in no space: it was closed")),
         },
         None => line,
@@ -257,7 +260,7 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
     let (dim, text_ink) = (c.dim(on), c.text);
     let plain_line = |words: String, ink: Color| text(words).font(ty::UI_SMALL).color(ink).truncate_fade().shrink().min_w(0.0);
     if task.proposed {
-        let mut said = proposed_words(task);
+        let mut said = who::proposed_words(s, task);
         if task.state == TaskState::Waiting {
             said.push_str(&format!(" \u{b7} {}", waits_words(&task.waiting_on, tasks(s))));
         }
@@ -269,7 +272,7 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
         TaskState::Waiting => plain_line(waits_words(&task.waiting_on, tasks(s)), dim),
         TaskState::Ready => plain_line(
             match &task.assigned {
-                Some(a) => format!("For {}", agent_name(a.profile().unwrap_or(&a.name))),
+                Some(a) => format!("For {}", who::of(s, a)),
                 None => "Ready for agents told to take your tasks".to_owned(),
             },
             dim,
@@ -278,20 +281,6 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
             let outcome = task.outcome.as_deref().filter(|o| !o.is_empty());
             plain_line(outcome.map_or_else(|| finished_word(task.state).to_owned(), |o| format!("{} \u{b7} {}", finished_word(task.state), plain(o))), if task.state == TaskState::Failed { words_on(p, Hue::Danger, on) } else { dim })
         }
-    }
-}
-
-/// An agent's profile as a person says it: "Claude Code" for `claude` (or `claude-t1`), the profile as written for a program rundr does not know.
-pub fn agent_name(profile: &str) -> String {
-    rundr_core::programs::name_of(profile).unwrap_or_else(|| plain(profile).into_owned())
-}
-
-/// `Proposed by claude-t1`, or `Proposed by claude-t2, text by claude-t1` when the task was made of a message another actor wrote: whose act and whose text the person lets through.
-pub fn proposed_words(task: &TaskRow) -> String {
-    let who = |a: &rundr_board::Actor| agent_name(a.profile().unwrap_or(&a.name));
-    match &task.text_by {
-        Some(author) => format!("Proposed by {}, text by {}", who(&task.owner), who(author)),
-        None => format!("Proposed by {}", who(&task.owner)),
     }
 }
 

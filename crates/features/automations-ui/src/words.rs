@@ -300,7 +300,7 @@ pub fn does(action: &Action, to: Option<&Target>) -> String {
             None => "Goes to the agent terminal that already runs in the space".to_owned(),
         },
         Action::Code { .. } => "Runs a script; what it returns goes to the agent".to_owned(),
-        Action::Shell { .. } => "Runs a shell command in the space folder".to_owned(),
+        Action::Shell { .. } => "Runs a shell command in the space's folder".to_owned(),
     }
 }
 

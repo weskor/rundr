@@ -34,7 +34,7 @@ pub use commands::Created;
 pub use live::{CoreFact, Live, LiveWorkspace};
 pub use journal::RECOVERED;
 pub use seed::{TELL_PROMPT, Tell};
-pub use holds::{HeldAction, HeldPhase, HeldView};
+pub use holds::{HeldAction, HeldPhase, HeldView, stamp};
 pub use info::{Shown, info_of};
 
 /// What the app tells the engine.
@@ -417,9 +417,9 @@ impl Engine {
     /// Why an automation cannot work in this workspace, if it cannot.
     pub(crate) fn unavailable(def: &Definition, ws: &Workspace) -> Option<String> {
         match &def.trigger {
-            Trigger::Event { server, .. } if server == "forge" || server == "git" => ws.unavailable(if server == "forge" { "requests" } else { "git history" }),
+            Trigger::Event { server, .. } if server == "forge" || server == "git" => ws.unavailable(if server == "forge" { "merge requests" } else { "git history" }),
             _ => match &def.action {
-                Action::Code { code, .. } if ws.machine.is_some() && crate::script::scan(code).is_ok_and(|t| t.iter().any(|(ns, _)| ns == "forge" || ns == "git")) => ws.unavailable("requests and git history"),
+                Action::Code { code, .. } if ws.machine.is_some() && crate::script::scan(code).is_ok_and(|t| t.iter().any(|(ns, _)| ns == "forge" || ns == "git")) => ws.unavailable("merge requests and git history"),
                 Action::Shell { .. } if ws.machine.is_some() => ws.unavailable("the folder a command runs in"),
                 _ => None,
             },

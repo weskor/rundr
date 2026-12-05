@@ -314,7 +314,7 @@ fn send<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
             Kind::Message if d.family == Family::Event => "Sends an instruction to an agent; the event follows it as data, labelled untrusted",
             Kind::Message => "Sends an instruction to an agent at the time you set",
             Kind::Script => "A small script with no model decides whether to wake an agent, and with what text",
-            Kind::Shell => "A fixed command in the space folder, with no model and no agent",
+            Kind::Shell => "A fixed command in the space's folder, with no model and no agent",
         };
         rows.push(line(k, "editor-kind-row", "What it does", hint, control));
     }
@@ -451,7 +451,7 @@ fn shell<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         }
     });
     let note = if changed { "A command is approved once, here, by you: never by an agent or the command line. Any change to it needs your approval again." } else { "Approved as shown. Any change to the command needs your approval again." };
-    let mut c = col().w_full().gap(8.0).child(field).child(text("It runs in the space folder with no input, in your shell, for at most 60 seconds; its exit code and the end of its output go to the history.").font(k.ty.text_xsmall).color(k.c.text_faint).wrap()).child(approve).child(text(note).font(k.ty.text_xsmall).color(k.c.text_muted).wrap());
+    let mut c = col().w_full().gap(8.0).child(field).child(text("It runs in the space's folder with no input, in your shell, for at most 60 seconds; its exit code and the end of its output go to the history.").font(k.ty.text_xsmall).color(k.c.text_faint).wrap()).child(approve).child(text(note).font(k.ty.text_xsmall).color(k.c.text_muted).wrap());
     if let Some(p) = problems(s, k, Field::Shell, "problem") {
         c = c.child(p);
     }

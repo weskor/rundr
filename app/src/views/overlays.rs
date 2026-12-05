@@ -11,7 +11,6 @@ use crate::views::dialogs::window;
 use rundr_ui::dialog::focusable;
 use rundr_ui::buttons::{ghost_button, text_button};
 use rundr_ui::theme;
-use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover;
@@ -145,12 +144,8 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                         .child(text(m.name.clone().unwrap_or_else(|| "This computer".into())).font(UI_MED).color(p.text).truncate_fade())
                         .child(text(m.detail.clone()).font(SMALL).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).wrap()),
                 )
-                // The state is one word with its dot, at the row's end; what is true of the machine besides is the second line.
-                .child({
-                    let c = rundr_ui::tokens::colors(p.dark);
-                    let mark = if m.connected { el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(p.success).a11y_hidden() } else { agent_mark(kit(p), &format!("machine-state-{i}-mark"), AgentState::Idle, MarkSize::Dot) };
-                    row().key(format!("machine-state-{i}")).gap(6.0).center_y().child(mark).child(text(rundr_core::machine_state::Reach::of(&m.state).word()).font(SMALL).color(c.dim(rundr_ui::tokens::On::LAYER1)))
-                }),
+                // The state is one word, at the row's end; what is true of the machine besides is the second line.
+                .child(rundr_feature_settings::machines::state_cell(kit(p), &format!("machine-state-{i}"), &m, SMALL)),
         );
     }
     let spec = Spec::new("machines", "Machines", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Machines))

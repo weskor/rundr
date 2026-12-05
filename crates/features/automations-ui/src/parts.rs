@@ -32,6 +32,9 @@ pub const CODE: TextStyle = ty::MONO;
 pub const ROW_TITLE: TextStyle = ty::UI_MED;
 pub const ROW_SUB: TextStyle = ty::SMALL;
 pub const GROUP: TextStyle = ty::SECTION;
+/// The same for a run that holds a space's name: no tabular hyphen.
+pub const GROUP_NAME: TextStyle = ty::SECTION_NAME;
+pub const ROW_SUB_NAME: TextStyle = ty::SMALL_NAME;
 
 /// The width of a labelled row's label (OpenCode: `grid-cols-[88px_minmax(0,1fr)]`) and the gap after it.
 pub const LABEL_W: f32 = 88.0;

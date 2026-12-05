@@ -133,7 +133,7 @@ impl Document {
         let map = |s: &str| qualify(s, machine);
         let spaces = self.spaces.iter().map(|s| Space {
             id: map(&s.id),
-            name: s.name.clone(),
+            name: crate::titles::strip(&s.name),
             folder: s.folder.clone(),
             machine: machine.map(str::to_owned),
             active: None,
@@ -143,7 +143,7 @@ impl Document {
                 .map(|t| {
                     let mut root = t.root.clone();
                     map_node(&mut root, &map);
-                    Tab { id: map(&t.id), name: t.name.clone(), root, focused: None, before: vec![], zoomed: None, settled: None }
+                    Tab { id: map(&t.id), name: crate::titles::strip(&t.name), root, focused: None, before: vec![], zoomed: None, settled: None }
                 })
                 .collect(),
         });
@@ -253,6 +253,17 @@ mod tests {
         view.apply(&mut other);
         assert_eq!(other.tab("t").unwrap().zoomed.as_deref(), Some("p"));
         assert_eq!(other.tab("t").unwrap().settled, Some(12));
+    }
+    /// A space's and a tab's name come from a document another screen or machine wrote: the model keeps them safe to show (no control, no bidi override).
+    #[test]
+    fn names_from_a_layout_document_are_made_safe_where_they_enter() {
+        let mut doc = Document::capture(&model(), None);
+        doc.spaces[0].name = "pay\u{202e}gnp\u{1b}\n.exe".into();
+        doc.spaces[0].tabs[0].name = "\0task\u{200b}\r\nname".into();
+        let mut m = Model::default();
+        doc.replace(&mut m, Some("vps"));
+        assert_eq!(m.spaces[0].name, "paygnp .exe");
+        assert_eq!(m.spaces[0].tabs[0].name, "task name");
     }
     #[test]
     fn remote_roundtrip_qualifies_only_identity_not_mod_props() {

@@ -15,7 +15,7 @@ use std::rc::Rc;
 use super::mode;
 use super::model::{Dot, Group, Held, Row, Waiting};
 use rundr_automations::engine::HeldPhase;
-use super::parts::{GROUP, ROW_SUB, ROW_TITLE, Reach as _, more_button, row_dot, row_dot_words, warn};
+use super::parts::{GROUP, GROUP_NAME, ROW_SUB, ROW_SUB_NAME, ROW_TITLE, Reach as _, more_button, row_dot, row_dot_words};
 use super::words;
 
 use crate::*;
@@ -119,7 +119,7 @@ fn heading(p: &Pal, key: &str, title: &str, count: usize) -> El {
         .center_y()
         .role("heading")
         .label(title.to_owned())
-        .child(text(title.to_owned()).font(GROUP).color(p.muted).truncate_fade())
+        .child(text(title.to_owned()).font(GROUP_NAME).color(p.muted).truncate_fade())
         .child(text(count.to_string()).font(GROUP).color(p.faint))
 }
 
@@ -154,7 +154,6 @@ fn status_line(p: &Pal, r: &Row, now: i64) -> El {
     let ink = match r.dot {
         Dot::Active => p.muted,
         Dot::Failed => parts::danger(p),
-        Dot::Waiting => warn(p),
         _ => p.muted,
     };
     let mut line = row().key("auto-status").gap(0.0).center_y().min_w(0.0).child(text(r.status.clone()).font(font).color(ink)).child(text(" \u{b7} ").font(font).color(p.muted));
@@ -177,12 +176,19 @@ pub fn menu_of(r: &Row) -> Menu {
     if r.paused() && r.last_output.is_some() {
         menu = menu.item(Item::new("output", "Show last output"));
     }
+    if r.waiting.is_some() {
+        menu = menu.separator().item(Item::new("skip", "Skip this event")).item(Item::new("why", "Why isn\u{2019}t it sending?"));
+    }
     menu.separator().item(Item::new("delete", "Delete\u{2026}").danger(true))
 }
 
 /// What a row of the `⋯` menu does.
-pub fn act(s: &mut dyn AutosHost, id: &str, picked: &str, tx: &mut Tx) {
+pub fn act(s: &mut dyn AutosHost, r: &Row, picked: &str, tx: &mut Tx) {
+    let id = r.id.as_str();
     match picked {
+        "skip" | "why" if r.waiting.is_none() => {}
+        "skip" => autos_skip_waiting(s, id, r.waiting.as_ref().map_or("", |w| w.key.as_str())),
+        "why" => autos_why(s, r.waiting.as_ref().map_or("", |w| w.key.as_str()), tx),
         "pause" => autos_pause(s, id),
         "resume" => autos_resume_ask(s, id, tx),
         "run" => autos_ask_run(s, id, tx),
@@ -204,12 +210,11 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     let menu_row = r.clone();
     let open = s.menu_open_at(&anchor);
     let more = more_button(p, &anchor, open).menu_button(anchor.clone(), {
-        let id = id.clone();
         move |s: &mut H, tx: &mut Tx| {
-            let (menu, id) = (menu_of(&menu_row), id.clone());
+            let (menu, row) = (menu_of(&menu_row), menu_row.clone());
             s.show_menu(menu, &anchor, tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, tx: &mut Tx| {
                 if let Some(picked) = picked {
-                    act(s, &id, picked, tx);
+                    act(s, &row, picked, tx);
                 }
             }));
         }
@@ -253,11 +258,11 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(r.summary.clone(), "auto-summary"));
     if let Some(title) = &r.asking {
         // A script of it asked a question and the run waits for the answer: the palette has it, and shows it to whichever window is open.
-        words = words.child(text(format!("Waiting for your answer: {title}")).key(format!("auto-asking-{}", r.id)).font(ROW_SUB).color(warn(p)).w_full().wrap().dir(Direction::Auto));
+        words = words.child(needs_you(p, text(format!("Waiting for your answer: {title}")).key(format!("auto-asking-{}", r.id)).font(ROW_SUB).color(p.muted).w_full().wrap().dir(Direction::Auto)));
     } else if let Some(h) = &r.held {
         words = words.child(held_line::<H>(s, p, r, h));
     } else if let Some(w) = &r.waiting {
-        words = words.child(waiting_line::<H>(s, p, r, w));
+        words = words.child(waiting_line::<H>(p, r, w));
     } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
         words = words.child(line(words::capital(why), "auto-unavailable"));
     } else {
@@ -290,17 +295,21 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .child(words)
 }
 
-/// A message that waits to be delivered: why, in the warning ink, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
+/// What waits for the person says so as the inspector does: the Needs-you triangle, then the words in the muted ink. No warning ink anywhere in a row.
+fn needs_you(p: &Pal, words: El) -> El {
+    row().w_full().gap(6.0).center_y().child(rundr_ui::agent_mark::agent_mark(rundr_ui::theme::kit(p.dark), "auto-needs-you", rundr_ui::agent_mark::AgentState::NeedsYou, rundr_ui::agent_mark::MarkSize::Glyph)).child(words.shrink().min_w(0.0))
+}
+
+/// A message that waits to be delivered: why, in the muted ink beside the Needs-you triangle, and what the person can do about it, by the cause ([`rundr_automations::gate::Cause::offers`]). "Deliver now" only where delivery could
 /// succeed if it were retried right now (the terminal is merely busy): it brings the workspace to the front and asks for the message at once. Where something on the terminal is in the way (it asks
 /// a question, it is blocked, rundr does not know the terminal) the row offers "Show terminal" instead, and says that the message goes by itself once the agent is idle. "Skip this event" passes it over
 /// (recorded as skipped, never delivered); "Why isn't it sending?" says what rundr sees.
-fn waiting_line<H: AutosView>(s: &H, p: &Pal, r: &Row, w: &Waiting) -> El {
+fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
         row().key(key).role("button").reach().label(label).help(tip).h(rundr_ui::tokens::space::H_CONTROL).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
     let offers = w.why.cause.offers();
     let key = w.key.clone();
-    let id = r.id.clone();
     // The reason is one line that fades; what else there is to know of it (rundr's hint, that the message goes by itself once the agent is idle) is its tooltip.
     let mut full = format!("Waiting in {}: {}", w.workspace, w.why.words);
     if let Some(hint) = &w.why.hint {
@@ -310,7 +319,7 @@ fn waiting_line<H: AutosView>(s: &H, p: &Pal, r: &Row, w: &Waiting) -> El {
     if matches!(w.why.cause, Cause::Asks(_) | Cause::Working) {
         full = format!("{}. It is sent by itself once the agent is idle.", full.trim_end_matches('.'));
     }
-    let reason = text(format!("Waiting in {}: {}", w.workspace, w.why.words)).key("auto-waiting-words").font(ROW_SUB).color(warn(p)).w_full().truncate_fade().help(full).dir(Direction::Auto);
+    let reason = text(format!("Waiting in {}: {}", w.workspace, w.why.words)).key("auto-waiting-words").font(ROW_SUB_NAME).color(p.muted).w_full().truncate_fade().help(full).dir(Direction::Auto);
     // The one thing to do is a button; skipping the event and asking why are in the menu beside it.
     let mut buttons = row().w_full().gap(6.0).center_y();
     if offers.deliver_now {
@@ -320,18 +329,7 @@ fn waiting_line<H: AutosView>(s: &H, p: &Pal, r: &Row, w: &Waiting) -> El {
         let show_key = key.clone();
         buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer what is in the way", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
     }
-    let anchor = format!("auto-waiting-menu-{}", r.id);
-    let open = s.menu_open_at(&anchor);
-    let more = more_button(p, &anchor, open).menu_button(anchor.clone(), move |s: &mut H, tx: &mut Tx| {
-        let menu = Menu::new("Waiting").align(Align::Start).min_width(220.0).item(Item::new("skip", "Skip this event")).item(Item::new("why", "Why isn\u{2019}t it sending?"));
-        let (id, key) = (id.clone(), key.clone());
-        s.show_menu(menu, &format!("auto-waiting-menu-{id}"), tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, tx: &mut Tx| match picked {
-            Some("skip") => autos_skip_waiting(s, &id, &key),
-            Some("why") => autos_why(s, &key, tx),
-            _ => {}
-        }));
-    });
-    col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(reason).child(buttons.child(more))
+    col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(needs_you(p, reason)).child(buttons)
 }
 
 /// A message held for the person (Hold for me; nothing was sent): what it says, and what the person can do with it: Send (everything held for that terminal goes together, as one message), Edit (a small
@@ -340,13 +338,13 @@ fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
         row().key(key).role("button").reach().label(label).help(tip).h(rundr_ui::tokens::space::H_CONTROL).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
-    let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
+    let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB_NAME).color(color).w_full().wrap().dir(Direction::Auto);
     // The instruction as it reads (its `[field]` references put as the values of the data block that follows them); the block itself is not repeated here: the Edit dialog has the whole text.
     let (instruction, has_data) = rundr_automations::prompt::reading(&h.text);
     let shown: String = if instruction.chars().count() > 240 { format!("{}\u{2026}", instruction.chars().take(240).collect::<String>()) } else { instruction };
 
     let count = if h.count > 1 { format!("{} messages, sent together as one", h.count) } else { "1 message".to_owned() };
-    let mut words = col().key(format!("auto-held-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Held for you in {}: {count}", h.workspace_name), "auto-held-words", warn(p))).child(line(if has_data { format!("\u{201c}{shown}\u{201d} and the event\u{2019}s data") } else { format!("\u{201c}{shown}\u{201d}") }, "auto-held-text", p.muted));
+    let mut words = col().key(format!("auto-held-{}", r.id)).w_full().gap(4.0).pt(2.0).child(needs_you(p, line(format!("Held for you in {}: {count}", h.workspace_name), "auto-held-words", p.muted))).child(line(if has_data { format!("\u{201c}{shown}\u{201d} and the event\u{2019}s data") } else { format!("\u{201c}{shown}\u{201d}") }, "auto-held-text", p.muted));
     if let Some(why) = &h.failure {
         words = words.child(line(format!("Not sent: {why}"), "auto-held-failed", p.danger));
     }

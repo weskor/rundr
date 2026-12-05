@@ -2,6 +2,7 @@
 //! mark keeps its own, rasterised through rune's `ImageCache`, once per icon, colour and size. The interface icons rundr draws itself and
 //! the file badges are the foundation's (`rundr_ui::icons`).
 
+use rundr_ui::icons::{hex, tinted};
 use rune::{Image, ImageCache};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,39 +13,6 @@ include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 /// The SVG source of a shipped icon (`claude` for `icons/claude.svg`).
 pub fn source(name: &str) -> Option<&'static str> {
     SOURCES.iter().find(|(n, _)| *n == name).map(|(_, s)| *s)
-}
-
-/// `svg` with every painted fill and stroke (and `currentColor`) in `hex`: the icon as a
-/// one-colour mask drawn in that colour, which is what herdr-app's tinted icons are. A root
-/// without a `fill` gets one, since the drawing's paths inherit it.
-pub fn tinted(svg: &str, hex: &str) -> String {
-    let mut out = svg.replace("currentColor", hex);
-    for attribute in ["fill=\"", "stroke=\""] {
-        let mut done = String::with_capacity(out.len());
-        let mut rest = out.as_str();
-        while let Some(at) = rest.find(attribute) {
-            let value_at = at + attribute.len();
-            let Some(len) = rest[value_at..].find('"') else { break };
-            let value = &rest[value_at..value_at + len];
-            done.push_str(&rest[..value_at]);
-            done.push_str(if value == "none" || value.starts_with("url(") { value } else { hex });
-            rest = &rest[value_at + len..];
-        }
-        done.push_str(rest);
-        out = done;
-    }
-    if let Some(start) = out.find("<svg") {
-        let end = out[start..].find('>').map_or(out.len(), |e| start + e);
-        if !out[start..end].contains("fill=") {
-            out.insert_str(start + 4, &format!(" fill=\"{hex}\""));
-        }
-    }
-    out
-}
-
-/// A colour as `#rrggbb` (sRGB).
-pub fn hex(color: rune::Color) -> String {
-    color.hex().chars().take(7).collect()
 }
 
 /// The rasterised icons the views have asked for, shared between frames.

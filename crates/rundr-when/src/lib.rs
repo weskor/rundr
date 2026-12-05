@@ -42,6 +42,12 @@ pub fn ago(at_ms: i64, now_ms: i64) -> String {
     units(now_ms.saturating_sub(at_ms)).map_or_else(|| "just now".to_owned(), |u| format!("{u} ago"))
 }
 
+/// How long ago something was when it is known as a length of time (not a time of day): "12 s ago", "1 min 59 s ago", "3 h ago", [`duration`]'s units, so a status 2 s old and one 59 s old read differently. Where
+/// that is not needed, [`ago`] says "just now" under a minute.
+pub fn since(ms: u64) -> String {
+    format!("{} ago", duration(ms))
+}
+
 /// How long after `now_ms` `at_ms` is: "in under 1 min", "in 12 min", "in 23 h", "in 3 d". A time that has come is "now": use [`ago`] for what is meant to be in the past.
 pub fn until(at_ms: i64, now_ms: i64) -> String {
     let ahead = at_ms.saturating_sub(now_ms);

@@ -94,8 +94,7 @@ fn forget<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], workspace: &str) 
 fn output<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str) -> Vec<El> {
     let text_ = autos_selected_row(s).filter(|r| r.id == id).or_else(|| autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.id == id).cloned()).and_then(|r| r.last_output).unwrap_or_else(|| "Nothing yet: it has not run.".to_owned());
     let spec = Spec::new("automations-output", "Last output", DialogSize::Large, dismiss::<H>)
-        .body(col().key("output-body").w_full().child(code_card(s, p, &format!("{id}/dialog-output"), &text_, CODE)))
-        .own_keys();
+        .body(col().key("output-body").w_full().child(code_card(s, p, &format!("{id}/dialog-output"), &text_, CODE)));
     dialog::layer(s, p, win, spec)
 }
 
