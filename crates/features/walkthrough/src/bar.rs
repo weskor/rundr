@@ -17,13 +17,14 @@ pub fn applies<V: WalkViews>(v: &Change<V>) -> bool {
     v.on_range() && v.ready_to_read() && v.lesson.walkthrough.is_some() && !v.steps().is_empty()
 }
 
-/// The words of the steps button, whole or short.
+/// The words of the steps button, whole or short. Where the steps' list is folded into the button (the card is under 900), the button is also where the person sees how many are done.
 pub fn steps_words<V: WalkViews>(v: &Change<V>, short: bool) -> String {
     let count = v.steps().len();
+    let done = if crate::stepsview::list_shown(v) { String::new() } else { format!(" \u{b7} {} done", v.steps_done().0) };
     match (v.lesson.walk.closing, short) {
-        (true, false) => format!("After step {count}"),
+        (true, false) => format!("After step {count}{done}"),
         (true, true) => format!("{count}/{count}"),
-        (false, false) => format!("Step {} of {count}", v.lesson.walk.step + 1),
+        (false, false) => format!("Step {} of {count}{done}", v.lesson.walk.step + 1),
         (false, true) => format!("{}/{count}", v.lesson.walk.step + 1),
     }
 }
@@ -36,15 +37,15 @@ fn said(words: &str, style: rune::TextStyle) -> f32 {
 pub fn parts<H: WalkHost>(s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     let button = |short| GAP + 2.0 * 10.0 + said(&steps_words(v, short), UI_MED) + 4.0 + 16.0;
     let mut parts = vec![Part::new(Id::Steps, &[button(false), button(true)])];
-    // The arrows, or Cancel while it is being written (which does not go).
-    parts.push(if v.lesson.generation.running() { Part::new(Id::Arrows, &[GAP + 2.0 * 8.0 + said("Cancel", UI_MED); 2]) } else { Part::new(Id::Arrows, &[GAP + 56.0, 0.0]) });
+    // The arrows stay while a walkthrough is written again: the person is still reading the old one (its Cancel is a row of the list).
+    parts.push(Part::new(Id::Arrows, &[GAP + 56.0, 0.0]));
     if s.voice().supported {
         parts.push(Part::new(Id::Speak, &[GAP + 28.0, 0.0]));
     }
     if !s.walk_is_read() {
         parts.push(Part::new(Id::Open, &[GAP + 2.0 * 11.0 + said("Open in Review", UI_MED), GAP + 28.0, 0.0]));
     }
-    parts.push(Part::new(Id::Read, &[GAP + 80.0, GAP + 28.0]));
+    parts.push(Part::new(Id::Read, &[GAP + crate::stepsview::pair_w(), GAP + crate::stepsview::toggle_w()]));
     (parts, unseen(v).iter().flatten().count() as f32 * (GAP + rundr_ui::caveat::SIZE))
 }
 
@@ -68,9 +69,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
     let keys = if read { ["read-prev", "read-next-step"] } else { ["walk-prev", "walk-next"] };
     crate::stepsview::popover_layer(s, v, p, layer);
     let mut lead = vec![crate::stepsview::menu_button::<H>(v, p, plan.level(Id::Steps) == 1)];
-    if v.lesson.generation.running() {
-        lead.push(crate::states::cancel::<H>(p));
-    } else if plan.shown(Id::Arrows) {
+    if plan.shown(Id::Arrows) {
         lead.push(crate::stepsview::arrows(s, v, p, keys));
     }
     if plan.shown(Id::Speak) {

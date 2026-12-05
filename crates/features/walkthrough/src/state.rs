@@ -9,7 +9,7 @@ use rundr_change::plan::WalkPlan;
 pub struct State {
     /// The share of the code pane when the pointer went down on the Play divider, while it is dragged.
     pub split_from: Option<f32>,
-    /// The failure card's "Details" are open: the part of the reason after its first line (`states::failure_text`).
+    /// The failure card's "Details" are open: the part of the reason after its first line (`states::plan_failed`, `states::failed`).
     pub details: bool,
     /// What a walkthrough run would use, found off the UI thread and kept for the session (`plan`): the Walkthrough card says it before a run.
     pub plan: WalkPlan,

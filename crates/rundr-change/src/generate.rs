@@ -162,15 +162,15 @@ pub fn options(
 
 /// A toast's title and body for a model CLI failure: the cause in one line, and the library's whole text for it (who was tried, why, what to do).
 pub fn failure_words(err: &ModelCliError) -> (String, String) {
-    let who = if err.cli == Cli::Omp { "omp" } else { "claude" };
+    let who = if err.cli == Cli::Omp { "omp" } else { "Claude Code" };
     let title: String = match (err.cli, err.reason) {
         (_, Reason::Cancelled) => return ("Generation cancelled".to_owned(), format!("{} The walkthrough is unchanged.", err.explain())),
         (_, Reason::NoModel) => "The model setting cannot be used".to_owned(),
-        (Cli::None, Reason::NotFound) => "Neither omp nor claude is on PATH".to_owned(),
+        (Cli::None, Reason::NotFound) => "Neither omp nor Claude Code is on PATH".to_owned(),
         (Cli::None, _) => "No model CLI can be used".to_owned(),
         (_, Reason::NotFound) => format!("{who} is not on PATH"),
         (Cli::Omp, Reason::NotSubscription) => "omp is not logged in with a subscription".to_owned(),
-        (_, Reason::NotSubscription) => "claude is not signed in with a subscription".to_owned(),
+        (_, Reason::NotSubscription) => "Claude Code is not signed in with a subscription".to_owned(),
         (_, Reason::NoToolsFlag) => format!("This {who} is too old"),
         (_, Reason::ToolsNotOff) => format!("{who} still offers tools"),
         (_, Reason::ProbeUnavailable) => "The tools check could not run".to_owned(),
@@ -181,7 +181,7 @@ pub fn failure_words(err: &ModelCliError) -> (String, String) {
         (_, Reason::TooLarge) => format!("{who}\u{2019}s answer was too long"),
         (_, Reason::Spawn) => format!("{who} could not start"),
     };
-    (title, err.explain())
+    (title, product_words(&err.explain()))
 }
 
 /// Who a run asks, as the library said it on the model call (`omp (provider/name)`, `claude (default model)`): "the model" where an event names no one.
@@ -189,13 +189,31 @@ pub fn asked(p: &Progress) -> &str {
     p.detail.as_deref().unwrap_or("the model")
 }
 
-/// The CLI as a person writes it.
+/// The CLI as a person writes it: the agent by its product name.
 pub fn cli_word(cli: Cli) -> &'static str {
     match cli {
         Cli::Omp => "omp",
-        Cli::Claude => "claude",
+        Cli::Claude => "Claude Code",
         Cli::None => "the model",
     }
+}
+
+/// `text` with the program name `claude` written as the agent's product name, `Claude Code`: where it stands alone, not in a model's name (`anthropic/claude-sonnet-5-5`) nor as a
+/// command in backticks. What a library wrote for a log, shown to a person.
+pub fn product_words(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut at = 0;
+    while let Some(i) = text[at..].find("claude") {
+        let (start, end) = (at + i, at + i + "claude".len());
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        let alone = |c: Option<char>| c.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '/' | '-' | '`' | '_' | '.')));
+        out.push_str(&text[at..start]);
+        out.push_str(if alone(before) && alone(after) { "Claude Code" } else { "claude" });
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
 }
 
 /// Who ran, for the outcome's toast: the CLI and the model that answered (`omp (anthropic/claude-opus-5-5)`, `claude (claude-opus-4-5)`), or just
@@ -211,8 +229,8 @@ pub fn phase_label(p: &Progress) -> String {
         Phase::Resolve => "Resolve the change".to_owned(),
         Phase::Diff => "Read the diff".to_owned(),
         Phase::Select => "Choose the model CLI".to_owned(),
-        Phase::Call if p.attempt.unwrap_or(1) > 1 => format!("Ask {} again", asked(p)),
-        Phase::Call => format!("Ask {}", asked(p)),
+        Phase::Call if p.attempt.unwrap_or(1) > 1 => format!("Ask {} again", product_words(asked(p))),
+        Phase::Call => format!("Ask {}", product_words(asked(p))),
         Phase::Validate => "Check the answer".to_owned(),
         Phase::Retry => format!("Retry: {}", p.detail.as_deref().unwrap_or("the answer failed its checks")),
         Phase::Write => "Write the walkthrough".to_owned(),
@@ -223,5 +241,20 @@ impl<V: Views> Change<V> {
     /// Whether a walkthrough file (a summary included) is what the view plays: replacing it needs the person's say.
     pub fn has_walkthrough(&self) -> bool {
         self.lesson.walkthrough.is_some()
+    }
+}
+
+#[cfg(test)]
+mod product_words_tests {
+    use super::product_words;
+
+    /// The program's name becomes the agent's; a model's name, a path and a command in backticks keep theirs.
+    #[test]
+    fn the_agent_is_named_by_its_product_and_nothing_else_changes() {
+        assert_eq!(product_words("claude is not logged in"), "Claude Code is not logged in");
+        assert_eq!(product_words("omp: x\nclaude \u{b7} Anthropic: y"), "omp: x\nClaude Code \u{b7} Anthropic: y");
+        assert_eq!(product_words("omp \u{b7} anthropic/claude-sonnet-5-5"), "omp \u{b7} anthropic/claude-sonnet-5-5");
+        assert_eq!(product_words("run `claude login` and (claude)."), "run `claude login` and (Claude Code).");
+        assert_eq!(product_words("a claude, a claudex"), "a Claude Code, a claudex");
     }
 }

@@ -1,30 +1,33 @@
 //! Drawing the diagrams of a text (see [`crate::mermaid`] for which fences are, and the caps), and moving around them.
 //!
-//! A diagram is a card (the kit's diagram surface and hairline, `k.radius.md`) in the prose column: a head with the diagram's first line, muted, and four
-//! quiet icon buttons (zoom out, zoom in, fit, copy source), and under it a viewport over the drawing. The viewport is as wide as the column, or as the
+//! A diagram is a card (the kit's diagram surface and hairline, `k.radius.md`) in the prose column: a viewport over the drawing, and over its top right corner four
+//! 24 pt tools (zoom out, zoom in, fit, copy source) that show while the pointer or the keyboard is in the card (the diagram's first line, the kind it is, is the copy
+//! tool's tooltip: no title is drawn). The viewport is as wide as the column, or as the
 //! drawing if that is less, and as tall as the drawing up to [`HEIGHT_MAX`]; a drawing that is larger at the zoom it is at scrolls in it, both ways, as the
 //! Read map does (the wheel and a trackpad; the background drags it; the edges fade where there is more behind them). Ctrl and the wheel, or a pinch,
 //! zoom about the pointer; the buttons zoom about the middle. Fit is the size the drawing was laid out at for the column, scrolled back to its start. There
 //! are no keys: the grammar's are the diff's and the page's (`grammar`), and a pointer is what a diagram is looked at with.
 //!
-//! What a diagram is not drawn as (the caps, an unknown type, a source that does not read) is the ordinary code block with a muted line over it,
-//! "Could not draw this diagram", and the reason in the line's tooltip (over it, not under: a source over the cap is hundreds of lines).
+//! What a diagram is not drawn as (the caps, an unknown type, a source that does not read) is the ordinary code block with a caveat line over it that says why
+//! ("Too large to draw (over 20 KB)"), folded to [`FOLD_LINES`] lines with "Show all N lines" under it (over it, not under: a source over the cap is hundreds of lines).
+//! The diagrams over the count a text may have are one line, "3 more diagrams are not drawn (the limit is 6)", and their sources folded under it.
 //!
 //! The zoom of each diagram is [`Panes`], kept by the view (a page is built again on every change; the zoom and the scroll must stay). Elements are keyed
 //! `diagram-{scope}-{n}` (`read-3-0`: the first diagram of step 4's page; `overview-0`) with `-pan`, `-drawing`, `-caption`, `-zoom-out`, `-zoom-in`,
-//! `-fit`, `-copy` for the parts of a card and `-source`, `-note` for the parts of one that is not drawn.
+//! `-fit`, `-copy` (in `-tools`) for the parts of a card and `-source`, `-note`, `-more` for the parts of one that is not drawn.
 
 use crate::buttons::leaves_keys;
-use crate::layout::{control, space};
-use crate::tokens::ty;
+use crate::layout::space;
+use crate::tokens::{self, radius, ty};
+use crate::caveat;
 use crate::mermaid::{self, Built, Fence, Run, Why};
 use rundr_kernel::host::ShellHost;
-use rune::{Cursor, Drag, El, MagnifyEvent, Phase, ScrollPos, Tx, col, el, row, text};
+use rune::{Cursor, Drag, El, MagnifyEvent, Phase, ScrollPos, Tx, col, el, icon, row, text};
 use crate::tokens::border::Borders as _;
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle};
+use rune_kit::{Kit, Markdown, MarkdownStyle};
 use rune_theme_opencode::icons as ic;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -37,8 +40,8 @@ pub const STEP: f32 = 1.25;
 /// The least and the most a drawing is drawn at, as a multiple of the size it was laid out at.
 pub const ZOOM_MIN: f32 = 0.5;
 pub const ZOOM_MAX: f32 = 4.0;
-/// The line under a code block that is not drawn.
-pub const COULD_NOT: &str = "Could not draw this diagram";
+/// How many lines of the source of a diagram that is not drawn are shown before "Show all".
+pub const FOLD_LINES: usize = 8;
 
 /// What a press on a button of a diagram does.
 type Press<H> = Box<dyn Fn(&mut H, &mut Tx)>;
@@ -56,12 +59,19 @@ pub struct Panes {
     zoom: HashMap<String, f32>,
     seen: RefCell<HashMap<String, Rc<Cell<Seen>>>>,
     grab: Option<(String, [f32; 2])>,
+    /// The diagrams that are not drawn whose whole source is shown.
+    unfolded: HashSet<String>,
 }
 
 impl Panes {
     /// How much larger than the layout the diagram `id` is drawn.
     pub fn zoom(&self, id: &str) -> f32 {
         self.zoom.get(id).copied().unwrap_or(1.0)
+    }
+
+    /// Whether the source of the diagram `id`, which is not drawn, is shown whole.
+    pub fn unfolded(&self, id: &str) -> bool {
+        self.unfolded.contains(id)
     }
 
     /// The cell the frame writes the viewport's scroll to.
@@ -146,29 +156,52 @@ impl Site<'_> {
         let runs = mermaid::split_with(text, self.ui.is_some())?;
         let mut out = Vec::with_capacity(runs.len());
         let mut n = 0;
+        // The diagrams past the count a text may have: told once, where the first of them stands, so the cap is visible where it bites.
+        let over = runs.iter().filter(|r| matches!(r, Run::Fence(f) if !f.ui && f.index >= mermaid::MAX_DIAGRAMS)).count();
         for run in runs {
             match run {
                 Run::Prose(range) => {
                     out.push(prose(range, n));
                     n += 1;
                 }
-                Run::Fence(fence) if fence.ui => out.push(self.block(&fence)),
-                Run::Fence(fence) => out.push(self.diagram::<H>(&fence)),
+                Run::Fence(fence) if fence.ui => out.push(self.block::<H>(&fence)),
+                Run::Fence(fence) => {
+                    if over > 0 && fence.index == mermaid::MAX_DIAGRAMS {
+                        out.push(self.more(over));
+                    }
+                    out.push(self.diagram::<H>(&fence));
+                }
             }
         }
         Some(out)
     }
 
-    /// A generated `ui` block: drawn as its parts, or, where the checker or a cap refuses it, the code block with one muted line over it.
-    fn block(&self, f: &Fence) -> El {
+    /// The caveat line a text's diagrams over the cap are told by: "2 more diagrams are not drawn (the limit is 6)".
+    fn more(&self, over: usize) -> El {
+        let said = format!("{over} more {} not drawn (the limit is {})", if over == 1 { "diagram is" } else { "diagrams are" }, mermaid::MAX_DIAGRAMS);
+        self.caveat_line(format!("diagram-{}-more", self.scope), &said, None)
+    }
+
+    /// A line of the muted small words with the caveat mark before it; `why` is its tooltip.
+    fn caveat_line(&self, key: String, said: &str, why: Option<String>) -> El {
+        let c = tokens::colors(self.k.dark);
+        let words = text(said.to_owned()).font(ty::NOTE).color(c.muted).wrap().min_w(0.0).shrink().key(format!("{key}-words"));
+        let line = row().key(key).w_full().max_w(self.width).gap(space::XS).center_y().child(caveat::mark(self.k, "mark", said)).child(words);
+        match why {
+            Some(why) => line.help(why),
+            None => line,
+        }
+    }
+
+    /// A generated `ui` block: drawn as its parts, or, where the checker or a cap refuses it, the code block with one caveat line over it.
+    fn block<H: DiagramHost + 'static>(&self, f: &Fence) -> El {
         let id = format!("{}-ui-{}", self.scope, f.index);
-        let Some(ui) = self.ui else { return self.not_drawn(&id, f, &Why::Unsupported) };
+        let Some(ui) = self.ui else { return self.not_drawn::<H>(&id, f, &Why::Unsupported) };
         match (ui.plan)(&f.source, f.index, self.k, self.width) {
             Ok(drawn) => col().key(format!("ui-block-{id}")).w_full().max_w(self.width).role("group").label("Generated block").child(drawn),
             Err(why) => {
-                let c = &self.k.c;
                 let code = Markdown::new(mermaid::fenced(&f.source)).style(self.style.clone()).scroll_wide(true).selectable(true).build(self.k).key(format!("ui-block-{id}-source"));
-                let note = text(ui.could_not).font(ty::SMALL).color(c.text_muted).wrap().key(format!("ui-block-{id}-note")).help(why);
+                let note = self.caveat_line(format!("ui-block-{id}-note"), ui.could_not, Some(why));
                 col().key(format!("ui-block-{id}")).w_full().max_w(self.width).gap(space::XS).child(note).child(code)
             }
         }
@@ -181,21 +214,47 @@ impl Site<'_> {
         let style = self.style.clone().diagram_note(c.layer_02, c.border_base);
         match mermaid::plan(&f.source, f.index, self.k, &style, (self.width - 2.0 * PAD).max(120.0)) {
             Ok(built) => self.card::<H>(&id, f, &built),
-            Err(why) => self.not_drawn(&id, f, &why),
+            Err(why) => self.not_drawn::<H>(&id, f, &why),
         }
     }
 
-    /// The code block of a diagram that is not drawn, with the line that says so above it (a source over the cap is long: the line is not under it).
-    fn not_drawn(&self, id: &str, f: &Fence, why: &Why) -> El {
-        let c = &self.k.c;
-        let code = Markdown::new(mermaid::fenced(&f.source)).style(self.style.clone()).scroll_wide(true).selectable(true).build(self.k).key(format!("diagram-{id}-source"));
-        let note = text(COULD_NOT).font(ty::SMALL).color(c.text_muted).wrap().key(format!("diagram-{id}-note")).help(why.words());
-        col().key(format!("diagram-{id}")).w_full().max_w(self.width).gap(space::XS).child(note).child(code)
+    /// The code block of a diagram that is not drawn, with the line that says why above it (a source over the cap is long: the line is not under it) and the source
+    /// folded to [`FOLD_LINES`] lines with "Show all N lines" under it.
+    fn not_drawn<H: DiagramHost + 'static>(&self, id: &str, f: &Fence, why: &Why) -> El {
+        let c = tokens::colors(self.k.dark);
+        let total = f.source.lines().count();
+        let whole = total <= FOLD_LINES || self.panes.unfolded(id);
+        let shown = if whole { f.source.clone() } else { f.source.lines().take(FOLD_LINES).collect::<Vec<_>>().join("\n") };
+        let code = Markdown::new(mermaid::fenced(&shown)).style(self.style.clone()).scroll_wide(true).selectable(true).build(self.k).key(format!("diagram-{id}-source"));
+        let mut card = col().key(format!("diagram-{id}")).w_full().max_w(self.width).gap(space::XS);
+        // The cap on the count is told once for all of them (`more`), not again over each source.
+        if *why != Why::TooMany {
+            card = card.child(self.caveat_line(format!("diagram-{id}-note"), &why.line(), Some(why.words())));
+        }
+        card = card.child(code);
+        if !whole {
+            let (at, key) = (self.space.to_owned(), id.to_owned());
+            let home = self.home;
+            let all = row()
+                .key(format!("diagram-{id}-unfold"))
+                .h(tokens::space::H_SLOT + 4.0)
+                .px(space::SM)
+                .self_start()
+                .center_y()
+                .radius(radius::SMALL)
+                .hover(c.hover)
+                .press(c.pressed)
+                .role("button")
+                .label(format!("Show all {total} lines"))
+                .child(text(format!("Show all {total} lines")).font(ty::UI_SMALL).color(c.text).single_line())
+                .on_press_tx(move |s: &mut H, _tx: &mut Tx| unfold_diagram(s, &at, home, &key));
+            card = card.child(leaves_keys(all));
+        }
+        card
     }
 
     fn card<H: DiagramHost + 'static>(&self, id: &str, f: &Fence, built: &Built) -> El {
         let (k, panes, home) = (self.k, self.panes, self.home);
-        let c = &k.c;
         let zoom = panes.zoom(id);
         let key = pan_key(id);
         let (sheet_w, sheet_h) = (built.size[0] * zoom + 2.0 * PAD, built.size[1] * zoom + 2.0 * PAD);
@@ -229,37 +288,52 @@ impl Site<'_> {
             })
             .child(sheet);
 
-        let button = |icon, label: &'static str, name: &str, disabled: bool, press: Press<H>| {
-            let b = IconButton::new(icon).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label).disabled(disabled).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx)).build(k).key(format!("diagram-{id}-{name}"));
-            crate::widgets::tip(leaves_keys(b), label)
+        // The tools: 24 pt, over the card's top right corner, shown while the pointer or the keyboard is in the card.
+        let cc = tokens::colors(k.dark);
+        let button = |glyph: &'static rune::Icon, label: &'static str, tip: String, name: &str, disabled: bool, press: Press<H>| {
+            let b = el()
+                .key(format!("diagram-{id}-{name}"))
+                .size(tokens::space::HIT, tokens::space::HIT)
+                .radius(radius::SMALL)
+                .center()
+                .fill(built.surface)
+                .hover(cc.hover)
+                .press(cc.pressed)
+                .role("button")
+                .label(label)
+                .help(tip)
+                .child(icon(glyph, tokens::space::ICON).color(cc.icon_muted).a11y_hidden());
+            let b = if disabled { b.opacity(0.4).inert() } else { b.on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx)) };
+            leaves_keys(b)
         };
         let act = |how: Zoom| {
             let (space, id) = (self.space.to_owned(), id.to_owned());
             Box::new(move |s: &mut H, tx: &mut Tx| zoom_diagram(s, &space, home, &id, how, None, tx)) as Press<H>
         };
         let source = f.source.clone();
-        let copy_caption = caption.clone();
-        let head = row()
-            .key(format!("diagram-{id}-head"))
-            .w_full()
-            .h(control::LARGE)
-            .px(space::SM)
-            .gap(space::XS)
-            .center_y()
-            .child(text(caption.clone()).font(ty::SMALL).color(c.text_muted).single_line().truncate().key(format!("diagram-{id}-caption")).grow(1.0).min_w(0.0))
-            .child(button(&ic::OUTLINE_MAGNIFIER_MINUS, "Zoom out", "zoom-out", zoom <= ZOOM_MIN, act(Zoom::By(1.0 / STEP))))
-            .child(button(&ic::OUTLINE_MAGNIFIER_PLUS, "Zoom in", "zoom-in", zoom >= ZOOM_MAX, act(Zoom::By(STEP))))
-            .child(button(&crate::icons::RECENTRE, "Fit to the column", "fit", false, act(Zoom::Fit)))
-            .child(button(
-                &ic::OUTLINE_COPY,
-                "Copy source",
-                "copy",
-                false,
-                Box::new(move |s: &mut H, tx: &mut Tx| {
-                    tx.copy(source.clone());
-                    s.toast("Diagram source copied", &copy_caption, false);
-                }),
-            ));
+        let kind = caption.clone();
+        let tip_kind = caption.clone();
+        let tools = tokens::motion::reveal(
+            row()
+                .key(format!("diagram-{id}-tools"))
+                .gap(2.0)
+                .center_y()
+                .pin(None, Some(6.0), Some(6.0), None)
+                .child(button(&ic::OUTLINE_MAGNIFIER_MINUS, "Zoom out", "Zoom out".to_owned(), "zoom-out", zoom <= ZOOM_MIN, act(Zoom::By(1.0 / STEP))))
+                .child(button(&ic::OUTLINE_MAGNIFIER_PLUS, "Zoom in", "Zoom in".to_owned(), "zoom-in", zoom >= ZOOM_MAX, act(Zoom::By(STEP))))
+                .child(button(&crate::icons::RECENTRE, "Fit to the column", "Fit to the column".to_owned(), "fit", false, act(Zoom::Fit)))
+                .child(button(
+                    &ic::OUTLINE_COPY,
+                    "Copy source",
+                    format!("Copy source ({tip_kind})"),
+                    "copy",
+                    false,
+                    Box::new(move |s: &mut H, tx: &mut Tx| {
+                        tx.copy(source.clone());
+                        s.toast("Diagram source copied", &kind, false);
+                    }),
+                )),
+        );
 
         col()
             .key(format!("diagram-{id}"))
@@ -268,8 +342,16 @@ impl Site<'_> {
             .fill(built.surface).line(built.border)
             .radius(k.radius.md)
             .clip_rounded(k.radius.md)
-            .child(head)
+            .hover_group_focus()
             .child(viewport)
+            .child(tools)
+    }
+}
+
+/// The source of the diagram `id`, which is not drawn, is shown whole.
+pub fn unfold_diagram(host: &mut impl DiagramHost, space: &str, home: Home, id: &str) {
+    if let Some(panes) = host.diagram_panes(space, home) {
+        panes.unfolded.insert(id.to_owned());
     }
 }
 

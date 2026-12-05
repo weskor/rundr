@@ -53,7 +53,7 @@ fn active(highlight: &Option<String>, options: &[ComboboxOption], shown: &[usize
 fn entry<H: FilesView>(p: &Pal, o: &ComboboxOption, lit: bool, space: &str) -> El {
     let path = o.id.clone();
     let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (&path[..d.len() + 1], n));
-    let mut opt = Opt::new(row_key(&path), name.to_owned()).role("option").active(lit).lead(rundr_ui::icons::badge(&path, 16.0, p.icon_muted).key("file-icon").a11y_hidden());
+    let mut opt = Opt::new(row_key(&path), name.to_owned()).role("option").active(lit).lead(rundr_ui::icons::grey_badge(&path, 16.0, p.icon_muted).key("file-icon").a11y_hidden());
     if !dir.is_empty() {
         opt = opt.after(text(dir.to_owned()).key("dir").font(UI).color(p.muted).shrink().min_w(0.0).truncate_head());
     }

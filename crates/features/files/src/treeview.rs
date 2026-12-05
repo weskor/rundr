@@ -2,8 +2,8 @@
 //! 21.5 per level, a folder as its name behind a chevron, a grey badge for a file's type, the name in 12/500, the pressed overlay on the shown row. Above it a
 //! 28 pt filter that has no fill until it is used, with the funnel (what the tree lists: ignored and hidden files), "Expand all" and "Collapse all".
 //!
-//! What a row says besides its name: **git's letter** at its end (`M`, `A`, `D`, `R`, `?`, `!`: added, untracked and deleted in their own inks, the
-//! rest muted; the same status the Changes view's uncommitted source reads) and its name in the base ink where the file changed, muted elsewhere; a folder that
+//! What a row says besides its name: **git's letter** at its end (`M`, `A`, `D`, `R`, `U`, `!`: modified blue, added and untracked green, deleted red, the hues of the
+//! Changes view's tree; the same status the Changes view's uncommitted source reads) and its name in the base ink where the file changed, muted elsewhere; a folder that
 //! has a change somewhere under it a small dot; an ignored file (when they are shown) dim; a link its arrow; something that is not a file (a socket, a
 //! device) dim and never opened.
 
@@ -46,10 +46,7 @@ struct Decor {
     status: Status,
     dark: bool,
     faint: rune::Color,
-    muted: rune::Color,
     text: rune::Color,
-    success: rune::Color,
-    danger: rune::Color,
     icon_muted: rune::Color,
 }
 
@@ -157,22 +154,24 @@ pub fn open_in_scene(s: &mut dyn FilesHost, space: &str) {
 
 /// The tree, or what stands in for it while there is none to show.
 fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit) -> El {
-    let said = |words: String| col().key("files-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().px(10.0).pt(8.0).child(text(words).font(UI_SMALL).color(p.muted).wrap().key("files-tree-said"));
+    let said = |title: &str, detail: &str| rundr_ui::empty::state(p, "files-tree-empty", title, detail, false, None);
     let reading = matches!(pane.tree.dirs.get(""), None | Some(Dir::Loading(_)));
     // The folder that was read a moment after its skeleton showed waits out the skeleton's hold (`rundr_ui::loading`).
     let held = rundr_ui::loading::held(&format!("files-tree-{}", pane.root.display()), reading);
     match pane.tree.dirs.get("") {
         None | Some(Dir::Loading(_)) => return rundr_ui::skeleton::list(p, "files-tree-loading", 7, ROW_H, 10.0, true),
         Some(Dir::Ready(_)) if held => return rundr_ui::skeleton::list(p, "files-tree-loading", 7, ROW_H, 10.0, true),
-        Some(Dir::Failed(why)) => return said(format!("Can\u{2019}t read this folder: {why}")),
+        Some(Dir::Failed(why)) => return said("Can\u{2019}t read this folder", why),
         Some(Dir::Ready(_)) => {}
     }
     if pane.tree.model.visible_len() == 0 {
         let loading = pane.tree.filtering() && matches!(pane.tree.index, Index::Loading(_));
-        let words = said(if pane.tree.filtering() { if loading { "Reading the files\u{2026}" } else { "No file matches" } } else { "This folder is empty" }.to_owned());
-        return if loading { rundr_ui::motion::loading(words) } else { words };
+        if loading {
+            return rundr_ui::motion::loading(col().key("files-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().justify_center().child(rundr_ui::widgets::spinner(nk, 16.0)));
+        }
+        return if pane.tree.filtering() { said("No file matches", "Nothing in this folder matches the filter.") } else { said("This folder is empty", "There is nothing in it to open.") };
     }
-    let decor = Rc::new(Decor { status: pane.status.clone(), dark: p.dark, faint: p.faint, muted: p.muted, text: p.text, success: p.success, danger: p.danger, icon_muted: p.icon_muted });
+    let decor = Rc::new(Decor { status: pane.status.clone(), dark: p.dark, faint: p.faint, text: p.text, icon_muted: p.icon_muted });
     let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref::<H>, model_mut::<H>, Node::label)
@@ -226,7 +225,7 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     };
     let slot = row().key("tail").size(16.0, 16.0).center().help(tip);
     let slot = if let Some(l) = letter {
-        slot.child(text(l.glyph()).font(ty::COUNT).color(if meta.ignored { d.faint } else { letter_ink_of(&PalInks { success: d.success, danger: d.danger, muted: d.muted }, l) }).key("letter"))
+        slot.child(text(glyph_of(l)).font(ty::COUNT).color(if meta.ignored { d.faint } else { letter_ink_of(d.dark, l) }).key("letter"))
     } else if meta.link.is_some() {
         slot.child(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 12.0).color(d.faint).key("link"))
     } else {
@@ -235,18 +234,18 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     item.trailing(slot)
 }
 
-/// The three inks a letter is drawn in, for a row that has no `Pal` (a row is built from what [`Decor`] kept).
-struct PalInks {
-    success: rune::Color,
-    danger: rune::Color,
-    muted: rune::Color,
+/// The letter a row ends with: git's own, but `U` for a file git does not track (`?` needs the manual).
+fn glyph_of(l: Letter) -> &'static str {
+    if l == Letter::Untracked { "U" } else { l.glyph() }
 }
 
-fn letter_ink_of(i: &PalInks, l: Letter) -> rune::Color {
+/// The ink of a letter: the same three hues as the Changes view's tree (added green, modified blue, deleted red), in the words form that reads 4.5:1 on the ground.
+fn letter_ink_of(dark: bool, l: Letter) -> rune::Color {
+    let c = rundr_ui::tokens::colors(dark);
     match l {
-        Letter::Added | Letter::Untracked => i.success,
-        Letter::Deleted | Letter::Conflict => i.danger,
-        Letter::Modified | Letter::Renamed => i.muted,
+        Letter::Added | Letter::Untracked => c.success_text,
+        Letter::Deleted | Letter::Conflict => c.danger_text,
+        Letter::Modified | Letter::Renamed => c.info_text,
     }
 }
 

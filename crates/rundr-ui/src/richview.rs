@@ -5,7 +5,7 @@
 //!
 //! The text is the generator's or the forge's, so what is drawn is held to the checker (`rune_parts::check_outline`, the chat profile) and to caps: a block of
 //! more than [`MAX_SOURCE`] bytes is not drawn, nor is any past the first [`MAX_BLOCKS`] of a text. A block the checker refuses (an unknown part, a bad indent, one
-//! too big) is the ordinary code block with one muted line over it, "Could not draw this block", and the checker's first message in the line's tooltip. Colour
+//! too big) is the ordinary code block with one caveat line over it, "Shown as text: the model wrote a block rundr cannot draw", and the checker's first message in the line's tooltip. Colour
 //! is the kit's: `done` is the success ink and `risk` the danger ink (as the diff's), the other tones are neutral; the warning tokens stay for caveat marks.
 
 use rune::El;
@@ -17,7 +17,7 @@ use rune_parts::{BudgetProfile, check_outline, parse_outline};
 pub const MAX_SOURCE: usize = 8 * 1024;
 pub const MAX_BLOCKS: usize = 4;
 /// The line over a block that is not drawn.
-pub const COULD_NOT: &str = "Could not draw this block";
+pub const COULD_NOT: &str = "Shown as text: the model wrote a block rundr cannot draw";
 
 /// What draws a text's generated `ui` blocks in the foundation's diagram view (`rundr_ui::mermaid_view::Site::ui`): the Changes view's prose holds them.
 pub static BLOCKS: crate::mermaid_view::UiBlocks = crate::mermaid_view::UiBlocks { plan, could_not: COULD_NOT };
@@ -28,7 +28,7 @@ pub fn theme(k: &Kit) -> PartsTheme {
     PartsTheme {
         text: c.text_base,
         muted: c.text_muted,
-        faint: c.text_faint,
+        faint: crate::tokens::colors(k.dark).dim(crate::tokens::On::LAYER1),
         ring: c.border_base,
         bg: c.bg_base,
         bubble: c.layer_02,

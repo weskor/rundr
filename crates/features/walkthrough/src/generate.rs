@@ -21,7 +21,7 @@
 //!   text (who was tried, why, what to do), and the view keeps that text (`State::Failed`) for the card to show, selectable, with "Try again" and
 //!   "Choose model…"; the file is not touched and what the view shows stays.
 use crate::prelude::*;
-use rundr_change::generate::{LOOK_EVERY, Look, Msg, QUIT_WAIT, Worker, cli_word, failure_words, options, ran_with};
+use rundr_change::generate::{LOOK_EVERY, Look, Msg, QUIT_WAIT, Worker, cli_word, failure_words, options, product_words, ran_with};
 
 
 use rundr_change::generate::machine;
@@ -167,7 +167,7 @@ pub trait GenerateActs: WalkHost {
                     self.save_ui();
                     // The player opens by itself; the toast says who made it (the title is one line and cut, so the CLI is there and the model, which
                     // can be long, is the body's first words) and, with the model setting, what did not reach it.
-                    let notes = outcome.notes.join(" ");
+                    let notes = product_words(&outcome.notes.join(" "));
                     let body = [outcome.model.as_ref().map(|m| format!("Model {m}.")), Some(notes).filter(|n| !n.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" ");
                     self.toast(&format!("Walkthrough made with {}", cli_word(outcome.cli)), &body, false);
                 }

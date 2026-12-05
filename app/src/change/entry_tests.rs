@@ -141,7 +141,7 @@ fn without_a_walkthrough_the_command_runs_at_once_the_answer_is_written_and_the_
     assert_eq!(w.s.ui.change["sp1"].mode, Mode::Walkthrough);
     let on_disk: rundr_explain::model::Walkthrough = serde_json::from_slice(&std::fs::read(w.file()).unwrap()).unwrap();
     assert_eq!(on_disk.title, "Made in the window");
-    assert_eq!(w.toasts(), ["Walkthrough made with claude: Model claude-fake-1."], "a quiet toast names the CLI and the model that made it");
+    assert_eq!(w.toasts(), ["Walkthrough made with Claude Code: Model claude-fake-1."], "a quiet toast names the CLI and the model that made it");
     assert!(w.fake.left_in_tmp().is_empty(), "{:?}", w.fake.left_in_tmp());
 }
 
@@ -269,7 +269,7 @@ fn no_cli_on_the_path_is_a_toast_naming_both_and_the_file_stays_byte_for_byte() 
     assert!(w.finish());
     let said = w.toasts();
     assert!(
-        said.iter().any(|t| t.starts_with("Neither omp nor claude is on PATH") && t.contains("`omp` is not on PATH") && t.contains("`claude` is not on PATH") && t.contains("Install oh-my-pi") && t.contains("install Claude Code")),
+        said.iter().any(|t| t.starts_with("Neither omp nor Claude Code is on PATH") && t.contains("`omp` is not on PATH") && t.contains("`claude` is not on PATH") && t.contains("Install oh-my-pi") && t.contains("install Claude Code")),
         "{said:?}"
     );
     assert!(!w.file().exists(), "nothing was written");
@@ -291,7 +291,7 @@ fn a_model_that_exits_with_an_error_is_a_toast_and_the_file_stays_byte_for_byte(
     assert!(w.finish());
     assert_eq!(w.fake.calls(), 1);
     let said = w.toasts();
-    assert!(said.iter().any(|t| t.starts_with("claude stopped with an error") && t.contains("overloaded")), "{said:?}");
+    assert!(said.iter().any(|t| t.starts_with("Claude Code stopped with an error") && t.contains("overloaded")), "{said:?}");
     assert_eq!(w.sha(), Some(before));
     assert_eq!(w.view().lesson.walkthrough.as_ref().map(|x| x.title.as_str()), Some("Keep me"));
 }
@@ -376,8 +376,8 @@ fn auto_asks_omp_first_even_when_claude_is_installed_and_falls_back_to_claude_sa
     assert!(!w.fake.args().iter().any(|a| a.starts_with("--model")), "claude ran with its own default model: {:?}", w.fake.args());
     let said = w.toasts();
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].starts_with("Walkthrough made with claude: Model claude-fake-1."), "{said:?}");
-    assert!(said[0].contains("omp still offers tools: report_issue") && said[0].contains("claude used its default model; the model setting applies to omp."), "{said:?}");
+    assert!(said[0].starts_with("Walkthrough made with Claude Code: Model claude-fake-1."), "{said:?}");
+    assert!(said[0].contains("omp still offers tools: report_issue") && said[0].contains("Claude Code used its default model; the model setting applies to omp."), "{said:?}");
 
     // omp not installed, a model that is omp's: claude's default, and the toast says the setting applies to omp.
     let mut w = window_with("gen-omp-absent", true, false);
@@ -387,7 +387,7 @@ fn auto_asks_omp_first_even_when_claude_is_installed_and_falls_back_to_claude_sa
     assert!(w.finish());
     assert_eq!(meta_of(&w).0, rundr_explain::model::Cli::Claude);
     let said = w.toasts();
-    assert_eq!(said, ["Walkthrough made with claude: Model claude-fake-1. claude used its default model; the model setting applies to omp."]);
+    assert_eq!(said, ["Walkthrough made with Claude Code: Model claude-fake-1. Claude Code used its default model; the model setting applies to omp."]);
 
     // A claude model name with omp installed: omp runs with its own default, and says the setting applies to claude.
     let mut w = window_with("gen-omp-claude-model", true, true);
@@ -407,7 +407,7 @@ fn auto_asks_omp_first_even_when_claude_is_installed_and_falls_back_to_claude_sa
     w.run("change.generate", Value::Null);
     assert!(w.finish());
     assert!(w.fake.args().iter().any(|a| a == "--model=sonnet"), "{:?}", w.fake.args());
-    assert_eq!(w.toasts(), ["Walkthrough made with claude: Model claude-fake-1."]);
+    assert_eq!(w.toasts(), ["Walkthrough made with Claude Code: Model claude-fake-1."]);
 }
 
 #[test]

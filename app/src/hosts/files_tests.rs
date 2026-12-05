@@ -170,7 +170,7 @@ fn a_file_that_goes_while_it_is_open_keeps_what_was_read_and_says_so() {
     // One that was never there says only that, in one line.
     let rt = window("files-deleted");
     assert!(matches!(rt.state.files.panes["sp1"].tabs.shown().unwrap().body, Body::Missing));
-    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Deleted on disk \u{b7} old.rs")));
+    assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Deleted on disk")) && rt.elements().iter().any(|e| e.text.as_deref() == Some("old.rs")));
 }
 
 // ---- a quiet window ----------------------------------------------------------------------------------------------------------------------------

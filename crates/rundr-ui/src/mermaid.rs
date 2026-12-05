@@ -78,6 +78,19 @@ impl Why {
     }
 }
 
+impl Why {
+    /// The line over the code that is shown instead, in a person's words: what is wrong with it, not that a drawing failed.
+    pub fn line(&self) -> String {
+        match self {
+            Why::Empty => "Nothing to draw: the diagram has no source".to_owned(),
+            Why::TooLarge(_) => format!("Too large to draw (over {} KB)", MAX_SOURCE / 1024),
+            Why::TooMany => format!("Not drawn: a text has at most {MAX_DIAGRAMS} diagrams drawn"),
+            Why::Unsupported => "Shown as text: rundr cannot draw this kind of diagram".to_owned(),
+            Why::Failed => "Shown as text: drawing it failed".to_owned(),
+        }
+    }
+}
+
 /// A diagram, laid out.
 #[derive(Clone)]
 pub struct Built {

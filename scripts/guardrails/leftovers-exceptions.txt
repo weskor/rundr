@@ -15,14 +15,11 @@ own-state:crates/features/automations-ui/src/view.rs | 1 | `rundr_ui::empty` (no
 own-state:crates/features/board/src/list.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/board/src/view.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/files/src/treeview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/files/src/view.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/find-files/src/view.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/overview/src/view.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/review/src/pop.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/review/src/sendview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/review/src/treeview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/settings/src/lib.rs | 2 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/walkthrough/src/states.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/worktree/src/view.rs | 2 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 page-header:app/src/change/header.rs | 1 | `rundr_ui::page::Header` and `page::split`
 page-header:crates/features/automations-ui/src/detail.rs | 1 | `rundr_ui::page::Header` and `page::split`
@@ -33,7 +30,6 @@ page-header:crates/features/settings/src/lib.rs | 2 | `rundr_ui::page::Header` a
 time-words:crates/features/automations-ui/src/list.rs | 1 | `rundr_ui::when::ago`
 time-words:crates/features/automations-ui/src/words.rs | 2 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/features/board/src/words.rs | 4 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
-time-words:crates/features/files/src/menu.rs | 1 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/features/overview/src/rail.rs | 2 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/features/review/src/sends.rs | 1 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/rundr-automations/src/report.rs | 1 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
@@ -44,6 +40,3 @@ word-hue:crates/features/automations-ui/src/detail.rs | 1 | a `*_text` role of `
 word-hue:crates/features/automations-ui/src/editor.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/board/src/list.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/settings/src/shortcuts.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
-word-hue:crates/features/walkthrough/src/excerpt.rs | 2 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
-word-hue:crates/features/walkthrough/src/play.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
-word-hue:crates/features/walkthrough/src/readview.rs | 7 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state

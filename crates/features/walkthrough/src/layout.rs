@@ -67,12 +67,16 @@ pub const MEASURE: f32 = 720.0;
 pub const STAGE_MAX_H: f32 = 600.0;
 /// What the stage keeps, however much the code takes (stacked).
 pub const STAGE_MIN: f32 = 150.0;
-/// How many times its size the diagram is drawn at most on Play's stage (the Map of the Read page keeps `diagram::UPSCALE_MAX`): a node's text is 13 / 12 at 1x, 26 / 24 at the most.
-pub const PLAY_UPSCALE_MAX: f32 = 2.0;
+/// How many times its size the diagram is drawn at most on Play's stage (the Map of the Read page keeps `diagram::UPSCALE_MAX`): a node's text is 13 / 12, never larger: the narration is the content, the figure is what helps it.
+pub const PLAY_UPSCALE_MAX: f32 = 1.0;
 /// The narration's line, the room above and below it, and the transport capsule's height (8 around a 28 pt control).
 pub const LINE: f32 = 22.4;
 pub const NARRATION_PAD: f32 = 12.0;
 pub const CAPSULE_H: f32 = 44.0;
+/// The measure of the Read page's prose, OpenCode's readability preset's 560 pt: about 70 characters of the 14 pt prose a line (the preset's own 14.5 pt face is not used: it adds a type style and a weight for a half point).
+pub const READ_MEASURE: f32 = 560.0;
+/// The step's title over the narration (one line of `H1`) and the gap under it.
+pub const TITLE_H: f32 = 24.0 + 8.0;
 
 /// What Play's panes come to for a card.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,10 +113,10 @@ pub fn play(stacked: bool, w: f32, h: f32, share: Option<f32>, lines_of: impl Fn
     let measure = (left - 2.0 * 24.0).clamp(160.0, MEASURE);
     let lines = lines_of(measure);
     // Stacked, in a short card the narration gives up a line before the stage or the code does.
-    let lines_shown = lines.min(if !stacked { 4 } else if h < 640.0 { 2 } else { 3 });
+    let lines_shown = lines.min(if !stacked { 6 } else if h < 640.0 { 2 } else { 3 });
     let code = if stacked {
         // What leaves the stage its least with the narration and the capsule above, and the code at least 140.
-        let most = (h - STAGE_MIN - lines_shown as f32 * LINE - 2.0 * NARRATION_PAD - CAPSULE_H - 24.0).max(140.0);
+        let most = (h - STAGE_MIN - lines_shown as f32 * LINE - TITLE_H - 2.0 * NARRATION_PAD - CAPSULE_H - 24.0).max(140.0);
         (share * h).clamp(140.0_f32.min(most), most)
     } else {
         side_code
@@ -158,7 +162,7 @@ mod tests {
             (999.0, 700.0, None, 1, true, 999.0, 280.0, MEASURE, 1),
             // side by side from 1000
             (1000.0, 700.0, None, 3, false, 1000.0, 420.0, 532.0, 3),
-            (1280.0, 800.0, None, 6, false, 1280.0, 537.6, 694.4, 4),
+            (1280.0, 800.0, None, 6, false, 1280.0, 537.6, 694.4, 6),
             // the pair is capped, and centred in the card: more room is margin, not a wider stage or code pane
             (1524.0, 900.0, None, 2, false, 1524.0, CODE_MAX, MEASURE, 2),
             (1680.0, 900.0, None, 2, false, 1680.0, CODE_MAX, MEASURE, 2),

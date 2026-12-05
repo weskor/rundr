@@ -7,7 +7,7 @@
 //! heads too), `find-empty`, `find-searching`.
 
 use crate::search::{self, Find, Row, Run};
-use rundr_ui::tokens::ty;
+use rundr_ui::tokens::{On, ty};
 use crate::FindFilesHost;
 use rundr_ui::dialog::max_h;
 use rundr_ui::quick_open::{LIST_MAX, SEARCH_ROW};
@@ -33,10 +33,10 @@ fn toggle<H: FindFilesHost + 'static>(p: &Pal, key: &'static str, glyph: &'stati
         .label(tip.to_owned())
         .size(24.0, 24.0)
         .center().radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(if on { p.layer3 } else { Color::TRANSPARENT })
+        .fill(if on { p.layer2 } else { Color::TRANSPARENT })
         .hover(p.hover)
         .press(p.pressed)
-        .child(text(glyph.to_owned()).font(UI_MED).color(if on { p.text } else { p.icon_muted }).single_line())
+        .child(text(glyph.to_owned()).font(UI_MED).color(if on { p.text } else { rundr_ui::tokens::colors(p.dark).dim(On::LAYER1) }).single_line())
         .on_press_tx(move |s: &mut H, _tx: &mut Tx| {
             press(s.find_mut());
             search::restart(s);
@@ -56,7 +56,7 @@ fn head(p: &Pal, n: usize, path: &str, count: usize) -> El {
         .gap(LIST.gap)
         .center_y()
         .label(format!("{path}, {count} {}", if count == 1 { "match" } else { "matches" }))
-        .child(rundr_ui::icons::badge(path, SLOT, p.icon_muted).key("file-icon").a11y_hidden())
+        .child(rundr_ui::icons::grey_badge(path, SLOT, p.icon_muted).key("file-icon").a11y_hidden())
         .child(
             row()
                 .key("path")
@@ -130,17 +130,18 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
     let find = s.find();
     let refused = matches!(find.run, Run::Refused(_));
-    let field = popover::search_field(p, "find-input", &find.query, "Search in files\u{2026}")
+    let field = popover::search_field(p, "find-input", &find.query, if refused { "Search runs only for spaces on this computer" } else { "Search in files\u{2026}" })
         .label("Search in files")
         .on_edit(|s: &mut H| &mut s.find_mut().query)
         .on_input_change(|s: &mut H, _tx: &mut Tx| search::restart(s))
         .on_input_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| search::key(s, ev, tx));
     let switches = vec![
         toggle::<H>(p, "find-case", "Aa", "Match case", 'c', find.case, |f| f.case = !f.case),
-        toggle::<H>(p, "find-word", "ab", "Whole words", 'w', find.word, |f| f.word = !f.word),
+        toggle::<H>(p, "find-word", "ab", "Whole word", 'w', find.word, |f| f.word = !f.word),
         toggle::<H>(p, "find-regex", ".*", "Regular expression", 'r', find.regex, |f| f.regex = !f.regex),
     ];
-    let ink = if matches!(find.run, Run::Failed(_)) { p.danger } else { p.muted };
+    let ink = if matches!(find.run, Run::Failed(_)) { rundr_ui::tokens::colors(p.dark).danger_text } else { rundr_ui::tokens::colors(p.dark).dim(On::LAYER1) };
+    let words = text(find.status()).font(ty::UI_SMALL).color(ink).wrap().grow(1.0).min_w(0.0).key("find-status-text");
     let status = row()
         .key("find-status")
         .w_full()
@@ -148,7 +149,7 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
         .py(6.0)
         .gap(6.0)
         .center_y()
-        .child(text(find.status()).font(ty::UI_SMALL).color(ink).wrap().grow(1.0).min_w(0.0).key("find-status-text"));
+        .child(find.engine().map_or_else(|| words.clone(), |how| rundr_ui::widgets::tip(words.clone(), how)));
     let digits = find.hits.iter().map(|m| m.line).max().map_or(1, |n| n.ilog10() + 1);
     let number_w = (digits as f32 * ADVANCE).ceil();
     let lit = find.listed().get(find.active).copied();
@@ -168,7 +169,7 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
         match &find.run {
             Run::Searching => list.other(rundr_ui::skeleton::list(p, "find-searching", 4, LIST.row_h, LIST.pad_l, false), LIST.row_h * 4.0),
             Run::Done(_) if held => list.other(rundr_ui::skeleton::list(p, "find-searching", 4, LIST.row_h, LIST.pad_l, false), LIST.row_h * 4.0),
-            Run::Done(_) => list.other(row().key("find-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing found.").font(UI).color(p.muted).key("empty-text")), LIST.row_h),
+            // A search that found nothing says so once, in the status line; there is no list under it.
             _ => {}
         }
     }
@@ -178,7 +179,8 @@ pub fn dialog<H: FindFilesHost + 'static>(s: &H, k: &Kit, layer: &mut Vec<El>) {
     // sheet leaves (three quarters of the window, less its handle and foot, the search row and the status line).
     let narrow = s.is_narrow();
     let list_h = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW - 32.0 } else { max_h - SEARCH_ROW - 32.0 };
-    let body = if find.hits.is_empty() && !matches!(find.run, Run::Searching | Run::Done(_)) { None } else { Some(rundr_ui::scrolls::bar(p, list.build("find-list", list_h.clamp(LIST.row_h, LIST_MAX)))) };
+    let searching = matches!(find.run, Run::Searching) || (matches!(find.run, Run::Done(_)) && rundr_ui::loading::held("find-searching", false));
+    let body = if find.hits.is_empty() && !searching { None } else { Some(rundr_ui::scrolls::bar(p, list.build("find-list", list_h.clamp(LIST.row_h, LIST_MAX)))) };
     let content = col()
         .key("find-content")
         .w_full()

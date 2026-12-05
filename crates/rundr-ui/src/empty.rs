@@ -82,7 +82,8 @@ pub fn starting(k: &Kit) -> El {
 pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, action: Option<El>) -> El {
     let mut card = col()
         .key(format!("{key}-card"))
-        .w(STATE_W)
+        .w_full()
+        .max_w(STATE_W)
         .gap(4.0)
         .child(text(title.to_owned()).font(UI_MED).color(p.text).key("state-title"))
         .child(text(detail.to_owned()).font(ty::BODY).color(p.muted).wrap().key("state-detail"));

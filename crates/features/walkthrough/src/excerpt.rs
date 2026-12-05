@@ -88,13 +88,13 @@ const WORDS_FROM: f32 = 420.0;
 
 /// What an excerpt's header has for its title, in a card `width` wide: the card less the header's padding, its counts, the words and the chevron at the
 /// right, then what is after the title's icon.
-fn fit_title(ex: &Ex, width: f32) -> Fit {
+fn fit_title(ex: &Ex, width: f32, words: bool) -> Fit {
     let counts = if ex.adds + ex.dels > 0 { width_of(&format!("+{}", ex.adds), COUNT) + HEAD_GAP + width_of(&format!("\u{2212}{}", ex.dels), COUNT) } else { 0.0 };
     let mut room = width - 12.0 - 8.0 - counts - HEAD_GAP;
     if ex.stale {
         room -= TITLE_GAP + width_of("outdated", COUNT);
     } else {
-        room -= HEAD_GAP + if width >= WORDS_FROM { width_of(OPEN_WORDS, SMALL) + 2.0 } else { 0.0 } + 16.0;
+        room -= HEAD_GAP + if words && width >= WORDS_FROM { width_of(OPEN_WORDS, SMALL) + 2.0 } else { 0.0 } + 16.0;
     }
     // A pixel of room for the rounding of the measure.
     fit_dir(&ex.path, if ex.stale { "" } else { &ex.signature }, room - 16.0 - TITLE_GAP - 1.0)
@@ -265,12 +265,13 @@ pub fn code_key(i: usize) -> String {
     format!("read-code-{i}")
 }
 
-/// What the person sees of an excerpt: the card (its header and its rows), and above it the caption. `open` is what a press on the header does.
-pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, i: usize, cursor: bool, width: f32) -> El {
+/// What the person sees of an excerpt: the card (its header and its rows), and above it the caption. `words`: the header says "Open in Review" where it has the room; Play's does not (the bar has that button).
+#[allow(clippy::too_many_arguments)]
+pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, i: usize, cursor: bool, width: f32, words: bool) -> El {
     let Some(ex) = v.views.walk().ex.list.get(i) else { return col() };
     let caption = (!ex.caption.is_empty()).then(|| text(ex.caption.clone()).font(UI).color(p.muted).wrap().w_full().key(format!("caption-{i}")));
     let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.views.walk().read.frame.blocks[i.min(MAX - 1)]);
-    body = body.child(header::<H>(p, space, i, ex, cursor, width - 2.0));
+    body = body.child(header::<H>(p, space, i, ex, cursor, width - 2.0, words));
     if !ex.is_empty() {
         body = body.child(rundr_ui::tokens::border::line_h(p.border).key(format!("read-rule-{i}")));
     }
@@ -301,15 +302,17 @@ pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, i: usiz
 
 /// The header: badge, path, counts, and at the right what a press does ("Open in Review", in words from 420 points of card). The signature (what the hunk is in) is on the name's line where it fits
 /// whole, else a line of its own under it, wrapped, never cut. A stale excerpt's is not a press.
-fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, width: f32) -> El {
-    let fit = fit_title(ex, width);
+fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, width: f32, words: bool) -> El {
+    let fit = fit_title(ex, width, words);
     let name = ex.path.rsplit_once('/').map_or(ex.path.as_str(), |(_, n)| n);
     let mut title = row().key("title").grow(1.0).shrink().min_w(0.0).gap(TITLE_GAP).center_y();
     title = title.child(icon(tree_icons::file(&ex.path).icon(), 16.0).key("file-icon").color(p.icon_muted));
+    // One file label, folder faint then the name, no gap between them (the Files pane's form).
+    let mut label = row().key("file-label").min_w(0.0).shrink().center_y();
     if !fit.dir.is_empty() {
-        title = title.child(text(fit.dir).key("dir").font(FILE_PATH).color(p.muted).single_line());
+        label = label.child(text(fit.dir).key("dir").font(FILE_PATH).color(p.muted).single_line());
     }
-    title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(p.text).truncate_fade().min_w(0.0).shrink());
+    title = title.child(label.child(text(name.to_owned()).key("name").font(FILE_NAME).color(p.text).truncate_fade().min_w(0.0).shrink()));
     let signature = (!ex.stale && !ex.signature.is_empty()).then_some(ex.signature.as_str());
     if let Some(sig) = signature.filter(|_| fit.inline) {
         title = title.child(text(sig.to_owned()).key("signature").font(SIGNATURE).color(p.muted).single_line());
@@ -321,11 +324,11 @@ fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, wi
         .key("counts")
         .gap(8.0)
         .center_y()
-        .children((ex.adds + ex.dels > 0).then(|| text(format!("+{}", ex.adds)).dir(rune::Direction::Ltr).key("adds").font(COUNT).color(p.success)))
-        .children((ex.adds + ex.dels > 0).then(|| text(format!("\u{2212}{}", ex.dels)).dir(rune::Direction::Ltr).key("dels").font(COUNT).color(p.danger)));
+        .children((ex.adds > 0).then(|| text(format!("+{}", ex.adds)).dir(rune::Direction::Ltr).key("adds").font(COUNT).color(rundr_ui::tokens::colors(p.dark).success_text)))
+        .children((ex.dels > 0).then(|| text(format!("\u{2212}{}", ex.dels)).dir(rune::Direction::Ltr).key("dels").font(COUNT).color(rundr_ui::tokens::colors(p.dark).danger_text)));
     let mut top = row().key("top").w_full().h(HEAD_H).pl(12.0).pr(8.0).gap(8.0).center_y().child(title).child(counts);
     if !ex.stale {
-        let open = row().key("open").gap(2.0).center_y().children((width >= WORDS_FROM).then(|| text(OPEN_WORDS).font(SMALL).color(p.muted).single_line().key("open-words"))).child(icon(&ic::CHEVRON_RIGHT, 16.0).key("chevron").color(p.icon_muted));
+        let open = row().key("open").gap(2.0).center_y().children((words && width >= WORDS_FROM).then(|| text(OPEN_WORDS).font(SMALL).color(p.muted).single_line().key("open-words"))).child(icon(&ic::CHEVRON_RIGHT, 16.0).key("chevron").color(p.icon_muted));
         top = top.child(open);
     }
     let mut bar = col().key(crate::read::head_key(i)).w_full().fill(p.bg_base).child(top);

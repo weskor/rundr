@@ -59,7 +59,7 @@ fn matches_list_under_their_files_in_arrival_order_and_are_ranked_when_the_searc
     finished(&mut s, token, Ok(Done { backend: Backend::Builtin, truncated: false, timed_out: false, cancelled: false }));
     let order: Vec<&str> = s.toolbox.find.groups.iter().map(|g| g.path.as_str()).collect();
     assert_eq!(order, ["src/parse.rs", "docs/notes.md", "src/lib.rs"], "ended: the file named for the query first, then the one with the most matches");
-    assert_eq!(s.toolbox.find.status(), "6 matches in 3 files \u{b7} built-in search");
+    assert_eq!(s.toolbox.find.status(), "6 matches in 3 files");
     let rows = s.toolbox.find.rows();
     assert!(matches!(rows[0], Row::Head(0)) && matches!(rows[1], Row::Hit(_)));
     // The lit match is the first listed; an older search's answer is dropped.
@@ -76,7 +76,7 @@ fn the_limit_and_the_time_say_so_and_no_match_says_no_match() {
     let token = s.toolbox.find.token;
     s.toolbox.find.run = Run::Searching;
     finished(&mut s, token, Ok(Done { backend: Backend::Rg, truncated: false, timed_out: false, cancelled: false }));
-    assert_eq!(s.toolbox.find.status(), "No match \u{b7} ripgrep");
+    assert!(s.toolbox.find.status().starts_with("No match for \u{201c}zq\u{201d} in "), "{}", s.toolbox.find.status());
     s.toolbox.find.hits = vec![hit("a.rs", 1)];
     s.toolbox.find.groups = find::groups(&s.toolbox.find.hits);
     s.toolbox.find.run = Run::Done(Done { backend: Backend::Rg, truncated: true, timed_out: false, cancelled: false });

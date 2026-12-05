@@ -17,10 +17,11 @@ use rundr_ui::layout::bar::{BAR_PAD, ROW_H};
 use rundr_ui::buttons::{icon_button, text_button};
 use super::{excerpt, stepsview};
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::style::{INSTANT, MD, UI, UI_MED, arrow, markdown_style};
+use opencode_ui::style::{INSTANT, MD, UI, UI_MED, markdown_style};
 use rune::{El, ScrollPos, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use rune_theme_opencode::{icons as ic, tree_icons};
+use rundr_change::reveal::NodeState;
 use rundr_explain::model::{Look as StepLook, Step};
 use serde_json::json;
 
@@ -33,11 +34,6 @@ const MAP_MAX_H: f32 = 220.0;
 
 const HEAD: rune::TextStyle = opencode_ui::style::H1;
 const SMALL: rune::TextStyle = ty::SMALL;
-
-/// The width the rest page's content has (see [`layout::plan`]).
-fn page_width<V: WalkViews>(v: &Change<V>) -> f32 {
-    layout::plan(v.browse.tree.card_w, v.views.walk().main_w).prose
-}
 
 /// Read: the list and the page (or, where the card is narrow, the page alone: the bar's steps button stands for the list).
 pub fn build<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
@@ -87,7 +83,7 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
         page = page.child(m);
     }
     for i in 0..step.excerpt_count().min(read::MAX_BLOCKS) {
-        page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), plan.page));
+        page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), plan.page, true));
     }
     if let Some(also) = also::<H>(v, p, step, cursor) {
         page = page.child(also);
@@ -99,16 +95,11 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     row().key("read-center").w_full().justify_center().px(SIDE).child(page)
 }
 
-/// What orients the person on the page: "Step 4 of 4" and, for a step that asks for a close look, that it does.
-fn eyebrow(p: &Pal, n: usize, of: usize, look: bool) -> El {
-    let mut line = row().key("read-eyebrow").gap(6.0).center_y().child(text(format!("Step {} of {of}", n + 1)).font(UI).color(p.muted).single_line().key("read-step-of"));
-    if look {
-        line = line
-            .child(text("\u{b7}").font(UI).color(p.muted).a11y_hidden())
-            .child(icon(&ic::EYE, 14.0).color(p.icon).a11y_hidden())
-            .child(text("Look closely").font(UI_MED).color(p.text).single_line().key("read-eyebrow-look"));
-    }
-    line
+/// What orients the person on the page, for a step that asks for a close look: the kind of judgement it is ("A contract to check"). Where the person is in the walkthrough (`Step 2 of 4`) is the bar's, and
+/// the callout under the prose says why, so the page has no eyebrow of its own for an ordinary step.
+fn eyebrow(p: &Pal, look: Option<&StepLook>) -> Option<El> {
+    let look = look?;
+    Some(row().key("read-eyebrow").gap(6.0).center_y().child(icon(&ic::EYE, 14.0).color(p.icon).a11y_hidden()).child(text(look.kind().label()).font(UI_MED).color(p.text).single_line().key("read-eyebrow-look")))
 }
 
 /// The files the step quotes, a chip each: a press goes to that excerpt on the page.
@@ -139,7 +130,10 @@ fn files<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> 
             .child(icon(tree_icons::file(&ex.path).icon(), 14.0).key("file-icon").color(p.icon_muted))
             .child(text(name).font(UI).color(p.text).single_line().key("name"));
         if ex.adds + ex.dels > 0 {
-            chip = chip.child(text(format!("+{}", ex.adds)).font(SMALL).color(p.success).single_line().key("adds")).child(text(format!("\u{2212}{}", ex.dels)).font(SMALL).color(p.danger).single_line().key("dels"));
+            chip = chip.children((ex.adds > 0).then(|| text(format!("+{}", ex.adds)).font(SMALL).color(rundr_ui::tokens::colors(p.dark).success_text).single_line().key("adds"))).children((ex.dels > 0).then(|| text(format!("\u{2212}{}", ex.dels)).font(SMALL).color(rundr_ui::tokens::colors(p.dark).danger_text).single_line().key("dels")));
+        }
+        if ex.stale {
+            chip = chip.child(text("changed since").font(SMALL).color(p.faint).single_line().key("stale"));
         }
         if cursor == Some(Stop::Excerpt(i)) {
             chip = chip.edge(p.q.border_strong);
@@ -167,18 +161,18 @@ fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &St
         let prose = match lit {
             Some(w) => {
                 let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
-                rich(run.to_owned(), vec![Span::new(w.start, w.end).color(nk.c.text_accent)]).font(MD).color(p.text).text_highlight(TextHighlight::new(w, wash).color(nk.c.text_accent).key(crate::play::WORD_KEY))
+                rich(run.to_owned(), vec![Span::new(w.start, w.end).color(rundr_ui::tokens::colors(nk.dark).accent_text)]).font(MD).color(p.text).text_highlight(TextHighlight::new(w, wash).color(rundr_ui::tokens::colors(nk.dark).accent_text).key(crate::play::WORD_KEY))
             }
             None => text(run.to_owned()).font(MD).color(p.text),
         };
-        prose.wrap().key(key).max_w(width)
+        prose.wrap().key(key).max_w(width.min(layout::READ_MEASURE))
     };
     let site = mermaid_view::Site { panes: v.views.mermaid(), home: mermaid_view::Home::Change, ui: Some(&rundr_ui::richview::BLOCKS), k: nk, style: markdown_style(p, p.text, width), space, scope: format!("read-{n}"), width };
     let head = col()
         .key("read-head")
         .w_full()
         .gap(12.0)
-        .child(eyebrow(p, n, v.steps().len(), step.look.is_some()))
+        .children(eyebrow(p, step.look.as_ref()))
         .child(text(step.title.clone()).font(HEAD).color(p.text).wrap().key("read-title").max_w(width));
     let mut head = match site.flow::<H>(&step.narration, |range, i| paragraph(&step.narration[range.clone()], range.start, if i == 0 { "read-prose".to_owned() } else { format!("read-prose-{i}") })) {
         Some(runs) => head.children(runs),
@@ -226,16 +220,22 @@ fn callout(p: &Pal, look: &StepLook, width: f32) -> El {
         )
 }
 
-/// "Map · 6 nodes": a collapsible row like OpenCode's "Edited 4 files ▾" (13 muted and the triangle), the diagram at this step's state under it while it is open.
+/// "Map · 3 of 6 parts so far": a collapsible row like OpenCode's "Edited 4 files ▾" (the rail's chevron before the words), the diagram at this step's state under it while it is open, and under that what
+/// lit, grey and absent mean.
 fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::Plan) -> Option<El> {
     let (width, max_h) = (plan.page, MAP_MAX_H);
     let w = v.lesson.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
     let open = map_open(s, v, plan);
-    let words = format!("Map \u{b7} {} node{}", w.nodes.len(), if w.nodes.len() == 1 { "" } else { "s" });
+    // The parts the diagram has so far at this step: a part that is not introduced yet is not drawn, so the label counts what the picture shows.
+    let shown = w.steps.get(n).map_or(w.nodes.len(), |step| w.nodes.iter().filter(|node| v.lesson.plan.node(step, n, &node.id) != NodeState::Hidden).count());
+    let part = |k: usize| if k == 1 { "part" } else { "parts" };
+    let words = if shown >= w.nodes.len() { format!("Map \u{b7} {} {}", w.nodes.len(), part(w.nodes.len())) } else { format!("Map \u{b7} {shown} of {} {} so far", w.nodes.len(), part(w.nodes.len())) };
     let head = leaves_keys(rundr_ui::widgets::help_keys(
         row()
             .key("read-map-head")
             .h(ROW_H)
+            .pl(4.0)
+            .pr(8.0)
             .gap(4.0)
             .center_y()
             .self_start().radius(rundr_ui::tokens::radius::CONTROL)
@@ -244,8 +244,8 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
             .role("button")
             .label(format!("{words}, {}", if open { "open" } else { "collapsed" }))
             .help(if open { "Collapse the map" } else { "Open the map" })
-            .child(text(words).font(UI).color(p.muted).single_line().key("read-map-words"))
-            .child(arrow(p, open)),
+            .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 14.0).key("read-map-chevron").color(p.icon_muted).a11y_hidden())
+            .child(text(words).font(UI).color(p.muted).single_line().key("read-map-words")),
         ["space", "m"],
     ))
     .on_press_tx(|s: &mut H, tx: &mut Tx| {
@@ -265,6 +265,7 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
             let drawing = diagram::draw(&placed, &frame, nk);
             let stage = col().key("read-map-stage").w_full().h(height).fill(p.bg_base).radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border);
             section = section.child(if placed.scrolls() { stage.child(col().key("read-map-pan").w_full().grow(1.0).min_h(0.0).scroll_xy().child(drawing)) } else { stage.child(drawing) });
+            section = section.child(text("Lit: this step \u{b7} grey: earlier steps \u{b7} not drawn: not introduced yet").font(ty::UI_SMALL).color(p.muted).single_line().key("read-map-legend"));
         }
     }
     Some(section)
@@ -311,7 +312,7 @@ fn also<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> O
             line = line.child(text(note.to_owned()).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("also-note"));
         }
         if let Some(m) = marks.filter(|m| m.added + m.removed > 0) {
-            line = line.child(text(format!("+{}", m.added)).font(SMALL).color(p.success).single_line().key("adds")).child(text(format!("\u{2212}{}", m.removed)).font(SMALL).color(p.danger).single_line().key("dels"));
+            line = line.children((m.added > 0).then(|| text(format!("+{}", m.added)).font(SMALL).color(rundr_ui::tokens::colors(p.dark).success_text).single_line().key("adds"))).children((m.removed > 0).then(|| text(format!("\u{2212}{}", m.removed)).font(SMALL).color(rundr_ui::tokens::colors(p.dark).danger_text).single_line().key("dels")));
         }
         if cursor == Some(Stop::Also(j)) {
             line = line.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden());
@@ -363,7 +364,24 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
         section = section.child(chips);
     }
     let _ = v;
-    let ask = rundr_ui::buttons::ghost_button(p, "read-ask", "Ask about this step").on_press_tx(|s: &mut H, tx: &mut Tx| {
+    let ask = leaves_keys(
+        row()
+            .key("read-ask")
+            .h(28.0)
+            .px(10.0)
+            .gap(6.0)
+            .center_y()
+            .self_start()
+            .ml(-10.0)
+            .radius(rundr_ui::tokens::radius::CONTROL)
+            .hover(p.layer1)
+            .hover_motion(INSTANT, INSTANT)
+            .role("button")
+            .label("Ask about this step")
+            .child(icon(&ic::SPEECH_BUBBLE, 16.0).color(p.icon_muted).a11y_hidden())
+            .child(text("Ask about this step").font(UI_MED).color(p.text).single_line()),
+    )
+    .on_press_tx(|s: &mut H, tx: &mut Tx| {
         if let Some(id) = s.change_front().map(str::to_owned) {
             s.read_ask(&id, None, tx);
         }
@@ -407,18 +425,19 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
 /// The page of the rest: the groups of files that need no close reading, each with why and its files as 28 pt rows. A file opens in Review.
 pub fn rest_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal) -> El {
     let _ = s;
-    let width = page_width(v);
+    let plan = layout::plan(v.browse.tree.card_w, v.views.walk().main_w);
+    let width = plan.prose;
     let groups = v.rest();
     let files: usize = groups.iter().map(|g| g.files.len()).sum();
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    let mut page = col().key("read-page").w_full().max_w(width).pt(SIDE).pb(40.0).gap(GAP);
+    let mut page = col().key("read-page").w_full().max_w(plan.page).pt(SIDE).pb(40.0).gap(GAP);
     page = page.child(
         col()
             .key("read-head")
             .w_full()
             .gap(12.0)
             .child(text("The rest").font(HEAD).color(p.text).key("read-title"))
-            .child(text(format!("{} in {} need no close reading. Press a file to open it in Review.", plural(files, "file", "files"), plural(groups.len(), "group", "groups"))).font(MD).color(p.text).wrap().key("read-prose").max_w(width)),
+            .child(text(format!("{} in {} need no close reading. Press a file to open it in Review.", plural(files, "file", "files"), plural(groups.len(), "group", "groups"))).font(MD).color(p.text).wrap().key("read-prose").max_w(width.min(layout::READ_MEASURE))),
     );
     for (g, group) in groups.iter().enumerate() {
         let mut list = col().key("files").w_full().role("list").label(format!("Files of {}", group.title));
@@ -443,7 +462,7 @@ pub fn rest_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal) -> El {
                 .child(text(name.to_owned()).font(UI_MED).color(if known { p.text } else { p.muted }).single_line().key("name"))
                 .child(el().key("space").grow(1.0).a11y_hidden());
             if let Some(m) = marks.filter(|m| m.added + m.removed > 0) {
-                line = line.child(text(format!("+{}", m.added)).font(SMALL).color(p.success).single_line().key("adds")).child(text(format!("\u{2212}{}", m.removed)).font(SMALL).color(p.danger).single_line().key("dels"));
+                line = line.children((m.added > 0).then(|| text(format!("+{}", m.added)).font(SMALL).color(rundr_ui::tokens::colors(p.dark).success_text).single_line().key("adds"))).children((m.removed > 0).then(|| text(format!("\u{2212}{}", m.removed)).font(SMALL).color(rundr_ui::tokens::colors(p.dark).danger_text).single_line().key("dels")));
             }
             // A file the diff does not have (a walkthrough carried over a refresh) is dim.
             let line = if known { line } else { line.opacity(0.6) };

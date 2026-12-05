@@ -35,47 +35,74 @@ pub fn list_shown<V: WalkViews>(v: &Change<V>) -> bool {
 
 // ---- the pair and the arrows ---------------------------------------------------------------------------------------------------
 
-/// One 40 pt half of the 80 pt pair of `layer1`.
-fn half<H: WalkHost>(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, tip: String, on: bool, to: &'static str) -> El {
-    let b = el()
+/// One half of the Read | Play pair, in the mode switch's anatomy (`rundr_ui::view_bar`): a 28 pt tab with its words, 10 pt of padding, the half that is on in `layer2` and the medium weight.
+fn half<H: WalkHost>(p: &Pal, key: &'static str, label: &'static str, tip: String, on: bool, to: &'static str) -> El {
+    let b = row()
         .key(key)
-        .size(40.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
-        .center()
-        .fill(if on { p.bg_base } else { Color::TRANSPARENT })
-        .hover(if on { p.bg_base } else { p.hover })
+        .h(CONTROL_H)
+        .px(10.0)
+        .center_y()
+        .radius(rundr_ui::tokens::radius::CONTROL)
+        .fill(if on { p.layer2 } else { Color::TRANSPARENT })
+        .hover(if on { p.layer2 } else { p.hover })
+        .press(p.pressed)
         .hover_motion(INSTANT, INSTANT)
-        .role("button")
-        .label(label.to_owned())
+        .role("tab")
+        .label(label)
         .help(tip)
-        .child(icon(glyph, 16.0).color(if on { p.icon } else { p.icon_muted }));
+        .focus_selected(on)
+        .child(text(label).font(if on { UI_MED } else { UI }).color(if on { p.text } else { p.muted }).single_line());
     leaves_keys(b).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.run("change.walk", serde_json::json!({ "to": to }), tx);
         tx.blur();
     })
 }
 
-/// Read | Play: the layout of Walkthrough mode, an 80×28 icon pair (a document, a play triangle), the half that is on in `bg_base`.
+/// What the pair takes: both tabs at the medium weight, so the width does not move with the one that is on.
+pub fn pair_w() -> f32 {
+    2.0 * 20.0 + measure("Read", UI_MED) + measure("Play", UI_MED) + 4.0
+}
+
+/// What the one button takes where the bar has no room for the pair.
+pub fn toggle_w() -> f32 {
+    20.0 + measure("Read", UI_MED).max(measure("Play", UI_MED))
+}
+
+/// Read | Play: the layout of Walkthrough mode, two tabs in words. The layouts are named as the palette names them; neither is drawn as a play triangle, which is the transport's.
 pub fn layout_pair<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
     let _ = s;
     row()
         .key("walk-layout")
-        .size(80.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(p.layer1)
-        .role("group")
+        .gap(4.0)
+        .center_y()
+        .role("tablist")
         .label("Layout")
-        .child(half::<H>(p, "layout-read", &ic::FILE_DOCUMENT, "Read", "Read: a page per step (space p)".to_owned(), now == WalkLayout::Read, "layout-read"))
-        .child(half::<H>(p, "layout-play", &rundr_ui::icons::PLAY, "Play", "Play: the narration with the diagram and the code (space p)".to_owned(), now == WalkLayout::Play, "layout-play"))
+        .child(half::<H>(p, "layout-read", "Read", "Read: a page per step (space p)".to_owned(), now == WalkLayout::Read, "layout-read"))
+        .child(half::<H>(p, "layout-play", "Play", "Play: the narration with the diagram and the code (space p)".to_owned(), now == WalkLayout::Play, "layout-play"))
 }
 
-/// Read | Play as one 28 pt button, where the bar has no room for the pair: it shows the layout that is on and switches to the other.
+/// Read | Play as one button, where the bar has no room for the pair: the layout that is on, in words; a press switches to the other.
 pub fn layout_toggle<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
     let _ = s;
-    let (glyph, to, tip) = match now {
-        WalkLayout::Read => (&ic::FILE_DOCUMENT, "layout-play", "Read. Switch to Play: the narration with the diagram and the code (space p)"),
-        _ => (&rundr_ui::icons::PLAY, "layout-read", "Play. Switch to Read: a page per step (space p)"),
+    let (word, to, tip) = match now {
+        WalkLayout::Read => ("Read", "layout-play", "Read. Switch to Play: the narration with the diagram and the code (space p)"),
+        _ => ("Play", "layout-read", "Play. Switch to Read: a page per step (space p)"),
     };
-    let b = icon_button(p, "walk-layout", glyph, tip, CONTROL_H, false);
-    b.on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    let b = row()
+        .key("walk-layout")
+        .h(CONTROL_H)
+        .px(10.0)
+        .center_y()
+        .radius(rundr_ui::tokens::radius::CONTROL)
+        .fill(p.layer2)
+        .hover(p.layer2)
+        .press(p.pressed)
+        .hover_motion(INSTANT, INSTANT)
+        .role("button")
+        .label(format!("{word} layout. Switch to the other"))
+        .help(tip)
+        .child(text(word).font(UI_MED).color(p.text).single_line());
+    leaves_keys(b).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.run("change.walk", serde_json::json!({ "to": to }), tx);
         tx.blur();
     })
@@ -103,12 +130,11 @@ pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -
 
 // ---- the list ------------------------------------------------------------------------------------------------------------------------
 
-/// What the list says is done, as a progress row under its header: `Steps done`, `2 of 4`, and the bar.
+/// What the list says is done, as the row under its header: `4 steps`, `2 done` and the bar. The bar's own position (`Step 2 of 4`) is the bar's; a step is done once its page was reached and stayed on.
 fn progress<V: WalkViews>(v: &Change<V>, p: &Pal) -> El {
     let (done, total) = v.steps_done();
     let share = if total == 0 { 0.0 } else { done as f32 / total as f32 };
-    let detail = if done < total { "Read a page to tick it" } else { "Every step is read" };
-    let row = rundr_ui::progress_row::Progress::new("steps-progress", "Steps done", format!("{done} of {total}"), share).detail(Some(detail.to_owned()));
+    let row = rundr_ui::progress_row::Progress::new("steps-progress", format!("{total} {}", if total == 1 { "step" } else { "steps" }), format!("{done} done"), share);
     rundr_ui::progress_row::build(p, row).px(BAR_PAD).py(8.0).help("A step is done once you reached its page yourself and stayed on it for a moment")
 }
 
@@ -151,11 +177,11 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
         let more = step.excerpt_count().saturating_sub(1);
         if more > 0 { format!("{first} +{more}") } else { first }
     };
-    let ink = if outdated { p.muted } else { p.text };
+    let ink = p.text;
     let font = if current { UI_MED } else { UI };
     let file_words = if outdated { format!("{file} \u{b7} outdated") } else { file.clone() };
     // The title has the room first: the file name is what is cut, with an ellipsis, or left out where there is none to spare.
-    let trailing = usize::from(v.look_of(n).is_some()) + usize::from(check == Check::Done);
+    let trailing = usize::from(v.look_of(n).is_some() && check != Check::Done) + usize::from(check == Check::Done);
     let room = ROW_INNER - NUMBER_W - GAP * (3 + trailing) as f32 - TRAILING_W * trailing as f32 - 1.0;
     let (title_natural, file_natural) = (measure(&step.title, font), measure(&file_words, UI));
     let (title_w, file_w) = share(title_natural, file_natural, room);
@@ -163,9 +189,8 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
     if title_w < title_natural {
         title = title.max_w(title_w);
     }
-    if outdated {
-        title = title.strike(0, step.title.len(), None);
-    }
+    // The file's name is shown whole or not at all: a name cut mid-word at the row's end reads as a mistake.
+    let file_w = file_w.filter(|w| *w >= file_natural);
     let file_el = file_w.map(|w| {
         let words = text(file_words).key("file").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().a11y_hidden();
         if w < file_natural { words.max_w(w) } else { words }
@@ -200,11 +225,12 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
         .child(title)
         .children(file_el);
     r = r.child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
-    if let Some(reason) = v.look_of(n) {
+    // The eye marks a step that asks for a close look and is not done yet: where most steps ask for it, a mark on every row sorts nothing.
+    if let (Some(reason), true) = (v.look_of(n), check != Check::Done) {
         r = r.child(el().key("look").size(14.0, 14.0).center().role("status").label(format!("Look closely: {reason}")).help(reason.to_owned()).child(icon(&ic::EYE, 14.0).color(p.icon_muted)));
     }
     if check == Check::Done {
-        r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.success)));
+        r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.accent)));
     }
     leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_step(n, tx);
@@ -212,7 +238,7 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
     })
 }
 
-/// A group of the rest: a chevron, its title, how many files, a check once the files that count are viewed.
+/// A group of the rest: a chevron, its title, a check once the files that count are viewed, and its number of files, faint, at the right (the popover's row is the same).
 fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
     let group = &v.rest()[g];
     let open = v.lesson.rail.open.contains(&g);
@@ -231,13 +257,18 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         .help(group.note.clone())
         .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).key("chevron").color(p.icon_muted))
         .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink())
-        .child(text(count).key("count").font(UI).color(p.muted).single_line())
         .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), rundr_change::caveat::KEY_APPENDED, what)))
-        .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden());
-    if let Some((done, counted)) = v.group_figures(g) {
-        let all = done == counted;
-        r = r.child(el().key(if all { "done" } else { "open" }).size(14.0, 14.0).center().help(if all { format!("All {counted} viewed") } else { format!("{done} of {counted} viewed") }).child(icon(&ic::CHECK, 14.0).color(if all { p.success } else { p.icon_faint }).opacity(if all { 1.0 } else { 0.0 })));
-    }
+        .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
+        .child(text(count).key("count").font(UI).color(p.muted).single_line());
+    // Where any group has a check, the others keep its place, so the counts of every row end at the same edge.
+    let reserve = (0..v.rest().len()).any(|i| v.group_figures(i).is_some());
+    r = r.children(match v.group_figures(g) {
+        Some((done, counted)) => Some({
+            let all = done == counted;
+            el().key(if all { "done" } else { "open" }).size(14.0, 14.0).center().help(if all { format!("All {counted} viewed") } else { format!("{done} of {counted} viewed") }).child(icon(&ic::CHECK, 14.0).color(if all { p.accent } else { p.icon_faint }).opacity(if all { 1.0 } else { 0.0 }))
+        }),
+        None => reserve.then(|| el().key("done-slot").size(14.0, 14.0).a11y_hidden()),
+    });
     leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_toggle(g, tx);
         tx.blur();
@@ -327,41 +358,22 @@ pub fn column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
 
 // ---- stale ---------------------------------------------------------------------------------------------------------------------------
 
-/// What a walkthrough has to say about itself, one row each: it is out of date, a run to write it again failed and it was kept, it was written with the
+/// What a walkthrough has to say about itself, one row each: it is being written again, it is out of date, a run to write it again failed and it was kept, it was written with the
 /// person's own instructions. At the top of the list; where there is no list, under the page's header.
 pub fn notes<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Vec<El> {
-    [stale_row::<H>(s, v, p), crate::states::kept_row::<H>(v, p), crate::states::written_with(s, v, p)].into_iter().flatten().collect()
+    [regenerating_row::<H>(v, p), stale_row::<H>(s, v, p), crate::states::kept_row::<H>(v, p), crate::states::written_with(s, v, p)].into_iter().flatten().collect()
 }
 
-/// A walkthrough written for another range, or with other instructions: one 32 pt row, the warning mark and what it was written for in muted words, and
-/// `Regenerate` as a text button (it asks before it replaces anything). Nothing starts a run by itself.
-pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
-    if !v.on_range() {
+/// While a walkthrough that is being read is written again: its progress and Cancel, where the stale row stands, so that the bar's arrows stay where they are for the person still reading the old one.
+fn regenerating_row<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
+    if v.steps().is_empty() || !v.lesson.generation.running() {
         return None;
     }
-    let (_, detail) = stale::notice(v, crate::instructions::changed(v, s))?;
-    let said = detail.first()?.clone();
-    let regenerate = leaves_keys(
-        row()
-            .key("stale-regenerate")
-            .h(24.0)
-            .px(8.0).radius(rundr_ui::tokens::radius::SMALL)
-            .center()
-            .hover(p.hover)
-            .hover_motion(INSTANT, INSTANT)
-            .role("button")
-            .label("Regenerate walkthrough")
-            .help("Regenerate the walkthrough for this change")
-            .child(text("Regenerate").font(UI_MED).color(p.text)),
-    )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
-        s.run("change.generate", serde_json::Value::Null, tx);
-        tx.blur();
-    });
-    let running = v.lesson.generation.running();
+    let (now, total) = crate::states::written(v).unwrap_or((1, 5));
+    let said = format!("Regenerating\u{2026} {now} of {total}");
     Some(
         row()
-            .key("walk-stale")
+            .key("walk-regenerating")
             .w_full()
             .h(32.0)
             .px(8.0)
@@ -369,10 +381,56 @@ pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
             .center_y()
             .role("status")
             .label(said.clone())
-            .help(said.clone())
-            .child(icon(&ic::WARNING, 13.0).key("stale-mark").color(p.warning))
-            .child(text(said).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("stale-words"))
-            .children((!running).then_some(regenerate)),
+            .child(rundr_ui::widgets::spinner(kit(p), 14.0))
+            .child(text(said).font(UI).color(p.muted).single_line().min_w(0.0).shrink().key("regenerating-words"))
+            .child(el().key("grow").grow(1.0).min_w(0.0).a11y_hidden())
+            .child(crate::states::cancel_small::<H>(p)),
+    )
+}
+
+/// A walkthrough written for another range, or with other instructions: its row says "Out of date (abc1234)" (or "Instructions changed"; the figures are its tooltip) and, under it,
+/// `Regenerate…` as a text button (it asks before it replaces anything). Nothing starts a run by itself.
+pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
+    if !v.on_range() {
+        return None;
+    }
+    let (_, detail) = stale::notice(v, crate::instructions::changed(v, s))?;
+    let said = detail.first()?.clone();
+    let head = match v.lesson.walkthrough.as_ref().and_then(stale::figures) {
+        Some(f) => format!("Out of date ({})", f.written_for),
+        None => "Instructions changed".to_owned(),
+    };
+    let regenerate = leaves_keys(
+        row()
+            .key("stale-regenerate")
+            .h(24.0)
+            .px(8.0).radius(rundr_ui::tokens::radius::SMALL)
+            .center()
+            .self_start()
+            .hover(p.hover)
+            .hover_motion(INSTANT, INSTANT)
+            .role("button")
+            .label("Regenerate walkthrough")
+            .help("Regenerate the walkthrough for this change")
+            .child(text("Regenerate\u{2026}").font(UI_MED).color(p.text)),
+    )
+    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+        s.run("change.generate", serde_json::Value::Null, tx);
+        tx.blur();
+    });
+    let running = v.lesson.generation.running();
+    Some(
+        col()
+            .key("walk-stale")
+            .w_full()
+            .px(8.0)
+            .py(4.0)
+            .gap(2.0)
+            .role("status")
+            .label(said.clone())
+            .help(said)
+            .child(row().gap(6.0).center_y().h(24.0).child(icon(&ic::WARNING, 13.0).key("stale-mark").color(p.warning)).child(text(head).font(UI).color(p.muted).single_line().min_w(0.0).shrink().key("stale-words")))
+            .children((!running).then(|| row().key("stale-action").pl(19.0).child(regenerate))),
     )
 }
 
@@ -408,11 +466,8 @@ fn pop_step<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, here: bool) -> El {
     let step = &v.steps()[n];
     let check = v.check_of(n);
     let current = !v.lesson.walk.closing && v.lesson.walk.step == n;
-    let mut title = text(step.title.clone()).font(if current { UI_MED } else { UI }).color(if check == Check::Outdated { p.muted } else { p.text }).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label");
-    if check == Check::Outdated {
-        title = title.strike(0, step.title.len(), None);
-    }
-    let lead = if check == Check::Done { icon(&ic::CHECK, 14.0).color(p.success).key("done") } else { text((n + 1).to_string()).font(NUMBER).color(p.muted).single_line().key("number") };
+    let title = text(step.title.clone()).font(if current { UI_MED } else { UI }).color(p.text).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label");
+    let lead = if check == Check::Done { icon(&ic::CHECK, 14.0).color(p.accent).key("done") } else { text((n + 1).to_string()).font(NUMBER).color(p.muted).single_line().key("number") };
     let mut r = row()
         .key(format!("step-menu-{n}"))
         .w_full()
@@ -427,8 +482,11 @@ fn pop_step<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, here: bool) -> El {
         .label(format!("Step {}: {}", n + 1, step.title))
         .child(el().key("lead").w(16.0).items_center().child(lead))
         .child(title);
-    if v.look_of(n).is_some() {
+    if v.look_of(n).is_some() && check != Check::Done {
         r = r.child(icon(&ic::EYE, 14.0).color(p.icon_faint).key("look"));
+    }
+    if check == Check::Outdated {
+        r = r.child(text("outdated").font(SMALL).color(p.muted).single_line().key("outdated"));
     }
     leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_steps_pick(n, tx);
@@ -472,7 +530,7 @@ pub fn popover_layer<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut
                             .hover_motion(INSTANT, INSTANT)
                             .role("listitem")
                             .label(format!("The rest: {}, {}", group.title, files_word(group.files.len())))
-                            .child(el().key("lead").w(16.0).a11y_hidden())
+                            .child(el().key("lead").w(16.0).items_center().child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)))
                             .child(text(group.title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label"))
                             .child(text(files_word(group.files.len())).font(UI).color(p.muted).single_line().key("count")),
                     )

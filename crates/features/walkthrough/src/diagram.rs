@@ -1108,8 +1108,10 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
             continue;
         }
         let drawn = f.drawn(e.index) as f32;
-        let active = state == EdgeState::Active;
-        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_muted) };
+        // An edge is lit only when both its ends are: a dim node's edge goes dim with it (a lit line out of a grey box says the box is part of this step).
+        let ends_lit = [e.from, e.to].iter().all(|i| f.plan.node(step, f.step, &p.nodes[*i].id) == NodeState::Lit);
+        let active = state == EdgeState::Active && ends_lit;
+        let (width, color) = if active { (1.5, c.icon_accent) } else { (1.0, c.border_base) };
         let mut shape = Shape::new().stroke_path(&path_of(&e.points), width, LineCap::Round, color);
         shape = shape.fill(e.head.to_vec(), color);
         let (from, to) = (&p.nodes[e.from].id, &p.nodes[e.to].id);
@@ -1120,7 +1122,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
             let shown = ((drawn - 0.5) / 0.5).clamp(0.0, 1.0);
             let mut chip = col().key(format!("edge-label-{}", e.index)).items_center().justify_center().radius(k.radius.sm).fill(c.bg_base).line(if active { c.border_base } else { c.border_muted }).opacity(shown);
             for line in &label.lines {
-                chip = chip.child(text(line.clone()).font(small).color(if active { c.text_base } else { c.text_faint }).single_line());
+                chip = chip.child(text(line.clone()).font(small).color(if active { c.text_base } else { c.text_muted }).single_line());
             }
             chips.push(placed(chip, label.rect, label.size, p.scale));
         }
@@ -1136,7 +1138,7 @@ pub fn draw(p: &Placed, f: &Frame, k: &Kit) -> El {
         }
         let lit = state == NodeState::Lit;
         let wnode = &walkthrough.nodes[n.index];
-        let (label_c, kind_c, glyph_c, border, fill) = if lit { (c.text_base, c.text_muted, c.icon_accent, c.icon_accent, c.layer_01) } else { (c.text_faint, c.text_faint, c.icon_faint, c.border_muted, c.bg_base) };
+        let (label_c, kind_c, glyph_c, border, fill) = if lit { (c.text_base, c.text_muted, c.icon_accent, c.icon_accent, c.layer_01) } else { (c.text_muted, c.text_muted, c.icon_faint, c.border_base, c.bg_base) };
         let [w, h] = n.size;
         let mut body = el().key(format!("node-{}", n.id)).radius(k.radius.md).clip_rounded(k.radius.md).fill(fill).line(border).motion(k.motion.control).transition(enter);
         if lit {

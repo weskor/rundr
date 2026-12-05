@@ -123,25 +123,41 @@ impl Find {
         let n = self.hits.len();
         let counts = |n: usize, files: usize| format!("{n} {} in {files} {}", if n == 1 { "match" } else { "matches" }, if files == 1 { "file" } else { "files" });
         match &self.run {
-            Run::Refused(why) | Run::Failed(why) => why.clone(),
+            Run::Refused(why) => why.clone(),
+            Run::Failed(why) if self.regex => format!("Not a valid regular expression: {why}"),
+            Run::Failed(why) => why.clone(),
             Run::Idle => format!("Type at least {MIN_CHARS} characters to search {}.", self.root.file_name().map_or_else(|| "the folder".to_owned(), |n| n.to_string_lossy().into_owned())),
             Run::Searching if n == 0 => "Searching\u{2026}".to_owned(),
             Run::Searching => format!("Searching\u{2026} {}", counts(n, files)),
             Run::Done(done) => {
-                let head = if n == 0 { "No match".to_owned() } else { counts(n, files) };
-                let how = match done.backend {
-                    Backend::Rg => "ripgrep",
-                    Backend::Builtin => "built-in search",
-                    Backend::GitGrep => "git grep",
+                let head = if n == 0 {
+                    let narrowed: Vec<&str> = [(self.case, "Match case"), (self.word, "Whole word"), (self.regex, "Regular expression")].into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+                    let who = self.root.file_name().map_or_else(|| "the folder".to_owned(), |n| n.to_string_lossy().into_owned());
+                    let said = format!("No match for \u{201c}{}\u{201d} in {who}", self.query.text.trim());
+                    if narrowed.is_empty() { said } else { format!("{said} \u{b7} {} on", narrowed.join(", ")) }
+                } else {
+                    counts(n, files)
                 };
                 if done.timed_out {
-                    format!("{head} \u{b7} stopped after {} seconds: narrow the query \u{b7} {how}", LIMIT.as_secs())
+                    format!("{head} \u{b7} stopped after {} seconds: narrow the query", LIMIT.as_secs())
                 } else if done.truncated {
-                    format!("The first {n} matches, in {files} {}: the search stopped there. Narrow the query. \u{b7} {how}", if files == 1 { "file" } else { "files" })
+                    format!("The first {n} matches, in {files} {}: the search stopped there. Narrow the query.", if files == 1 { "file" } else { "files" })
                 } else {
-                    format!("{head} \u{b7} {how}")
+                    head
                 }
             }
+        }
+    }
+
+    /// What searched, for the status line's tooltip: the engine is not something the person acts on, so it is not a word of the line.
+    pub fn engine(&self) -> Option<&'static str> {
+        match &self.run {
+            Run::Done(done) => Some(match done.backend {
+                Backend::Rg => "Searched with ripgrep",
+                Backend::Builtin => "Searched with the built-in search",
+                Backend::GitGrep => "Searched with git grep",
+            }),
+            _ => None,
         }
     }
 

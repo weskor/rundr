@@ -120,7 +120,7 @@ fn left_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
 fn stage<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
     let nk = kit(p);
     let (at, laid) = (space.to_owned(), space.to_owned());
-    let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).max_h(STAGE_MAX_H).fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_stage(&laid, r));
+    let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).max_h(STAGE_MAX_H).items_center().justify_center().fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_stage(&laid, r));
     let h = if v.views.walk().stage[1] > 0.0 { v.views.walk().stage[1] } else { 240.0 };
     let w = if v.views.walk().stage[0] > 0.0 { v.views.walk().stage[0] } else { 480.0 };
     let (Some(placed), Some(frame)) = (v.placed([w, h], layout::PLAY_UPSCALE_MAX), v.frame()) else { return stage };
@@ -155,7 +155,7 @@ fn narration<V: WalkViews>(v: &Change<V>, p: &Pal, step: &Step, g: &Geo) -> El {
             spans.push(Span::new(words[0].range.start, words[cut - 1].range.end).color(p.text));
         }
         if let Some(w) = usize::try_from(word).ok().and_then(|i| words.get(i)) {
-            spans.push(Span::new(w.range.start, w.range.end).color(nk.c.text_accent));
+            spans.push(Span::new(w.range.start, w.range.end).color(rundr_ui::tokens::colors(nk.dark).accent_text));
         }
         *cache = Some(Spans { key, spans, built });
     }
@@ -163,14 +163,16 @@ fn narration<V: WalkViews>(v: &Change<V>, p: &Pal, step: &Step, g: &Geo) -> El {
     let mut words = rich(step.narration.clone(), spans).font(MD).color(p.muted).key("narration").w_full().max_w(g.narration_w);
     if let Some(w) = usize::try_from(word).ok().and_then(|i| schedule.words.get(i)) {
         let wash = nk.alpha(nk.c.text_accent, if nk.dark { 0.24 } else { 0.16 });
-        words = words.text_highlight(TextHighlight::new(w.range.clone(), wash).color(nk.c.text_accent).key(WORD_KEY));
+        words = words.text_highlight(TextHighlight::new(w.range.clone(), wash).color(rundr_ui::tokens::colors(nk.dark).accent_text).key(WORD_KEY));
     }
     let scroll = rundr_ui::scrolls::bar(
         p,
         col().key(words_key(v.lesson.walk.step)).w_full().h(g.lines_shown as f32 * LINE).min_h(0.0).items_center().px(24.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(NARRATION_PAD).child(words),
     );
     let mark = el().key("walk-word-mark").absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden().label(format!("{word}/{}", schedule.words.len()));
-    col().key("walk-narration").w_full().py(NARRATION_PAD).fill(p.bg_base).child(scroll).child(mark)
+    // The step's title over its narration: the content is the largest thing the reader's eye is asked to take, not the figure's labels.
+    let title = col().key("walk-title").w_full().px(24.0).items_center().child(text(step.title.clone()).font(opencode_ui::style::H1).color(p.text).wrap().w_full().max_w(g.narration_w).key("walk-step-title"));
+    col().key("walk-narration").w_full().py(NARRATION_PAD).gap(8.0).fill(p.bg_base).child(title).child(scroll).child(mark)
 }
 
 // ---- the transport ---------------------------------------------------------------------------------------------------------------
@@ -331,7 +333,7 @@ fn code_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
     let cell = v.views.walk().play.scroll.clone();
     let mut list = col().key("walk-code-list").w_full().padding(12.0).gap(16.0);
     for i in 0..step.excerpt_count().min(excerpt::MAX) {
-        list = list.child(excerpt::card(s, v, p, space, i, false, (if g.stacked { g.w } else { g.code }) - 24.0));
+        list = list.child(excerpt::card(s, v, p, space, i, false, (if g.stacked { g.w } else { g.code }) - 24.0, false));
     }
     let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]));
     let scroll = rundr_ui::scrolls::area(p, &code_scroll_key(n), rundr_ui::scrolls::Cue::Body, viewport, list);
