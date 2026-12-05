@@ -64,6 +64,33 @@ fn names_that_break_one_of_gits_rules_say_which() {
     assert!(NameProblem::Lock.words().contains(".lock"));
 }
 
+/// The fix offered for a refused name is a name git takes, and says nothing where there is nothing to fix.
+#[test]
+fn the_fix_of_a_refused_name_is_one_git_takes() {
+    let table: &[(&str, Option<&str>)] = &[
+        ("my feature..login", Some("my-feature-login")),
+        ("my feature", Some("my-feature")),
+        ("-x", Some("x")),
+        ("/a/", Some("a")),
+        ("a//b", Some("a/b")),
+        ("a.", Some("a")),
+        ("a/b.lock/c", Some("a/b/c")),
+        (".a/.b", Some("a/b")),
+        ("a~b^c:d", Some("a-b-c-d")),
+        ("a@{b", Some("a@-b")),
+        ("feature/login", None),
+        ("", None),
+        ("HEAD", None),
+        ("...", None),
+    ];
+    for (name, want) in table {
+        assert_eq!(fixed_name(name).as_deref(), *want, "{name:?}");
+        if let Some(fixed) = fixed_name(name) {
+            assert_eq!(check_name(&fixed), Ok(()), "{name:?} came to {fixed:?}");
+        }
+    }
+}
+
 /// The port's answers are git's: for every name of a table, `git branch` takes it exactly when `check_name` does.
 #[test]
 fn the_rules_agree_with_git() {

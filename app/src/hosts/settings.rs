@@ -58,7 +58,12 @@ impl Rundr {
             let spaces = self.model.spaces.iter().filter(|sp| sp.machine == name).count();
             let detail = match slot.and_then(|sl| sl.error.clone()) {
                 Some(e) if !connected || layout != "ready" => e,
-                _ => format!("layout {layout} \u{b7} {spaces} space{}", if spaces == 1 { "" } else { "s" }),
+                _ if layout != "ready" => "Its spaces are not available yet".to_owned(),
+                _ => match spaces {
+                    0 => "No spaces yet".to_owned(),
+                    1 => "1 space".to_owned(),
+                    n => format!("{n} spaces"),
+                },
             };
             Machine { name, state, detail, connected }
         })

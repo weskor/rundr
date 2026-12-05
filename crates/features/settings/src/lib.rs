@@ -36,8 +36,9 @@ use rundr_ui::dialog::DialogHost;
 use rundr_ui::window::Commands;
 use opencode_ui::popup::Menu;
 use rundr_settings::keys::Keymap;
-use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Kit, TextInput};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, icon, row, text};
+use rundr_ui::page as pages;
+use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_ui::card;
 
@@ -162,7 +163,7 @@ impl Section {
 
     pub fn description(self) -> &'static str {
         match self {
-            Section::Appearance => "Customize theme, accent, zoom and fonts",
+            Section::Appearance => "Customise the theme, accent, zoom and fonts",
             Section::Terminal => "How a terminal draws its text and background",
             Section::Changes => "How the Changes view draws a diff and a walkthrough",
             Section::Files => "What the Files pane lists, and how it opens and wraps a file",
@@ -170,7 +171,7 @@ impl Section {
             Section::Walkthrough => "Which model writes walkthroughs, your instructions and the narration",
             Section::Notifications => "What rundr tells you about, and how",
             Section::Automations => "Run automations, what they may do, and what they are limited to",
-            Section::Shortcuts => "Customize shortcuts for every command, in the window and in the Changes view",
+            Section::Shortcuts => "Customise the shortcut of every command",
             Section::Machines => "This computer and the machines you reach over ssh",
             Section::Developer => "Aids for debugging the window itself: off unless you are chasing a glitch",
         }
@@ -185,7 +186,7 @@ impl Section {
             Section::Requests => &ic::LINK,
             Section::Walkthrough => &ic::MODELS,
             Section::Notifications => &ic::NOTIFICATIONS,
-            Section::Automations => &ic::TASK,
+            Section::Automations => &rundr_ui::icons::CLOCK,
             Section::Shortcuts => &ic::KEYBOARD,
             Section::Machines => &ic::SERVER,
             Section::Developer => &ic::CODE_SLASH,
@@ -332,6 +333,8 @@ pub fn open_settings<H: PageView>(s: &mut H, section: Option<&str>) {
 pub fn close_settings<H: PageView>(s: &mut H) {
     if s.page().open {
         s.page_mut().open = false;
+        // A theme the pointer or the keyboard was on is only a preview, and ends with the page.
+        rundr_ui::theme::preview_color_theme(None);
         lit::step(&mut s.page_mut().lit, lit::Event::Leave);
         scroll::step(&mut s.page_mut().scroll, scroll::Event::Leave);
         s.page_mut().shortcuts.leave();
@@ -396,11 +399,16 @@ fn cards<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, entries: &[Entry<H>],
     }
     for (section, group) in order {
         let mut rows: Vec<El> = Vec::new();
+        let mut named: Vec<&str> = Vec::new();
         for e in entries.iter().filter(|e| e.section == section && e.group == group) {
             rows.extend(reveal::rows_of(s, k, e, (e.build)(s, k, layer)));
+            named.push(e.title);
         }
-        let title = if title_with_section { format!("{} \u{b7} {group}", section.title()) } else { group.to_owned() };
-        out.push(rundr_settings::rows::heading(k, group_key(section, group), &title));
+        // A card whose one row is named as the card is (Colours › Colours) has no heading: the eye would read the same word twice.
+        if title_with_section || named.len() != 1 || !named[0].eq_ignore_ascii_case(group) {
+            let title = if title_with_section { format!("{} \u{b7} {group}", section.title()) } else { group.to_owned() };
+            out.push(rundr_settings::rows::heading(k, group_key(section, group), &title));
+        }
         out.push(rundr_settings::rows::card(k, format!("{}-card", group_key(section, group)), rows));
     }
     out
@@ -411,7 +419,7 @@ fn section_page<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, section: Secti
     let c = &k.c;
     let mut out = vec![
         col()
-            .key("settings-header")
+            .key("settings-section-head")
             .w_full()
             .gap(4.0)
             .child(text(section.title()).font(k.ty.body_medium).color(c.text_base).key("settings-title"))
@@ -419,6 +427,7 @@ fn section_page<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, section: Secti
     ];
     if section == Section::Shortcuts {
         out.push(shortcuts::head(s, k));
+        layer.extend(shortcuts::reset_all_dialog(s, k));
         out.extend(shortcuts::build(s, k, &s.page().shortcuts.filter.text));
     } else {
         out.extend(cards(s, k, layer, &of_section(section), false));
@@ -432,7 +441,7 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
     let hits: Vec<Entry<H>> = H::registry().into_iter().filter(|e| (e.shown)() && matches(e, query)).collect();
     let mut out = vec![
         col()
-            .key("settings-header")
+            .key("settings-section-head")
             .w_full()
             .gap(4.0)
             .child(text("Search results").font(k.ty.body_medium).color(c.text_base).key("settings-title"))
@@ -458,7 +467,7 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
 
 /// A command with a shortcut found by the search: its title and keys, read-only (the Shortcuts section edits them).
 fn shortcuts_row<H: PageView>(k: &Kit, r: &rundr_settings::keyedit::Row) -> El {
-    let keys = if r.keys.is_empty() { text("Unassigned").font(k.ty.ui).color(k.c.text_muted) } else { text(r.keys.iter().map(|key| key.label.clone()).collect::<Vec<_>>().join(", ")).font(k.ty.ui_medium).color(k.c.text_base) };
+    let keys = if r.keys.is_empty() { text("Unassigned").font(k.ty.ui).color(rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER1)) } else { text(r.keys.iter().map(|key| key.label.clone()).collect::<Vec<_>>().join(", ")).font(k.ty.ui_medium).color(k.c.text_base) };
     let id = r.id.clone();
     row()
         .key(format!("result-shortcut-{id}"))
@@ -481,41 +490,16 @@ fn shortcuts_row<H: PageView>(k: &Kit, r: &rundr_settings::keyedit::Row) -> El {
         .child(keys)
 }
 
-/// The search field of the rail, and of the bar of a narrow window.
-fn search_field<H: PageView>(s: &H, k: &Kit) -> El {
-    TextInput::new(&s.page().search)
-        .placeholder("Search settings")
-        .label("Search settings")
-        .leading_icon(&ic::MAGNIFYING_GLASS)
-        // As wide as its container leaves it (the kit's field is 280 by default, which is wider than a rail of 200).
-        .width(None)
-        .on_edit(|s: &mut H| &mut s.page_mut().search)
-        .on_key(|_: &mut H, _: &KeyEvent, _: &mut Tx| false)
-        .build(k)
-        .key("settings-search")
-}
-
-/// The rail: Back to app, the search, and a row per section (with how many rows of it the search finds, while there is one).
-fn rail<H: PageView>(s: &H, k: &Kit, query: &str, width: f32) -> El {
+/// The nav column: a row per section (with how many rows of it the search finds, while there is one), in three groups with a gap between them: Look, Work and App.
+fn nav<H: PageView>(s: &H, k: &Kit, query: &str) -> El {
     let c = &k.c;
-    let back = row()
-        .key("settings-back")
-        .role("button")
-        .label("Back to app")
-        .h(28.0)
-        .px(6.0)
-        .gap(8.0)
-        .center_y().radius(rundr_ui::tokens::radius::CONTROL)
-        .self_start()
-        .hover(c.hover)
-        .on_press(|s: &mut H| close_settings(s))
-        .child(icon(&ic::ARROW_LEFT, 16.0).color(c.icon_muted))
-        .child(text("Back to app").font(k.ty.ui).color(c.text_muted));
-    let back = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(back, "Back to app"), ["Esc"]);
-    let search = search_field(s, k);
     let counts: Vec<usize> = Section::ALL.iter().map(|sec| if query.is_empty() { 0 } else { H::registry().iter().filter(|e| e.section == *sec && (e.shown)() && matches(e, query)).count() }).collect();
     let mut list = col().key("settings-nav").w_full().gap(2.0);
     for (i, section) in Section::ALL.into_iter().enumerate() {
+        // The groups start at Appearance, Changes (the first of the work) and Shortcuts (the first of the app's own).
+        if matches!(section, Section::Changes | Section::Shortcuts) {
+            list = list.child(el().key(format!("settings-nav-gap-{}", section.id())).h(rundr_ui::tokens::space::S5).w_full());
+        }
         let on = query.is_empty() && s.page().section == section;
         let mut item = row()
             .key(format!("settings-nav-{}", section.id()))
@@ -544,30 +528,30 @@ fn rail<H: PageView>(s: &H, k: &Kit, query: &str, width: f32) -> El {
             .child(icon(section.icon(), 16.0).color(if on { c.icon_base } else { c.icon_muted }))
             .child(text(section.title()).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate_fade().grow(1.0));
         if counts[i] > 0 {
-            item = item.child(text(counts[i].to_string()).font(k.ty.small).color(c.text_faint).key(format!("settings-nav-{}-count", section.id())));
+            item = item.child(text(counts[i].to_string()).font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).muted).key(format!("settings-nav-{}-count", section.id())));
         }
         list = list.child(item);
     }
-    col().key("settings-rail").w(width).h_full().px(12.0).pt(16.0).pb(16.0).gap(14.0).child(back).child(search).child(list)
+    col().key("settings-rail").w_full().child(list)
 }
 
-/// The page, in place of the panes: the rail and the section (or the results) beside it.
+/// The page, in place of the panes: the page kit's header (back, "Settings", the search) over its nav column beside the section (or the results) in the page's one split. In one column (a page under
+/// 720 pt) the section has the sections as a menu at its top, as a narrow window always had.
 pub fn build<H: PageView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -> El {
     let c = &k.c;
-    let window = cx.layout_size("kit-root").map_or(1280.0, |size| size[0]);
-    let rail_width = if window < 900.0 { 200.0 } else { 240.0 };
     let query = s.page().search.text.trim().to_owned();
     let mut blocks = if query.is_empty() { section_page(s, k, layer, s.page().section) } else { results(s, k, layer, &query) };
     // Where the file on disk is broken the page does not write it.
     let mut foot = col().key("settings-foot").w_full().gap(4.0).pt(4.0);
-    foot = foot.child(text(format!("Saved in {}", rundr_settings::shown(&rundr_settings::file("settings.json")))).font(k.ty.small).color(c.text_faint).wrap());
+    foot = foot.child(text(format!("Saved in {}", rundr_settings::shown(&rundr_settings::file("settings.json")))).font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).muted).wrap());
     if let Some(e) = s.settings_error() {
-        foot = foot.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-error").font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap());
+        foot = foot.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-file-problem").font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap());
     }
     if !s.keys_problems().is_empty() && s.page().section == Section::Shortcuts && query.is_empty() {
-        foot = foot.child(text(format!("keys.json: {}", s.keys_problems().join("; "))).key("keys-error").font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap());
+        foot = foot.child(text(format!("keys.json: {}", s.keys_problems().join("; "))).key("keys-file-problem").font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap());
     }
     blocks.push(foot);
+    let _ = c;
     // A key the page was asked to scroll to (`app.settings:walkthrough-model`) once it is laid out (`scroll`).
     if let Some(target) = s.page().scroll.target().map(str::to_owned)
         && cx.layout_size(&target).is_some()
@@ -579,16 +563,15 @@ pub fn build<H: PageView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -
             }
         }));
     }
-    let narrow = s.is_narrow();
-    let column = col().key("settings-column").w_full().max_w(720.0).px(if narrow { 12.0 } else { 24.0 }).pt(24.0).pb(48.0).gap(24.0).children(blocks);
     let p = rundr_ui::theme::pal(k.dark);
-    let scroll = rundr_ui::scrolls::area(p, "settings-scroll", rundr_ui::scrolls::Cue::Body, col().grow(1.0).h_full().min_w(0.0), row().w_full().justify_center().child(column));
-    // A narrow window has no room for the rail beside the page: the bar at the top has its sections as a menu (`narrow`).
-    let page = if narrow {
-        card::clipped(col().key("settings-page").fill(p.bg_base)).child(narrow::bar(s, k, !query.is_empty())).child(narrow::search(s, k)).child(scroll)
-    } else {
-        card::clipped(row().key("settings-page").fill(p.bg_base)).child(rail(s, k, &query, rail_width)).child(scroll)
-    };
+    let header = pages::Header::<H>::new("settings", "Settings").back(pages::back(k, "settings-back").on_press(|s: &mut H| close_settings(s))).search(pages::Search::new("settings-search", "Search settings", &s.page().search, |s: &mut H| &mut s.page_mut().search)).build(k);
+    let one_column = cx.layout_size("settings-body").is_some_and(|[w, _]| w < pages::TWO_COLUMNS);
+    let section = col().w_full().gap(24.0).children(blocks);
+    let section = if one_column { col().w_full().gap(16.0).child(narrow::bar(s, k, !query.is_empty())).child(section) } else { section };
+    // The nav is the list; in one column the section is always the detail, so the nav is not reached and the menu above it is the way.
+    let to_list = pages::back_to(k, "settings-to-nav", "Back to the sections").on_press(|_: &mut H| {});
+    let body = pages::split(k, "settings-body", pages::Side::NavFirst(200.0), true, nav(s, k, &query), section, to_list);
+    let page = card::clipped(col().key("settings-page").fill(p.bg_base)).child(header).child(body);
     card::area("main", p).child(card::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
 }
 

@@ -1,11 +1,10 @@
-//! The Settings page in a narrow window (`crate::narrow`; OpenCode's `features/settings/src/shell.rs`, `narrow_bar`): the rail has no room beside the page, so
-//! the page has a bar at the top, "Back" at its leading end and, at the other, a button naming the section that opens a menu of them all (OpenCode's popup menu,
-//! the one the Changes view's `⋯` uses), and the search field under it. The sections, their rows and the search's results are the page's own.
+//! The Settings page in one column (a page under 720 pt: `rundr_ui::page::split`): the nav has no room beside the section, so the section has at its top a button naming it that opens a menu of them all
+//! (OpenCode's popup menu, the one the Changes view's `⋯` uses). Back and the search are the page header's. The sections, their rows and the search's results are the page's own.
 
-use super::{Section, search_field};
+use super::Section;
 use crate::*;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, icon, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 
@@ -15,19 +14,6 @@ pub const ANCHOR: &str = "settings-mobile-menu";
 /// The bar: Back to the app, and the section selector (while the search shows its results, "Results").
 pub fn bar<H: PageView>(s: &H, k: &Kit, searching: bool) -> El {
     let c = &k.c;
-    let back = row()
-        .key("settings-back")
-        .role("button")
-        .label("Back to app")
-        .h(28.0)
-        .px(6.0)
-        .gap(8.0)
-        .center_y().radius(rundr_ui::tokens::radius::CONTROL)
-        .hover(c.hover)
-        .on_press(|s: &mut H| close_settings(s))
-        .child(icon(&ic::ARROW_LEFT, 16.0).color(c.icon_muted))
-        .child(text("Back").font(k.ty.ui).color(c.text_muted));
-    let back = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(back, "Back to app"), ["Esc"]);
     let current = if searching { "Results" } else { s.page().section.title() };
     let open = s.menu_open_at(ANCHOR);
     let trigger = row()
@@ -44,12 +30,7 @@ pub fn bar<H: PageView>(s: &H, k: &Kit, searching: bool) -> El {
         .child(text(current).font(k.ty.ui_medium).color(c.text_base))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(c.icon_muted))
         .menu_button(ANCHOR, |s: &mut H, tx: &mut Tx| open_menu(s, tx));
-    row().key("settings-mobile-nav").w_full().px(8.0).py(8.0).center_y().justify_between().child(back).child(trigger)
-}
-
-/// The search field under the bar.
-pub fn search<H: PageView>(s: &H, k: &Kit) -> El {
-    col().key("settings-mobile-search").w_full().px(8.0).pb(8.0).child(search_field(s, k))
+    row().key("settings-mobile-nav").w_full().center_y().child(trigger)
 }
 
 fn open_menu<H: PageView>(s: &mut H, tx: &mut Tx) {

@@ -150,7 +150,7 @@ pub fn freshness(s: &Rundr, space: &str) -> Option<String> {
         return None;
     }
     let at = s.requests.checked_at(space)?;
-    Some(format!("Checked {} by the automation engine. Refresh reads it again.", rundr_feature_automations_ui::words::relative(at, rundr_service::system_now())))
+    Some(format!("Checked {} by the automation engine. Refresh reads it again.", rundr_ui::when::ago(at, rundr_service::system_now())))
 }
 
 /// The notice of the sub-bar's "N commits · vs origin/main" when the request is aimed at another branch than the one the view compared the work with

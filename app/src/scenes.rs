@@ -69,6 +69,7 @@ const SCENES: &[Scene] = &[
     ("settings-walkthrough", settings::walkthrough),
     ("settings-notifications", settings::notifications),
     ("settings-shortcuts", settings::shortcuts),
+    ("settings-shortcuts-reset", settings::shortcuts_reset),
     ("settings-machines", settings::machines),
     ("peek", peek),
     ("rail", rail),
@@ -491,7 +492,7 @@ fn confirm(s: &mut Rundr) {
     two_panes(s);
     s.open_overlay(Overlay::Confirm {
         title: "Close space?".into(),
-        detail: "rundr \u{2014} 2 tabs, 3 terminals".into(),
+        detail: "Ends the 3 terminals in rundr (2 tabs). You can undo for 10 s.".into(),
         action: "Close space".into(),
         command: "space.close".into(),
         args: json!({ "id": "sp1", "confirmed": true }),

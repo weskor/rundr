@@ -29,7 +29,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Catch up missed timers on start",
-        detail: "A timer that came due while rundr was closed runs once at the start, if its automation allows it; off: it is skipped",
+        detail: "A timer that came due while rundr was closed runs once at the start",
         fields: &[],
         find: "automation timer missed catch up start",
         shown: always,
@@ -40,7 +40,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Keep automations running when rundr is closed",
-        detail: "The automation engine runs in herdr-core, apart from the window: your automations keep watching your agents and sending to them after you quit. Off: quitting stops it, and opening rundr starts it again",
+        detail: "The engine keeps watching and sending after you quit; off, quitting stops it",
         fields: &["keep_automations"],
         find: "automation engine background keep running quit close window service",
         shown: always,
@@ -51,7 +51,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Default mode",
-        detail: "What a new automation starts with. Hold for me: its message is held in rundr until you send it. Send (herdr delivers it when the agent is idle) is always your explicit choice in its editor",
+        detail: "What a new automation starts with; Send is always your own choice in its editor",
         fields: &[],
         find: "automation mode enter wait hold send",
         shown: always,
@@ -62,7 +62,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Held messages expire after",
-        detail: "A message an automation holds for you (Hold for me) that is still unsent after this long is dropped, and the history says it expired",
+        detail: "An unsent message an automation holds for you is dropped after this long",
         fields: &[],
         find: "automation held message expire hold wait time hours",
         shown: always,
@@ -84,7 +84,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "Agent tabs per workspace",
-        detail: "How many tabs that automations started for a fresh agent may be open at once in one workspace. Past it a run is skipped, with that reason",
+        detail: "How many tabs fresh agents may have open at once; past it a run is skipped",
         fields: &[],
         find: "automation fresh agent tab subagent limit cap open",
         shown: always,
@@ -95,7 +95,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "What automations may do",
         title: "Comment authors",
-        detail: "Logins whose comment text an agent is sent. Nobody else's is: for them it is only \u{201c}comment from <login> on <file>:<line>\u{201d}",
+        detail: "Authors whose comment text an agent gets; for others, only a reference",
         fields: &[],
         find: "automation comment author allowlist login trust",
         shown: always,
@@ -106,7 +106,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "What automations may do",
         title: "Allow shell actions in automations",
-        detail: "A fixed command in the workspace folder, approved by you for that exact text. Off: shell automations do not run",
+        detail: "Runs a fixed command you approved for that exact text; off: none run",
         fields: &[],
         find: "automation shell command allow run",
         shown: always,
@@ -117,7 +117,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "What automations may do",
         title: "Let agents activate their own automations",
-        detail: "An agent may create an automation and turn it on, for messages and scripts only: never a shell command, never one that sends without you. Off: what an agent creates waits paused for you",
+        detail: "An agent may turn on its own message or script automations; off: they wait paused",
         fields: &[],
         find: "automation agent activate create own",
         shown: always,
@@ -150,7 +150,7 @@ fn run(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn catch_up(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    switch(s, k, "automations-catch-up", "Catch up missed timers on start", "A timer that came due while rundr was closed runs once at the start, if its automation allows it; off: it is skipped", |a| a.catch_up, |a| a.catch_up = !a.catch_up)
+    switch(s, k, "automations-catch-up", "Catch up missed timers on start", "A timer that came due while rundr was closed runs once at the start", |a| a.catch_up, |a| a.catch_up = !a.catch_up)
 }
 
 fn keep(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
@@ -162,15 +162,15 @@ fn keep(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.write_settings();
         })
         .build(k);
-    vec![line(k, "automations-keep", "Keep automations running when rundr is closed", "The automation engine runs in herdr-core, apart from the window: your automations keep watching your agents and sending to them after you quit. Off: quitting stops it, and opening rundr starts it again", control)]
+    vec![line(k, "automations-keep", "Keep automations running when rundr is closed", "The engine keeps watching and sending after you quit; off, quitting stops it", control)]
 }
 
 fn shell(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    switch(s, k, "automations-shell", "Allow shell actions in automations", "A fixed command in the workspace folder, approved by you for that exact text. Off: shell automations do not run", |a| a.allow_shell, |a| a.allow_shell = !a.allow_shell)
+    switch(s, k, "automations-shell", "Allow shell actions in automations", "Runs a fixed command you approved for that exact text; off: none run", |a| a.allow_shell, |a| a.allow_shell = !a.allow_shell)
 }
 
 fn agents(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    switch(s, k, "automations-agents", "Let agents activate their own automations", "An agent may create an automation and turn it on, for messages and scripts only: never a shell command, never one that sends without you. Off: what an agent creates waits paused for you", |a| a.agents_activate, |a| a.agents_activate = !a.agents_activate)
+    switch(s, k, "automations-agents", "Let agents activate their own automations", "An agent may turn on its own message or script automations; off: they wait paused", |a| a.agents_activate, |a| a.agents_activate = !a.agents_activate)
 }
 
 fn default_mode(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
@@ -179,8 +179,8 @@ fn default_mode(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .label("Default mode".to_owned())
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.default_mode = if i == 0 { Mode::Hold } else { Mode::Send }))
-        .build(k);
-    vec![line(k, "automations-mode", "Default mode", "What a new automation starts with. Send (herdr delivers it when the agent is idle) is always your explicit choice in its editor", control)]
+        .build(&rundr_settings::rows::pick_kit(k));
+    vec![line(k, "automations-mode", "Default mode", "What a new automation starts with; Send is always your own choice in its editor", control)]
 }
 
 /// The history sizes offered.
@@ -194,7 +194,7 @@ fn history(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .label("History size".to_owned())
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.history = SIZES[i.min(SIZES.len() - 1)]))
-        .build(k);
+        .build(&rundr_settings::rows::pick_kit(k));
     vec![line(k, "automations-history", "History size", "How many runs each workspace's history keeps", control)]
 }
 
@@ -209,8 +209,8 @@ fn held(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .label("Held messages expire after".to_owned())
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.held_hours = HELD_HOURS[i.min(HELD_HOURS.len() - 1)]))
-        .build(k);
-    vec![line(k, "automations-held", "Held messages expire after", "A message an automation holds for you (Hold for me) that is still unsent after this long is dropped, and the history says it expired", control)]
+        .build(&rundr_settings::rows::pick_kit(k));
+    vec![line(k, "automations-held", "Held messages expire after", "An unsent message an automation holds for you is dropped after this long", control)]
 }
 
 /// How many tabs for a fresh agent a workspace may have open at once.
@@ -224,8 +224,8 @@ fn fresh_tabs(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .label("Agent tabs per workspace".to_owned())
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.fresh_tabs_max = FRESH_TABS[i.min(FRESH_TABS.len() - 1)]))
-        .build(k);
-    vec![line(k, "automations-fresh-tabs", "Agent tabs per workspace", "How many tabs that automations started for a fresh agent may be open at once in one workspace. Past it a run is skipped, with that reason", control)]
+        .build(&rundr_settings::rows::pick_kit(k));
+    vec![line(k, "automations-fresh-tabs", "Agent tabs per workspace", "How many tabs fresh agents may have open at once; past it a run is skipped", control)]
 }
 
 /// The allowlist: its logins as chips that can be removed, and a field to add one.
@@ -274,7 +274,7 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     } else {
         c = c.child(chips);
     }
-    vec![stacked(k, "automations-allowlist", "Comment authors", "Logins whose comment text an agent is sent. Nobody else's is: for them it is only \u{201c}comment from <login> on <file>:<line>\u{201d}", c.child(row().gap(8.0).center_y().child(field).child(button)))]
+    vec![stacked(k, "automations-allowlist", "Comment authors", "Authors whose comment text an agent gets; for others, only a reference", c.child(row().gap(8.0).center_y().child(field).child(button)))]
 }
 
 /// The limits, as words: read-only.

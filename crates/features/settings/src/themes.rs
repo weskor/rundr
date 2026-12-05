@@ -58,7 +58,7 @@ fn picture(look: &Look, selected: bool, k: &Kit) -> El {
 /// One theme: its picture and its name (a check beside the name on the one in force).
 pub fn card<H: PageView>(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El {
     let c = &k.c;
-    let id = t.id.clone();
+    let (id, hover_id, focus_id) = (t.id.clone(), t.id.clone(), t.id.clone());
     let name = row()
         .gap(4.0)
         .center_y()
@@ -75,6 +75,9 @@ pub fn card<H: PageView>(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El 
         .label(format!("{}{}", t.name, if selected { ", current" } else { "" }))
         .focus_selected(selected)
         .on_press(move |s: &mut H| s.choose_color_theme(&id))
+        // The window shows the theme under the pointer, or the one the keyboard is on, as it would be; leaving puts the saved one back (the palette's picker does the same).
+        .on_hover_change(move |_: &mut H, inside: bool, _tx: &mut Tx| rundr_ui::theme::preview_color_theme(inside.then_some(hover_id.as_str())))
+        .on_focus_change(move |_: &mut H, focused: bool, _tx: &mut Tx| rundr_ui::theme::preview_color_theme(focused.then_some(focus_id.as_str())))
         .child(picture(&t.look[usize::from(dark)], selected, k))
         .child(name)
 }
@@ -103,7 +106,7 @@ pub fn build<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.settings_mut().theme = [Theme::System, Theme::Light, Theme::Dark][i.min(2)];
             s.settings_changed();
         })
-        .build(k)
+        .build(&rundr_settings::rows::pick_kit(k))
         .key("appearance");
     let bar = row_of(search, appearance);
     let current = s.settings().color_theme.as_str();
@@ -114,7 +117,7 @@ pub fn build<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         row_wrap().key("theme-cards").children(hits.iter().map(|t| card::<H>(k, t, t.id == current, dark)))
     };
     let body = col().w_full().gap(14.0).child(bar).child(grid);
-    vec![stacked(k, "color-theme", "Colour theme", "Colours for the whole window, the terminal's ground and the code. Each theme has a light and a dark half", body)]
+    vec![stacked(k, "color-theme", "Colour theme", "Colours for the window, the terminals and the code; each theme has both halves", body)]
 }
 
 /// The search field (it takes what is left) and the appearance control, on one line.

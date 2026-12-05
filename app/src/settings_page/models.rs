@@ -20,10 +20,8 @@ use rundr_settings::ModelPick;
 use crate::state::Rundr;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Kit, TextInput};
-use rundr_explain::generator::catalogue::{Catalogue, CatalogueOptions, OmpCatalogue, ProviderEntry, ProviderKind, catalogue};
-use rundr_explain::generator::llm::{Cancel, ModelCliError, Reason};
-use rundr_explain::model::Cli;
-use std::path::Path;
+use rundr_explain::generator::catalogue::{OmpCatalogue, ProviderEntry, ProviderKind};
+use rundr_explain::generator::llm::ModelCliError;
 
 /// The key of the model group's heading, which "Choose model…" scrolls to.
 pub const SECTION: &str = rundr_feature_walkthrough::states::MODEL_SECTION;
@@ -33,38 +31,7 @@ const CLAUDE: &str = "claude-code";
 const OMP_DEFAULT: &str = "omp-default";
 const PROVIDER_DEFAULT: &str = "provider-default";
 
-/// What the page knows of what the two CLIs offer.
-pub enum Offer {
-    /// Nothing asked (a scene or a test: no process is started).
-    NotAsked,
-    /// A worker is reading it.
-    Loading,
-    Ready(Box<Catalogue>),
-    /// Not even a catalogue came back (the read was cancelled).
-    Failed(ModelCliError),
-}
-
-/// Reads what omp and claude offer: blocking, so a worker thread calls it.
-pub fn read_offer(env: &[(String, String)], tmp: &Path) -> Offer {
-    match catalogue(&CatalogueOptions { env, tmp, home: &rundr_explain::paths::data_home(), cancel: &Cancel::new() }) {
-        Ok(found) => Offer::Ready(Box::new(found)),
-        Err(error) => Offer::Failed(error),
-    }
-}
-
-fn provider_key(provider: &str) -> String {
-    format!("p:{provider}")
-}
-
-/// Why `claude` could not be used, in two or three words, for the chooser's detail.
-fn claude_detail(error: &ModelCliError) -> &'static str {
-    match error.reason {
-        Reason::NotFound => "not on PATH",
-        Reason::NotSubscription => "not signed in with a subscription",
-        Reason::NoToolsFlag => "too old",
-        _ => "cannot be used",
-    }
-}
+pub use rundr_explain::offer::{Offer, auto_now, claude_detail, fixture, provider_key, read_offer};
 
 impl Rundr {
     /// Asks again what omp and claude offer, off the UI thread: the rows show a spinner until the answer lands. An answer for an older ask is dropped. A scene
@@ -234,9 +201,9 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
 
     let (options, current) = s.provider_options();
     let mut about = match &pick {
-        ModelPick::Auto => "Your omp default model when its provider is usable (an OAuth login, or a custom provider of your omp configuration), else the first provider you are logged in to, else Claude Code. Every run has no tools and never an API key".to_owned(),
+        ModelPick::Auto => "Your omp default if usable, else your first login, else Claude Code".to_owned(),
         ModelPick::Claude => "Claude Code runs it, with no tools and your Claude subscription".to_owned(),
-        ModelPick::Omp(_) => "omp runs it, with no tools: with a subscription login, or with the credential you configured for a custom provider of your omp configuration. A provider you are not logged in to cannot be chosen (omp login <provider>)".to_owned(),
+        ModelPick::Omp(_) => "omp runs it with no tools; a provider you are not logged in to cannot be chosen".to_owned(),
     };
     if pick == ModelPick::Auto
         && let Offer::Ready(found) = &s.page.app.offer
@@ -257,7 +224,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
     match &pick {
         ModelPick::Omp(Some(provider)) => {
             let (options, current) = s.model_options(provider);
-            let about = format!("What omp lists for {provider}. Provider default is your omp default when it is on {provider}, else the first model omp lists for it");
+            let about = format!("What omp lists for {provider}; Provider default is your own default there, else its first");
             let chooser = Combobox::new("explain-model-box", &s.page.app.model_box, &options, |s: &mut Rundr| &mut s.page.app.model_box)
                 .label("Walkthrough model")
                 .current(current.as_deref())
@@ -270,7 +237,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         }
         ModelPick::Omp(None) => {
             let control = text("Your omp default").font(k.ty.ui).color(c.text_muted).w(CONTROL_W).key("explain-model-input");
-            rows.push(line(k, "explain-model", "Model", "This file names no model, so omp runs your own default. Choose a provider above to name one", control));
+            rows.push(line(k, "explain-model", "Model", "No model is named, so omp runs your own default; choose a provider to name one", control));
         }
         ModelPick::Claude => {
             let field = TextInput::new(&s.page.app.alias)
@@ -308,7 +275,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
             k,
             "explain-env",
             "Environment for custom providers",
-            "Extra environment variables passed to omp for custom providers, by name, separated by commas. A credential helper may need one; AZURE_CONFIG_DIR, AWS_PROFILE, KUBECONFIG, SSH_AUTH_SOCK and a few more are passed when set",
+            "Names of extra environment variables passed to omp, separated by commas",
             field,
         ));
     }
@@ -348,63 +315,23 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
 /// omp cannot be used: why, whole and selectable, and "Retry".
 fn error_row(k: &Kit, error: &ModelCliError) -> El {
     let c = &k.c;
-    let retry = Button::new("Retry").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(|s: &mut Rundr| s.begin_offer()).build(k).key("explain-retry");
+    let retry = Button::new("Retry").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut Rundr| s.begin_offer()).build(k).key("explain-retry");
     col()
-        .key("explain-error")
+        .key("explain-problem")
         .w_full()
         .px(16.0)
         .py(12.0)
         .gap(8.0)
         .child(text("omp cannot be used right now").font(k.ty.small_medium).color(c.text_base))
-        .child(text(error.explain()).font(k.ty.small).color(c.text_muted).wrap().selectable(true).key("explain-error-text"))
-        .child(row().key("explain-error-actions").child(retry))
-}
-
-/// What Auto would use right now, from what was read: the run's own order (`Catalogue::omp`'s `auto_model`, then claude).
-fn auto_now(found: &Catalogue) -> String {
-    match &found.omp {
-        Ok(omp) => match omp.auto_model() {
-            Some(model) => format!("Right now Auto would use omp \u{b7} {}", model.id),
-            None if found.claude.ready.is_ok() => "Right now Auto would use Claude Code".to_owned(),
-            None => "Right now Auto has nothing it can use".to_owned(),
-        },
-        Err(error) if error.cli == Cli::Omp && found.claude.ready.is_ok() => "Right now Auto would use Claude Code".to_owned(),
-        Err(_) => "Right now Auto has nothing it can use".to_owned(),
-    }
-}
-
-/// What a scene and the tests show of the model rows without asking any CLI: omp with anthropic (logged in, two models; the user's own default is the second),
-/// xai-oauth (no login) and openai (logged in, two models), in that order, and Claude Code usable.
-pub fn fixture() -> Offer {
-    use rundr_explain::generator::catalogue::{ClaudeState, DefaultModel, Model};
-    let entry = |id: &str, kind: ProviderKind, models: &[(&str, &str)]| ProviderEntry {
-        id: id.to_owned(),
-        kind,
-        problem: None,
-        tools_off: None,
-        models: models.iter().map(|(name, shown)| Model { id: format!("{id}/{name}"), name: (*shown).to_owned(), default: false }).collect(),
-    };
-    let providers = vec![
-        entry("anthropic", ProviderKind::Oauth, &[("claude-opus-5-5", "Claude Opus 5.5"), ("claude-sonnet-5-5", "Claude Sonnet 5.5")]),
-        entry("xai-oauth", ProviderKind::NotLoggedIn, &[("grok-4.7", "Grok 4.7")]),
-        entry("openai", ProviderKind::Oauth, &[("gpt-5.5", "GPT 5.5"), ("gpt-5.5-mini", "GPT 5.5 mini")]),
-    ];
-    let omp = OmpCatalogue {
-        version: Some("omp/19.1.0".into()),
-        agent_dir: "/home/x/.omp/agent".into(),
-        profile: None,
-        default: Some(DefaultModel { model: "anthropic/claude-sonnet-5-5".into(), thinking: None }),
-        default_problem: None,
-        custom_problem: None,
-        providers,
-    };
-    Offer::Ready(Box::new(Catalogue { omp: Ok(omp), claude: ClaudeState { on_path: true, ready: Ok(()) } }))
+        .child(text(error.explain()).font(k.ty.small).color(c.text_muted).wrap().selectable(true).key("explain-problem-text"))
+        .child(row().key("explain-problem-actions").child(retry))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::change::entry_tests::fake_claude::Fake;
+    use rundr_explain::generator::llm::Reason;
 
     fn omp_of(offer: &Offer) -> &OmpCatalogue {
         let Offer::Ready(found) = offer else { panic!("the offer was read") };

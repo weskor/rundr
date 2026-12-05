@@ -5,39 +5,6 @@
 use rundr_automations::model::{Action, Mode, Ms, Scope, Target, Trigger};
 use rundr_automations::time;
 
-/// How long ago (or from now) `at` is, as OpenCode's `Intl.RelativeTimeFormat` with `numeric: "auto"` says it: "just now", "4 minutes ago", "in 2 hours", "yesterday".
-pub fn relative(at: Ms, now: Ms) -> String {
-    let secs = (at - now) as f64 / 1000.0;
-    let minutes = secs / 60.0;
-    let hours = minutes / 60.0;
-    let unit = |n: i64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    let (n, word) = if secs.abs() < 60.0 {
-        return "just now".to_owned();
-    } else if minutes.abs() < 60.0 {
-        (minutes.round() as i64, "minute")
-    } else if hours.abs() < 24.0 {
-        (hours.round() as i64, "hour")
-    } else {
-        let days = (hours / 24.0).round() as i64;
-        match days {
-            1 => return "tomorrow".to_owned(),
-            -1 => return "yesterday".to_owned(),
-            _ => (days, "day"),
-        }
-    };
-    if n < 0 { format!("{} ago", unit(-n, word)) } else { format!("in {}", unit(n, word)) }
-}
-
-/// The short form a list's time column uses: "5m", "2h", "3d" (at least 1), without "ago".
-pub fn short(at: Ms, now: Ms) -> String {
-    let minutes = (((at - now).abs() as f64 / 60_000.0).round() as i64).max(1);
-    match minutes {
-        m if m < 60 => format!("{m}m"),
-        m if m < 1440 => format!("{}h", ((m as f64 / 60.0).round() as i64).max(1)),
-        m => format!("{}d", ((m as f64 / 1440.0).round() as i64).max(1)),
-    }
-}
-
 /// `at` as the clock of `tz` reads it, `2026-10-27 09:00`.
 pub fn clock(at: Ms, tz: &str) -> String {
     match time::zone(Some(tz), None) {
@@ -266,11 +233,14 @@ pub const HOLD: &str = "Hold for me";
 /// The name of the mode that has herdr deliver it.
 pub const SEND: &str = "Send";
 
+/// What an event's data is to the agent, and what rundr stays out of: the tooltip of the inspector's one quiet line and a note of the Test panel (they are not repeated in every inspector).
+pub const UNTRUSTED: &str = "The event follows the instruction as data in a block labelled untrusted: what the forge says is never an instruction. rundr never merges, approves, replies or resolves for you, and no automation can post to a forge. The agent it sends to has its own tools: what it does with them is outside rundr.";
+
 /// What a mode means, in one sentence (the editor, the inspector and the Settings row say it the same way).
 pub fn how(mode: Mode) -> &'static str {
     match mode {
-        Mode::Send => "herdr delivers the message when the agent is idle, and the agent acts on it without you.",
-        Mode::Hold => "rundr keeps the message until you send, edit or discard it. Nothing reaches the agent before.",
+        Mode::Send => "delivered when the agent is idle; the agent acts on it without you.",
+        Mode::Hold => "kept until you send, edit or discard it; nothing reaches the agent before.",
     }
 }
 

@@ -68,18 +68,18 @@ fn stacked_row<H: AutosView>(s: &H, k: &Kit, key: &'static str, title: &str, det
     stacked(k, key, title, detail, c)
 }
 
-fn segments<H: AutosView>(k: &Kit, key: &'static str, label: &str, items: &[&str], selected: usize, pick: impl Fn(&mut H, usize, &mut Tx) + Clone + 'static) -> El {
-    SegmentedControl::new(items, Some(selected)).label(label.to_owned()).fit().on_pick(move |s: &mut H, i: usize, tx: &mut Tx| {
+fn segments<H: AutosView>(k: &Kit, key: &'static str, label: &str, items: &[&str], selected: impl Into<Option<usize>>, pick: impl Fn(&mut H, usize, &mut Tx) + Clone + 'static) -> El {
+    SegmentedControl::new(items, selected.into()).label(label.to_owned()).fit().on_pick(move |s: &mut H, i: usize, tx: &mut Tx| {
         pick(s, i, tx);
         autos_changed(s);
-    }).build(k).key(key)
+    }).build(&rundr_settings::rows::pick_kit(k)).key(key)
 }
 
 fn tick<H: AutosView>(k: &Kit, key: String, label: &str, on: bool, flip: impl Fn(&mut H) + 'static) -> El {
     Checkbox::new(on).label(label.to_owned()).on_toggle(move |s: &mut H| {
         flip(s);
         autos_changed(s);
-    }).build(k).key(key)
+    }).build(&rundr_settings::rows::pick_kit(k)).key(key)
 }
 
 /// The editor in the page's body.
@@ -92,8 +92,8 @@ pub fn form<H: AutosView>(s: &H, _cx: &mut Cx<H>, k: &Kit, narrow: bool) -> El {
         (None, Some(_)) => "Edit automation".to_owned(),
         (None, None) => "New automation".to_owned(),
     };
-    let about = if customising.is_some() { "This is this workspace's own version of a global automation: its instruction or script, where it goes and how. The global one stays as it is." } else { "When something happens, have an agent react. Nothing here is sent while you edit: the Test panel at the end shows what herdr will be asked to send, and where." };
-    blocks.push(col().key("editor-header").w_full().gap(4.0).child(text(title).font(k.ty.body_medium).color(k.c.text_base).key("editor-title")).child(text(about).font(k.ty.ui).color(k.c.text_muted).wrap()));
+    let about = if customising.is_some() { "This workspace's own version of a global automation; the global one stays" } else { "When something happens, have an agent react. Nothing is sent while you edit." };
+    blocks.push(col().key("editor-head").w_full().gap(4.0).child(text(title).font(k.ty.body_medium).color(k.c.text_base).key("editor-title")).child(text(about).font(k.ty.ui).color(k.c.text_muted).wrap()));
     if customising.is_none() {
         blocks.push(heading(k, "editor-h-general", "General"));
         blocks.push(card(k, "editor-general", general(s, k, draft)));
@@ -128,8 +128,10 @@ pub fn form<H: AutosView>(s: &H, _cx: &mut Cx<H>, k: &Kit, narrow: bool) -> El {
 fn footer<H: AutosView>(s: &H, k: &Kit) -> El {
     let valid = s.autos().checked.valid;
     let dirty = autos_dirty(s);
-    let says = if valid { if dirty { "Not saved yet" } else { "Nothing changed" } } else { "Fix what is marked above to save" };
-    let ink = if valid { k.c.text_faint } else { rundr_ui::tokens::colors(k.dark).danger_text };
+    // Only the one unmade choice is not an error: it is asked for, quietly.
+    let only_choice = s.autos().checked.problems.iter().all(|p| p.field == Field::Mode);
+    let says = if valid { if dirty { "Not saved yet" } else { "Nothing changed" } } else if only_choice { "Pick how it is delivered to save" } else { "Fix what is marked above to save" };
+    let ink = if valid || only_choice { rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::Card) } else { rundr_ui::tokens::colors(k.dark).danger_text };
     let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| {
         let dirty = autos_dirty(s);
         autos_event(s, mode::Event::Close { dirty }, tx);
@@ -157,7 +159,7 @@ fn general<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     if let Some(p) = picker {
         control = control.child(p);
     }
-    rows.push(stacked_row(s, k, "editor-scope-row", "Applies to", "Every workspace gets its own state, count and history; one workspace can switch it off or have its own version", Field::Scope, control));
+    rows.push(stacked_row(s, k, "editor-scope-row", "Applies to", "Each workspace keeps its own state and history; one can switch it off", Field::Scope, control));
     rows
 }
 
@@ -197,15 +199,15 @@ fn when<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         Family::Cron => 3,
         Family::Manual => 4,
     };
-    let control = segments(k, "editor-family", "What starts it", &["Something happens", "Once", "Every", "Cron", "When I run it"], family, |s: &mut H, i, _tx| {
+    let control = segments(k, "editor-family", "What starts it", &["Event", "Once", "Every", "Cron", "By hand"], family, |s: &mut H, i, _tx| {
         if let Some(d) = s.autos_mut().draft.as_deref_mut() {
             d.family = [Family::Event, Family::At, Family::Every, Family::Cron, Family::Manual][i.min(4)];
         }
     });
-    let mut rows = vec![stacked_row(s, k, "editor-family-row", "Starts", "An event of rundr's own sources, a timer (once, every so often, or a cron line), or you: from the palette", Field::Trigger, control)];
+    let mut rows = vec![stacked_row(s, k, "editor-family-row", "Starts", "An event, a timer (once, every so often, or cron), or you from the palette", Field::Trigger, control)];
     match d.family {
         Family::Event => rows.push(events(s, k, d)),
-        Family::Manual => rows.push(stacked(k, "editor-by-hand", "Run from the palette", "", text("Never by itself: you run it from the palette (\u{201c}Run: <name>\u{201d}, once it is active), from its row (Run now) or with `rundr automation run`, and it can have a key of its own in Settings. A script of it may ask you something.").font(k.ty.ui).color(k.c.text_muted))),
+        Family::Manual => rows.push(stacked(k, "editor-by-hand", "Run from the palette", "", text("Never by itself: run it from the palette, its row or `rundr automation run`.").font(k.ty.ui).color(k.c.text_muted))),
         Family::At => rows.extend(timer(s, k, d, "editor-at", ("When", "A time such as \u{201c}in 10 minutes\u{201d} or 2026-10-27T09:00"), (&d.at, |d| &mut d.at), true)),
         Family::Every => rows.extend(timer(s, k, d, "editor-every", ("Every", "An interval such as \u{201c}5 minutes\u{201d} or \u{201c}2 hours\u{201d} (at least a minute for a message)"), (&d.every, |d| &mut d.every), false)),
         Family::Cron => rows.extend(timer(s, k, d, "editor-cron", ("Cron line", "Five fields: minute hour day month weekday, such as 0 9 * * 1-5"), (&d.cron, |d| &mut d.cron), true)),
@@ -284,7 +286,7 @@ fn events<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
         }
         all = all.child(group);
     }
-    stacked_row(s, k, "editor-kinds", "Events", "Tick every event that should wake it. A trigger names one source's events: ticking one of another source starts the list over.", Field::Trigger, all)
+    stacked_row(s, k, "editor-kinds", "Events", "Tick every event that should wake it; ticking another source's starts over", Field::Trigger, all)
 }
 
 // ---- What it does ---------------------------------------------------------------------------------------------------------------------------
@@ -342,7 +344,7 @@ fn instruction<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
         .key("editor-instruction-input");
     let fields = d.fields();
     let menu_ok = !fields.is_empty() && !d.conds.any();
-    let insert = Button::new("Insert a field\u{2026}").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).disabled(!menu_ok).build(k).key("editor-insert").menu_button("editor-insert", move |s: &mut H, tx: &mut Tx| {
+    let insert = Button::new("Insert a field\u{2026}").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).disabled(!menu_ok).build(k).key("editor-insert").menu_button("editor-insert", move |s: &mut H, tx: &mut Tx| {
         let fields = s.autos().draft.as_deref().map(Draft::fields).unwrap_or_default();
         let mut menu = Menu::new("Fields").align(Align::Start).width(420.0);
         for (name, about) in &fields {
@@ -397,7 +399,7 @@ fn conditions<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
             row().w_full().padding(8.0).radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(text_).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().grow(1.0).shrink().min_w(0.0).selectable(true).key("editor-generated")),
         ));
     }
-    stacked(k, "editor-conditions", "Simple conditions", "Optional. They write a script, so there is one mechanism: tick some, or write the script yourself.", body)
+    stacked(k, "editor-conditions", "Simple conditions", "Optional: ticking some writes the script for you, or write it yourself", body)
 }
 
 fn script<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
@@ -419,9 +421,9 @@ fn script<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     if let Some(p) = problems(s, k, Field::Script, "editor-script-problem") {
         script_body = script_body.child(p);
     } else {
-        script_body = script_body.child(text("The script reads: no syntax error, every tool call is allowed.").font(k.ty.text_xsmall).color(k.c.success.fg).key("editor-script-ok"));
+        script_body = script_body.child(text("The script reads: no syntax error, every tool call is allowed.").font(k.ty.text_xsmall).color(rundr_ui::tokens::colors(k.dark).words_on(rundr_ui::tokens::Hue::Success, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)).key("editor-script-ok"));
     }
-    let back = Button::new("Discard the script and use an instruction").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(|s: &mut H| {
+    let back = Button::new("Discard the script and use an instruction").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(|s: &mut H| {
         if let Some(d) = s.autos_mut().draft.as_deref_mut() {
             d.kind = Kind::Message;
         }
@@ -437,7 +439,7 @@ fn script<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         .on_change(|s: &mut H, _tx: &mut Tx| autos_changed(s))
         .build(k)
         .key("editor-args-input");
-    vec![stacked(k, "editor-script", "Script", "JavaScript with no model: it decides whether to wake an agent, and with what text. It can keep state between runs.", script_body), stacked_row(s, k, "editor-args", "Arguments", "Optional JSON, passed to the script as input.args", Field::Args, args), line(k, "editor-script-back-row", "Back to the instruction", "The script is dropped; nothing of it is kept", back)]
+    vec![stacked(k, "editor-script", "Script", "JavaScript, no model: decides whether to wake an agent, and with what text", script_body), stacked_row(s, k, "editor-args", "Arguments", "Optional JSON, passed to the script as input.args", Field::Args, args), line(k, "editor-script-back-row", "Back to the instruction", "The script is dropped; nothing of it is kept", back)]
 }
 
 fn shell<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
@@ -480,9 +482,9 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         }
     });
     let detail = match &d.to {
-        Where::Existing => "The agent terminal that already runs in the workspace (the one that created this automation, else the focused one, else the only one)",
+        Where::Existing => "The workspace's running agent: its creator, else the focused one, else the only one",
         Where::Session(_) => "That one agent terminal",
-        Where::Fresh(_) => "A new agent in a new tab of the workspace each time, started the way rundr starts agents; it does not report back",
+        Where::Fresh(_) => "A new agent in a new tab each time; it does not report back",
         Where::Notify => "A notification and a history entry, no agent",
     };
     let mut rows = vec![stacked_row(s, k, "editor-to-row", "Goes to", detail, Field::Target, control)];
@@ -517,7 +519,11 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
 /// How the message is delivered: Hold for me (rundr keeps it until the person sends it) or Send (herdr delivers it when the agent is idle).
 fn delivered<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     let mut rows = Vec::new();
-    let sel = if d.mode == Mode::Hold { 0 } else { 1 };
+    let sel = match (d.unchosen(), d.mode) {
+        (true, _) => None,
+        (false, Mode::Hold) => Some(0),
+        (false, Mode::Send) => Some(1),
+    };
     let control = segments(k, "editor-mode", "How the message is delivered", &[words::HOLD, words::SEND], sel, |s: &mut H, i, _tx| {
         if let Some(d) = s.autos_mut().draft.as_deref_mut() {
             d.mode = if i == 0 { Mode::Hold } else { Mode::Send };
@@ -528,15 +534,19 @@ fn delivered<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         }
     });
     let mut c = col().w_full().gap(6.0).child(control);
-    if d.mode == Mode::Send {
+    if d.mode == Mode::Send && !d.unchosen() {
         c = c.child(text("The agent starts working on the message as soon as herdr delivers it.").font(k.ty.text_xsmall).color(rundr_ui::tokens::colors(k.dark).warning_text).wrap().key("editor-enter-warning"));
     }
-    if let Some(p) = problems(s, k, Field::Mode, "problem") {
+    // The unmade choice is a hint in the dim ink, not a red line: nothing was done wrong.
+    if d.unchosen() {
+        c = c.child(text("Pick how it is delivered").font(k.ty.text_xsmall).color(rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER1)).key("editor-mode-hint"));
+    } else if let Some(p) = problems(s, k, Field::Mode, "problem") {
         c = c.child(p);
     }
-    rows.push(stacked(k, "editor-mode-row", "Delivery", &format!("{}: {}", if d.mode == Mode::Send { words::SEND } else { words::HOLD }, words::how(d.mode)), c));
-    if d.mode == Mode::Send {
-        rows.push(line(k, "editor-wait-turn-row", "Turn", "After the message is sent, wait for the agent's turn to end and record how it ended in the history. Nothing is retried.", tick(k, "editor-wait-turn-box".to_owned(), "Wait for the turn to end", d.wait_turn, |s: &mut H| {
+    let how = if d.unchosen() { "Hold for me waits for you; Send: the agent acts on it without you".to_owned() } else { format!("{}: {}", if d.mode == Mode::Send { words::SEND } else { words::HOLD }, words::how(d.mode)) };
+    rows.push(stacked(k, "editor-mode-row", "Delivery", &how, c));
+    if d.mode == Mode::Send && !d.unchosen() {
+        rows.push(line(k, "editor-wait-turn-row", "Turn", "After it is sent, wait for the agent's turn to end and record how it ended", tick(k, "editor-wait-turn-box".to_owned(), "Wait for the turn to end", d.wait_turn, |s: &mut H| {
             if let Some(d) = s.autos_mut().draft.as_deref_mut() {
                 d.wait_turn = !d.wait_turn;
             }

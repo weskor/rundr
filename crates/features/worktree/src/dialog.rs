@@ -212,6 +212,12 @@ pub fn edited(host: &mut dyn WorktreeHost) {
     }
 }
 
+/// The one-press fix of a refused name: the name put right ([`model::fixed_name`]) replaces what was typed.
+pub fn use_name(host: &mut dyn WorktreeHost, name: &str) {
+    host.worktree_mut().name = State::name_field(name);
+    edited(host);
+}
+
 /// A key typed in the branch list's filter: Escape closes the list, Enter chooses the lit row, the arrows move it.
 pub fn picker_key(host: &mut dyn WorktreeHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if host.worktree().search.is_composing() {

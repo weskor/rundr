@@ -2,7 +2,7 @@
 //! tokens, as OpenCode's Settings › Preferences › Interface layout is (`shots/oc/sc-settings-preferences-*`). The card, its check and its rings are adapted from
 //! `anomalyco/opencode-rune@be828df features/settings/src/mode_card.rs` (MIT, see `THIRD_PARTY_NOTICES.md`): a 120 pt `bg_base` card of 8 pt corners with a 1 pt
 //! border that takes its room, 78 pt tall, the window sketched in `layer_01` with its navigation in `layer_02` fading into the card's name (12 pt, 530), the chosen
-//! card with a 2 pt neutral border and a 16 pt accent check outside its corner. The pictures are rundr's own: the two Changes views, the diff's two layouts and the
+//! card with a 2 pt neutral border and a 16 pt check in the primary button's fill outside its corner. The pictures are rundr's own: the two Changes views, the diff's two layouts and the
 //! walkthrough's two. A card is a radio of its group; a press chooses it and writes `settings.json` as every row does.
 
 use rundr_settings::Settings;
@@ -90,7 +90,7 @@ pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: 
         .children(checked.then(|| check_badge(k)))
 }
 
-/// `mode-option-check`: the chosen card's 16 pt check outside its top end corner, in the accent with the contrast ink, in a 2 pt ring of `layer_01` (a 20 pt disc under it).
+/// `mode-option-check`: the chosen card's 16 pt check outside its top end corner, in the primary button's neutral fill with its ink, in a 2 pt ring of `layer_01` (a 20 pt disc under it).
 fn check_badge(k: &Kit) -> El {
     let c = &k.c;
     el().key("check")
@@ -100,7 +100,7 @@ fn check_badge(k: &Kit) -> El {
         .center()
         .fill(c.layer_01)
         .a11y_hidden()
-        .child(el().size(16.0, 16.0).radius(rundr_ui::tokens::radius::round(16.0)).center().fill(c.bg_accent).child(icon(&rune_theme_opencode::icons::CHECK_SMALL, 16.0).color(c.text_contrast)))
+        .child(el().size(16.0, 16.0).radius(rundr_ui::tokens::radius::round(16.0)).center().fill(c.bg_contrast).child(icon(&rune_theme_opencode::icons::CHECK_SMALL, 16.0).color(c.text_contrast)))
 }
 
 /// The picture: colour gives the structure, the window on `layer_01`, its bars and columns on `layer_02`, the lines on `layer_04`, the diff's rows in the added and

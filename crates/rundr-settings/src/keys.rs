@@ -121,7 +121,7 @@ impl Keymap {
     /// The caps of the key that runs `action`: built from its chord (`rundr_ui::widgets::chord_caps`), so the platform spells them and a key like Page Down is one cap; the caps of a sequence's
     /// keys (`space u`) where the command has only that.
     pub fn caps_for(&self, action: &str) -> Option<Vec<String>> {
-        self.binding_of(action).map(|b| rundr_ui::widgets::chord_caps(b.chord)).or_else(|| crate::seq::sequence_label(action, &self.sequences).map(|l| rundr_ui::widgets::keycaps(&l)))
+        self.binding_of(action).map(|b| rundr_ui::widgets::chord_caps(b.chord)).or_else(|| crate::seq::sequence_label(action, &self.sequences).map(|l| crate::seq::sequence_caps(&l)))
     }
 
     /// The binding that runs `action`: the one in the window-wide section when there are several. The Walkthrough's commands that are `space` keys have none: their key is a sequence.

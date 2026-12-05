@@ -113,6 +113,29 @@ pub fn check_name(name: &str) -> Result<(), NameProblem> {
     Ok(())
 }
 
+/// The name git takes that `name` comes to when it is put right, for a one-press fix next to the line that says what is wrong: spaces, control characters and the characters git refuses become `-`,
+/// `..` becomes `-`, and the shapes git refuses (a part starting with `.` or `-`, ending with `.` or `.lock`, an empty part) lose what is wrong. None where the name is fine as it is, or nothing is left.
+pub fn fixed_name(name: &str) -> Option<String> {
+    let marked: String = name.trim().chars().map(|c| if c.is_whitespace() || c.is_ascii_control() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\') { '-' } else { c }).collect();
+    let marked = marked.replace("@{", "@-").replace("..", "-");
+    let parts: Vec<String> = marked
+        .split('/')
+        .filter_map(|part| {
+            let mut part = part.to_owned();
+            while part.contains("--") {
+                part = part.replace("--", "-");
+            }
+            let mut part = part.trim_matches(|c| c == '.' || c == '-').to_owned();
+            while let Some(rest) = part.strip_suffix(".lock") {
+                part = rest.trim_matches(|c| c == '.' || c == '-').to_owned();
+            }
+            (!part.is_empty()).then_some(part)
+        })
+        .collect();
+    let fixed = parts.join("/");
+    (fixed != name.trim() && check_name(&fixed).is_ok()).then_some(fixed)
+}
+
 /// A branch as the name of its folder: herdr-app's `slug`, every run of characters other than letters, digits, `.`, `_` and `-` made one `-`, none at the ends.
 pub fn slug(branch: &str) -> String {
     let mut out = String::new();

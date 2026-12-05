@@ -122,7 +122,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let small = ty::NOTE;
     let mut notes = col().key("help-notes").w_full().pt(12.0).gap(6.0);
     if !s.keys_problems.is_empty() {
-        notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(rundr_ui::tokens::colors(p.dark).danger_text).wrap());
+        notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)).wrap());
     }
     notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(small).color(p.muted).wrap());
     // Not a key, so not in the lists above: the one thing of the change view that asks a model and can replace a file.

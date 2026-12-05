@@ -136,16 +136,22 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 .py(10.0)
                 .gap(10.0)
                 .center_y()
-                .child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(if m.connected { p.success } else { p.faint }))
                 .child(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
                         .child(text(m.name.clone().unwrap_or_else(|| "This computer".into())).font(UI_MED).color(p.text).truncate_fade())
-                        .child(text(m.detail.clone()).font(SMALL).color(p.muted).wrap()),
+                        .child(text(m.detail.clone()).font(SMALL).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).wrap()),
                 )
-                .child(text(m.state.replace('_', " ")).font(SMALL).color(if m.connected { p.muted } else { p.danger })),
+                // The state is one word with its dot, at the row's end; what is true of the machine besides is the second line.
+                .child({
+                    let state = m.state.replace('_', " ");
+                    let state = state.chars().next().map(|c| c.to_uppercase().collect::<String>() + &state[c.len_utf8()..]).unwrap_or_default();
+                    let c = rundr_ui::tokens::colors(p.dark);
+                    let ink = if m.connected { c.dim(rundr_ui::tokens::On::LAYER1) } else { c.words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base) };
+                    row().key(format!("machine-state-{i}")).gap(6.0).center_y().child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(if m.connected { p.success } else { p.faint }).a11y_hidden()).child(text(state).font(SMALL).color(ink))
+                }),
         );
     }
     let spec = Spec::new("machines", "Machines", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Machines))
@@ -169,7 +175,7 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
         return rundr_ui::motion::loading(row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 14.0)).child(text("Connecting").font(SMALL).color(p.muted)));
     }
     if crate::machine_add::is_added(&s.machines, target) {
-        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(rundr_ui::tokens::colors(p.dark).success_text));
+        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(c.words_on(rundr_ui::tokens::Hue::Success, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)));
     }
     match s.machine_add.targets.get(target) {
         Some(State::Terminal { address }) => {
@@ -261,12 +267,15 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .build(kit(p))
         .key("add-input");
     let off = typed.is_empty() || s.machine_add.targets.get(&typed).is_some_and(State::busy);
-    let go = text_button(p, "add-typed", "Add", true)
-        .on_press(|s: &mut Rundr| {
+    // "Add machine" is the dialog's one filled button, in its footer; it reads as off until something is typed.
+    let go = if off {
+        dialog::primary_off(p, "add-typed", "Add machine")
+    } else {
+        primary(p, "add-typed", "Add machine", |s: &mut Rundr, _tx: &mut Tx| {
             let target = s.machine_add.input.text.to_owned();
             s.add_machine(&target);
-        });
-    let go = if off { go.disabled(true).opacity(0.5) } else { go };
+        })
+    };
     let body = col()
         .key("add-machine-body")
         .w_full()
@@ -274,7 +283,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .child(heading(p, "add-h-config", if s.machine_add.hosts.as_ref().is_some_and(Vec::is_empty) { "Your ssh config lists no hosts" } else { "From your ssh config" }, 12.0))
         .child(rundr_ui::scrolls::area(p, "add-hosts", rundr_ui::scrolls::Cue::List, col().w_full().max_h(280.0).min_h(0.0), col().w_full().children(hosts)))
         .child(heading(p, "add-h-typed", "Or type how ssh reaches it", 12.0))
-        .child(row().key("add-typed-row").w_full().gap(8.0).center_y().child(input.grow(1.0)).child(go))
+        .child(row().key("add-typed-row").w_full().child(input.grow(1.0)))
         .children(match s.machine_add.targets.get(&typed) {
             Some(State::Failed { why }) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(SMALL).color(rundr_ui::tokens::colors(p.dark).danger_text).wrap())),
             Some(State::Adding | State::Terminal { .. } | State::Listing) if !typed.is_empty() => Some(row().key("add-typed-state").w_full().pt(8.0).justify_end().child(add_state(s, p, &typed))),
@@ -282,7 +291,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         })
         // A Mac added by a typed target is in no row above: its note is here, whatever is typed now.
         .children(s.machine_add.macs().filter(|t| !listed.contains(t)).flat_map(|t| add_notes(s, p, t)));
-    let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)).own_keys().body(body).button(focusable(p, cancel(p, "add-machine-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine))));
+    let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)).own_keys().body(body).button(focusable(p, cancel(p, "add-machine-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)))).button(focusable(p, go));
     dialog::layer(s, p, window(s), spec)
 }
 

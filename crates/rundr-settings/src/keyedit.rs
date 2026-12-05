@@ -42,6 +42,44 @@ impl Group {
     }
 }
 
+/// The part of the app a command belongs to, as the palette and the Shortcuts page list it: by what the command's name starts with (`pane.zoom` is the window's), and by where the key works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    Window,
+    Terminal,
+    Changes,
+    Automations,
+}
+
+impl Area {
+    pub const ALL: [Area; 4] = [Area::Window, Area::Terminal, Area::Changes, Area::Automations];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Area::Window => "Window",
+            Area::Terminal => "Terminal",
+            Area::Changes => "Changes",
+            Area::Automations => "Automations",
+        }
+    }
+}
+
+impl Row {
+    /// The area this row is listed under.
+    pub fn area(&self) -> Area {
+        match self.group {
+            Group::Terminal => Area::Terminal,
+            Group::Changes => Area::Changes,
+            Group::General => match self.id.split_once(['.', ':']).map_or(self.id.as_str(), |(head, _)| head) {
+                "terminal" => Area::Terminal,
+                "change" | "requests" | "request" | "sends" => Area::Changes,
+                "automations" | "automation" | "board" | "agent" => Area::Automations,
+                _ => Area::Window,
+            },
+        }
+    }
+}
+
 /// One way to press a command: where it is bound, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Press {
@@ -326,7 +364,7 @@ fn key_of_binding(b: &crate::keys::Binding) -> Press {
 
 fn key_of_sequence(tokens: &[String]) -> Press {
     let words = tokens.join(" ");
-    Press { section: "change", words: words.clone(), label: words.clone(), caps: rundr_ui::widgets::keycaps(&words), sequence: true, canon: format!("seq {words}") }
+    Press { section: "change", words: words.clone(), label: words.clone(), caps: crate::seq::sequence_caps(&words), sequence: true, canon: format!("seq {words}") }
 }
 
 /// The key a one-word sequence and a chord of one key are the same key as: `]` is `]` whichever way it is bound.

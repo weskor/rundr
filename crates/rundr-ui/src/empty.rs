@@ -17,8 +17,9 @@ fn mark(k: &Kit) -> El {
     icon(&ic::TERMINAL, space::MARK).key("empty-mark").color(c.text).opacity(0.10).a11y_hidden()
 }
 
-/// The empty card: `title`, `body`, and `launchers` (built by [`launcher`]) in a column that sits high.
-pub fn card(k: &Kit, title: &str, body: &str, launchers: Vec<El>) -> El {
+/// The empty column: `title`, `body`, and `launchers` (built by [`launcher`], or a [`crate::command::command_block`] where the way forward is a command) in a column that sits high, its mark over it.
+/// A page (the Board, Automations) puts it in its own body; [`card`] raises it into the window's empty card.
+pub fn column(k: &Kit, title: &str, body: &str, launchers: Vec<El>) -> El {
     let c = tokens::colors(k.dark);
     let words = col().key("empty").w_full().max_w(space::W_EMPTY).items_center().gap(space::S3).child(text(title.to_owned()).key("empty-title").font(ty::TITLE).color(c.text)).child(
         text(body.to_owned()).key("empty-body").font(ty::BODY).color(c.muted).wrap().max_w(space::W_EMPTY * 0.8),
@@ -26,8 +27,12 @@ pub fn card(k: &Kit, title: &str, body: &str, launchers: Vec<El>) -> El {
     // The first launcher is the one most people want: it rests on `layer2`, as the others do under the pointer.
     let launchers = launchers.into_iter().enumerate().map(|(n, l)| if n == 0 { l.fill(c.layer2) } else { l });
     let list = col().key("launchers").w_full().gap(space::S2).mt(space::S6).children(launchers);
-    let column = col().w_full().max_w(space::W_EMPTY).items_center().px(space::S6).pt(space::TOP_EMPTY).gap(space::S6).child(mark(k)).child(words).child(list);
-    frame::raised(theme::pal(k.dark)).key("empty-card").w_full().h_full().child(frame::clipped(col().items_center()).child(column))
+    col().w_full().max_w(space::W_EMPTY).items_center().px(space::S6).pt(space::TOP_EMPTY).gap(space::S6).child(mark(k)).child(words).child(list)
+}
+
+/// The empty card: [`column`] in the raised card of every surface.
+pub fn card(k: &Kit, title: &str, body: &str, launchers: Vec<El>) -> El {
+    frame::raised(theme::pal(k.dark)).key("empty-card").w_full().h_full().child(frame::clipped(col().items_center()).child(column(k, title, body, launchers)))
 }
 
 /// One launcher: an icon, what it does, a line on what that is, and its keys. The caller gives it the press of the command it runs.

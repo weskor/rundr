@@ -483,7 +483,7 @@ impl Rundr {
         if let Ok(chord) = rundr_settings::keys::chord_of(rundr_settings::keys::ESCAPE_HATCH)
             && chord.matches_tx(ev, tx)
         {
-            self.run("app.reset", Value::Null, tx);
+            self.run("app.reset", serde_json::json!({ "confirmed": true }), tx);
             return true;
         }
         // Before the core's layout is in the window is a saved copy: no terminal has the keyboard, and a key held now would be typed into whichever one has it when the core answers, which may not be the

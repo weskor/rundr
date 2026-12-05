@@ -156,6 +156,8 @@ impl Default for Ui {
 
 /// The sidebar is a rail below this width (OpenCode's `shell/view/sidebar.rs:27-29`: open it is 240 wide, 136 at least, 640 at most).
 pub const RAIL_BELOW: f32 = space::W_SIDEBAR_MIN;
+/// A page (Settings, Automations, the Board) in a window narrower than this has the sidebar as a rail.
+const PAGE_RAIL_BELOW: f32 = 1000.0;
 pub const RAIL_WIDTH: f32 = 52.0;
 /// Clear room between the traffic lights and a rail's edge.
 const LIGHTS_GAP: f32 = 4.0;
@@ -455,8 +457,8 @@ impl Rundr {
         if self.narrow.is_narrow() {
             return false;
         }
-        // The Settings page has the width: the sidebar is its rail while it is open.
-        if self.page.open {
+        // A page (Settings, Automations, the Board) leaves the sidebar as the person has it, the same on all three; in a window under 1,000 pt it is the rail, for the page's two columns.
+        if (self.page.open || self.autos.is_open() || rundr_feature_board::BoardHost::board(self).is_open()) && self.narrow.width() < PAGE_RAIL_BELOW {
             return true;
         }
         match self.changes_owns_sidebar() {
@@ -469,9 +471,6 @@ impl Rundr {
         // A narrow window has no sidebar beside the panes: this is the drawer over them (`narrow`).
         if self.narrow.is_narrow() {
             self.narrow.send(crate::narrow::Event::Toggle);
-            return;
-        }
-        if self.page.open {
             return;
         }
         // With the Changes view maximised the person's choice is about that state, and is remembered; the sidebar's usual width is not touched.

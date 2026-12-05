@@ -10,7 +10,7 @@ use rune_theme_opencode::icons as ic;
 
 use super::model::Line;
 use super::parts::{CODE, META, Reach as _, code_card, dot};
-use super::words;
+use rundr_ui::when;
 use crate::*;
 
 /// How an outcome reads beside its time: every run says how it ended (fired, late, skipped, failed, …), the failures in the danger ink.
@@ -43,7 +43,7 @@ pub fn list<H: AutosView>(s: &H, p: &Pal, key: &'static str, lines: &[Line], nam
                 .role("button")
                 .reach()
                 .label("Show more")
-                .h(24.0)
+                .h(rundr_ui::tokens::space::H_CONTROL)
                 .px(6.0).radius(rundr_ui::tokens::radius::SMALL)
                 .center_y()
                 .hover(p.hover)
@@ -61,14 +61,17 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
     let slot = format!("{key}/{i}/{}", line.at);
     let open = s.autos().open_folds.contains(&slot);
     let failed = line.outcome == Outcome::Failed;
+    // What happened comes first, in the text ink with its dot; when and where are muted; how the run started is faint.
     let mut head = row().w_full().gap(8.0).center_y().flex_wrap();
-    head = head.child(text(words::relative(line.at, now)).font(META).color(p.muted));
+    if let Some(n) = note(line.outcome) {
+        head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else if line.outcome == Outcome::Fired { super::model::Dot::Active } else { super::model::Dot::Paused })).child(text(n).font(super::parts::META_MED).color(if failed { parts::danger(p) } else { p.text })));
+    }
+    head = head.child(text(when::ago(line.at, now)).font(META).color(p.muted).help(when::full(line.at)));
     if named {
         head = head.child(text(line.name.clone()).font(META).color(p.text).truncate_fade().max_w(220.0));
     } else if !line.workspace.is_empty() {
-        head = head.child(text(line.workspace.clone()).font(META).color(p.faint).truncate_fade().max_w(160.0));
+        head = head.child(text(line.workspace.clone()).font(META).color(p.muted).truncate_fade().max_w(160.0));
     }
-    head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate_fade().dir(Direction::Auto));
     if line.replayed {
         head = head.child(row().key(format!("{key}-{i}-replayed")).h(18.0).px(6.0).radius(rundr_ui::tokens::radius::SMALL).center().edge(p.border).help("It happened while this automation was not listening (paused, or rundr was closed) and was still true when it listened again").child(text("replayed").font(META).color(p.muted)));
     }
@@ -78,14 +81,12 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
     if line.warned {
         head = head.child(row().key(format!("{key}-{i}-warned")).gap(4.0).center_y().help("The agent was no longer at rest when the text went in (the core cannot send only to an agent that is done). It was not sent again").child(dot(p, super::model::Dot::Waiting)).child(text("sent into a changed state").font(META).color(p.muted)));
     }
-    if let Some(n) = note(line.outcome) {
-        head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else if line.outcome == Outcome::Fired { super::model::Dot::Active } else { super::model::Dot::Paused })).child(text(n).font(META).color(if failed { p.danger } else { p.muted })));
-    }
+    head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate_fade().dir(Direction::Auto));
     let to = match &line.to {
         Some(t) => format!("{} \u{2192} {t}", line.output),
         None => line.output.clone(),
     };
-    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { p.danger } else { p.muted }).w_full().truncate());
+    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { parts::danger(p) } else { p.muted }).w_full().truncate());
     if open {
         if let Some(sent) = &line.sent {
             body = body.child(col().w_full().pt(4.0).child(text("Sent exactly").font(META).color(p.faint)).child(code_card(s, p, &format!("{slot}/sent"), sent, CODE)));

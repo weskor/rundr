@@ -619,18 +619,12 @@ pub(crate) fn autos_front_words(s: &dyn AutosHost) -> (String, String, String) {
 
 // ---- the words of the page ---------------------------------------------------------------------------------------------------------------
 
-/// The relative times the page shows now, as one number: the poll draws the page again only when it changes.
-pub(crate) fn autos_times_hash(s: &dyn AutosHost) -> u64 {
-    use std::hash::{Hash, Hasher};
+/// When the times the list shows next read differently (`rundr_ui::when::soonest_change`: the minute a "just now" turns, the hour a "3 h ago" does): the poll draws the page again at that instant and not before.
+pub(crate) fn autos_times_due(s: &dyn AutosHost) -> Ms {
     let now = autos_now(s);
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for g in autos_groups(s).iter() {
-        for r in &g.rows {
-            r.last.map(|t| words::short(t, now)).hash(&mut h);
-            r.next.map(|t| words::short(t, now)).hash(&mut h);
-        }
-    }
-    h.finish()
+    let groups = autos_groups(s);
+    let times = groups.iter().flat_map(|g| g.rows.iter()).flat_map(|r| [r.last, r.next]).flatten();
+    rundr_ui::when::soonest_change(times, now).map_or(Ms::MAX, |wait| now.saturating_add(wait.as_millis() as Ms))
 }
 
 /// The keyboard goes back to the element a dialog that closed without a `Tx` (Escape, a press outside) was opened from. True when it did.
@@ -652,20 +646,13 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
         autos_unavailable_notice(s, &id, &name);
         marks = true;
     }
-    // The check on a copy button goes back to the copy icon after a moment.
-    if s.autos().copied.as_ref().is_some_and(|(_, at)| autos_now(s) - *at > 1500) {
-        s.autos_mut().copied = None;
-        marks = true;
-    }
     if !s.autos().is_open() {
         return marks;
     }
-    let seen = autos_times_hash(s);
-    if seen == s.autos().seen {
-        return marks;
-    }
-    s.autos_mut().seen = seen;
-    true
+    let due = autos_times_due(s);
+    let changed = autos_now(s) >= s.autos().seen;
+    s.autos_mut().seen = due;
+    marks || changed
 }
 
 /// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced.
@@ -676,6 +663,11 @@ pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
 /// "Edit" on a message held for a terminal: a small dialog with its text first; nothing is sent until its own Send.
 pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, tx: &mut Tx) {
     s.held_edit(workspace, terminal, tx);
+}
+
+/// The person pressed "Discard" on a message held for a terminal: the window asks first (`automations.held_discard` opens its confirm, and does this once it is said yes).
+pub fn autos_held_discard_ask(s: &mut dyn AutosHost, workspace: &str, terminal: &str, tx: &mut Tx) {
+    s.run("automations.held_discard", serde_json::json!({ "workspace": workspace, "terminal": terminal }), tx);
 }
 
 /// "Discard" on a message held for a terminal: it is dropped, and the history says so.

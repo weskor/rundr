@@ -18,24 +18,29 @@ use crate::state::Rundr;
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::CODE;
-use rune::{El, Tx, col, text};
+use rune::{El, Tx, col, row, text};
 
 /// The dialog, or nothing when no send asks.
 pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let Some(asked) = &s.sends.asked else { return Vec::new() };
     let Some(send) = s.sends.asked_send() else { return Vec::new() };
     let workspace = s.model.space(&send.space).map(|sp| s.model.space_name(sp, &s.home())).unwrap_or_default();
-    let title = asked.why.cause.headline(&gate::headline_subject(&send.agent.name, &workspace));
-    let mut body = col()
-        .key("send-refused-body")
-        .w_full()
-        .gap(8.0)
-        .child(text(asked.why.cause.detail()).key("send-refused-detail").font(ty::BODY).color(p.muted).wrap().w_full());
-    // What rundr saw, where the title does not say it all (a report that never came, a status that is too old, a screen it does not know).
-    if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Retry | Cause::Away) {
-        body = body.child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(ty::BODY).color(p.muted).wrap().w_full());
+    let headline = asked.why.cause.headline(&gate::headline_subject(&send.agent.name, &workspace));
+    // A title is a short question; where sending anyway is the choice, that is the question, and what rundr sees is the first line of the body.
+    let title = if asked.options.anyway { "Send anyway?".to_owned() } else { headline.clone() };
+    let mut body = col().key("send-refused-body").w_full().gap(8.0);
+    if asked.options.anyway {
+        body = body.child(text(format!("{headline}.")).key("send-refused-headline").font(ty::BODY).color(p.muted).wrap().w_full());
     }
-    if let Some(hint) = &asked.why.hint {
+    body = body.child(text(asked.why.cause.detail()).key("send-refused-detail").font(ty::BODY).color(p.muted).wrap().w_full());
+    // What rundr saw, where the title does not say it all (a report that never came, a status that is too old, a screen it does not know); how to put it right is the tooltip of "Why?".
+    if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Retry | Cause::Away) {
+        let mut saw = row().key("send-refused-saw-row").w_full().gap(8.0).items_start().child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(ty::BODY).color(p.muted).wrap().grow(1.0).shrink().min_w(0.0));
+        if let Some(hint) = &asked.why.hint {
+            saw = saw.child(focusable(p, ghost_button(p, "send-refused-why", "Why?").help(hint.clone())));
+        }
+        body = body.child(saw);
+    } else if let Some(hint) = &asked.why.hint {
         body = body.child(text(hint.clone()).key("send-refused-hint").font(ty::BODY).color(p.muted).wrap().w_full());
     }
     body = body.child(

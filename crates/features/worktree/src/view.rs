@@ -108,8 +108,17 @@ fn form<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, facts: &Facts) -
                 .autofocus();
             body = body.child(heading(p, "worktree-h-name", "Branch name", 16.0)).child(input);
             body = body.child(match (&verdict.branch, typed) {
-                (Some(problem), true) => hint("worktree-name-hint", problem, p.danger),
-                _ => hint("worktree-name-hint", "Made with the worktree, from the branch below", p.muted),
+                (Some(problem), true) => {
+                    // The rule broken, and the name put right as one press: the next try does not fail on the next rule.
+                    let ink = rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base);
+                    let mut line = row().key("worktree-name-hint-row").w_full().pt(6.0).gap(8.0).center_y().child(text(problem.clone()).key("worktree-name-hint").font(SMALL).color(ink).wrap().grow(1.0).shrink().min_w(0.0));
+                    if let Some(fix) = model::fixed_name(&w.name.text) {
+                        let name = fix.clone();
+                        line = line.child(focusable(p, ghost_button(p, "worktree-name-fix", &format!("Use {fix}")).on_press(move |s: &mut H| dialog::use_name(s, &name))));
+                    }
+                    line
+                }
+                _ => hint("worktree-name-hint", "Made with the worktree, from the branch below", rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)),
             });
             let shown = w.rows().into_iter().find(|c| c.id == w.base).or_else(|| facts.base_choices().into_iter().find(|c| c.id == w.base)).map(|c| c.label);
             body = body.child(heading(p, "worktree-h-base", "Start from", 16.0)).child(trigger(s, p, shown.as_deref(), "Choose a branch\u{2026}"));
@@ -117,7 +126,7 @@ fn form<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, facts: &Facts) -
         Mode::Existing => {
             body = body.child(heading(p, "worktree-h-branch", "Branch", 16.0)).child(trigger(s, p, w.existing.as_deref(), "Choose a branch\u{2026}"));
             if let Some(problem) = &verdict.branch {
-                body = body.child(hint("worktree-branch-hint", problem, p.danger));
+                body = body.child(hint("worktree-branch-hint", problem, rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)));
             }
         }
     }
@@ -129,7 +138,7 @@ fn form<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, facts: &Facts) -
     let empty = if w.mode == Mode::NewBranch { "Where it goes shows once a branch is named" } else { "Where it goes shows once a branch is chosen" };
     body = body.child(heading(p, "worktree-h-folder", "Folder", 16.0)).child(folder_line::<H>(p, &verdict, empty));
     if let Some(problem) = &verdict.place {
-        body = body.child(hint("worktree-place-hint", problem, p.danger));
+        body = body.child(hint("worktree-place-hint", problem, rundr_ui::tokens::colors(p.dark).danger_text));
     }
 
     let toggle = Switch::new(w.open_space)
@@ -145,10 +154,17 @@ fn form<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, facts: &Facts) -
     body = body.child(
         row()
             .key("worktree-space-row")
+            .role("button")
+            .label("Open as a new space")
             .w_full()
             .pt(16.0)
             .gap(16.0)
             .center_y()
+            // The whole row is the switch's hit box (the switch itself is 36 by 16).
+            .on_press(|s: &mut H| {
+                let w = s.worktree_mut();
+                w.open_space = !w.open_space;
+            })
             .child(
                 col()
                     .key("worktree-space-words")
@@ -223,7 +239,7 @@ fn picker<H: WorktreeHost>(s: &H, p: &'static Pal) -> El {
         list.row(option::<H>(p, c, lit.as_deref() == Some(c.id.as_str()), w.mode, w));
     }
     if rows.is_empty() {
-        list.other(row().key("worktree-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("No branch matches").font(UI).color(p.muted)), LIST.row_h);
+        list.other(row().key("worktree-none").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("No branch matches").font(UI).color(p.muted)), LIST.row_h);
     }
     col()
         .key("worktree-picker")
@@ -273,7 +289,7 @@ fn failure<H: WorktreeHost>(p: &'static Pal, failed: &model::Failed, v: &Verdict
     let message = model::first_lines(&failed.message, SHOWN_LINES);
     let cut = failed.message.lines().filter(|l| !l.trim().is_empty()).count() > SHOWN_LINES;
     let mut card = col()
-        .key("worktree-error")
+        .key("worktree-git-problem")
         .w_full()
         .mt(16.0)
         .padding(12.0)
@@ -320,6 +336,9 @@ fn create_button<H: WorktreeHost>(p: &'static Pal, creating: bool, valid: bool) 
             .child(spinner)
             .child(text("Creating\u{2026}").font(UI_MED).color(p.q.contrast_text));
     }
-    let b = ui::primary(p, "worktree-create", "Create worktree", |s: &mut H, _tx: &mut Tx| dialog::create(s));
-    focusable(p, if valid { b } else { b.disabled(true).opacity(0.5) })
+    if !valid {
+        // A disabled primary is `layer2` with `faint` words: it reads as what it is, not as a dimmed button to press.
+        return focusable(p, ui::primary_off(p, "worktree-create", "Create worktree"));
+    }
+    focusable(p, ui::primary(p, "worktree-create", "Create worktree", |s: &mut H, _tx: &mut Tx| dialog::create(s)))
 }

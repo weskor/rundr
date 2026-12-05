@@ -200,8 +200,8 @@ pub struct Page {
     pub test: Test,
     /// A line the page says in its banner: why an action did not happen.
     pub notice: Option<String>,
-    /// The relative times the page drew last: a poll that finds the same words has nothing to draw.
-    pub seen: u64,
+    /// When the times the list shows next read differently (ms on the page's clock): a poll before it has nothing to draw.
+    pub seen: Ms,
     /// The folds of long texts that the person opened (`<automation>/<slot>`).
     pub open_folds: HashSet<String>,
     /// The agents a scene (or a test with no core) types into, by terminal address: what a real agent would show of what was typed (`scenes::agent`).
@@ -214,8 +214,6 @@ pub struct Page {
     pub login: TextEdit,
     /// What the shown keys is of the inspector's history (how many entries are listed).
     pub history_shown: usize,
-    /// "Copied" feedback: the slot copied last and when (ms).
-    pub copied: Option<(String, Ms)>,
     /// What a field handler that outlived its form edits instead (so none ever has nothing to edit).
     pub stray: TextEdit,
     /// A narrow window shows the inspector in place of the list while this is set.
@@ -258,7 +256,6 @@ impl Default for Page {
             run_query: TextEdit::new(""),
             login: TextEdit::new(""),
             history_shown: 20,
-            copied: None,
             refocus: None,
             stray: TextEdit::new(""),
             show_detail: false,

@@ -302,9 +302,9 @@ fn a_spinner_row_says_the_list_is_being_read_and_an_error_row_has_the_reason_in_
     assert!(rt.elements().iter().any(|e| e.path.contains("/explain-status/") && e.role == "progressbar"), "a spinner");
     let (mut rt, _home) = window_with("missing", (1280.0, 1500.0), Settings::default(), omp_missing());
     let error = ModelCliError::of(Cli::Omp, Reason::NotFound, "`omp` is not on PATH (its 3 folders were searched)");
-    let shown = texts_in(&rt, "explain-error");
+    let shown = texts_in(&rt, "explain-problem");
     assert!(shown.iter().any(|t| t == &error.explain()), "the reason, whole: {shown:?}");
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("explain-error-text") && e.role == "text"));
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("explain-problem-text") && e.role == "text"));
     // Auto and Claude Code stay choosable while omp is out.
     tap(&mut rt, "explain-provider-box-value-trigger");
     assert_eq!(options_of(&rt, "explain-provider-box-option-").iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["auto", "claude-code"]);

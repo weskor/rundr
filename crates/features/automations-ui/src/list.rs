@@ -2,7 +2,6 @@
 //! disclosure. A row is a status dot, the name, what it does in one sentence ("When a pipeline fails, sends to the agent in each workspace") and the one state it is in ("Active · fired 26m ago", "Waiting: …", "Held for you: 1 message"); on hover the row offers
 //! Pause or Resume, and its `⋯` menu has pause or resume, run now, duplicate, edit and delete. In a workspace's own view each global automation has its switch.
 
-use opencode_ui::odometer::odometer;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rune::{Anim, Color, Direction, El, Tx, col, icon, row, text};
@@ -100,7 +99,7 @@ fn forget_block<H: AutosView>(p: &Pal, key: String) -> El {
         .role("button")
         .reach()
         .label("Forget this workspace\u{2019}s automations")
-        .h(24.0)
+        .h(rundr_ui::tokens::space::H_CONTROL)
         .px(6.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .hover(p.hover)
@@ -134,7 +133,7 @@ fn done_toggle<H: AutosView>(p: &Pal, group: &str, count: usize, open: bool) -> 
         .label("Completed")
         .expanded(open)
         .w_full()
-        .h(24.0)
+        .h(rundr_ui::tokens::space::H_CONTROL)
         .px(6.0)
         .gap(6.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
@@ -148,35 +147,23 @@ fn done_toggle<H: AutosView>(p: &Pal, group: &str, count: usize, open: bool) -> 
         .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
 }
 
-/// The status line of a row, the one state it is in: "Active · fired 4m ago" (the number rolls: the odometer), "Paused · never fired", and for a timer "· next in 2h". A message that is held or waits says that instead
-/// ([`held_line`], [`waiting_line`]).
+/// The status line of a row, the one state it is in: "Active · fired 4 min ago", "Paused · never fired", and for a timer "· next in 2 h" (`rundr_ui::when`). A message that is held or waits says that
+/// instead ([`held_line`], [`waiting_line`]). It is information, so it is `muted`, never `faint`.
 fn status_line(p: &Pal, r: &Row, now: i64) -> El {
     let font = ROW_SUB;
     let ink = match r.dot {
         Dot::Active => p.muted,
-        Dot::Failed => p.danger,
+        Dot::Failed => parts::danger(p),
         Dot::Waiting => warn(p),
-        _ => p.faint,
+        _ => p.muted,
     };
-    let mut line = row().key("auto-status").gap(0.0).center_y().min_w(0.0).child(text(r.status.clone()).font(font).color(ink)).child(text(" \u{b7} ").font(font).color(p.faint));
-    match r.last {
-        Some(at) => {
-            let short = words::short(at, now);
-            let (n, unit) = short.split_at(short.len() - 1);
-            line = line
-                .child(text("fired ").font(font).color(p.faint))
-                .child(odometer(format!("auto-last-{}", r.id), n.to_owned(), n.parse::<f64>().unwrap_or(0.0), font, p.muted))
-                .child(text(format!("{unit} ago")).font(font).color(p.faint));
-        }
-        None => line = line.child(text("never fired").font(font).color(p.faint)),
-    }
+    let mut line = row().key("auto-status").gap(0.0).center_y().min_w(0.0).child(text(r.status.clone()).font(font).color(ink)).child(text(" \u{b7} ").font(font).color(p.muted));
+    line = match r.last {
+        Some(at) => line.child(text("fired ").font(font).color(p.muted)).child(rundr_ui::when::stamp(font, p.muted, at, now).key("auto-last")),
+        None => line.child(text("never fired").font(font).color(p.muted)),
+    };
     if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
-        let short = words::short(at, now);
-        let (n, unit) = short.split_at(short.len() - 1);
-        line = line
-            .child(text(" \u{b7} next in ").font(font).color(p.faint))
-            .child(odometer(format!("auto-next-{}", r.id), n.to_owned(), n.parse::<f64>().unwrap_or(0.0), font, p.muted))
-            .child(text(unit.to_owned()).font(font).color(p.faint));
+        line = line.child(text(" \u{b7} next ").font(font).color(p.muted)).child(rundr_ui::when::stamp_until(font, p.muted, at, now).key("auto-next"));
     }
     line
 }
@@ -244,7 +231,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
             .role("button")
             .reach()
             .label(label)
-            .h(22.0)
+            .h(rundr_ui::tokens::space::H_CONTROL)
             .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
             .hover(p.hover)
@@ -267,7 +254,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     } else if let Some(h) = &r.held {
         words = words.child(held_line::<H>(s, p, r, h));
     } else if let Some(w) = &r.waiting {
-        words = words.child(waiting_line::<H>(p, r, w));
+        words = words.child(waiting_line::<H>(s, p, r, w));
     } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
         words = words.child(line(words::capital(why), "auto-unavailable"));
     } else {
@@ -304,43 +291,51 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
 /// succeed if it were retried right now (the terminal is merely busy): it brings the workspace to the front and asks for the message at once. Where something on the terminal is in the way (it asks
 /// a question, it is blocked, rundr does not know the terminal) the row offers "Show terminal" instead, and says that the message goes by itself once the agent is idle. "Skip this event" passes it over
 /// (recorded as skipped, never delivered); "Why isn't it sending?" says what rundr sees.
-fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
+fn waiting_line<H: AutosView>(s: &H, p: &Pal, r: &Row, w: &Waiting) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
-        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+        row().key(key).role("button").reach().label(label).help(tip).h(rundr_ui::tokens::space::H_CONTROL).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
     let offers = w.why.cause.offers();
     let key = w.key.clone();
     let id = r.id.clone();
-    let mut buttons = row().w_full().flex_wrap().gap(6.0);
-    if offers.deliver_now {
-        let deliver_key = key.clone();
-        buttons = buttons.child(pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_deliver_now(s, &deliver_key, tx)));
-    }
-    if offers.show_terminal {
-        let show_key = key.clone();
-        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer what is in the way", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
-    }
-    let skip_key = key.clone();
-    buttons = buttons.child(pill(format!("auto-skip-{}", r.id), "Skip this event", "Passes this event over: it is recorded as skipped and not delivered".to_owned()).on_press(move |s: &mut H| autos_skip_waiting(s, &id, &skip_key)));
-    let why_key = key;
-    buttons = buttons.child(pill(format!("auto-why-{}", r.id), "Why isn\u{2019}t it sending?", "Shows what rundr sees in the terminal and what it would do".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_why(s, &why_key, tx)));
-    let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
-    let mut words = col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(line(format!("Waiting in {}: {}", w.workspace, w.why.words), "auto-waiting-words", warn(p)));
+    // The reason is one line that fades; what else there is to know of it (rundr's hint, that the message goes by itself once the agent is idle) is its tooltip.
+    let mut full = format!("Waiting in {}: {}", w.workspace, w.why.words);
     if let Some(hint) = &w.why.hint {
-        words = words.child(line(hint.clone(), "auto-waiting-hint", p.muted));
+        full = format!("{}. {hint}", full.trim_end_matches('.'));
     }
     // Only where the terminal can come back by itself: an agent that never reports will not.
     if matches!(w.why.cause, Cause::Asks(_) | Cause::Working) {
-        words = words.child(line("It is sent by itself once the agent is idle.".to_owned(), "auto-waiting-itself", p.muted));
+        full = format!("{}. It is sent by itself once the agent is idle.", full.trim_end_matches('.'));
     }
-    words.child(buttons)
+    let reason = text(format!("Waiting in {}: {}", w.workspace, w.why.words)).key("auto-waiting-words").font(ROW_SUB).color(warn(p)).w_full().truncate_fade().help(full).dir(Direction::Auto);
+    // The one thing to do is a button; skipping the event and asking why are in the menu beside it.
+    let mut buttons = row().w_full().gap(6.0).center_y();
+    if offers.deliver_now {
+        let deliver_key = key.clone();
+        buttons = buttons.child(pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_deliver_now(s, &deliver_key, tx)));
+    } else if offers.show_terminal {
+        let show_key = key.clone();
+        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer what is in the way", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
+    }
+    let anchor = format!("auto-waiting-menu-{}", r.id);
+    let open = s.menu_open_at(&anchor);
+    let more = more_button(p, &anchor, open).menu_button(anchor.clone(), move |s: &mut H, tx: &mut Tx| {
+        let menu = Menu::new("Waiting").align(Align::Start).min_width(220.0).item(Item::new("skip", "Skip this event")).item(Item::new("why", "Why isn\u{2019}t it sending?"));
+        let (id, key) = (id.clone(), key.clone());
+        s.show_menu(menu, &format!("auto-waiting-menu-{id}"), tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, tx: &mut Tx| match picked {
+            Some("skip") => autos_skip_waiting(s, &id, &key),
+            Some("why") => autos_why(s, &key, tx),
+            _ => {}
+        }));
+    });
+    col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(reason).child(buttons.child(more))
 }
 
 /// A message held for the person (Hold for me; nothing was sent): what it says, and what the person can do with it: Send (everything held for that terminal goes together, as one message), Edit (a small
 /// dialog with the text first) and Discard (recorded). While it is being sent there are no buttons; when the send failed the reason is shown and the message is kept.
 fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     let pill = |key: String, label: &'static str, tip: String| {
-        row().key(key).role("button").reach().label(label).help(tip).h(22.0).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
+        row().key(key).role("button").reach().label(label).help(tip).h(rundr_ui::tokens::space::H_CONTROL).px(8.0).radius(rundr_ui::tokens::radius::CONTROL).center().edge(p.border).hover(p.hover).press(p.pressed).child(text(label).font(ROW_SUB).color(p.muted))
     };
     let line = |t: String, key: &'static str, color| text(t).key(key).font(ROW_SUB).color(color).w_full().wrap().dir(Direction::Auto);
     // The instruction as it reads (its `[field]` references put as the values of the data block that follows them); the block itself is not repeated here: the Edit dialog has the whole text.
@@ -365,7 +360,7 @@ fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     if h.phase != HeldPhase::Editing {
         buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, tx)));
     }
-    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press(move |s: &mut H| autos_held_discard(s, &discard.0, &discard.1)));
+    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_discard_ask(s, &discard.0, &discard.1, tx)));
     words.child(buttons)
 }
 
@@ -392,7 +387,7 @@ fn workspace_actions<H: AutosView>(p: &Pal, r: &Row) -> El {
             .role("button")
             .reach()
             .label("Customise for this workspace")
-            .h(22.0)
+            .h(rundr_ui::tokens::space::H_CONTROL)
             .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
             .fill(p.layer2)
@@ -411,7 +406,7 @@ fn workspace_actions<H: AutosView>(p: &Pal, r: &Row) -> El {
                 .role("button")
                 .reach()
                 .label("Reset to global")
-                .h(22.0)
+                .h(rundr_ui::tokens::space::H_CONTROL)
                 .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
                 .center()
                 .hover(p.hover)

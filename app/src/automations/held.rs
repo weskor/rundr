@@ -16,6 +16,8 @@ pub struct HeldEdit {
     /// The program's name, for the title.
     pub agent: String,
     pub field: TextEdit,
+    /// The event's data block that follows the instruction, with the blanks before it: the forge's and untrusted, so not editable; it is put back after the field's text when this is sent.
+    pub data: String,
     /// One queued message (its `uid`) is edited: what comes back replaces it, and it stays queued. None: the messages an automation holds, joined, and what comes back is sent.
     pub only: Option<String>,
 }
@@ -44,18 +46,23 @@ impl Rundr {
                 None => return,
             },
         };
+        // The instruction is what is edited; the event's data after it is shown beside it, as it is, and goes back after the edited text.
+        let (text, data) = match rundr_automations::prompt::split_block(&text) {
+            Some(end) => (text[..end].to_owned(), text[end..].to_owned()),
+            None => (text, String::new()),
+        };
         let mut field = TextEdit::new(text);
         field.anchor = 0;
         field.focus = 0;
         field.focused = true;
-        self.delivery.held_edit = Some(HeldEdit { workspace, terminal: address, agent, field, only });
+        self.delivery.held_edit = Some(HeldEdit { workspace, terminal: address, agent, field, data, only });
         self.open_overlay(Overlay::HeldEdit);
     }
 
     /// The dialog's Send (or Return in its field): the engine is asked to send what it says in place of what was held, as one message; the dialog closes when it says yes, and says why when it will not.
     pub fn held_edit_send(&mut self) {
         let Some(edit) = self.delivery.held_edit.as_ref() else { return };
-        let (workspace, terminal, text) = (edit.workspace.clone(), edit.terminal.clone(), edit.field.text.clone());
+        let (workspace, terminal, text) = (edit.workspace.clone(), edit.terminal.clone(), format!("{}{}", edit.field.text, edit.data));
         self.held_command(calls::keys::held_send(&terminal), &workspace, &terminal, HeldAction::EditDone(text));
     }
 

@@ -42,5 +42,5 @@ fn the_dialogs_first_line_says_who_it_is_about() {
     let subject = headline_subject("Claude Code", "herdr-core");
     assert_eq!(Cause::Asks(Ask::Permission).headline(&subject), "Claude Code in herdr-core is asking for permission");
     assert_eq!(headline_subject("Claude Code", ""), "Claude Code");
-    assert!(Cause::Unknown.headline(&subject).starts_with("herdr-core has no status for this terminal"));
+    assert!(Cause::Unknown.headline(&subject).starts_with("The terminal service has no status for this terminal"));
 }

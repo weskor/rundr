@@ -55,7 +55,7 @@ const TAB_CARD: &str = r#"[{"t": 0.2, "type": "move", "key": "t-tab2"}]"#;
 /// The first space is pressed.
 const SELECT_SPACE: &str = r#"[{"t": 0.3, "type": "tap", "key": "space-sp1"}]"#;
 /// A wheel over the Settings page, then the pointer away from it so only the scroll holds the scroller's pill up.
-const SCROLL_SETTINGS_AND_LEAVE: &str = r#"[{"t": 0.5, "type": "wheel", "key": "settings-scroll", "dy": -200}, {"t": 0.6, "type": "move", "x": 100, "y": 500}]"#;
+const SCROLL_SETTINGS_AND_LEAVE: &str = r#"[{"t": 0.5, "type": "wheel", "key": "settings-body-detail-scroll", "dy": -200}, {"t": 0.6, "type": "move", "x": 100, "y": 500}]"#;
 /// "Settings: Walkthrough layout" from the palette: the page scrolls to the row and a wash is behind it for two seconds.
 const REVEAL_ROW: &str = r#"[{"t": 0.3, "type": "type", "text": "walkthrough layout"}, {"t": 1.5, "type": "key", "name": "Enter"}]"#;
 

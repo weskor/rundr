@@ -219,6 +219,12 @@ pub fn primary<H: 'static>(p: &Pal, key: &'static str, label: &str, press: impl 
     text_button(p, key, label, true).on_press_tx(press)
 }
 
+/// The primary of a dialog while it cannot be pressed (the form is not valid yet): `layer2` with `faint` words, so it reads as what it is and not as a dimmed button to press.
+pub fn primary_off(p: &Pal, key: &'static str, label: &str) -> El {
+    let c = crate::tokens::colors(p.dark);
+    row().key(key).h(crate::tokens::space::H_CONTROL).px(11.0).radius(crate::tokens::radius::CONTROL).center().fill(c.layer2).role("button").label(label.to_owned()).disabled(true).child(text(label.to_owned()).font(crate::tokens::ty::UI_MED).color(c.faint))
+}
+
 /// What a press on the drawer's scrim does: the host's.
 fn dismiss_top<H: DialogHost>(s: &mut H, _tx: &mut Tx) {
     s.dismiss_top();

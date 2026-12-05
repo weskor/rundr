@@ -14,7 +14,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Terminal,
         group: "Open in",
         title: "Open in",
-        detail: "The editor a folder or a file opens in from a space, a terminal, a tab and the Changes view",
+        detail: "The editor folders and files open in, from anywhere in the window",
         fields: &["open_in"],
         find: "editor vscode vs code cursor zed sublime file manager folder reveal",
         shown: always,
@@ -25,7 +25,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Terminal,
         group: "Open in",
         title: "Custom command",
-        detail: "Your own: the words are split at blanks (a quote groups them), {path} is the file or folder and {line} its line. No shell runs it",
+        detail: "{path} is the file or folder and {line} its line; no shell runs it",
         fields: &["open_in_custom"],
         find: "editor command program argument",
         shown: always,
@@ -93,7 +93,7 @@ fn editor(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         })
         .build(k, layer);
     // The chooser's own element is the popover's anchor (`open-in-box-trigger`): it keeps its key, and the row's key is on a wrapper.
-    let first = line(k, "open-in", "Open in", "The editor a folder or a file opens in from a space, a terminal, a tab and the Changes view", row().key("open-in-chooser").child(chooser));
+    let first = line(k, "open-in", "Open in", "The editor folders and files open in, from anywhere in the window", row().key("open-in-chooser").child(chooser));
     let words = match runs(s) {
         Ok((who, command)) => format!("A file at a line opens {who} as: {command}"),
         Err(why) => why,
@@ -115,7 +115,7 @@ fn custom(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         })
         .build(k)
         .key("open-in-custom-input");
-    let mut rows = vec![line(k, "open-in-custom", "Custom command", "Your own: the words are split at blanks (a quote groups them), {path} is the file or folder and {line} its line. No shell runs it", field)];
+    let mut rows = vec![line(k, "open-in-custom", "Custom command", "{path} is the file or folder and {line} its line; no shell runs it", field)];
     // What is wrong with it, as it is typed; what it would run while it is not the one chosen (the chosen one's is said above). Nothing of a field that is empty and not chosen.
     let typed = s.page.app.open_in_custom.text.trim();
     let chosen = s.settings.open_in == rundr_feature_open_in::CUSTOM;

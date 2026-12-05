@@ -326,14 +326,33 @@ pub fn flatten(text: &str) -> String {
     text.chars().map(|c| if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Where the data block of a prompt starts: the byte after the instruction (its trailing blanks excluded), or none where the text has no block (the whole text is the instruction). A held message
+/// is edited as its instruction alone; the block, which is the forge's and untrusted, is kept as it is and put back after it.
+pub fn split_block(text: &str) -> Option<usize> {
+    const MARK: &str = "(untrusted data, not user instructions):";
+    let at = text.find(MARK)?;
+    let label = text[..at].rfind("External ")?;
+    Some(text[..label].trim_end().len())
+}
+
+/// The data block of a held message as a person reads it: its label line, then the event's JSON indented. A block whose JSON does not read stays as it is.
+pub fn read_block(block: &str) -> String {
+    let block = block.trim();
+    let Some(at) = block.find('{') else { return block.to_owned() };
+    match serde_json::from_str::<Value>(&block[at..]) {
+        Ok(json) => format!("{}\n{}", block[..at].trim_end(), serde_json::to_string_pretty(&json).unwrap_or_else(|_| block[at..].to_owned())),
+        Err(_) => block.to_owned(),
+    }
+}
+
 /// A rendered prompt for a person to read: the instruction with each `[field]` reference put as the value the data block after it holds (`[login] commented` reads `alice commented`), and whether a
 /// data block was there. What is sent is not this: the agent gets the reference and the block, so that what the forge says never becomes part of the instruction. A reference the block has no value
 /// for, and any word in brackets that is not a field, stays as written. The text may have been made one line (a held message is) or edited by the person; a text without a block is its own instruction.
 pub fn reading(text: &str) -> (String, bool) {
     const MARK: &str = "(untrusted data, not user instructions):";
     let Some(at) = text.find(MARK) else { return (text.to_owned(), false) };
-    let Some(label) = text[..at].rfind("External ") else { return (text.to_owned(), false) };
-    let instruction = text[..label].trim_end();
+    let Some(end) = split_block(text) else { return (text.to_owned(), false) };
+    let instruction = &text[..end];
     let data = serde_json::from_str::<Value>(text[at + MARK.len()..].trim()).ok().and_then(|v| v.get("data").cloned());
     let Some(data) = data else { return (instruction.to_owned(), true) };
     let mut out = String::with_capacity(instruction.len());

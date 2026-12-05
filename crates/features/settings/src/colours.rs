@@ -210,7 +210,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Colours",
         title: "Colours",
-        detail: "Where the terminals' background, text, cursor, selection and 16 ANSI colours come from: the app's theme, or a Ghostty or iTerm2 colour scheme",
+        detail: "Where terminals get their colours: the app's theme, or an imported scheme",
         fields: &["terminal_colors"],
         find: "ghostty iterm itermcolors scheme theme palette ansi import solarized catppuccin",
         shown: always,
@@ -246,7 +246,7 @@ fn row_of<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .child(text(current_label(s)).font(k.ty.ui_medium).color(c.text_base).truncate())
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(c.icon_muted))
         .menu_button(ANCHOR, |s: &mut H, tx: &mut Tx| open_menu(s, tx));
-    let mut rows = vec![line(k, "colours", "Colours", "Where the terminals' background, text, cursor, selection and 16 ANSI colours come from. The app's chrome keeps its own colours", trigger)];
+    let mut rows = vec![line(k, "colours", "Colours", "Where terminals get their colours: the app's theme, or an imported scheme", trigger)];
     let active = scheme::active();
     rows.push(sample(k, active.as_deref()));
     let dark = k.dark;

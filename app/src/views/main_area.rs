@@ -451,7 +451,7 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     let (send, edit, discard) = ((workspace.clone(), terminal.clone()), (workspace.clone(), terminal.clone()), (workspace, terminal));
     let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1));
     let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, tx));
-    let discard = button("Discard").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_discard(s, &discard.0, &discard.1));
+    let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, tx));
     // What this window asked a moment ago and the engine has not answered: no buttons; one it would not take (or did not answer): why, and the buttons again (Send is "Try again").
     let calls = &s.autos.calls;
     let held_key = rundr_feature_automations_ui::calls::keys::held(&held.terminal);

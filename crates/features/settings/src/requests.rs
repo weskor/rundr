@@ -24,7 +24,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Requests,
         group: "Forge",
         title: "Allow sending reviews to GitLab",
-        detail: "With this on, \"Send review\" posts your notes as comments on the request under your account. Nothing is ever sent without the preview and its confirm button, and rundr never approves, merges, replies or resolves.",
+        detail: "Posts your notes as comments after you confirm; never approves, merges or replies",
         fields: &["allow_posting"],
         find: "post comment merge request review gitlab send",
         shown: always,
@@ -42,7 +42,7 @@ fn posting<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "allow-posting",
         "Allow sending reviews to GitLab",
-        "With this on, \"Send review\" posts your notes as comments on the request under your account. Nothing is ever sent without the preview and its confirm button, and rundr never approves, merges, replies or resolves.",
+        "Posts your notes as comments after you confirm; never approves, merges or replies",
         s.settings().allow_posting,
         |st| st.allow_posting = !st.allow_posting,
     )]

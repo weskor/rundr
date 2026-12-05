@@ -82,7 +82,7 @@ rundr automations test <file> --event <json> [--log-file <file>] [--json]
 
 rundr automation create [--json '<Request>'] [--by NAME] [--directory DIR]
 rundr automation list | show <id> | pause <id> | resume <id> | delete <id> [--json]
-rundr automation run <id> [--space NAME] [--yes]      (an automation set to \"When I run it\"; its questions need the window)
+rundr automation run <id> [--space NAME] [--yes]      (an automation set to \"By hand\"; its questions need the window)
 rundr automation events [server] [--json]
 rundr automation serve [--ensure]
 rundr automation engine status | stop | restart
@@ -365,7 +365,7 @@ fn run_by_hand(store: &Store, args: &[String], io: &mut Io) -> i32 {
     }
     let Some(def) = engine.definition(id).cloned() else { return fail(io, &format!("Automation not found: {id}")) };
     if def.trigger != crate::model::Trigger::Manual {
-        return fail(io, "that automation runs on its trigger, not by hand: set its When to \"When I run it\" in the window");
+        return fail(io, "that automation runs on its trigger, not by hand: set its When to \"By hand\" in the window");
     }
     let known = store.known_workspaces();
     let cwd = io.cwd.to_string_lossy().into_owned();

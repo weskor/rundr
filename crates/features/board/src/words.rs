@@ -1,80 +1,22 @@
-//! The words of the page: a lease and the age of a post, said so that they need no second look. Pure: the clock comes in. The words and the stamp that says when they read differently are made
-//! from the same steps ([`lease_step`], [`age_step`]), so the page is drawn again at the instant a word changes, not before and not after.
-
-use std::hash::{Hash, Hasher};
+//! The words of the page that move with the clock. Times are `rundr_ui::when`'s ("26 min ago", "12 min left"); this module only says when the page is drawn again: at the instant one of them
+//! reads differently ([`next_change`]), and not otherwise. Pure: the clock comes in.
 
 use rundr_board::{Ms, TaskRow};
+use rundr_ui::when;
 
-const MINUTE: Ms = 60_000;
-const HOUR: Ms = 60 * MINUTE;
-const DAY: Ms = 24 * HOUR;
+const SECOND: Ms = 1_000;
+const MINUTE: Ms = 60 * SECOND;
 
-/// What is left of a lease, as the words say it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Lease {
-    Out,
-    Under,
-    Minutes(Ms),
-    Hours(Ms),
-}
-
-/// How long ago something was, as the words say it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Age {
-    Now,
-    Minutes(Ms),
-    Hours(Ms),
-    Days(Ms),
-}
-
-pub fn lease_step(until: Ms, now: Ms) -> Lease {
-    let left = until - now;
-    if left <= 0 {
-        Lease::Out
-    } else if left < MINUTE {
-        Lease::Under
-    } else {
-        let minutes = (left + MINUTE - 1) / MINUTE;
-        if minutes >= 60 { Lease::Hours(minutes / 60) } else { Lease::Minutes(minutes) }
-    }
-}
-
-pub fn age_step(at: Ms, now: Ms) -> Age {
-    let past = (now - at).max(0);
-    if past < MINUTE {
-        Age::Now
-    } else if past < HOUR {
-        Age::Minutes(past / MINUTE)
-    } else if past < DAY {
-        Age::Hours(past / HOUR)
-    } else {
-        Age::Days(past / DAY)
-    }
-}
-
-/// What is left of a lease that ends at `until`: "12 m left", "under a minute", "lease ran out".
+/// What is left of a lease that ends at `until`, in whole minutes (a lease is never counted down in seconds): "12 min left", "1 h 59 min left", "under 1 min left", "expired".
 pub fn lease(until: Ms, now: Ms) -> String {
-    match lease_step(until, now) {
-        Lease::Out => "lease ran out".to_owned(),
-        Lease::Under => "under a minute".to_owned(),
-        Lease::Minutes(m) => format!("{m} m left"),
-        Lease::Hours(h) => format!("{h} h left"),
-    }
+    let left = until - now;
+    when::left(if left < MINUTE { left } else { (left + MINUTE - 1) / MINUTE * MINUTE })
 }
 
-/// Whether the lease is out or about to be: the words are in the warning ink.
-pub fn lease_late(until: Ms, now: Ms) -> bool {
-    matches!(lease_step(until, now), Lease::Out | Lease::Under)
-}
-
-/// How long ago `at` was: "just now", "4 m ago", "2 h ago", "3 d ago".
-pub fn ago(at: Ms, now: Ms) -> String {
-    match age_step(at, now) {
-        Age::Now => "just now".to_owned(),
-        Age::Minutes(m) => format!("{m} m ago"),
-        Age::Hours(h) => format!("{h} h ago"),
-        Age::Days(d) => format!("{d} d ago"),
-    }
+/// How long until [`lease`]'s words read differently: when the minute turns, or when the lease ends.
+fn lease_change(until: Ms, now: Ms) -> Ms {
+    let left = until - now;
+    if left <= 0 { Ms::MAX } else if left < MINUTE { left } else if left == MINUTE { 1 } else { (left - 1) % MINUTE + 1 }
 }
 
 /// What of a place is not committed, in words; none when everything is. The engine counts lines of commits only (it reads no file of a worktree), so this is a count of files; `more`: it stopped
@@ -88,21 +30,21 @@ pub fn uncommitted(files: u32, more: bool) -> Option<String> {
     }
 }
 
-/// The words of the page that move with the clock, as one number: the page is drawn again when it changes. Every age of a post, the age of the selected task's facts, and, while someone watches the
-/// leases (`watching`: the engine runs), every lease. A step is a minute at most.
-pub fn clock_stamp(tasks: &[TaskRow], now: Ms, watching: bool, selected: Option<&TaskRow>) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+/// How long until a word of the page that moves with the clock reads differently: the soonest of every row's last post (`when::ago`), the selected task's own times, and, while someone watches the
+/// leases (`watching`: the engine runs), every lease; `extra` is more times said with `ago` (the snapshot's own). A minute at most when anything is listed.
+pub fn next_change(tasks: &[TaskRow], now: Ms, watching: bool, selected: Option<&TaskRow>, extra: Option<Ms>) -> Ms {
+    let ago = |at: Ms| when::next_change(at, now).as_millis() as Ms;
+    let mut soonest = extra.map_or(Ms::MAX, ago);
     for t in tasks {
-        if watching {
-            t.until.map(|u| lease_step(u, now)).hash(&mut h);
+        if watching && let Some(u) = t.until {
+            soonest = soonest.min(lease_change(u, now));
         }
-        age_step(t.last_post_at, now).hash(&mut h);
+        soonest = soonest.min(ago(t.last_post_at));
     }
     if let Some(t) = selected {
-        age_step(t.changed_at, now).hash(&mut h);
-        age_step(t.created_at, now).hash(&mut h);
+        soonest = soonest.min(ago(t.changed_at)).min(ago(t.created_at));
     }
-    h.finish().max(1)
+    soonest
 }
 
 #[cfg(test)]

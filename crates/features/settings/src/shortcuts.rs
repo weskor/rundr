@@ -7,7 +7,7 @@
 
 use rundr_settings::recorder::{self, At, Edit, Effect, Event, Line, Notice, State as Recorder, record_words};
 use rundr_settings::rows::{ROW_MIN};
-use rundr_settings::keyedit::{Editor, Group, Press, Row};
+use rundr_settings::keyedit::{Area, Editor, Press, Row};
 use rundr_settings::keysave::{self, Keyed};
 use crate::*;
 use rune::{El, KeyEvent, TextEdit, Tx, col, row, text};
@@ -174,7 +174,9 @@ fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bo
     let c = &k.c;
     let mut caps = row().gap(4.0).center_y();
     caps = match shown {
-        Say::Words(words) => caps.child(text(words).font(k.ty.ui_medium).color(if on { c.text_base } else { c.text_muted })),
+        Say::Words(words) if on => caps.child(text(words).font(k.ty.ui_medium).color(c.text_base)),
+        // A key not yet given is the quietest thing on the row: the dim ink of its card, the plain weight.
+        Say::Words(words) => caps.child(text(words).font(rundr_ui::tokens::ty::UI).color(rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER1))),
         Say::Caps(keys) => caps.child(rundr_ui::widgets::key_caps(rundr_ui::theme::pal(k.dark), keys, rundr_ui::widgets::KeySize::Md, rundr_ui::widgets::KeyTone::Row)),
     };
     let e = row()
@@ -193,7 +195,7 @@ fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bo
 }
 
 fn small_icon<H: PageView>(k: &Kit, key: String, glyph: &'static rune::Icon, label: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    let b = IconButton::new(glyph).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(press).build(k).key(key);
+    let b = IconButton::new(glyph).control_size(ControlSize::Regular).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(press).build(k).key(key);
     rundr_ui::widgets::tip(rundr_ui::buttons::leaves_keys(b), label)
 }
 
@@ -251,25 +253,29 @@ fn command_row<H: PageView>(s: &H, k: &Kit, r: &Row) -> El {
     }
 }
 
-/// A line of words under the page's bar: muted where it reports a change, in the danger ink where it says why one was not made.
+/// A line of words under the page's bar: dim where it reports a change, in the danger words where it says why one was not made.
 fn line_row(k: &Kit, key: &'static str, line: &Line) -> El {
     let (words, ink) = match line {
-        Line::Done(words) => (words, k.c.text_muted),
-        Line::Failed(words) => (words, k.c.danger.fg),
+        Line::Done(words) => (words, rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER1)),
+        Line::Failed(words) => (words, problem_ink(k)),
     };
     row().key(key).w_full().px(16.0).pb(10.0).gap(10.0).center_y().child(text(words.clone()).font(k.ty.small).color(ink).wrap().grow(1.0).shrink().min_w(0.0).key(format!("{key}-text")))
 }
 
+/// The words of a refusal on a settings card.
+fn problem_ink(k: &Kit) -> rune::Color {
+    rundr_ui::tokens::colors(k.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)
+}
+
 /// What the last change said, under its row.
 fn notice_row<H: PageView>(k: &Kit, notice: Notice<'_>) -> El {
-    let c = &k.c;
     let (words, danger) = notice.words();
-    let ink = if danger { c.danger.fg } else { c.text_muted };
+    let ink = if danger { problem_ink(k) } else { rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER1) };
     let mut line = row().key("shortcut-notice").w_full().px(16.0).pb(10.0).gap(10.0).center_y().child(text(words).font(k.ty.small).color(ink).wrap().grow(1.0).shrink().min_w(0.0).key("shortcut-notice-text"));
     if matches!(notice, Notice::Clash { .. }) {
         line = line
-            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Dismiss, tx)).build(k).key("shortcut-clash-cancel"))
-            .child(Button::new("Reassign").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Reassign, tx)).build(k).key("shortcut-clash-reassign"));
+            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Dismiss, tx)).build(k).key("shortcut-clash-cancel"))
+            .child(Button::new("Reassign").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Reassign, tx)).build(k).key("shortcut-clash-reassign"));
     }
     line
 }
@@ -284,19 +290,19 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
     };
     let all = match loaded {
         Ok(all) => all,
-        Err(why) => return vec![rundr_settings::rows::card(k, "shortcuts-problem", vec![rundr_settings::rows::note("shortcuts-problem-row", text(format!("{why}. Fix the file by hand first; shortcuts are not changed from here while it does not read.")).font(k.ty.small).color(c.danger.fg).wrap())])],
+        Err(why) => return vec![rundr_settings::rows::card(k, "shortcuts-problem", vec![rundr_settings::rows::note("shortcuts-problem-row", text(format!("{why}. Fix the file by hand first; shortcuts are not changed from here while it does not read.")).font(k.ty.small).color(problem_ink(k)).wrap())])],
     };
     let query = query.trim();
     let mut out = Vec::new();
     let mut any = false;
-    for group in Group::ALL {
-        let rows: Vec<&Row> = all.iter().filter(|r| r.group == group && (query.is_empty() || hit(r, query))).collect();
+    for area in Area::ALL {
+        let rows: Vec<&Row> = all.iter().filter(|r| r.area() == area && (query.is_empty() || hit(r, query))).collect();
         if rows.is_empty() {
             continue;
         }
         any = true;
-        out.push(rundr_settings::rows::heading(k, format!("shortcuts-group-{}", group.title()), group.title()));
-        let mut card = col().key(format!("shortcuts-{}", group.title())).w_full().radius(rundr_ui::tokens::radius::CARD_INNER).fill(c.layer_01).clip_rounded(rundr_ui::tokens::radius::CARD_INNER).box_shadow(rundr_ui::tokens::elevation::ring_in(c.border_muted));
+        out.push(rundr_settings::rows::heading(k, format!("shortcuts-group-{}", area.title()), area.title()));
+        let mut card = col().key(format!("shortcuts-{}", area.title())).w_full().radius(rundr_ui::tokens::radius::CARD_INNER).fill(c.layer_01).clip_rounded(rundr_ui::tokens::radius::CARD_INNER).box_shadow(rundr_ui::tokens::elevation::ring_in(c.border_muted));
         for (i, r) in rows.into_iter().enumerate() {
             if i > 0 {
                 card = card.child(col().w_full().px(16.0).child(rundr_ui::tokens::border::rule_h(c.border_base)));
@@ -334,4 +340,20 @@ pub fn head<H: PageView>(s: &H, k: &Kit) -> El {
         Some(line) => col().key("shortcuts-head-block").w_full().child(bar).child(line_row(k, "shortcuts-page-notice", line)),
         None => bar,
     }
+}
+
+/// "Reset all shortcuts?" while the recorder is asking ([`Recorder::Asking`]): the dialog of a confirm that destroys, open on Cancel. The file it replaces is kept beside it, and says so.
+pub fn reset_all_dialog<H: PageView>(s: &H, k: &Kit) -> Vec<El> {
+    if !matches!(s.page().shortcuts.recorder, Recorder::Asking) {
+        return Vec::new();
+    }
+    let p = rundr_ui::theme::pal(k.dark);
+    let words = "Every command goes back to its shipped keys. Your current keys.json is kept next to it, renamed with the time.";
+    let spec = rundr_ui::dialog::Spec::new("shortcuts-reset-all", "Reset all shortcuts?", opencode_ui::dialog::DialogSize::Normal, |s: &mut H| {
+        let _ = recorder::step(&mut s.page_mut().shortcuts.recorder, Event::Dismiss);
+    })
+    .body(text(words).font(rundr_ui::tokens::ty::BODY).color(p.muted).wrap().w_full().key("shortcuts-reset-detail"))
+    .own_keys()
+    .destroys(("shortcuts-reset-cancel", "shortcuts-reset-ok"), "Cancel", "Reset all shortcuts", |s: &mut H, tx: &mut Tx| shortcut_event(s, Event::ConfirmResetAll, tx));
+    rundr_ui::dialog::layer(s, p, s.window_size(), spec)
 }

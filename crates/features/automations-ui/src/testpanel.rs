@@ -55,13 +55,14 @@ pub fn panel<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
     } else if d.family != Family::Event {
         controls = controls.child(text("A timer has no event: the text is sent as written.").font(k.ty.text_xsmall).color(k.c.text_faint));
     }
-    let run = Button::new("Test").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled(d.request().is_err()).on_press_tx(|s: &mut H, tx: &mut Tx| autos_test(s, tx)).build(k).key("test-run");
+    let run = Button::new("Test").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(d.request().is_err()).on_press_tx(|s: &mut H, tx: &mut Tx| autos_test(s, tx)).build(k).key("test-run");
     controls = controls.child(el().grow(1.0)).child(run);
-    rows.push(stacked(k, "test-controls", "Try it on a sample", "Runs what a real run would run, over an example event. Nothing is sent, started, shown or saved.", controls));
+    rows.push(stacked(k, "test-controls", "Try it on a sample", "Runs what a real run would, over an example event; nothing is sent or saved", controls));
     match &s.autos().test.result {
         Some(result) => rows.push(outcome(s, k, result)),
         None => rows.push(note("test-none", text("Press Test to see what it would do.").font(k.ty.ui).color(k.c.text_muted))),
     }
+    rows.push(note("test-untrusted", text(crate::words::UNTRUSTED).font(k.ty.text_xsmall).color(rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER1)).wrap().grow(1.0).shrink().min_w(0.0).key("test-untrusted-words")));
     card(k, "editor-test", rows)
 }
 

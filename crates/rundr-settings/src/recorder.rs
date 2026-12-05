@@ -35,6 +35,8 @@ pub enum State {
     Refused { id: String, replacing: Option<String>, strokes: Vec<Stroke>, why: String },
     /// A key another command has: give it over? (`title` is that command, `key` the key as the person writes it.)
     Clash { id: String, title: String, key: String, strokes: Vec<Stroke>, replacing: Option<String> },
+    /// "Reset all" was pressed: the page asks before every key goes back to its shipped one.
+    Asking,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,8 +55,10 @@ pub enum Event {
     Unbind { id: String, words: String },
     /// A row's reset button.
     Reset { id: String },
-    /// "Reset all".
+    /// "Reset all": the page asks first ([`State::Asking`]).
     ResetAll,
+    /// "Reset all shortcuts" of that question.
+    ConfirmResetAll,
     /// "Reassign" of a clash.
     Reassign,
     /// The line is dismissed: the clash's Cancel, or Escape with nothing being recorded.
@@ -91,7 +95,7 @@ impl State {
     pub fn recording(&self) -> Option<(&str, Option<&str>, &[Stroke])> {
         match self {
             State::Recording { id, replacing, strokes } | State::Refused { id, replacing, strokes, .. } => Some((id, replacing.as_deref(), strokes)),
-            State::Idle | State::Said { .. } | State::Clash { .. } => None,
+            State::Idle | State::Said { .. } | State::Clash { .. } | State::Asking => None,
         }
     }
 
@@ -109,7 +113,7 @@ impl State {
     pub fn subject(&self) -> Option<&str> {
         match self {
             State::Said { at: At::Row(id), .. } | State::Recording { id, .. } | State::Refused { id, .. } | State::Clash { id, .. } => Some(id),
-            State::Said { at: At::Page, .. } | State::Idle => None,
+            State::Said { at: At::Page, .. } | State::Idle | State::Asking => None,
         }
     }
 
@@ -204,12 +208,16 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
         }
         (_, Event::Unbind { id, words }) => vec![Effect::Edit(Edit::Remove { id, words })],
         (_, Event::Reset { id }) => vec![Effect::Edit(Edit::ResetOne { id })],
-        (_, Event::ResetAll) => vec![Effect::Edit(Edit::ResetAll)],
+        (_, Event::ResetAll) => {
+            *state = State::Asking;
+            Vec::new()
+        }
+        (State::Asking, Event::ConfirmResetAll) => vec![Effect::Edit(Edit::ResetAll)],
         (State::Clash { id, strokes, replacing, .. }, Event::Reassign) => {
             *state = State::Recording { id: id.clone(), replacing: replacing.clone(), strokes: strokes.clone() };
             vec![set(id, replacing, strokes, true)]
         }
-        (State::Said { .. } | State::Clash { .. }, Event::Dismiss) => Vec::new(),
+        (State::Said { .. } | State::Clash { .. } | State::Asking, Event::Dismiss) => Vec::new(),
         (State::Refused { id, replacing, strokes, .. }, Event::Dismiss) => {
             *state = State::Recording { id, replacing, strokes };
             Vec::new()

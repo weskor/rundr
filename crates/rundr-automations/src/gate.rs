@@ -147,7 +147,7 @@ impl Cause {
         match self {
             Cause::Asks(ask) => format!("{subject} {}", ask.predicate()),
             Cause::Working => format!("{subject} is working"),
-            Cause::Unknown => "herdr-core has no status for this terminal, so rundr cannot tell what it is doing".to_owned(),
+            Cause::Unknown => "The terminal service has no status for this terminal, so rundr cannot tell what it is doing".to_owned(),
             Cause::NotAgent => "This terminal is not a known agent".to_owned(),
             Cause::Gap => "A message was sent less than a minute ago".to_owned(),
             Cause::Retry => "Sending did not work a moment ago".to_owned(),
@@ -159,7 +159,7 @@ impl Cause {
     pub fn detail(self) -> &'static str {
         match self {
             Cause::Asks(_) => "Nothing was sent: it would answer what the agent asks. Answer it in the terminal, then send again, or copy the text.",
-            Cause::Unknown | Cause::NotAgent => "Nothing was sent yet. If you can see that the terminal is waiting for input, you can send the text anyway.",
+            Cause::Unknown | Cause::NotAgent => "Nothing was sent yet. If the terminal is waiting for input, you can send the text anyway.",
             _ => "Nothing was sent.",
         }
     }

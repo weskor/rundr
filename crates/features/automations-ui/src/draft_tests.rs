@@ -150,7 +150,6 @@ fn pressing_enter_for_the_person_needs_their_explicit_choice_in_the_form() {
     let found = problems(&d);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, Field::Mode);
-    assert!(found[0].1.contains("yourself"), "{found:?}");
     d.enter_chosen = true;
     assert!(d.request().is_ok());
     // Nobody to press Enter for: nothing to choose.

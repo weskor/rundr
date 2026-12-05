@@ -95,10 +95,19 @@ pub fn section(key: &'static str, p: &Pal, title: &str, words: Option<El>, conte
     col().key(key).w_full().gap(10.0).child(col().w_full().child(text(title.to_owned()).font(BODY_MED).color(p.text)).children(words)).child(content)
 }
 
-/// The warning role as words. The role's own amber is for a dot or a ring; as text on a light ground it is 2.1:1, so words take the palette's darker yellow there (`cancelled`: `yellow-900` in light, the
-/// warning itself in dark), the one OpenCode reads a warning's words in.
+/// The warning role as words: `warning_text`, 4.5:1 on the card in every theme. The role's own amber is for a dot or a ring.
 pub fn warn(p: &Pal) -> Color {
-    p.cancelled
+    rundr_ui::tokens::colors(p.dark).warning_text
+}
+
+/// The danger role as words (`danger_text`); `p.danger` is for a dot, a ring or a fill.
+pub fn danger(p: &Pal) -> Color {
+    rundr_ui::tokens::colors(p.dark).danger_text
+}
+
+/// The success role as words (`success_text`).
+pub fn success(p: &Pal) -> Color {
+    rundr_ui::tokens::colors(p.dark).success_text
 }
 
 /// The kind of a banner: what it is about decides its ink.
@@ -116,7 +125,7 @@ pub enum Tone {
 pub fn banner(p: &Pal, key: &'static str, tone: Tone, title: &str, body: &str, actions: Vec<El>) -> El {
     let (dot_ink, ink) = match tone {
         Tone::Warning => (p.warning, warn(p)),
-        Tone::Danger => (p.danger, p.danger),
+        Tone::Danger => (p.danger, danger(p)),
         Tone::Neutral => (p.text, p.text),
     };
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
@@ -160,7 +169,7 @@ pub fn code_card<H: AutosView>(s: &H, p: &Pal, slot: &str, body: &str, style: Te
                 .label(label)
                 .expanded(open)
                 .self_start()
-                .h(24.0)
+                .h(rundr_ui::tokens::space::H_CONTROL)
                 .mt(4.0)
                 .gap(2.0)
                 .center_y().radius(rundr_ui::tokens::radius::SMALL)
@@ -180,26 +189,9 @@ pub fn code_card<H: AutosView>(s: &H, p: &Pal, slot: &str, body: &str, style: Te
     row().key(slot.to_owned()).w_full().items_start().gap(8.0).padding(8.0).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted)).child(main).child(copy_button(s, p, slot, body))
 }
 
-/// The 24 pt copy button of a code card: the copy icon, and a check for a moment after it copied (`autos_tick` takes it back).
-pub fn copy_button<H: AutosView>(s: &H, p: &Pal, slot: &str, body: &str) -> El {
-    let body = body.to_owned();
-    let slot_key = slot.to_owned();
-    let done = s.autos().copied.as_ref().is_some_and(|(k, _)| k == slot);
-    row()
-        .key(format!("{slot}-copy"))
-        .role("button")
-        .reach()
-        .label(if done { "Copied" } else { "Copy" })
-        .help(if done { "Copied" } else { "Copy" })
-        .size(24.0, 24.0)
-        .center().radius(rundr_ui::tokens::radius::CONTROL)
-        .hover(p.hover)
-        .press(p.pressed)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| {
-            tx.copy(body.clone());
-            s.autos_mut().copied = Some((slot_key.clone(), autos_now(s)));
-        })
-        .child(if done { icon(&ic::CHECK, 14.0).color(p.icon) } else { icon(&ic::COPY, 14.0).color(p.icon_muted) })
+/// The copy button of a code card: the kit's (`rundr_ui::command::copy_button`, which owns its "copied" check), keyed `<slot>-copy`.
+pub fn copy_button<H: AutosView>(s: &H, _p: &Pal, slot: &str, body: &str) -> El {
+    rundr_ui::command::copy_button::<H>(rundr_ui::theme::kit(s.dark()), slot, body)
 }
 
 /// The spans that colour `code` as JavaScript in the kit's syntax theme, every byte of it in the mono face (the gaps between the coloured pieces too, so the text is one face).
@@ -233,7 +225,7 @@ pub fn code_spans(k: &Kit, code: &str) -> Vec<Span> {
 pub fn more_button(p: &Pal, key: &str, open: bool) -> El {
     row()
         .key(key.to_owned())
-        .size(24.0, 24.0)
+        .size(rundr_ui::tokens::space::H_CONTROL, rundr_ui::tokens::space::H_CONTROL)
         .center().radius(rundr_ui::tokens::radius::CONTROL)
         .fill(if open { p.layer2 } else { Color::TRANSPARENT })
         .hover(p.hover)
@@ -326,7 +318,7 @@ pub fn message_card<H: AutosView>(s: &H, p: &Pal, slot: &str, template: &str) ->
                 .label(label)
                 .expanded(open)
                 .self_start()
-                .h(24.0)
+                .h(rundr_ui::tokens::space::H_CONTROL)
                 .mt(4.0)
                 .gap(2.0)
                 .center_y().radius(rundr_ui::tokens::radius::SMALL)

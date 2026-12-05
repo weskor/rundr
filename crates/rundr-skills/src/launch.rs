@@ -39,9 +39,9 @@ impl Mode {
     /// What the mode does, in the words of its Settings row (the row's first sentence says what a skill is).
     pub fn about(self) -> &'static str {
         match self {
-            Mode::Off => "Skills are short instructions that teach an agent a tool; rundr's teach it the board. Off: agents are told nothing, and rundr writes nothing and removes what it wrote.",
-            Mode::Started => "Skills are short instructions that teach an agent a tool; rundr's teach it the board. An agent you start from rundr is told, in a short note added to its instructions, that `rundr skill` exists. Nothing is written outside rundr.",
-            Mode::Installed => "Skills are short instructions that teach an agent a tool; rundr's teach it the board. An agent you start from rundr is told, in a short note added to its instructions, that `rundr skill` exists, and the skills are also written into the skills folders the agents on this machine read, so agents you start yourself know them. rundr only touches the files it wrote.",
+            Mode::Off => "Agents are told nothing; rundr writes nothing and removes what it wrote",
+            Mode::Started => "Agents started from rundr are told `rundr skill` exists; nothing is written",
+            Mode::Installed => "Told at start, and written where the agents on this machine read skills",
         }
     }
 }

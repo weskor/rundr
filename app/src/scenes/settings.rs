@@ -53,6 +53,12 @@ pub fn shortcuts(s: &mut Rundr) {
     at(s, Section::Shortcuts);
 }
 
+/// "Reset all" was pressed: the page asks before every key goes back to its shipped one.
+pub fn shortcuts_reset(s: &mut Rundr) {
+    at(s, Section::Shortcuts);
+    s.page.shortcuts.recorder = rundr_settings::recorder::State::Asking;
+}
+
 pub fn machines(s: &mut Rundr) {
     at(s, Section::Machines);
 }

@@ -720,8 +720,8 @@ OpenCode's anatomy (`opencode-rune:packages/app/src/automations/`, strings from 
 - **Header** (48 pt): back arrow (tooltip "Back to app (Escape)"), the title 15/560, in a workspace's view its name and a `SegmentedControl` Automations | History and "All workspaces", the search field (200 pt; a second line
   under the header when narrow), and **New automation** (`Contrast`, `automations-new`; hidden while the editor is open).
 - **List** (360 pt, 300 under 1100 pt of window; the whole width when narrow): groups Global, then each workspace (12/500 headings with a count; "Completed" folds behind a disclosure), rows of 3 lines: the 8 pt status dot
-  (`success` active; `faint` paused by you; `warning` waiting for review; `danger` paused by itself; a ring for done and expired and off), the name 13/530, what it does in one sentence (`auto-summary`: "When a pipeline fails, sends to the agent in each workspace") and the one state it is in (`auto-status`: "Active · fired 4m ago" with the
-  odometer (`auto-last-<id>`) and, for a timer, "next in 23h"; or "Held for you in <workspace>: 1 message"; or "Waiting in <workspace>: <why>"). Hover shows a quick Pause/Resume and a `⋯` (24 pt, tooltip "More"); the menu is the drawn `opencode-ui` popup (rule 9). In a workspace's view a global
+  (`success` active; `faint` paused by you; `warning` waiting for review; `danger` paused by itself; a ring for done and expired and off), the name 13/530, what it does in one sentence (`auto-summary`: "When a pipeline fails, sends to the agent in each workspace") and the one state it is in (`auto-status`: "Active · fired 4 min ago" (`rundr_ui::when`)
+  and, for a timer, "next in 23 h"; or "Held for you in <workspace>: 1 message"; or "Waiting in <workspace>: <why>"). Hover shows a quick Pause/Resume and a `⋯` (24 pt, tooltip "More"); the menu is the drawn `opencode-ui` popup (rule 9). In a workspace's view a global
   automation has a `Switch` and "Customise for this workspace" / "Reset to global".
 - **Inspector** (at most 728 pt): the name, its status and when it last fired, and Pause/Resume, Edit, `⋯`; a banner for what waits (`warning`), what paused itself (`danger`, with Resume and Show last output) or cannot work
   here; one sentence of what it does with the zone, the next run and "Live: it is listening" under it; the Message (where it goes and how it is delivered, then the text as a surface with a copy button that turns into a check, folded after 12 lines, its data references (`{job}`) drawn as chips; or the Script, or the Command); What happened (the last run's output, then the history: a line each with its outcome, when, what, the exact text sent behind a chevron); Workspaces, and the quiet footer (Last run, Runs in, Created by). Narrow: the list alone, a row opens the inspector with a back row.
@@ -734,15 +734,14 @@ OpenCode's anatomy (`opencode-rune:packages/app/src/automations/`, strings from 
 - **Dialogs** (`DialogSize::Normal`, Run now `Large`; Cancel first and focused, one filled button that names what it does): Delete automation, Discard changes?, Run now (a search field in the list look (`filter_field`),
   then the sample events in a list of its own that scrolls, a group per server, then the workspace, and that it is a real run), Resume
   "<name>"? for one that sends ("Resume and let it send"), Forget this workspace's automations, and a run's whole last output (`Large`).
-- **A message that waits** (a list row's last line, `warning` ink, 12 pt): "Waiting to send to <workspace>: <reason>", then (muted, `auto-waiting-hint`) the one sentence of what to do where an agent never
-  reports, and (muted, `auto-waiting-itself`) "It is sent by itself once the agent is idle." where a question or a working agent is in the way; then small buttons by what could help:
-  **Deliver now** (`auto-deliver-<id>`, brings the workspace to the front) only where trying again right now could work (the agent is busy, a minute or a failed call is over),
-  **Show terminal** (`auto-show-<id>`, focuses that terminal) where a question, a block or an unknown terminal is in the way, always **Skip this event** (`auto-skip-<id>`) and **Why isn't it
-  sending?** (`auto-why-<id>`, opens the panel `why-terminal`); a row whose source this machine cannot read says "Not available on <machine>: <reason>" in `muted` (`auto-unavailable`). A replayed run's history line carries a `replayed`
+- **A message that waits** (a list row, 12 pt): one line in `warning` words that fades at the cut, "Waiting in <workspace>: <reason>" (`auto-waiting-words`; the full reason, rundr's hint and, where a question or a working agent is
+  in the way, "It is sent by itself once the agent is idle." are its tooltip), then one 28 pt button for what could help: **Deliver now** (`auto-deliver-<id>`, brings the workspace to the front) only where trying again right
+  now could work, else **Show terminal** (`auto-show-<id>`, focuses that terminal) where a question, a block or an unknown terminal is in the way; and a `⋯` menu (`auto-waiting-menu-<id>`) with **Skip this event** and **Why
+  isn't it sending?** (opens the panel `why-terminal`). A row whose source this machine cannot read says "Not available on <machine>: <reason>" in `muted` (`auto-unavailable`). A replayed run's history line carries a `replayed`
   chip (18 pt, 1 pt `border`, `muted` text) after its event words.
 - **A message held for you** (Hold for me; nothing was sent; `auto-held-<id>`): "Held for you in <workspace>: 1 message" in `warning` (with the count where several are held: they are sent together
-  as one), the text in `muted` (`auto-held-text`), and the buttons **Send** (`auto-held-send-<id>`), **Edit** (`auto-held-edit-<id>`) and **Discard** (`auto-held-discard-<id>`); while it is being sent "Sending…", and
-  when the core refused it the reason in `danger` (`auto-held-failed`) with the message kept. **Edit** opens the small dialog `held-edit` (the Normal preset: a field with the text, Cancel and Send).
+  as one), the text in `muted` (`auto-held-text`), and the buttons **Send** (`auto-held-send-<id>`), **Edit** (`auto-held-edit-<id>`) and **Discard** (`auto-held-discard-<id>`, which asks first: "Discard the held message?", Cancel and the danger button, the same confirm from the pane's strip and from `automations.held_discard`); while it is being sent "Sending…", and
+  when the core refused it the reason in `danger` (`auto-held-failed`) with the message kept. **Edit** opens the small dialog `held-edit` (the Normal preset: a field with the instruction alone, under it the event's data as a read-only mono block labelled "Event data (untrusted, sent as is)", Cancel and Send; the data goes back after the instruction as it was).
 - **Held messages elsewhere:** the pane's header strip (a 7×7 `warning` dot, "An automation has a message for this agent", Send · Edit · Discard; shown even for a tab of one pane), a tooltip on the workspace's row
   and the agent's row in the sidebar, a toast when the workspace is not in front (its "Show terminal" shows the terminal), and the palette's commands "Automations: send / edit / discard the held message" for the terminal that has the keyboard.
 - **Keys:** Tab reaches every row, button, field and checkbox; Escape clears the search, then leaves the editor (a changed form asks first), then the page; a dialog's Escape closes it and focus returns to the row or
@@ -772,7 +771,7 @@ the engine's client, so the window has no field for it. **One page is in front:*
   (the agent's mark where rundr has one, its profile, and the space its terminal is in, or "terminal gone" in the warning ink where the terminal is in no space), the labels as quiet chips (the board's `board.` and the engine's
   `rundr.` ones are facts, not chips) and, where `places.json` has the task's worktree, `+N −M` in the diff's colours and "overlaps #14 in 3 files" with a warning mark (its tooltip: the files, at most ten). A press selects the row and shows its detail; Enter, a double press or the detail's "Go to terminal" button goes to the holder's terminal (`agent.focus`) when it is in a space. Every text of the board's goes through `plain::plain` (line breaks as spaces, control characters and the bidirectional controls U+202A to U+202E and U+2066 to U+2069 replaced); chips, profiles and branches have a width limit, fade and say the whole of it in their help.
 - **The detail** of the selected row: state, owner, assigned to, holder and lease, since, created, last post, what it needs and still waits on, the hold, the outcome, its worktree and overlaps, every label that is a fact about the task (not the board's `board.` and the engine's `rundr.` ones), and the quiet line
-  `rundr board read <id>`. It stands at the right (340 pt) from a window 1100 pt wide (`layout::detail_for`, with its table test) and under the list below that.
+  `rundr board read <id>`. It stands at the list's end (376 pt, `page::split` with `Side::InspectorEnd`) while the page is 720 pt wide or more, and in place of the list, with "Back to the list", below that; the list's rows are at most 560 pt wide. A proposed task's two commands (`tasks approve`, `tasks cancel`) are the first things in its detail, as command blocks with a copy button; the page changes no task.
 - **Plain states:** the engine is not running (the Automations page's banner and words, and its "Start the engine"; what the engine last wrote is still listed), no snapshot yet, and an empty board (what the board is and
   `rundr board tasks create <channel> "<text>"`).
 - **Keys:** up and down (`j`, `k`) move the row, Enter goes to the terminal (not while a control of the page that is not a row has the focus), Escape closes the page; nothing else is taken. The one command is `board.open`.
@@ -995,7 +994,7 @@ saves. A change bumps `theme::version()`; the view restyles the terminals when i
 (`dark` and `light` alone stay rune's appearance).
 
 **The picker.** The Settings page's Appearance section shows the 47 themes as cards (`theme-<id>`: a picture in the theme's own ground, layers, text and
-accent, its name, an outline on the current one) with a search and System, Light and Dark; pressing a card saves it and shows it at once. The palette command
+accent, its name, an outline on the current one) with a search and System, Light and Dark; the pointer on a card, or the keyboard on it, shows that theme on the whole window (`theme::preview_color_theme`, as the popup's highlight does; leaving the card, or leaving the page, puts the saved one back), and pressing a card saves it. The palette command
 "Theme…" opens `opencode-ui`'s searchable popup menu with two swatches per row instead (accent and text); moving the highlight previews the theme live in the
 window behind, Enter saves it, Escape puts the saved one back.
 
@@ -1038,7 +1037,7 @@ judged by `.desk/proof/wave1/icons/NOTES.md`.
 `--settings-window` flag, which is gone with the second window.
 
 **The shortcut editor** (`crates/features/settings/src/shortcuts.rs`, `keyedit.rs`; the recorder and its clash dialogue follow OpenCode's `features/settings`
-shortcuts page, MIT, `THIRD_PARTY_NOTICES.md`). One row for each command with a chord or a sequence, in General, Terminal and Changes view groups, each
+shortcuts page, MIT, `THIRD_PARTY_NOTICES.md`). One row for each command with a chord or a sequence, in the groups Window, Terminal, Changes and Automations (`keyedit::Area`: by what the command's name starts with), each
 key a kit `Keybind` chip (`shortcut-<id>-<n>`), a `+` to add another (`shortcut-<id>-add`), a reset where the row differs from the shipped keys. Pressing a
 chip makes the row take the next key (`Press keys…`; the row is lit): Escape cancels, Backspace takes the last key typed off (or, with nothing typed, takes
 the key off the command), Enter commits what is typed. A key that starts a Changes-view sequence (`g`, `space`, `]`) goes on recording, so `space f` and
@@ -1048,7 +1047,7 @@ meaning in every mode: `change::grammar`) is refused with the words of the table
 (`Editor::keymap` is the one parse, so what is shown is what loads): `mod-shift-t` words (`mod` is Ctrl on Linux and ⌘ on a Mac), an action named `none` to
 take a key away, a `change` key of several words, `"space f": "change.files"`, as a sequence, and `seq:<name>` for a sequence with no command of its own. The
 sequencer reads its table from the keymap (`change::keys::use_table`), so a person's sequences work in the view at once; the shipped table is the default.
-"Reset all" renames the file to `keys.old-<time>.json`. A file that does not parse is said (`shortcuts-problem`) and never written over.
+"Reset all" asks first ("Reset all shortcuts?", the recorder's state `Asking`: Cancel and the danger button), then renames the file to `keys.old-<time>.json`. An unassigned key is the quietest thing on its row; a reset is a 28 pt icon. A file that does not parse is said (`shortcuts-problem`) and never written over.
 
 **Notifications** (`alerts.rs`, `crates/features/settings/src/notifications.rs`). `Settings.alert_kinds` is a map from a kind's id (`needs_you`, `finished`,
 `checks_failed`, `checks_passed`, `comment`, `review`, `conflicts`, `ended`) to `{notify, sound}`, both on for a kind that is not there (an older file loads
@@ -1151,15 +1150,15 @@ A fenced ```` ```mermaid ```` block at the top level of a step's narration (Read
 | Element | Keys a script finds |
 |---|---|
 | dialog, mode (kit `SegmentedControl`: New branch / Existing branch) | `worktree-dialog`, `worktree-mode` (`segment0`, `segment1`) |
-| branch name (kit `TextInput`, invalid ring only after typing), the rule it breaks (12/18, `danger` after typing, else muted) | `worktree-name`, `worktree-name-hint` |
+| branch name (kit `TextInput`, invalid ring only after typing), the rule it breaks (12/18, `danger` after typing, else muted) and, beside it, "Use <name>": the name put right (`model::fixed_name`: spaces and what git refuses become `-`, `..` too, the shapes it refuses are trimmed), one press | `worktree-name`, `worktree-name-hint`, `worktree-name-fix` |
 | base / existing-branch field (32 pt on `layer2`, branch icon, chevron) and its list (LIST look: search row, rows of 32, tick on the choice; a branch checked out elsewhere is faded with "Checked out in <folder>") | `worktree-base`, `worktree-base-text`, `worktree-picker`, `worktree-search`, `worktree-list`, `worktree-option-<id>`, `worktree-empty` |
 | folder line (mono 12 muted, selectable, copy button), its problem | `worktree-folder`, `worktree-folder-copy`, `worktree-place-hint` |
 | "Open as a new space" switch (default on) | `worktree-open-space` |
 | quiet note for a dirty checkout | `worktree-note` |
 | why the button is off (footer left; only when no field says it) | `worktree-reason` |
-| failure card (git's first six lines, selectable; "Copy details"; the folder and the branch that stay) | `worktree-error`, `worktree-error-text`, `worktree-error-copy`, `worktree-error-left`, `worktree-error-branch` |
+| failure card (git's first six lines, selectable; "Copy details"; the folder and the branch that stay) | `worktree-git-problem`, `worktree-error-text`, `worktree-error-copy`, `worktree-error-left`, `worktree-error-branch` |
 | refusal (not a repository, bare, no commits) | `worktree-refusal` |
-| footer: Cancel (ghost) and the one filled "Create worktree" (off until valid; ring + "Creating…" while git runs) | `worktree-cancel`, `worktree-create` |
+| footer: Cancel (ghost) and the one filled "Create worktree" (off until valid, then `dialog::primary_off`; ring + "Creating…" while git runs) | `worktree-cancel`, `worktree-create` |
 
 While git runs, Escape, the cross, Cancel and a press outside do nothing (the process is quick and is never killed halfway). With the list open, what follows it (folder, switch, notes) waits. Colours are tokens only (`danger`, `muted`, `faint`, `layer2`, `interactive`, `on_fill`). No settings. Command: `worktree.new` (arg `space`). Scenes: `worktree`, `worktree-valid`, `worktree-bad-name`, `worktree-duplicate`, `worktree-folder-exists`, `worktree-inside`, `worktree-base`, `worktree-existing`, `worktree-existing-picked`, `worktree-dirty`, `worktree-notrepo`, `worktree-bare`, `worktree-unborn` (fixed data, `crates/features/worktree/src/fixture.rs`; `RUNDR_WORKTREE_OUTCOME=ok|fail|left|forever` picks what `git worktree add` does in a scene).
 

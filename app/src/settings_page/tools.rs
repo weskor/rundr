@@ -4,7 +4,7 @@
 use rundr_settings::rows::note;
 use rundr_ui::tokens::ty;
 use rundr_settings::{DICTATION_MAX_DEFAULT, DICTATION_MAX_MAX, DICTATION_MAX_MIN};
-use rundr_feature_settings::rows::{stepper, switch};
+use rundr_feature_settings::rows::{shown, stepper, switch};
 use rundr_feature_settings::{Entry, Section, always};
 use crate::state::Rundr;
 use rune::{El, text};
@@ -16,7 +16,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Developer,
         group: "Layout debugger",
         title: "Frame rewind",
-        detail: "Record the last minute of the window's frames, so a key can freeze it and step back over what moved",
+        detail: "Records the window's last minute so a key can freeze it and step back",
         fields: &["dev_rewind"],
         find: "debug layout jump glitch frames motion scrubber record developer rewind",
         shown: always,
@@ -27,7 +27,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Notifications,
         group: "Tips",
         title: "Show tips",
-        detail: "A card now and then about something rundr can do: at most one a day, the first after an hour of use",
+        detail: "A card now and then about something rundr can do; at most one a day",
         fields: &["tips"],
         find: "tip hint onboarding card help",
         shown: always,
@@ -38,7 +38,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Terminal,
         group: "Dictation",
         title: "Dictation",
-        detail: "Hold a key to talk; the words go to the focused terminal or text field. Needs the Hex app, installed and running",
+        detail: "Hold a key to talk; the words go to the focused field. Needs the Hex app",
         fields: &["dictation", "dictation_max_secs"],
         find: "voice speech microphone mic hex talk dictate transcribe recording longest maximum limit stop",
         shown: always,
@@ -48,23 +48,24 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
 
 fn rewind(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let key = s.keymap.sentence_for("app.rewind").map_or_else(|| "The Rewind command in the palette".to_owned(), |l| l.to_owned());
-    let detail = format!("Records the last minute of the window's frames (each element's rect and opacity, never pixels or text). {key} freezes it and steps back over what moved; Send writes the stretch as a folder and sends its path to the agent. Off: nothing is recorded.");
+    let detail = format!("A minute of element positions, never pixels or text; {key} freezes it");
     vec![switch::<Rundr>(k, "dev-rewind", "Frame rewind", &detail, s.settings.dev_rewind, |st| st.dev_rewind = !st.dev_rewind)]
 }
 
 fn tips(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch::<Rundr>(k, "tips", "Show tips", "A card now and then about something rundr can do: at most one a day, the first after an hour of use, never over a dialog", s.settings.tips, |st| st.tips = !st.tips)]
+    vec![switch::<Rundr>(k, "tips", "Show tips", "A card now and then about something rundr can do; at most one a day", s.settings.tips, |st| st.tips = !st.tips)]
 }
 
 fn dictation(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let key = s.keymap.sentence_for("app.dictate").map_or_else(|| "The Dictate command in the palette".to_owned(), |l| l.to_owned());
-    let detail = format!("{key}: hold it to talk and let go to stop, or press once to start and once to stop. The words go to the focused terminal, through the paste guard, or the text field that has the keyboard. Needs the Hex app, installed and running.");
+    let detail = format!("{key}: hold it to talk, or press once to start and once to stop; the words go to the focused field");
     let mut rows = vec![switch::<Rundr>(k, "dictation", "Dictation", &detail, s.settings.dictation, |st| st.dictation = !st.dictation)];
     // What it is and where to get it: text only. rundr does not download, install or start Hex.
     rows.push(note("dictation-hex", text(rundr_feature_dictation::hex_words(s.toolbox.dictation.presence)).font(ty::NOTE).color(k.c.text_muted).wrap().key("dictation-hex-words")));
     // The longest a recording may be on: minutes and seconds.
-    let (secs, detail) = (s.settings.dictation_max_secs, "A recording this long stops by itself and says so in a toast; what it heard is put in, as when the key comes up.");
-    rows.push(stepper::<Rundr>(k, "dictation-max", "Longest recording", detail, format!("{}:{:02}", secs / 60, secs % 60), |st, d, reset| {
+    let (secs, detail) = (s.settings.dictation_max_secs, "A longer recording stops by itself and says so in a toast");
+    let clock = |secs: u32| format!("{}:{:02}", secs / 60, secs % 60);
+    rows.push(stepper::<Rundr>(k, "dictation-max", "Longest recording", detail, shown(clock(secs), clock(DICTATION_MAX_DEFAULT)), |st, d, reset| {
         st.dictation_max_secs = if reset { DICTATION_MAX_DEFAULT } else { st.dictation_max_secs.saturating_add_signed(d as i32 * 30).clamp(DICTATION_MAX_MIN, DICTATION_MAX_MAX) };
     }));
     rows

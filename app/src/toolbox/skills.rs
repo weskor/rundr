@@ -11,7 +11,7 @@ use rundr_skills::wire::{self, Ask, Outcome};
 
 pub const ENTRIES: &[Entry<Rundr>] = &[Entry {
     key: "agent-skills", section: Section::Terminal, group: "Agents", title: "rundr's skills for agents", fields: &["agent_skills"], shown: always, build: row,
-    detail: "Whether agents are told that `rundr skill` exists, and whether its skills are written into the skills folders the agents on this machine read",
+    detail: "Whether agents are told that `rundr skill` exists and its skills are written where they read",
     find: "skill skills agent claude pi codex install teach board prompt system folder agents",
 }];
 
@@ -21,8 +21,16 @@ fn row(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         s.settings.agent_skills = AgentSkills::ALL[i.min(2)];
         s.settings_changed();
     });
-    let words = note("agent-skills-now", col().min_w(0.0).shrink().child(text(kept.lines(mode)).font(ty::NOTE).color(k.c.text_muted).wrap().key("agent-skills-words")));
-    let mut rows = vec![stacked(k, "agent-skills", "rundr's skills for agents", mode.about(), hrow().child(choices.build(k))), words];
+    // What rundr does, as a short list of facts on a raised panel; the hint for an agent that refuses the note at its start is the control's tooltip.
+    let ink = rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::LAYER2);
+    // A fact is its label and its value; the folders of "Writes" are paths, so they are mono.
+    let fact = |i: usize, line: &str| match line.split_once(": ") {
+        Some((label, value)) => hrow().key(format!("agent-skills-fact-{i}")).gap(6.0).items_start().child(text(format!("{label}:")).font(ty::NOTE).color(ink)).child(text(value.to_owned()).font(if label == "Writes" { ty::MONO } else { ty::NOTE }).color(ink).wrap().grow(1.0).shrink().min_w(0.0)),
+        None => text(line.to_owned()).font(ty::NOTE).color(ink).wrap().key(format!("agent-skills-fact-{i}")),
+    };
+    let facts = col().key("agent-skills-words").grow(1.0).min_w(0.0).gap(4.0).px(12.0).py(10.0).radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).children(kept.lines(mode).lines().enumerate().map(|(i, line)| fact(i, line)));
+    let control = rundr_ui::widgets::tip(hrow().child(choices.build(&rundr_settings::rows::pick_kit(k))), "If an agent started from rundr stops at once with \"unknown option\", choose Off");
+    let mut rows = vec![stacked(k, "agent-skills", "rundr's skills for agents", mode.about(), control), note("agent-skills-now", facts)];
     if !kept.problems.is_empty() {
         rows.push(note("agent-skills-problems", col().min_w(0.0).shrink().child(text(format!("Could not finish:\n{}", kept.problems.join("\n"))).font(ty::NOTE).color(k.c.text_base).wrap().selectable(true).key("agent-skills-problems-text"))));
     }

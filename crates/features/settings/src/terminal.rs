@@ -1,7 +1,7 @@
 //! Settings › Terminal: the colours of a terminal (`colours`), the room round its text, its background opacity, the minimum contrast and line height of its text, its text smoothing whether a paste that would run commands is asked about, and how long closed terminals are kept.
 
 use rundr_settings::rows::{line};
-use super::rows::{segments, stepper, switch};
+use super::rows::{segments, shown, stepper, switch};
 use super::{Entry, Section, always};
 use rundr_settings::{KeepClosed, LineHeight, Settings, TextSmoothing};
 use crate::*;
@@ -16,7 +16,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Frame",
         title: "Padding",
-        detail: "The room between a terminal's edge and its text, in points",
+        detail: "The room between a terminal's edge and its text",
         fields: &["terminal_padding"],
         find: "margin space left right top bottom",
         shown: always,
@@ -27,7 +27,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Frame",
         title: "Background opacity",
-        detail: "Below 100% what is behind a terminal shows through its background",
+        detail: "Below 100% what is behind a terminal shows through",
         fields: &["terminal_opacity"],
         find: "transparent transparency",
         shown: always,
@@ -38,7 +38,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Text",
         title: "Minimum contrast",
-        detail: "The contrast ratio terminal text keeps against its background; off leaves colours alone",
+        detail: "Terminal text keeps this contrast against its background",
         fields: &["minimum_contrast"],
         find: "wcag legible",
         shown: always,
@@ -49,7 +49,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Text",
         title: "Text smoothing",
-        detail: "Stem thickening of terminal text. Auto follows Appearance › Text rendering: where the window's text is drawn with font smoothing's heavier stems the terminal is too, and on a Mac the default draws without them, so Auto thickens nothing there. On and Off decide for the terminal alone",
+        detail: "Auto follows Appearance › Text rendering; On and Off decide for terminals alone",
         fields: &["terminal_smoothing"],
         find: "font weight rendering",
         shown: always,
@@ -60,7 +60,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Text",
         title: "Line height",
-        detail: "How tall a row is: Comfortable is rundr's own, Tight is the font's ascent plus descent, as OpenCode draws it",
+        detail: "How tall a row is: Comfortable is rundr's own, Tight is the font's own",
         fields: &["terminal_line_height"],
         find: "row spacing leading density compact",
         shown: always,
@@ -71,7 +71,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Safety",
         title: "Ask before pasting commands",
-        detail: "Show several lines, or control characters, before they are pasted into a program that did not ask for bracketed paste",
+        detail: "Shows several lines, or control characters, before they are pasted",
         fields: &["terminal_paste_warning"],
         find: "paste warning multi-line clipboard confirm bracketed",
         shown: always,
@@ -82,7 +82,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Terminal,
         group: "Safety",
         title: "Keep closed terminals for",
-        detail: "After a pane, tab or space is closed its programs keep running for this long, so Undo can bring it back; then they end. Off ends them at once",
+        detail: "After a close its programs keep running this long, so Undo can bring them back",
         fields: &["terminal_keep_closed"],
         find: "undo close reopen restore closed pane tab space",
         shown: always,
@@ -97,7 +97,7 @@ fn keep_closed<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "keep-closed",
         "Keep closed terminals for",
-        "After a pane, tab or space is closed its programs keep running for this long, so Undo can bring it back; then they end. Off ends them at once",
+        "After a close its programs keep running this long, so Undo can bring them back",
         &["Off", "10 s", "30 s", "1 min"],
         KeepClosed::ALL.iter().position(|m| *m == s.settings().terminal_keep_closed),
         |st, i| st.terminal_keep_closed = KeepClosed::ALL[i.min(3)],
@@ -109,34 +109,36 @@ fn paste_warning<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "paste-warning",
         "Ask before pasting commands",
-        "Show several lines, or control characters, before they are pasted into a program that did not ask for bracketed paste",
+        "Shows several lines, or control characters, before they are pasted",
         s.settings().terminal_paste_warning,
         |st| st.terminal_paste_warning = !st.terminal_paste_warning,
     )]
 }
 
 fn padding<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let st = s.settings();
+    let (st, was) = (s.settings(), Settings::default());
+    let pt = |v: f32| format!("{v:.0} pt");
     vec![
-        stepper::<H>(k, "padding-x", "Padding left and right", "The room between a terminal's edge and its text, in points", format!("{:.0}", st.terminal_padding[0]), |st: &mut Settings, d, reset| {
+        stepper::<H>(k, "padding-x", "Padding left and right", "The room between a terminal's edge and its text", shown(pt(st.terminal_padding[0]), pt(was.terminal_padding[0])), |st: &mut Settings, d, reset| {
             st.terminal_padding[0] = if reset { Settings::default().terminal_padding[0] } else { (st.terminal_padding[0] + d * 2.0).clamp(0.0, 64.0) };
         }),
-        stepper::<H>(k, "padding-y", "Padding top and bottom", "", format!("{:.0}", st.terminal_padding[1]), |st: &mut Settings, d, reset| {
+        stepper::<H>(k, "padding-y", "Padding top and bottom", "", shown(pt(st.terminal_padding[1]), pt(was.terminal_padding[1])), |st: &mut Settings, d, reset| {
             st.terminal_padding[1] = if reset { Settings::default().terminal_padding[1] } else { (st.terminal_padding[1] + d * 2.0).clamp(0.0, 64.0) };
         }),
     ]
 }
 
 fn opacity<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![stepper::<H>(k, "opacity", "Background opacity", "Below 100% what is behind a terminal shows through its background", format!("{:.0}%", s.settings().terminal_opacity * 100.0), |st, d, reset| {
-        st.terminal_opacity = if reset { 1.0 } else { (st.terminal_opacity + d * 0.05).clamp(0.0, 1.0) };
+    let pct = |v: f32| format!("{:.0}%", v * 100.0);
+    vec![stepper::<H>(k, "opacity", "Background opacity", "Below 100% what is behind a terminal shows through", shown(pct(s.settings().terminal_opacity), pct(Settings::default().terminal_opacity)), |st, d, reset| {
+        st.terminal_opacity = if reset { Settings::default().terminal_opacity } else { (st.terminal_opacity + d * 0.05).clamp(0.0, 1.0) };
     })]
 }
 
 fn contrast<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let st = s.settings();
-    vec![stepper::<H>(k, "contrast", "Minimum contrast", "The contrast ratio terminal text keeps against its background; off leaves colours alone", if st.minimum_contrast <= 1.0 { "off".to_owned() } else { format!("{:.1}", st.minimum_contrast) }, |st, d, reset| {
-        st.minimum_contrast = if reset { 1.0 } else { (st.minimum_contrast + d * 0.5).clamp(1.0, 21.0) };
+    let ratio = |v: f32| if v <= 1.0 { "Off".to_owned() } else { format!("{v:.1} : 1") };
+    vec![stepper::<H>(k, "contrast", "Minimum contrast", "Terminal text keeps this contrast against its background", shown(ratio(s.settings().minimum_contrast), ratio(Settings::default().minimum_contrast)), |st, d, reset| {
+        st.minimum_contrast = if reset { Settings::default().minimum_contrast } else { (st.minimum_contrast + d * 0.5).clamp(1.0, 21.0) };
     })]
 }
 
@@ -145,7 +147,7 @@ fn smoothing<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "smoothing",
         "Text smoothing",
-        "Stem thickening of terminal text. Auto follows Appearance › Text rendering: where the window's text is drawn with font smoothing's heavier stems the terminal is too, and on a Mac the default draws without them, so Auto thickens nothing there. On and Off decide for the terminal alone",
+        "Auto follows Appearance › Text rendering; On and Off decide for terminals alone",
         &["Auto", "On", "Off"],
         TextSmoothing::ALL.iter().position(|m| *m == s.settings().terminal_smoothing),
         |st, i| st.terminal_smoothing = TextSmoothing::ALL[i.min(2)],
@@ -159,5 +161,5 @@ fn line_height<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         s.settings_mut().terminal_line_height = LineHeight::ALL[i.min(2)];
         s.settings_changed();
     });
-    vec![line(k, "line-height", "Line height", "How tall a row is", control.build(k))]
+    vec![line(k, "line-height", "Line height", "How tall a row is", control.build(&rundr_settings::rows::pick_kit(k)))]
 }

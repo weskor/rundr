@@ -30,7 +30,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Walkthrough,
         group: "Model",
         title: "Provider and model",
-        detail: "Which model CLI writes walkthroughs: Auto, omp with one of its providers, or Claude Code; every run has no tools and never an API key",
+        detail: "Which model writes walkthroughs: no tools, never an API key",
         fields: &["explain_cli", "explain_model", "explain_env"],
         find: "provider model omp claude anthropic openai login environment custom walkthrough generate",
         shown: always,
@@ -41,7 +41,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Walkthrough,
         group: "Instructions",
         title: "Instructions",
-        detail: "Emphasis and ordering only, not the layout or which files are covered. A repository can override them",
+        detail: "Emphasis and ordering only; a repository can override them",
         fields: &["explain_instructions"],
         find: "walkthrough prompt text",
         shown: always,
@@ -52,7 +52,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Walkthrough,
         group: "Narration",
         title: "Speak narration",
-        detail: "Read a walkthrough's narration aloud with the system voice, the lit word following it; the mute button in the player does the same",
+        detail: "Reads the narration aloud with the system voice; the player's mute does the same",
         fields: &["speak_narration"],
         find: "voice speech aloud mute",
         shown: speaks,
@@ -63,7 +63,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Walkthrough,
         group: "Instructions",
         title: "Rich blocks in walkthroughs",
-        detail: "Let the model end a step's narration with one card, list or set of facts (a risk list, what a step checks), drawn in the Read page; a block that does not pass the checker is dropped before the walkthrough is saved",
+        detail: "Lets the model end a step with one card or list, checked before it is saved",
         fields: &["walk_rich_blocks"],
         find: "ui card list facts generated block summary risk",
         shown: always,
@@ -74,7 +74,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Walkthrough,
         group: "Narration",
         title: "Narration voice",
-        detail: "Any voice installed on this Mac; System default is the one it would use for the narration's language",
+        detail: "Any voice installed on this Mac; System default follows the narration's language",
         fields: &["narration_voice"],
         find: "voice speech",
         shown: speaks,
@@ -87,7 +87,7 @@ fn rich_blocks(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "walk-rich-blocks",
         "Rich blocks in walkthroughs",
-        "Let the model end a step's narration with one card, list or set of facts (a risk list, what a step checks), drawn in the Read page; a block that does not pass the checker is dropped before the walkthrough is saved",
+        "Lets the model end a step with one card or list, checked before it is saved",
         s.settings.walk_rich_blocks,
         |st| st.walk_rich_blocks = !st.walk_rich_blocks,
     )]
@@ -131,7 +131,7 @@ fn instructions(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let chars = s.page.app.instructions.text.chars().count();
     let count = row().key("explain-instructions-foot").w_full().justify_end().child(text(counter(chars)).font(k.ty.small).color(c.text_faint).single_line().key("explain-instructions-count"));
     let body = rune::col().w_full().gap(8.0).child(field).child(count);
-    vec![stacked(k, "explain-instructions-row", "Instructions", "Emphasis and ordering only, not the layout or which files are covered. A repository can override them", body)]
+    vec![stacked(k, "explain-instructions-row", "Instructions", "Emphasis and ordering only; a repository can override them", body)]
 }
 
 fn speak(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
@@ -139,7 +139,7 @@ fn speak(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "speak-narration",
         "Speak narration",
-        "Read a walkthrough's narration aloud with the system voice, the lit word following it; the mute button in the player does the same",
+        "Reads the narration aloud with the system voice; the player's mute does the same",
         s.settings.speak_narration,
         |st| st.speak_narration = !st.speak_narration,
     )]
@@ -190,7 +190,7 @@ fn voice(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         .on_choose(|s: &mut Rundr, id: &str, _tx: &mut Tx| s.choose_voice(id))
         .build(k, layer);
     // The chooser's own element is the popover's anchor (`narration-voice-box-trigger`): it keeps its key, and the row's key is on a wrapper.
-    vec![line(k, "narration-voice", "Narration voice", "Any voice installed on this Mac; System default is the one it would use for the narration's language", row().key("narration-voice-chooser").child(chooser))]
+    vec![line(k, "narration-voice", "Narration voice", "Any voice installed on this Mac; System default follows the narration's language", row().key("narration-voice-chooser").child(chooser))]
 }
 
 #[cfg(test)]

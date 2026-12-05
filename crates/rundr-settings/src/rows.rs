@@ -51,3 +51,13 @@ pub fn stacked(k: &Kit, key: &'static str, title: &str, detail: &str, control: E
 pub fn note(key: &'static str, inner: El) -> El {
     row().key(key).w_full().min_h(ROW_MIN).px(16.0).py(10.0).gap(8.0).center_y().child(inner)
 }
+
+/// The kit a segmented control is built with: in light the chosen segment is the `layer_02` pill on the `layer_01` track, as dark's is the deeper `bg_base`, so the choice is found at a glance
+/// (the kit's own pill is `bg_base`, white on a near-white track). In dark it is the kit as it is.
+pub fn pick_kit(k: &Kit) -> Kit {
+    let mut k = k.clone();
+    if !k.dark {
+        k.c.bg_base = k.c.layer_02;
+    }
+    k
+}

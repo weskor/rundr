@@ -3,7 +3,7 @@
 use rundr_settings::Settings;
 use rundr_settings::rows::line;
 use crate::*;
-use rune::{El, Tx, row, text};
+use rune::{El, Tx, el, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch};
 use rune_theme_opencode::icons as ic;
 
@@ -28,13 +28,25 @@ pub fn segments<H: PageView>(k: &Kit, key: &'static str, title: &str, detail: &s
             pick(s.settings_mut(), i);
             s.settings_changed();
         })
-        .build(k);
+        .build(&rundr_settings::rows::pick_kit(k));
     line(k, key, title, detail, control)
 }
 
-/// The control of a stepper row: minus, the value, plus, and Reset. `set(settings, step, reset)` changes the setting by one step (`step` is 1 or -1), or
-/// puts it back to its default when `reset`.
-pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, value: String, set: fn(&mut Settings, f32, bool)) -> El {
+/// A stepper's value as it is drawn, and what Reset would put back: `None` while the value already is the default (there is nothing to reset).
+pub struct Shown {
+    pub value: String,
+    pub default: Option<String>,
+}
+
+/// `value` as drawn, with its unit, and the default as drawn the same way: Reset shows while they differ.
+pub fn shown(value: String, default: String) -> Shown {
+    let default = (value != default).then_some(default);
+    Shown { value, default }
+}
+
+/// The control of a stepper row: minus, the value, plus, and a quiet reset icon while the value is not the default (its place is kept, so the buttons stay where they are).
+/// `set(settings, step, reset)` changes the setting by one step (`step` is 1 or -1), or puts it back to its default when `reset`.
+pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, shown: Shown, set: fn(&mut Settings, f32, bool)) -> El {
     let c = &k.c;
     let button = |icon: &'static rune::Icon, name: String, up: bool| {
         let button = IconButton::new(icon)
@@ -49,26 +61,34 @@ pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, val
             .key(format!("{key}-{}", if up { "up" } else { "down" }));
         rundr_ui::widgets::tip(button, &name)
     };
-    row()
-        .key(format!("{key}-stepper"))
-        .gap(4.0)
-        .center_y()
-        .child(button(&ic::MINUS, format!("Decrease {label}"), false))
-        .child(text(value).key(format!("{key}-value")).font(rundr_ui::tokens::ty::UI_TNUM).color(c.text_muted).w(52.0))
-        .child(button(&ic::PLUS, format!("Increase {label}"), true))
-        .child(
-            rune_kit::Button::new("Reset")
-                .variant(rune_kit::ButtonVariant::Ghost)
+    let reset = match shown.default {
+        Some(default) => {
+            let name = format!("Reset to {default}");
+            let button = IconButton::new(&ic::RESET)
+                .control_size(ControlSize::Regular)
+                .variant(IconButtonVariant::GhostMuted)
+                .label(name.clone())
                 .on_press(move |s: &mut H| {
                     set(s.settings_mut(), 0.0, true);
                     s.settings_changed();
                 })
                 .build(k)
-                .key(format!("{key}-reset")),
-        )
+                .key(format!("{key}-reset"));
+            rundr_ui::widgets::tip(button, &name)
+        }
+        None => el().w(28.0).h(28.0).a11y_hidden().key(format!("{key}-reset-room")),
+    };
+    row()
+        .key(format!("{key}-stepper"))
+        .gap(4.0)
+        .center_y()
+        .child(button(&ic::MINUS, format!("Decrease {label}"), false))
+        .child(row().w(64.0).justify_center().child(text(shown.value).key(format!("{key}-value")).font(rundr_ui::tokens::ty::UI_TNUM).color(c.text_base)))
+        .child(button(&ic::PLUS, format!("Increase {label}"), true))
+        .child(reset)
 }
 
 /// A stepper row.
-pub fn stepper<H: PageView>(k: &Kit, key: &'static str, title: &str, detail: &str, value: String, set: fn(&mut Settings, f32, bool)) -> El {
-    line(k, key, title, detail, stepper_control::<H>(k, key, title, value, set))
+pub fn stepper<H: PageView>(k: &Kit, key: &'static str, title: &str, detail: &str, shown: Shown, set: fn(&mut Settings, f32, bool)) -> El {
+    line(k, key, title, detail, stepper_control::<H>(k, key, title, shown, set))
 }

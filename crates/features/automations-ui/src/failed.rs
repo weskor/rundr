@@ -49,8 +49,8 @@ fn what(s: &dyn AutosHost, key: &str) -> String {
 /// One failure as the page's banner: what it was, why, and "Try again" (the same command again) and "Dismiss".
 fn one<H: AutosView>(s: &H, p: &Pal, k: &Kit, key: &str, why: &str) -> El {
     let (again, dismiss) = (key.to_owned(), key.to_owned());
-    let try_again = Button::new("Try again").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(move |s: &mut H| autos_retry(s, &again)).build(k).key(format!("autos-call-again-{key}"));
-    let close = Button::new("Dismiss").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(move |s: &mut H| autos_dismiss(s, &dismiss)).build(k).key(format!("autos-call-dismiss-{key}"));
+    let try_again = Button::new("Try again").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut H| autos_retry(s, &again)).build(k).key(format!("autos-call-again-{key}"));
+    let close = Button::new("Dismiss").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut H| autos_dismiss(s, &dismiss)).build(k).key(format!("autos-call-dismiss-{key}"));
     banner(p, "autos-call-failed", Tone::Danger, &what(s, key), why, vec![try_again, close])
 }
 

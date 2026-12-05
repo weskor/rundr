@@ -479,6 +479,11 @@ pub fn sequence_label(action: &str, table: &[Seq]) -> Option<String> {
     table.iter().find(|(_, a)| *a == act).map(|(keys, _)| keys.join(" "))
 }
 
+/// The caps of a sequence as typed (`space u`): one cap a key, each spelled as the platform spells it (`rundr_ui::widgets::spell`). A sequence has no chord behind it, so no chord is read back from the label.
+pub fn sequence_caps(label: &str) -> Vec<String> {
+    label.split_whitespace().map(rundr_ui::widgets::spell).collect()
+}
+
 /// `l` and `right` are `true`, `h` and `left` are `false`, with no modifier: what opens and closes a group of the rest in the rail.
 pub fn rail_expand_key(ev: &KeyEvent) -> Option<bool> {
     let m = ev.mods;

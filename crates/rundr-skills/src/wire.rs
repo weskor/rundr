@@ -135,7 +135,7 @@ pub fn words(standing: Option<&[Shelf]>, mode: Mode) -> Vec<String> {
     let mut out = Vec::new();
     // Nothing is said of the folders until a job has looked at them: no look is not "none was found".
     let Some(standing) = standing else {
-        out.push(if mode == Mode::Off { "Off: no agent is told.".to_owned() } else { format!("Told when rundr starts them: {told}. If an agent started from rundr stops at once with \"unknown option\", choose Off here.") });
+        out.push(if mode == Mode::Off { "Off: no agent is told.".to_owned() } else { format!("Told at start: {told}") });
         out.push("Not looked at the skills folders yet.".to_owned());
         out.push(cannot_teach());
         return out;
@@ -149,11 +149,11 @@ pub fn words(standing: Option<&[Shelf]>, mode: Mode) -> Vec<String> {
             }
         }
         Mode::Started | Mode::Installed => {
-            out.push(format!("Told when rundr starts them: {told}. If an agent started from rundr stops at once with \"unknown option\", choose Off here."));
+            out.push(format!("Told at start: {told}"));
             let written: Vec<String> = standing.iter().filter(|s| !s.here.is_empty() || s.holds()).map(shelf_words).collect();
             match (mode, written.is_empty()) {
                 (Mode::Installed, true) => out.push("No agent that rundr writes a skills folder for was found on this machine.".to_owned()),
-                (Mode::Installed, false) => out.push(format!("Skills folders: {}. Most agents read ~/.agents/skills, which is written once.", written.join(", "))),
+                (Mode::Installed, false) => out.push(format!("Writes: {}", written.join(", "))),
                 (_, false) if !on_disk().is_empty() => out.push(format!("Still on disk: {}.", on_disk().join(", "))),
                 _ => {}
             }
@@ -165,7 +165,7 @@ pub fn words(standing: Option<&[Shelf]>, mode: Mode) -> Vec<String> {
 
 fn cannot_teach() -> String {
     let unknown: Vec<&str> = agents::UNVERIFIED.iter().map(|(_, name)| *name).collect();
-    format!("rundr cannot teach {} (no documented way).", unknown.join(", "))
+    format!("Can't teach: {}", unknown.join(", "))
 }
 
 /// Where the folders stand on a machine that a scene draws: `~/.agents/skills` written once for the two agents here that read it, and Claude Code's own folder not yet written.

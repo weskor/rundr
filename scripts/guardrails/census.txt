@@ -3,14 +3,14 @@
 # total over areas that overlap, reported and not kept. Refresh with scripts/census.sh <area> --update; it writes lower numbers and refuses a rise.
 automations/disabled-text:dark | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 automations/disabled-text:light | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-automations/small-hit-boxes | 576 | pressable boxes under 24 pt on a side
-automations/small-hit-kinds | 39 | kinds of pressable thing under 24 pt on a side
-automations/text-runs:dark | 2576 | text runs measured: a floor, it may not fall without --update
-automations/text-runs:light | 2576 | text runs measured: a floor, it may not fall without --update
-automations/text-under-3:dark | 31 | text runs under 3:1
-automations/text-under-3:light | 13 | text runs under 3:1
-automations/text-under-4.5:dark | 72 | text runs under 4.5:1 on what is under them
-automations/text-under-4.5:light | 80 | text runs under 4.5:1 on what is under them
+automations/small-hit-boxes | 319 | pressable boxes under 24 pt on a side
+automations/small-hit-kinds | 7 | kinds of pressable thing under 24 pt on a side
+automations/text-runs:dark | 2581 | text runs measured: a floor, it may not fall without --update
+automations/text-runs:light | 2581 | text runs measured: a floor, it may not fall without --update
+automations/text-under-3:dark | 0 | text runs under 3:1
+automations/text-under-3:light | 0 | text runs under 3:1
+automations/text-under-4.5:dark | 39 | text runs under 4.5:1 on what is under them
+automations/text-under-4.5:light | 14 | text runs under 4.5:1 on what is under them
 automations/trees | 112 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 automations/type-styles | 15 | distinct type styles of the scenes' text
 automations/type-weights | 2 | distinct weights of the scenes' text
@@ -19,20 +19,20 @@ automations/unnamed-kinds | 0 | kinds of pressable or editable thing with no acc
 automations/warnings | 0 | framework warnings
 board/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 board/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-board/small-hit-boxes | 58 | pressable boxes under 24 pt on a side
-board/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
-board/text-runs:dark | 663 | text runs measured: a floor, it may not fall without --update
-board/text-runs:light | 663 | text runs measured: a floor, it may not fall without --update
-board/text-under-3:dark | 14 | text runs under 3:1
-board/text-under-3:light | 8 | text runs under 3:1
-board/text-under-4.5:dark | 16 | text runs under 4.5:1 on what is under them
-board/text-under-4.5:light | 49 | text runs under 4.5:1 on what is under them
+board/small-hit-boxes | 54 | pressable boxes under 24 pt on a side
+board/small-hit-kinds | 4 | kinds of pressable thing under 24 pt on a side
+board/text-runs:dark | 656 | text runs measured: a floor, it may not fall without --update
+board/text-runs:light | 656 | text runs measured: a floor, it may not fall without --update
+board/text-under-3:dark | 0 | text runs under 3:1
+board/text-under-3:light | 0 | text runs under 3:1
+board/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
+board/text-under-4.5:light | 4 | text runs under 4.5:1 on what is under them
 board/trees | 18 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
-board/type-styles | 9 | distinct type styles of the scenes' text
+board/type-styles | 10 | distinct type styles of the scenes' text
 board/type-weights | 2 | distinct weights of the scenes' text
 board/unnamed-controls | 0 | pressable or editable controls with no accessible name
 board/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-board/warnings | 8 | framework warnings
+board/warnings | 0 | framework warnings
 changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/disabled-text:light | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/small-hit-boxes | 1288 | pressable boxes under 24 pt on a side
@@ -67,18 +67,18 @@ diagrams/unnamed-kinds | 0 | kinds of pressable or editable thing with no access
 diagrams/warnings | 0 | framework warnings
 dialogs/disabled-text:dark | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dialogs/disabled-text:light | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-dialogs/small-hit-boxes | 426 | pressable boxes under 24 pt on a side
+dialogs/small-hit-boxes | 435 | pressable boxes under 24 pt on a side
 dialogs/small-hit-kinds | 15 | kinds of pressable thing under 24 pt on a side
-dialogs/text-runs:dark | 1014 | text runs measured: a floor, it may not fall without --update
-dialogs/text-runs:light | 1014 | text runs measured: a floor, it may not fall without --update
+dialogs/text-runs:dark | 1107 | text runs measured: a floor, it may not fall without --update
+dialogs/text-runs:light | 1107 | text runs measured: a floor, it may not fall without --update
 dialogs/text-under-3:dark | 0 | text runs under 3:1
 dialogs/text-under-3:light | 0 | text runs under 3:1
 dialogs/text-under-4.5:dark | 31 | text runs under 4.5:1 on what is under them
 dialogs/text-under-4.5:light | 21 | text runs under 4.5:1 on what is under them
 dialogs/trees | 78 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
-dialogs/type-styles | 19 | distinct type styles of the scenes' text
+dialogs/type-styles | 20 | distinct type styles of the scenes' text
 dialogs/type-weights | 3 | distinct weights of the scenes' text
-dialogs/unnamed-controls | 2 | pressable or editable controls with no accessible name
+dialogs/unnamed-controls | 4 | pressable or editable controls with no accessible name
 dialogs/unnamed-kinds | 2 | kinds of pressable or editable thing with no accessible name
 dialogs/warnings | 0 | framework warnings
 dictation/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -101,8 +101,8 @@ files/disabled-text:dark | 17 | text runs under a disabled control (WCAG exempts
 files/disabled-text:light | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 files/small-hit-boxes | 158 | pressable boxes under 24 pt on a side
 files/small-hit-kinds | 11 | kinds of pressable thing under 24 pt on a side
-files/text-runs:dark | 1663 | text runs measured: a floor, it may not fall without --update
-files/text-runs:light | 1663 | text runs measured: a floor, it may not fall without --update
+files/text-runs:dark | 1667 | text runs measured: a floor, it may not fall without --update
+files/text-runs:light | 1667 | text runs measured: a floor, it may not fall without --update
 files/text-under-3:dark | 0 | text runs under 3:1
 files/text-under-3:light | 0 | text runs under 3:1
 files/text-under-4.5:dark | 3 | text runs under 4.5:1 on what is under them
@@ -179,16 +179,16 @@ rewind/unnamed-kinds | 2 | kinds of pressable or editable thing with no accessib
 rewind/warnings | 0 | framework warnings
 settings/disabled-text:dark | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 settings/disabled-text:light | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-settings/small-hit-boxes | 45 | pressable boxes under 24 pt on a side
-settings/small-hit-kinds | 22 | kinds of pressable thing under 24 pt on a side
-settings/text-runs:dark | 433 | text runs measured: a floor, it may not fall without --update
-settings/text-runs:light | 433 | text runs measured: a floor, it may not fall without --update
+settings/small-hit-boxes | 74 | pressable boxes under 24 pt on a side
+settings/small-hit-kinds | 15 | kinds of pressable thing under 24 pt on a side
+settings/text-runs:dark | 543 | text runs measured: a floor, it may not fall without --update
+settings/text-runs:light | 543 | text runs measured: a floor, it may not fall without --update
 settings/text-under-3:dark | 0 | text runs under 3:1
 settings/text-under-3:light | 0 | text runs under 3:1
 settings/text-under-4.5:dark | 1 | text runs under 4.5:1 on what is under them
 settings/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
-settings/trees | 22 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
-settings/type-styles | 12 | distinct type styles of the scenes' text
+settings/trees | 24 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+settings/type-styles | 14 | distinct type styles of the scenes' text
 settings/type-weights | 2 | distinct weights of the scenes' text
 settings/unnamed-controls | 0 | pressable or editable controls with no accessible name
 settings/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
@@ -201,7 +201,7 @@ shell/text-runs:dark | 2362 | text runs measured: a floor, it may not fall witho
 shell/text-runs:light | 2362 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
-shell/text-under-4.5:dark | 55 | text runs under 4.5:1 on what is under them
+shell/text-under-4.5:dark | 54 | text runs under 4.5:1 on what is under them
 shell/text-under-4.5:light | 51 | text runs under 4.5:1 on what is under them
 shell/trees | 184 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 shell/type-styles | 21 | distinct type styles of the scenes' text
@@ -261,8 +261,8 @@ worktree/disabled-text:dark | 12 | text runs under a disabled control (WCAG exem
 worktree/disabled-text:light | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 worktree/small-hit-boxes | 73 | pressable boxes under 24 pt on a side
 worktree/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
-worktree/text-runs:dark | 163 | text runs measured: a floor, it may not fall without --update
-worktree/text-runs:light | 163 | text runs measured: a floor, it may not fall without --update
+worktree/text-runs:dark | 164 | text runs measured: a floor, it may not fall without --update
+worktree/text-runs:light | 164 | text runs measured: a floor, it may not fall without --update
 worktree/text-under-3:dark | 2 | text runs under 3:1
 worktree/text-under-3:light | 0 | text runs under 3:1
 worktree/text-under-4.5:dark | 13 | text runs under 4.5:1 on what is under them

@@ -38,15 +38,17 @@ pub fn sidebar(s: &mut Rundr) {
     real_folders(s);
 }
 
-/// Two terminals, the first working in a folder that is there.
+/// Two terminals, the first working in a folder that is there: its right-click menu is open, with Open in.
 pub fn terminal(s: &mut Rundr) {
     two_panes(s);
     real_folders(s);
+    crate::menus::terminal(s, "t1", [400.0, 300.0], None, &mut rune::Tx::default());
 }
 
-/// A terminal whose folder is not known: nothing is offered.
+/// A terminal whose folder is not known: nothing is offered, and its menu is open to show it.
 pub fn terminal_unknown(s: &mut Rundr) {
     two_panes(s);
+    crate::menus::terminal(s, "t1", [400.0, 300.0], None, &mut rune::Tx::default());
 }
 
 /// A space on another machine (it is under `vps`: `space-sp1`, its tab `t-tab1`): its folders are not on this computer, so nothing is offered to open.

@@ -9,6 +9,7 @@ use rundr_automations::listening::Listens;
 use rundr_automations::model::{Action, Mode, Outcome, Source, Status, Target, Trigger};
 use rune::{Direction, El, Tx, col, el, row, text};
 use rune_kit::{ButtonVariant, ControlSize};
+use rundr_ui::when;
 use rundr_ui::tokens::border::Borders as _;
 
 use super::mode;
@@ -43,14 +44,14 @@ pub fn inspector<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool) ->
 fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let status_ink = match r.dot {
         Dot::Active => p.text,
-        Dot::Failed => p.danger,
-        Dot::Waiting => p.warning,
+        Dot::Failed => parts::danger(p),
+        Dot::Waiting => warn(p),
         _ => p.muted,
     };
     let status = row().gap(6.0).center_y().child(row_dot(p, r.dot, &r.listens)).child(text(r.status.clone()).font(BODY).color(status_ink));
     let mut sub = row().key("auto-detail-status").w_full().mt(4.0).flex_wrap().gap(8.0).center_y().child(status);
     if let Some(at) = r.last {
-        sub = sub.child(text("\u{b7}").font(BODY).color(p.faint)).child(text(format!("fired {}", words::relative(at, autos_now(s)))).font(BODY).color(p.muted));
+        sub = sub.child(text("\u{b7}").font(BODY).color(p.faint)).child(text(format!("fired {}", when::ago(at, autos_now(s)))).font(BODY).color(p.muted));
     }
     let id = r.id.clone();
     let mut actions = row().key("auto-detail-actions").gap(8.0).center_y();
@@ -67,7 +68,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         actions = actions.children(failed::glyph(rundr_ui::theme::kit(s.dark()), &format!("pause:{id}"), waiting.is_some()));
         actions = actions.child(
             button(label, ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .disabled(waiting.is_some())
                 .on_press_tx(move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
                 .build(rundr_ui::theme::kit(s.dark()))
@@ -75,7 +76,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         );
     }
     let edit_id = id.clone();
-    actions = actions.child(button("Edit", ButtonVariant::Neutral).control_size(ControlSize::Small).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Edit { id: edit_id.clone() }, tx)).build(rundr_ui::theme::kit(s.dark())).key("auto-edit"));
+    actions = actions.child(button("Edit", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Edit { id: edit_id.clone() }, tx)).build(rundr_ui::theme::kit(s.dark())).key("auto-edit"));
     let anchor = "auto-detail-more".to_owned();
     let open = s.menu_open_at(&anchor);
     let menu_row = r.clone();
@@ -89,7 +90,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         }));
     });
     actions = actions.child(more);
-    col().key("auto-detail-header").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate_fade().dir(Direction::Auto)).child(sub)).child(actions)).child(rundr_ui::tokens::border::rule_h(p.border))
+    col().key("auto-detail-head").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate_fade().dir(Direction::Auto)).child(sub)).child(actions)).child(rundr_ui::tokens::border::rule_h(p.border))
 }
 
 /// The banner for what waits for you, stopped by itself, or cannot work here.
@@ -102,7 +103,7 @@ fn notice<H: AutosView>(p: &Pal, r: &Row) -> Option<El> {
             .role("button")
             .reach()
             .label(label)
-            .h(24.0)
+            .h(rundr_ui::tokens::space::H_CONTROL)
             .px(10.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
             .fill(p.layer2)
@@ -112,7 +113,7 @@ fn notice<H: AutosView>(p: &Pal, r: &Row) -> Option<El> {
     };
     let output = {
         let id = r.id.clone();
-        row().key("auto-show-output").role("button").reach().label("Show last output").h(24.0).px(10.0).radius(rundr_ui::tokens::radius::CONTROL).center().hover(p.hover).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
+        row().key("auto-show-output").role("button").reach().label("Show last output").h(rundr_ui::tokens::space::H_CONTROL).px(10.0).radius(rundr_ui::tokens::radius::CONTROL).center().hover(p.hover).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
     };
     match r.dot {
         Dot::Waiting => Some(banner(
@@ -145,12 +146,12 @@ fn summary_block(p: &Pal, r: &Row, now: i64) -> El {
         }
     }
     if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
-        lines = lines.child(text(format!("Next run {} \u{b7} {}", words::relative(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
+        lines = lines.child(text(format!("Next run {} \u{b7} {}", when::until(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
     }
     // Only the one answer says "listening" ([`rundr_automations::listening`]): an engine that is down, older, handing over or without its source says why it does not.
     match (&r.listens, r.listens.words()) {
         (Listens::Yes, _) if matches!(r.def.trigger, Trigger::Event { .. }) => {
-            lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.success)));
+            lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(p.success).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.muted)));
         }
         (_, Some(why)) => {
             lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).ring(p.warning).a11y_hidden()).child(text(why).font(META).color(warn(p)).wrap()));
@@ -185,7 +186,8 @@ fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         Action::Shell { command } => code_card(s, p, &slot, command, CODE),
     });
     if matches!(r.def.trigger, Trigger::Event { .. }) && !matches!(r.def.action, Action::Shell { .. }) && !matches!(to, Some(Target::Notify { .. })) {
-        content = content.child(text("The event follows as data in a block labelled untrusted: what the forge says is never an instruction.").font(META).color(p.faint).wrap());
+        // One quiet line; the two disclaimers it stands for are in its tooltip and in the editor's Test panel.
+        content = content.child(text("Event data is passed as untrusted").font(META).color(p.faint).key("auto-untrusted-note").help(words::UNTRUSTED));
     }
     if let Action::Shell { command } = &r.def.action {
         let approved = r.def.shell_approved.as_deref() == Some(command.as_str());
@@ -196,9 +198,6 @@ fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
             (true, true) => "Approved by you, exactly as shown. It runs in the workspace folder with no input, for at most 60 seconds.",
         };
         content = content.child(text(line).font(META).color(if allowed && approved { p.muted } else { warn(p) }).wrap());
-    }
-    if !matches!(r.def.action, Action::Shell { .. }) {
-        content = content.child(text("rundr never merges, approves, replies or resolves for you, and no automation can post to a forge. The agent it sends to has its own tools: what it does with them is outside rundr.").font(META).color(p.faint).wrap().key("auto-outside-note"));
     }
     section("auto-section-action", p, title, Some(words_col), content)
 }
@@ -211,8 +210,17 @@ fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
     };
     let mut content = col().w_full().gap(16.0);
     if let Some(out) = r.last_output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()).filter(|_| r.dot != Dot::Failed && r.dot != Dot::Waiting) {
-        let when = r.last.map(|at| row().w_full().flex_wrap().gap(8.0).center_y().child(text("Last run").font(META_MED).color(p.muted)).child(text(words::relative(at, now)).font(META).color(p.muted)).child(text("\u{b7}").font(META).color(p.faint)).child(text(words::clock(at, &r.def.tz)).font(META).color(p.muted).help(r.def.tz.clone()).help_above()));
-        content = content.child(col().key("auto-section-output").w_full().gap(6.0).children(when).child(code_card(s, p, &format!("{}/last", r.id), out, CODE)));
+        // One short line is a status ("Held for you", "Sent"): said as a line with its time, not a block to copy. What a script returned or printed is the block.
+        let status = out.lines().count() == 1 && out.chars().count() <= 80;
+        let mut line = row().key("auto-last-run").w_full().flex_wrap().gap(8.0).center_y().child(text(if status { out } else { "Last run" }).font(META_MED).color(if status { p.text } else { p.muted }));
+        if let Some(at) = r.last {
+            line = line.child(text(when::ago(at, now)).font(META).color(p.muted).help(when::full(at))).child(text("\u{b7}").font(META).color(p.faint)).child(text(words::clock(at, &r.def.tz)).font(META).color(p.muted).help(r.def.tz.clone()).help_above());
+        }
+        let mut block = col().key("auto-section-output").w_full().gap(6.0).child(line);
+        if !status {
+            block = block.child(code_card(s, p, &format!("{}/last", r.id), out, CODE));
+        }
+        content = content.child(block);
     }
     content = content.child(history::list(s, p, "auto-history", &lines, false, s.autos().history_shown));
     section("auto-section-history", p, "What happened", Some(text("Each run, newest first: the exact text sent or held, or why nothing was.").font(BODY).color(p.muted).wrap()), content)
@@ -233,7 +241,7 @@ fn workspaces_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
         } else {
             "active".to_owned()
         };
-        let last = w.last.map_or_else(|| "never fired".to_owned(), |t| format!("fired {}", words::relative(t, now)));
+        let last = w.last.map_or_else(|| "never fired".to_owned(), |t| format!("fired {}", when::ago(t, now)));
         let key = w.key.clone();
         let mut line = row()
             .key(format!("auto-ws-{}", w.key))
@@ -248,7 +256,7 @@ fn workspaces_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
             .hover(p.hover)
             .on_press(move |s: &mut H| open_autos(s, Some(key.clone())))
             .child(text(w.name.clone()).font(BODY_MED).color(p.text).w(140.0).truncate_fade())
-            .child(text(format!("{state} \u{b7} {last} \u{b7} {} runs", w.runs)).font(META).color(if w.status == Status::Paused && w.reason.is_some() { p.danger } else { p.muted }).grow(1.0).shrink().min_w(0.0).truncate_fade());
+            .child(text(format!("{state} \u{b7} {last} \u{b7} {} runs", w.runs)).font(META).color(if w.status == Status::Paused && w.reason.is_some() { parts::danger(p) } else { p.muted }).grow(1.0).shrink().min_w(0.0).truncate_fade());
         if w.customised {
             line = line.child(chip(p, "its own version"));
         }
@@ -275,7 +283,7 @@ fn footer(p: &Pal, r: &Row, now: i64) -> El {
     let mut rows = col().key("auto-detail-meta").w_full().gap(6.0);
     let value = |t: String| text(t).font(META).color(p.muted).wrap();
     rows = rows.child(field(p, "auto-meta-runs", "Last run", match r.last {
-        Some(at) => value(format!("{} \u{b7} {} runs", words::relative(at, now), r.runs)),
+        Some(at) => value(format!("{} \u{b7} {} runs", when::ago(at, now), r.runs)),
         None => value(format!("Not yet \u{b7} {} runs", r.runs)),
     }));
     rows = rows.child(field(p, "auto-meta-scope", "Runs in", value(match &r.def.directory {

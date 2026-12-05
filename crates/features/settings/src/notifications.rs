@@ -40,7 +40,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Notifications,
         group: "What to tell you about",
         title: "Each kind",
-        detail: "A notification and a sound for each: agent needs you, agent finished, checks failed or passed, new comment, review, conflicts, merged or closed",
+        detail: "A notification and a sound for each kind of event",
         fields: &["alert_kinds"],
         find: "agent needs input done finished checks failed passed review requested comment conflicts merged closed test notification sound",
         shown: always,
@@ -97,7 +97,7 @@ fn kinds<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             }
             let test = Button::new("Test")
                 .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut H| s.alert_test(kind))
                 .build(k)
                 .key(format!("{key}-test"));

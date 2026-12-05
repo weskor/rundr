@@ -18,7 +18,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Changes,
         group: "Diff",
         title: "Layout",
-        detail: "Unified, or split with the old text left and the new right where the diff has room",
+        detail: "Unified, or split with old and new side by side where there is room",
         fields: &["change_layout"],
         find: "unified split side by side",
         shown: always,
@@ -40,7 +40,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Changes,
         group: "Diff",
         title: "Hide whitespace changes",
-        detail: "A display filter: hunk ids, notes and coverage do not change, and those lines are outside the totals while it is on",
+        detail: "Only a filter: notes and coverage stay as they are; totals leave those lines out",
         fields: &["change_hide_whitespace"],
         find: "diff space",
         shown: always,
@@ -62,7 +62,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Changes,
         group: "Diff",
         title: "Show the request's discussion",
-        detail: "The forge's review threads under the lines they are on, read-only; only for a space that has a request",
+        detail: "The forge's threads under their lines, read-only, where a request exists",
         fields: &["change_discussion"],
         find: "comments threads gitlab github",
         shown: always,
@@ -73,7 +73,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Changes,
         group: "Sources",
         title: "Remember the working tree for Since",
-        detail: "When an agent of a space stops, and when you close or hide the Changes panel, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
+        detail: "Keeps a copy of the changed files in rundr's own folder, never in the repository",
         fields: &["change_snapshots"],
         find: "since agent stopped last look snapshot copy",
         shown: always,
@@ -95,7 +95,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Changes,
         group: "Walkthrough",
         title: "Walkthrough layout",
-        detail: "Read: a page per step. Play: the player, with its diagram stage, caption band and transport",
+        detail: "Read is a page per step; Play is the player with its stage and transport",
         fields: &["walk_layout"],
         find: "read play player",
         shown: always,
@@ -117,7 +117,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
 
 fn layout<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let picks = ChangeLayout::ALL.into_iter().map(|m| Pick { sketch: if m == ChangeLayout::Split { Sketch::Split } else { Sketch::Unified }, label: m.label(), on: s.settings().change_layout == m }).collect();
-    vec![choice::<H>(k, "change-layout", "Layout", "Unified, or split with the old text left and the new right where the diff has room", picks, |st, i| {
+    vec![choice::<H>(k, "change-layout", "Layout", "Unified, or split with old and new side by side where there is room", picks, |st, i| {
         st.change_layout = ChangeLayout::ALL[i.min(1)];
     })]
 }
@@ -131,7 +131,7 @@ fn hide_whitespace<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El>
         k,
         "change-hide-whitespace",
         "Hide whitespace changes",
-        "A display filter: hunk ids, notes and coverage do not change, and those lines are outside the totals while it is on",
+        "Only a filter: notes and coverage stay as they are; totals leave those lines out",
         s.settings().change_hide_whitespace,
         |st| st.change_hide_whitespace = !st.change_hide_whitespace,
     )]
@@ -146,7 +146,7 @@ fn discussion<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "change-discussion",
         "Show the request's discussion",
-        "The forge's review threads under the lines they are on, read-only; only for a space that has a request",
+        "The forge's threads under their lines, read-only, where a request exists",
         s.settings().change_discussion,
         |st| st.change_discussion = !st.change_discussion,
     )]
@@ -157,7 +157,7 @@ fn snapshots<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "change-snapshots",
         "Remember the working tree for Since",
-        "When an agent of a space stops, and when you close or hide the Changes panel, a copy of the changed files is kept in rundr's own folder (never in the repository) so Since the agent last stopped and Since my last look can show what changed after",
+        "Keeps a copy of the changed files in rundr's own folder, never in the repository",
         s.settings().change_snapshots,
         |st| st.change_snapshots = !st.change_snapshots,
     )]
@@ -169,14 +169,14 @@ fn walk_layout<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         k,
         "walk-layout",
         "Walkthrough layout",
-        "Read: a page per step. Play: the player, with its diagram stage, caption band and transport",
+        "Read is a page per step; Play is the player with its stage and transport",
         picks,
         |st, i| st.walk_layout = WalkLayout::ALL[i.min(1)],
     )]
 }
 
 fn walk_map<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch::<H>(k, "walk-map", "Open the Map in Read", "The Read layout's diagram section is open where the page has room; a narrow panel keeps it folded until you open it there", s.settings().walk_map, |st| st.walk_map = !st.walk_map)]
+    vec![switch::<H>(k, "walk-map", "Open the Map in Read", "The diagram section is open where the page has room; a narrow panel folds it", s.settings().walk_map, |st| st.walk_map = !st.walk_map)]
 }
 
 /// The person's kind rules as the field holds them: one a line, the glob and then the kind.

@@ -34,7 +34,7 @@ impl Rundr {
         let (title, detail, action, command, args) = if holds_quit {
             (
                 "Automations keep running when rundr is closed".to_owned(),
-                format!("The automation engine runs in herdr-core, apart from this window, so your automations keep watching your agents and sending to them after you quit. Turn it off in {setting}: quitting then stops it."),
+                format!("The automation engine runs in the terminal service, apart from this window, so your automations keep watching your agents and sending to them after you quit. Turn it off in {setting}: quitting then stops it."),
                 "Quit",
                 "app.quit",
                 json!({ "notice": "answered" }),
@@ -42,7 +42,7 @@ impl Rundr {
         } else {
             (
                 "Automations kept running while rundr was closed".to_owned(),
-                format!("The automation engine runs in herdr-core, apart from this window, so your automations keep watching your agents and sending to them while rundr is closed. Turn it off in {setting}: quitting then stops it."),
+                format!("The automation engine runs in the terminal service, apart from this window, so your automations keep watching your agents and sending to them while rundr is closed. Turn it off in {setting}: quitting then stops it."),
                 "Open settings",
                 "app.settings",
                 json!({ "section": "automations" }),

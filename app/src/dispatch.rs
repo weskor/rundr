@@ -437,7 +437,8 @@ impl Rundr {
                         return self.fail("space.close ends its terminals: pass confirmed: true");
                     }
                     let panes: usize = p.tabs.iter().map(|c| c.root.panes().len()).sum();
-                    let mut detail = format!("{} \u{2014} {} tabs, {} terminals", self.model.space_name(p, &self.home()), p.tabs.len(), panes);
+                    let (tabs, undo) = (p.tabs.len(), self.settings.terminal_keep_closed.secs());
+                    let mut detail = format!("Ends the {panes} terminal{} in {} ({tabs} tab{}).{}", if panes == 1 { "" } else { "s" }, self.model.space_name(p, &self.home()), if tabs == 1 { "" } else { "s" }, if undo > 0 { format!(" You can undo for {undo} s.") } else { String::new() });
                     if let Some(line) = rundr_feature_automations_ui::autos_space_forgetting(self, &id) {
                         detail.push_str(&format!("\n{line}"));
                     }
@@ -1098,15 +1099,19 @@ impl Rundr {
                 return;
             }
             "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
-                let held = self.focused_address().and_then(|address| self.automations.as_ref()?.client.held_for(&address));
-                let Some(held) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };
+                // A press that names its message (the row, the pane's strip, the confirm that follows) carries it; a key or the palette means the terminal that has the keyboard.
+                let named = arg(a, "workspace").zip(arg(a, "terminal")).map(|(w, t)| (w.to_owned(), t.to_owned()));
+                let held = named.or_else(|| self.focused_address().and_then(|address| self.automations.as_ref()?.client.held_for(&address)).map(|h| (h.workspace, h.terminal)));
+                let Some((workspace, terminal)) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };
                 match name {
-                    "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &held.workspace, &held.terminal),
-                    "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &held.workspace, &held.terminal, tx),
-                    _ => rundr_feature_automations_ui::autos_held_discard(self, &held.workspace, &held.terminal),
+                    "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal),
+                    "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, tx),
+                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard(self, &workspace, &terminal),
+                    _ => self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "confirmed": true })),
                 }
                 return;
             }
+            "app.reset" if a.get("confirmed").and_then(Value::as_bool) != Some(true) => self.confirm("Reset keys and view?", "keys.json and the saved view are set aside, kept next to the files with the time in their names, and the keys and the view go back to the defaults.", "Reset", "app.reset", json!({ "confirmed": true })),
             "app.reset" => self.reset(),
             "app.theme" => {
                 let name = arg(a, "name").unwrap_or_default();

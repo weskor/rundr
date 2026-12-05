@@ -2,7 +2,7 @@
 //! font, the terminal's font and its size, reduce motion and coloured file icons.
 
 use rundr_settings::rows::{CONTROL_W, line, stacked};
-use super::rows::{segments, stepper, switch};
+use super::rows::{segments, shown, stepper, switch};
 use super::{Entry, Section, always};
 use rundr_settings::rendering::{Facts, TextRenderer};
 use rundr_settings::{DEFAULT_FONT, MAX_FONT, MAX_ZOOM, MIN_FONT, MIN_ZOOM, ReduceMotion};
@@ -19,7 +19,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Appearance,
         group: "Theme",
         title: "Colour theme",
-        detail: "Colours for the whole window, the terminal's ground and the code. Each theme has a light and a dark half",
+        detail: "Colours for the window, the terminals and the code; each theme has both halves",
         fields: &["color_theme", "theme"],
         find: "colour color scheme light dark system appearance palette",
         shown: always,
@@ -41,7 +41,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Appearance,
         group: "Interface",
         title: "Accent",
-        detail: "Links, focus rings, selection and the primary button; the theme's own unless you choose one",
+        detail: "Links, focus rings and selection; the theme's own unless you choose one",
         fields: &["accent"],
         find: "colour color highlight blue",
         shown: always,
@@ -64,7 +64,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Appearance,
         group: "Interface",
         title: "Coloured file icons",
-        detail: "File-type badges in colour in lists, headers and the file palette; trees stay grey",
+        detail: "File-type badges in colour in lists and headers; trees stay grey",
         fields: &["coloured_file_icons"],
         find: "colour color badge",
         shown: always,
@@ -75,7 +75,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Appearance,
         group: "Fonts",
         title: "Code font",
-        detail: "The font of diffs, excerpts, paths and figures. OpenMono is the default; or an installed family, by name",
+        detail: "The font of diffs, paths and figures: OpenMono, or an installed family by name",
         fields: &["code_font"],
         find: "monospace mono openmono plex ibm system ui-monospace sf mono menlo",
         shown: always,
@@ -86,7 +86,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Appearance,
         group: "Fonts",
         title: "Text rendering",
-        detail: "How the window's own text is drawn, switched live. The default draws as OpenCode does: on a Mac without font smoothing's heavier stems",
+        detail: "How the window's own text is drawn, switched live; the default is OpenCode's",
         fields: &["text_renderer"],
         find: "font smoothing antialiasing antialiased windfoil subpixel cleartype slug stems weight blurry heavy",
         shown: always,
@@ -123,11 +123,12 @@ fn accent<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         let fill = rundr_ui::theme::hex(hex).unwrap_or(k.c.text_accent);
         swatches = swatches.child(swatch(format!("accent-{}", name.to_lowercase()), name, fill, current == hex, hex));
     }
-    vec![line(k, "accent", "Accent", "Links, focus rings, selection and the primary button; the theme's own unless you choose one", swatches)]
+    vec![line(k, "accent", "Accent", "Links, focus rings and selection; the theme's own unless you choose one", swatches)]
 }
 
 fn zoom<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![stepper::<H>(k, "zoom", "Zoom", "Make text and controls larger or smaller across the window, terminals included", format!("{:.0}%", s.settings().zoom * 100.0), |st, d, reset| {
+    let pct = |v: f32| format!("{:.0}%", v * 100.0);
+    vec![stepper::<H>(k, "zoom", "Zoom", "Make text and controls larger or smaller across the window, terminals included", shown(pct(s.settings().zoom), pct(1.0)), |st, d, reset| {
         st.zoom = if reset { 1.0 } else { rundr_settings::next_zoom(st.zoom, d as i32).clamp(MIN_ZOOM, MAX_ZOOM) };
     })]
 }
@@ -145,7 +146,7 @@ fn reduce_motion<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn coloured_icons<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch::<H>(k, "coloured-file-icons", "Coloured file icons", "File-type badges in colour in lists, headers and the file palette; trees stay grey", s.settings().coloured_file_icons, |st| {
+    vec![switch::<H>(k, "coloured-file-icons", "Coloured file icons", "File-type badges in colour in lists and headers; trees stay grey", s.settings().coloured_file_icons, |st| {
         st.coloured_file_icons = !st.coloured_file_icons;
     })]
 }
@@ -199,7 +200,7 @@ fn code_colors<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .child(line("code-colors-removed", d.del_row, ("42", d.del_bar), &[("    ", plain), ("let", c.keyword), (" n ", c.variable), ("= ", c.operator), ("count", c.primitive), ("(rows) + ", plain), ("1", c.constant), (";", c.punctuation)], Some((6, d.del_word, d.del_word_text))))
         .child(line("code-colors-added", d.add_row, ("42", d.add_bar), &[("    ", plain), ("let", c.keyword), (" n ", c.variable), ("= ", c.operator), ("count", c.primitive), ("(rows) + ", plain), ("2", c.constant), (";", c.punctuation)], Some((6, d.add_word, d.add_word_text))))
         .child(line("code-colors-comment", p.code_bg, ("43", d.number), &[("    ", plain), ("// \"done\"", c.comment), (" ", plain), ("'a'", c.string)], None));
-    let control = col().key("code-colors-control").w_full().gap(8.0).items_start().child(choices.build(k)).child(sample);
+    let control = col().key("code-colors-control").w_full().gap(8.0).items_start().child(choices.build(&rundr_settings::rows::pick_kit(k))).child(sample);
     vec![stacked(k, "code-colors", "Code colours", "The colours of code and diffs: Pierre's (diffs.com), or the colour theme's own", control)]
 }
 
@@ -239,8 +240,8 @@ fn code_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .radius(rundr_ui::tokens::radius::CONTROL)
         .fill(k.c.layer_02)
         .child(text(cf::SAMPLE).font(rundr_ui::tokens::ty::CODE).color(k.c.text_base).wrap().selectable(true).grow(1.0).shrink().min_w(0.0).key("code-font-sample-text"));
-    let control = col().key("code-font-control").w_full().gap(8.0).items_start().child(choices.build(k)).child(field).child(sample);
-    vec![stacked(k, "code-font", "Code font", "The font of diffs, excerpts, paths and figures. OpenMono is the default; or an installed family, by name", control)]
+    let control = col().key("code-font-control").w_full().gap(8.0).items_start().child(choices.build(&rundr_settings::rows::pick_kit(k))).child(field).child(sample);
+    vec![stacked(k, "code-font", "Code font", "The font of diffs, paths and figures: OpenMono, or an installed family by name", control)]
 }
 
 /// Text rendering: OpenCode's list of ways to draw text, the one this machine draws by default first; a choice it cannot draw is listed disabled with its reason.
@@ -272,7 +273,7 @@ fn text_rendering<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         k,
         "text-rendering",
         "Text rendering",
-        "How the window's own text is drawn, switched live. The default draws as OpenCode does: on a Mac without font smoothing's heavier stems",
+        "How the window's own text is drawn, switched live; the default is OpenCode's",
         row().key("text-rendering-chooser").child(chooser),
     )]
 }
@@ -294,7 +295,8 @@ fn terminal_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn terminal_size<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![stepper::<H>(k, "font-size", "Terminal font size", "Points at zoom 100%", format!("{:.0}", s.settings().font_size), |st, d, reset| {
+    let pt = |v: f32| format!("{v:.0} pt");
+    vec![stepper::<H>(k, "font-size", "Terminal font size", "Points at zoom 100%", shown(pt(s.settings().font_size), pt(DEFAULT_FONT)), |st, d, reset| {
         st.font_size = if reset { DEFAULT_FONT } else { (st.font_size + d).clamp(MIN_FONT, MAX_FONT) };
     })]
 }

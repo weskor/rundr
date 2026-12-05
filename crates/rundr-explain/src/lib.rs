@@ -41,6 +41,7 @@ pub mod lockfiles;
 pub mod linediff;
 pub mod model;
 pub mod notes;
+pub mod offer;
 pub mod paths;
 pub mod search;
 pub mod snapshot;

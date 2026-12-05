@@ -234,7 +234,7 @@ pub fn content<H: AutosView>(p: &'static Pal, ask: &Ask, edit: &TextEdit, room: 
     let items = shown(ask, &edit.text);
     let active = ask.active.min(items.len().saturating_sub(1));
     let list = if items.is_empty() {
-        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")))
+        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-none").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")))
     } else {
         let rows: Vec<El> = items.iter().enumerate().map(|(n, i)| choice::<H>(p, i, n, n == active, *many && ask.ticked.contains(&i.id))).collect();
         rune::col().key("palette-rows").w_full().padding(LIST.inset).gap(LIST.row_gap).children(rows)

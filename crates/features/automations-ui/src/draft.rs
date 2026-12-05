@@ -15,6 +15,7 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 
 use super::words;
+use rundr_ui::when;
 
 /// The five families of triggers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +199,11 @@ pub struct Draft {
 }
 
 impl Draft {
+    /// Send is what the Settings' default put there, not what this person chose: nothing is selected in the editor until it is (only Send is a choice that acts without the person).
+    pub fn unchosen(&self) -> bool {
+        self.mode == Mode::Send && !self.enter_chosen && matches!(self.kind, Kind::Message | Kind::Script) && self.to != Where::Notify
+    }
+
     /// A new automation: when the agent stops, tell the agent, wait for me (or the default mode the Settings say, which still needs the explicit choice to press Enter).
     pub fn new(directory: Option<String>, default_mode: Mode, zone: &str) -> Draft {
         Draft {
@@ -494,8 +500,8 @@ impl Draft {
                 None
             }
         };
-        if self.mode == Mode::Send && !self.enter_chosen && matches!(self.kind, Kind::Message | Kind::Script) && self.to != Where::Notify {
-            problems.push(Problem { field: Field::Mode, text: "Choose \u{201c}Send\u{201d} yourself: the agent then acts on the message without you".to_owned() });
+        if self.unchosen() {
+            problems.push(Problem { field: Field::Mode, text: "Pick how it is delivered".to_owned() });
         }
         if let Some(Action::Shell { command }) = &action
             && !self.shell_approved
@@ -551,7 +557,7 @@ impl Draft {
     pub fn next_runs(&self, now: Ms) -> Vec<String> {
         let Ok(trigger) = self.trigger() else { return Vec::new() };
         let tz = self.zone().unwrap_or_else(rundr_automations::time::system_zone);
-        timer::next_runs(&trigger, &tz, now, 3).into_iter().map(|at| format!("{} ({})", words::clock(at, &tz), words::relative(at, now))).collect()
+        timer::next_runs(&trigger, &tz, now, 3).into_iter().map(|at| format!("{} ({})", words::clock(at, &tz), when::until(at, now))).collect()
     }
 }
 

@@ -36,7 +36,7 @@ pub fn entries<H: PageView>() -> Vec<Entry<H>> {
         section: Section::Files,
         group: "Tabs",
         title: "Open files in a preview tab",
-        detail: "A press of a file shows it in an italic tab that the next press replaces; a double press, or using the file, keeps it",
+        detail: "A press opens a file in an italic tab; a double press keeps it",
         fields: &["files_preview"],
         find: "tab preview replace italic",
         shown: always,
@@ -65,7 +65,7 @@ fn show_hidden<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn preview_tab<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    vec![switch::<H>(k, "files-preview-tab", "Open files in a preview tab", "A press of a file shows it in an italic tab that the next press replaces; a double press, or using the file, keeps it", s.settings().files_preview, |st| st.files_preview = !st.files_preview)]
+    vec![switch::<H>(k, "files-preview-tab", "Open files in a preview tab", "A press opens a file in an italic tab; a double press keeps it", s.settings().files_preview, |st| st.files_preview = !st.files_preview)]
 }
 
 fn wrap<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

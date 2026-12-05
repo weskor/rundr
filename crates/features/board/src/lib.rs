@@ -3,9 +3,9 @@
 //! with the rest of the engine's files, on a worker (`rundr_automations::client`), and this page shows what it last read: it asks nothing of the engine and changes no task.
 //!
 //! The tasks are grouped under quiet headers by what matters to the person ([`groups`]): **Needs you** (held), **Working** (claimed), **Ready**, **Waiting** (and for what), **Finished** (folded). A row is
-//! one task ([`list`]); the selected row's facts are the detail ([`detail`]), beside the list while the window is wide and under it when it is not ([`layout`]). Whether the page is in front is one
+//! one task ([`list`]); the selected row's facts are the detail ([`detail`]), at the list's end while the page is wide and in place of it when it is not (`rundr_ui::page::split`). Whether the page is in front is one
 //! machine ([`mode`]). The page keeps no clock of its own: the words that move with the time (the ages, and the leases while the engine runs) are looked at in the window's
-//! one-second poll and the page is drawn again when one reads differently ([`words::clock_stamp`]: a minute at most). What the lines are made of is kept by the board's revision and the fold ([`lines`]).
+//! one-second poll and the page is drawn again when one reads differently ([`words::next_change`]: a minute at most). What the lines are made of is kept by the board's revision and the fold ([`lines`]).
 //!
 //! The window implements [`BoardHost`] and calls [`register`] once; nothing here names its state.
 
@@ -23,7 +23,6 @@ use rune::{Color, El, Key, KeyEvent, Mods, Tx};
 pub mod detail;
 pub mod fixtures;
 pub mod groups;
-pub mod layout;
 pub mod list;
 pub mod lines;
 pub mod mode;
@@ -33,8 +32,6 @@ pub mod words;
 
 #[cfg(test)]
 mod groups_tests;
-#[cfg(test)]
-mod layout_tests;
 #[cfg(test)]
 mod mode_tests;
 
@@ -72,8 +69,10 @@ pub struct Page {
     pub selected: Option<String>,
     /// The Finished group is open.
     pub finished_open: bool,
-    /// The words that move with the clock, as of the last turn ([`words::clock_stamp`]).
-    pub seen: u64,
+    /// When the words that move with the clock next read differently (ms on the page's clock, [`words::next_change`]); 0 until the first look.
+    pub next_words: Ms,
+    /// One column (a narrow page) shows the selected task's detail in place of the list.
+    pub show_detail: bool,
     /// The lines of the list for the board and the fold they were made from ([`lines`]).
     cache: Mutex<Option<Cached>>,
 }
@@ -86,7 +85,7 @@ struct Cached {
 
 impl Page {
     pub const fn closed() -> Page {
-        Page { mode: mode::State::Closed, selected: None, finished_open: false, seen: 0, cache: Mutex::new(None) }
+        Page { mode: mode::State::Closed, selected: None, finished_open: false, next_words: 0, show_detail: false, cache: Mutex::new(None) }
     }
 
     pub fn is_open(&self) -> bool {
@@ -154,7 +153,7 @@ pub fn open_board(s: &mut dyn BoardHost) {
     if let Some(page) = s.board_mut() {
         for effect in mode::step(&mut page.mode, mode::Event::Open) {
             match effect {
-                mode::Effect::Fresh => (page.selected, page.finished_open, page.seen) = (None, false, 0),
+                mode::Effect::Fresh => (page.selected, page.finished_open, page.next_words, page.show_detail) = (None, false, 0, false),
             }
         }
     }
@@ -199,7 +198,7 @@ pub fn go_to(s: &mut dyn BoardHost, id: &str, tx: &mut Tx) -> bool {
 pub fn pick(s: &mut dyn BoardHost, id: &str, tx: &mut Tx) {
     tx.instant();
     if let Some(page) = s.board_mut() {
-        page.selected = Some(id.to_owned());
+        (page.selected, page.show_detail) = (Some(id.to_owned()), true);
     }
 }
 
@@ -243,18 +242,22 @@ pub fn board_key(s: &mut dyn BoardHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The window's poll: true when a word of the page that moves with the clock reads differently now. Nothing is asked while the page is closed.
+/// The window's poll: true when a word of the page that moves with the clock reads differently now ([`words::next_change`] says when: the instant is the same on every look until it passes). Nothing is
+/// asked while the page is closed.
 pub fn board_tick(s: &mut dyn BoardHost) -> bool {
     if !s.board().is_open() {
         return false;
     }
-    let seen = words::clock_stamp(tasks(s), s.now_ms(), watching(s), selection(s).map(|i| &tasks(s)[i]));
+    let now = s.now_ms();
+    let snapshot_at = s.engine().and_then(|e| e.board().snapshot.as_ref().filter(|b| !b.tasks.is_empty()).map(|b| b.at));
+    let due = now.saturating_add(words::next_change(tasks(s), now, watching(s), selection(s).map(|i| &tasks(s)[i]), snapshot_at));
     match s.board_mut() {
-        Some(page) if page.seen != seen => {
-            page.seen = seen;
-            true
+        Some(page) => {
+            let changed = now >= page.next_words;
+            page.next_words = due;
+            changed
         }
-        _ => false,
+        None => false,
     }
 }
 

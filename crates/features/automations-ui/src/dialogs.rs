@@ -162,7 +162,7 @@ fn samples<H: AutosView>(s: &H, p: &'static Pal, picked: usize) -> El {
         }
     }
     if groups.is_empty() {
-        list = list.child(text("No sample matches").key("run-samples-empty").font(UI).color(p.muted).px(8.0).py(8.0));
+        list = list.child(text("No sample matches").key("run-samples-none").font(UI).color(p.muted).px(8.0).py(8.0));
     }
     let clear = |s: &mut H, _tx: &mut Tx| s.autos_mut().run_query = TextEdit::new("");
     let field = opencode_ui::panel_chrome::filter_field(
