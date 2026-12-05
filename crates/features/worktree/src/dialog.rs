@@ -24,8 +24,6 @@ pub enum Phase {
     /// Git is being asked.
     Reading,
     Ready(Box<Facts>),
-    /// The folder is not one to make a worktree of.
-    Refused(Refusal),
 }
 
 /// Where the creating is.
@@ -115,7 +113,7 @@ impl State {
 }
 
 /// `worktree.new`: the dialog for the repository `space` (default: the selected one) is in. A space on another machine has no folder here to make a worktree
-/// in, so it is refused with a reason; a folder that is no repository opens the dialog, which says so.
+/// in, so it is refused with a reason; a folder that is no repository (or bare, or with no commits) is refused when git has answered, in a toast.
 pub fn open(host: &mut dyn WorktreeHost, space: Option<&str>) -> Result<(), String> {
     let folder = host.worktree_folder_of(space)?;
     let (git, token) = (host.worktree().git, host.worktree().token + 1);
@@ -132,15 +130,20 @@ pub fn open(host: &mut dyn WorktreeHost, space: Option<&str>) -> Result<(), Stri
     Ok(())
 }
 
-/// Git has answered about the repository.
+/// Git has answered about the repository. A folder that is no place for a worktree is a refused command, not a form: the dialog goes and a toast says why (there is nothing to do in it).
 pub fn read(host: &mut dyn WorktreeHost, token: u64, answer: Result<Facts, Refusal>) {
     if token != host.worktree().token || !host.worktree_is_open() {
         return;
     }
-    host.worktree_mut().phase = match answer {
-        Ok(facts) => Phase::Ready(Box::new(facts)),
-        Err(refusal) => Phase::Refused(refusal),
-    };
+    match answer {
+        Ok(facts) => host.worktree_mut().phase = Phase::Ready(Box::new(facts)),
+        Err(refusal) => {
+            let home = rundr_core::core_bin::home().to_string_lossy().into_owned();
+            let words = refusal.words(&host.worktree().folder, &home);
+            host.worktree_overlay_cancel();
+            host.toast("Couldn\u{2019}t make a worktree", &words, true);
+        }
+    }
 }
 
 /// Escape, the cross, a press outside, Cancel: it closes, unless git is at work.

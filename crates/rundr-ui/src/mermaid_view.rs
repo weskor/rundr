@@ -280,7 +280,8 @@ impl Site<'_> {
             .w_full()
             .h(sheet_h.min(HEIGHT_MAX))
             .scroll_xy()
-            .scroll_edge_fade(space::LG)
+            // The fade is the 32 pt of a cut that says there is more on that side (16 reads as a hard cut at a card's edge).
+            .scroll_edge_fade(tokens::space::S8)
             .on_scroll_offset(move |p: ScrollPos| seen.set(Seen { offset: p.offset, viewport: p.viewport }))
             .on_magnify(move |s: &mut H, e: MagnifyEvent, tx: &mut Tx| {
                 zoom_diagram(s, &pinch_space, home, &pinch_id, Zoom::By(1.0 + e.delta), Some([e.x, e.y]), tx);

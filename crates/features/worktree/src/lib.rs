@@ -69,6 +69,7 @@ pub fn register<H: WorktreeHost + SceneHost + 'static, S>(r: &mut Registry<H, S>
     r.palette("New worktree\u{2026}", "worktree.new", Some("space.rename"));
     r.scene("worktree", scenes::empty::<H>);
     r.scene("worktree-valid", scenes::valid::<H>);
+    r.scene("worktree-notrepo", scenes::not_a_repo::<H>);
     r.scene("worktree-bad-name", scenes::bad_name::<H>);
     r.scene("worktree-duplicate", scenes::duplicate::<H>);
     r.scene("worktree-folder-exists", scenes::folder_exists::<H>);
@@ -77,8 +78,5 @@ pub fn register<H: WorktreeHost + SceneHost + 'static, S>(r: &mut Registry<H, S>
     r.scene("worktree-existing", scenes::existing::<H>);
     r.scene("worktree-existing-picked", scenes::existing_picked::<H>);
     r.scene("worktree-dirty", scenes::dirty::<H>);
-    r.scene("worktree-notrepo", scenes::not_a_repo::<H>);
-    r.scene("worktree-bare", scenes::bare::<H>);
-    r.scene("worktree-unborn", scenes::unborn::<H>);
     r.area(Area { name: "worktree", about: "the New worktree dialog: every verdict, the base list, existing branches", paths: &["crates/features/worktree/"], scenes: &["worktree*"], stories: &[] });
 }

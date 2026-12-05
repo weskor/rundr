@@ -8,7 +8,7 @@
 use crate::WorktreeHost;
 use rundr_ui::tokens::ty;
 use crate::dialog::{self, Phase, Run, row_key};
-use crate::model::{self, Choice, Facts, HEAD, Mode, Refusal, Verdict};
+use crate::model::{self, Choice, Facts, HEAD, Mode, Verdict};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover::{self, LIST, List, Opt};
@@ -39,7 +39,6 @@ pub fn view<H: WorktreeHost>(s: &H, p: &'static Pal) -> Vec<El> {
     let spec = match &w.phase {
         Phase::Reading => reading(p, spec),
         _ if held => reading(p, spec),
-        Phase::Refused(why) => refused(s, p, spec, why),
         Phase::Ready(facts) => form(s, p, spec, facts),
     };
     ui::layer(s, p, s.window_size(), spec)
@@ -57,13 +56,6 @@ fn close_button<H: WorktreeHost>(p: &'static Pal, label: &str) -> El {
 fn reading<H: WorktreeHost>(p: &'static Pal, spec: Spec<H>) -> Spec<H> {
     let body = rundr_ui::motion::loading(row().key("worktree-reading").w_full().gap(8.0).center_y().child(spinner(kit(p), 14.0)).child(text("Reading the repository\u{2026}").font(UI).color(p.muted)));
     spec.body(col().key("worktree-body").w_full().child(body)).button(close_button::<H>(p, "Cancel"))
-}
-
-fn refused<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, why: &Refusal) -> Spec<H> {
-    let home = rundr_core::core_bin::home().to_string_lossy().into_owned();
-    let words = why.words(&s.worktree().folder, &home);
-    let body = col().key("worktree-body").w_full().child(text(words).key("worktree-refusal").font(ty::BODY).color(p.text).wrap().selectable(true));
-    spec.body(body)
 }
 
 /// A group's title in the body: OpenCode's list header (12 faint), `top` below what is above it.
@@ -141,15 +133,14 @@ fn form<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, facts: &Facts) -
         body = body.child(hint("worktree-place-hint", problem, rundr_ui::tokens::colors(p.dark).danger_text));
     }
 
-    let toggle = Switch::new(w.open_space)
+    let toggle = rundr_ui::switch::build(nk, Switch::new(w.open_space)
         .label("Open as a new space")
         .hide_label()
         .disabled(creating)
         .on_toggle(|s: &mut H| {
             let w = s.worktree_mut();
             w.open_space = !w.open_space;
-        })
-        .build(nk)
+        }))
         .key("worktree-open-space");
     body = body.child(
         row()

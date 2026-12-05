@@ -88,17 +88,17 @@ pub fn whitespace(n: u32) -> String {
 
 /// Hunks the generator left out of the model's prompt because of its size budget, with their files. None where there are none.
 pub fn omitted(notes: &[HunkNote]) -> Option<String> {
-    (!notes.is_empty()).then(|| format!("The model did not see {} {}: {}", notes.len(), plural(notes.len(), "hunk", "hunks"), files_of(notes)))
+    (!notes.is_empty()).then(|| format!("The agent did not see {} {}: {}", notes.len(), plural(notes.len(), "hunk", "hunks"), files_of(notes)))
 }
 
 /// Hunks that were in the model's prompt but cut short (too many lines, or a line too long), with their files. None where there are none.
 pub fn cut(notes: &[HunkNote]) -> Option<String> {
-    (!notes.is_empty()).then(|| format!("The model saw only the start of {} {}: {}", notes.len(), plural(notes.len(), "hunk", "hunks"), files_of(notes)))
+    (!notes.is_empty()).then(|| format!("The agent saw only the start of {} {}: {}", notes.len(), plural(notes.len(), "hunk", "hunks"), files_of(notes)))
 }
 
-/// Files the generator put in the group the model did not place, `n` of them.
+/// Files the generator put in the group the agent did not place, `n` of them.
 pub fn appended(n: usize) -> String {
-    if n == 1 { "The generator added this file: the model did not place it.".to_owned() } else { format!("The generator added these {n} files: the model did not place them.") }
+    if n == 1 { "The generator added this file: the agent did not place it.".to_owned() } else { format!("The generator added these {n} files: the agent did not place them.") }
 }
 
 /// The repository search stopped at its limit with `n` matches.
@@ -215,9 +215,9 @@ mod tests {
     fn hunks_the_model_did_not_see_whole_are_counted_as_hunks_and_each_file_is_named_once_however_many_of_its_hunks_there_are() {
         let notes: Vec<HunkNote> = [("a.rs", 1), ("a.rs", 2), ("b.rs", 3), ("a.rs", 4), ("c.rs", 5), ("d.rs", 6), ("e.rs", 7), ("f.rs", 8)].iter().map(|(p, n)| note(p, *n)).collect();
         // Not seen at all (`omitted`) and seen only at the start (`cut`) are two marks with the same count: hunks, not files, and the files after the fifth only counted.
-        assert_eq!(omitted(&notes).as_deref(), Some("The model did not see 8 hunks: a.rs, b.rs, c.rs, d.rs, e.rs and 1 more"));
-        assert_eq!(cut(&notes).as_deref(), Some("The model saw only the start of 8 hunks: a.rs, b.rs, c.rs, d.rs, e.rs and 1 more"));
-        assert_eq!(omitted(&notes[..2]).as_deref(), Some("The model did not see 2 hunks: a.rs"));
+        assert_eq!(omitted(&notes).as_deref(), Some("The agent did not see 8 hunks: a.rs, b.rs, c.rs, d.rs, e.rs and 1 more"));
+        assert_eq!(cut(&notes).as_deref(), Some("The agent saw only the start of 8 hunks: a.rs, b.rs, c.rs, d.rs, e.rs and 1 more"));
+        assert_eq!(omitted(&notes[..2]).as_deref(), Some("The agent did not see 2 hunks: a.rs"));
         assert_eq!((omitted(&[]), cut(&[])), (None, None));
     }
 

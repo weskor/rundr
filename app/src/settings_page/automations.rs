@@ -138,7 +138,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
 
 /// A switch row of the engine's settings: its press changes one and applies it.
 fn switch(s: &Rundr, k: &Kit, key: &'static str, title: &str, detail: &str, on: fn(&Auto) -> bool, flip: fn(&mut Auto)) -> Vec<El> {
-    let control = Switch::new(on(&rundr_feature_automations_ui::autos_settings(s))).label(title.to_owned()).hide_label().disabled(rundr_feature_automations_ui::autos_settings_busy(s)).on_toggle(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, flip)).build(k);
+    let control = rundr_ui::switch::build(k, Switch::new(on(&rundr_feature_automations_ui::autos_settings(s))).label(title.to_owned()).hide_label().disabled(rundr_feature_automations_ui::autos_settings_busy(s)).on_toggle(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, flip)));
     vec![line(k, key, title, detail, control)]
 }
 
@@ -154,14 +154,13 @@ fn catch_up(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn keep(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let control = Switch::new(s.settings.keep_automations)
+    let control = rundr_ui::switch::build(k, Switch::new(s.settings.keep_automations)
         .label("Keep automations running when rundr is closed".to_owned())
         .hide_label()
         .on_toggle(|s: &mut Rundr| {
             s.settings.keep_automations = !s.settings.keep_automations;
             s.write_settings();
-        })
-        .build(k);
+        }));
     vec![line(k, "automations-keep", "Keep automations running when rundr is closed", "The engine keeps watching and sending after you quit; off, quitting stops it", control)]
 }
 

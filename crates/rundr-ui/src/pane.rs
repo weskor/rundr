@@ -15,19 +15,18 @@ use rune_kit::Kit;
 
 /// A pane header's height: the 24 pt step (`space::H_SMALL`).
 pub const HEADER: f32 = space::H_SMALL;
-/// What the pointer reveals in a header (zoom, split, the menu: three 24 pt buttons, `main_area::header`) is [`Actions::Revealing`]: laid over the end of the title where nothing pressable is, in flow (this wide)
-/// where the header has a mark or the mic, so that no control of the header is ever under another. A chip is a mark: [`chip_room`]'s `actions` counts it whole.
-pub const REVEALED: f32 = 3.0 * space::HIT;
+// What the pointer reveals in a header (zoom, split, the menu: `main_area::header`) reserves nothing at rest. It lies over the end of the title, on the card's fill, and before whatever the header has after
+// the title (a mark, the chip, the mic, the close), so it never covers a control and a press always reaches the one it is on.
 /// The least width the title keeps in a header that also has a chip: under it the chip gives way (a title shorter than this is cut with its fade, as it is without a chip).
 pub const TITLE_MIN: f32 = 64.0;
 
-/// The width a chip may take in a header `width` wide whose actions (the row keyed `actions-<pane>`) are `actions` wide, both as of the last layout (the first frame draws the chip whole; the view runs again when they change): what is left once the padding, the lead, the title's [`TITLE_MIN`], the actions and the gaps between those and the chip are taken (negative: no room at all).
+/// The width a chip may take in a header `width` wide whose end (the mic if there is one, and the close: the row keyed `actions-<pane>`) is `actions` wide, both as of the last layout (the first frame draws the chip whole; the view runs again when they change): what is left once the padding, the lead, the title's [`TITLE_MIN`], the end and the gaps between those and the chip are taken (negative: no room at all).
 pub fn chip_room(width: f32, actions: f32) -> f32 {
     width - 2.0 * space::S4 - space::ICON - TITLE_MIN - actions - 3.0 * space::S3
 }
 
-/// What a header has at its end: the dictation's `mic` if there is one, `revealed` (zoom, split, the menu: they fade in with the hover) if the header has them, and `always` (the close button; the floating card's
-/// three), which is always there. `fill` is the card's own.
+/// What a header has at its end: the dictation's `mic` if there is one, `revealed` (zoom, split, the menu: they fade in with the hover, over the title) if the header has them, and `always` (the close button; the
+/// floating card's three), which is always there. `fill` is the card's own.
 pub struct Actions {
     pub mic: Option<El>,
     pub revealed: Option<El>,
@@ -35,20 +34,10 @@ pub struct Actions {
     pub fill: Color,
 }
 
-impl Actions {
-    /// The row keyed `actions-<id>`. The revealed buttons are laid over the title's end, on `fill`, only where nothing pressable could lie under them; with a `crowded` header (a mark in it or the mic) they
-    /// have their own room in the row, so a press always reaches the control it is on.
-    fn row(self, id: &str, crowded: bool) -> El {
-        let Actions { mic, revealed, always, fill } = self;
-        let revealed = revealed.map(|r| motion::reveal(if crowded { r.w(REVEALED) } else { r.fill(fill).pin(None, Some(0.0), Some(space::HIT), Some(0.0)) }));
-        row().key(format!("actions-{id}")).gap(0.0).center_y().children(mic).children(revealed).child(always)
-    }
-}
-
 /// The header: `lead` (the program's mark, 16 pt), the title, `marks` (the strip of a message an automation holds for this agent, [`held`], if there is one, and the chip of the ports its terminal listens on), and `actions` at the end. `id` is the pane's.
 pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Vec<El>, actions: Actions) -> El {
-    let crowded = !marks.is_empty() || actions.mic.is_some();
-    let actions = actions.row(id, crowded);
+    let Actions { mic, revealed, always, fill } = actions;
+    let actions = row().key(format!("actions-{id}")).gap(0.0).center_y().children(mic).child(always);
     let c = &k.c;
     // An unfocused title is `faint` on dark and `muted` on light, where `faint` is under 4.5:1 on the card.
     let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else if k.dark { (ty::UI, c.text_faint) } else { (ty::UI, c.text_muted) };
@@ -59,10 +48,24 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Ve
         .gap(space::S3)
         .center_y()
         .rule_bottom(c.border_base)
+        // Named by its title, whatever the title's element sits in (a pane's window may name it otherwise).
+        .label(title.to_owned())
         .child(lead)
-        .child(text(title.to_owned()).key(format!("title-{id}")).font(font).color(ink).truncate_fade().grow(1.0).shrink().min_w(0.0))
+        .child(title_slot(id, text(title.to_owned()).key(format!("title-{id}")).font(font).color(ink).truncate_fade().grow(1.0).shrink().min_w(0.0), revealed, fill))
         .children(marks)
         .child(actions)
+}
+
+/// The width of the revealed group: three 24 pt buttons.
+const REVEALED: f32 = 3.0 * space::HIT;
+
+/// The title's room, which takes what is left of the row: the title, and over its end the `revealed` buttons (right-aligned, on `fill`) where the room, as of the last layout, is as wide as they are: in a
+/// header with less than that left for its title the group would lie over what is beside the pane, so it is not drawn (the pane's menu is the right-click, and every command has its key).
+fn title_slot(id: &str, title: El, revealed: Option<El>, fill: Color) -> El {
+    let key = format!("title-slot-{id}");
+    let fits = rune::memo::layout_size(&key).is_none_or(|[w, _]| w >= REVEALED);
+    let revealed = revealed.filter(|_| fits).map(|r| motion::reveal(r.fill(fill).pin(None, Some(0.0), Some(0.0), Some(0.0))));
+    row().key(key).center_y().grow(1.0).shrink().min_w(0.0).child(title).children(revealed)
 }
 
 /// The strip of a message an automation holds for the agent (Hold for me: nothing was sent): the needs-you mark and its words, always shown, then `actions` (Send, Edit, Discard: [`held_action`]).
@@ -82,12 +85,9 @@ pub fn queued(k: &Kit, id: &str, count: Option<usize>, words: &str, actions: Vec
     row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).children(badge).child(words).children(actions)
 }
 
-/// The queue strip's "Show": a ghost button, an edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`); the caller gives it its press.
+/// The queue strip's "Show" ([`strip_button`]); the caller gives it its press.
 pub fn queue_show(k: &Kit, id: &str) -> El {
-    let c = &k.c;
-    let words = text("Show".to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
-    let drawn = row().px(space::S4).h(space::ICON + space::S2).center().radius(radius::CONTROL).edge(crate::tokens::colors(k.dark).border).child(words);
-    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(format!("held-show-queue-{id}")).role("button").focusable(true).preserve_focus_on_press(false).label("Show")
+    strip_button(k, format!("held-show-queue-{id}"), "Show")
 }
 
 /// The brief mark of a send that reached this agent while its pane was in view ("Sent from the Changes view"): the done check and its words, which go by themselves.
@@ -98,17 +98,17 @@ pub fn sent(k: &Kit, id: &str, words: &str) -> El {
     row().key(format!("header-sent-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words)
 }
 
-/// One of the strip's actions, a small text button (16 pt drawn, 24 pt to hit: `widgets::hit_box`) keyed `held-<what>-<id>`; the caller gives it its press.
+/// One of a strip's actions (Send, Edit, Discard, Cancel), keyed `held-<what>-<id>`: [`strip_button`]; the caller gives it its press.
 pub fn held_action(k: &Kit, id: &str, label: &'static str) -> El {
+    strip_button(k, format!("held-{}-{id}", label.to_lowercase()), label)
+}
+
+/// The one button form of every header strip: a ghost with its `border` edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`).
+fn strip_button(k: &Kit, key: String, label: &'static str) -> El {
     let c = &k.c;
     let words = text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
-    // 16 pt high drawn, 24 to hit.
-    crate::widgets::hit_box(row().px(space::S3).h(space::ICON).center().child(words), None, space::ICON, c.hover, c.pressed, radius::CONTROL)
-        .key(format!("held-{}-{id}", label.to_lowercase()))
-        .role("button")
-        .focusable(true)
-        .preserve_focus_on_press(false)
-        .label(label)
+    let drawn = row().px(space::S4).h(space::ICON + space::S2).center().radius(radius::CONTROL).edge(crate::tokens::colors(k.dark).border).child(words);
+    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).preserve_focus_on_press(false).label(label)
 }
 
 /// The header's lead: `program` (16 pt, the program's icon or an empty slot), which gives its place to the grip while the pointer is in the header or the pane is dragged, if the pane `movable`.

@@ -56,13 +56,18 @@ pub fn placed(k: &Kit, key: &str, top: Option<f32>, children: Vec<El>) -> El {
     crate::scrolls::overlay(crate::theme::pal(k.dark), crate::scrolls::Cue::Body, viewport)
 }
 
+/// [`placed`] without the viewport: the same column, `top` under what holds it and `S6` over its bottom edge, as tall as its children.
+fn hugged(top: f32, children: Vec<El>) -> El {
+    col().w_full().max_w(space::W_EMPTY).items_center().px(space::S6).pt(top).pb(space::S6).gap(space::S6).children(children)
+}
+
 /// Whether the column `key` is narrower than [`STACK_UNDER`] (less its side padding): the buttons stack.
 fn narrow(key: &str) -> bool {
     rune::memo::layout_size(key).is_some_and(|[w, _]| w < STACK_UNDER)
 }
 
 /// The title and the sentence under it: centred, the sentence held to four fifths of the column as the empty card's is.
-fn words(k: &Kit, title: &str, sentence: &str, on: On) -> El {
+pub(crate) fn words(k: &Kit, title: &str, sentence: &str, on: On) -> El {
     let c = tokens::colors(k.dark);
     col()
         .key("problem-words")
@@ -107,12 +112,13 @@ pub struct Failed<H> {
     quiet: Option<Action<H>>,
     on: On,
     top: Option<f32>,
+    hug: bool,
 }
 
 impl<H: 'static> Failed<H> {
     /// `title`: what happened, in sentence case ("Couldn't start the terminal"). `sentence`: what to do, with a full stop.
     pub fn new(key: &str, title: &str, sentence: &str) -> Failed<H> {
-        Failed { key: key.to_owned(), title: title.to_owned(), sentence: sentence.to_owned(), command: None, detail: None, fix: None, quiet: None, on: On::Card, top: None }
+        Failed { key: key.to_owned(), title: title.to_owned(), sentence: sentence.to_owned(), command: None, detail: None, fix: None, quiet: None, on: On::Card, top: None, hug: false }
     }
 
     /// What the composition sits on, which its sentence, its detail and its command block are drawn for: the plain card by default, [`On::LAYER1`] inside a dialog or a settings group.
@@ -121,10 +127,10 @@ impl<H: 'static> Failed<H> {
         self
     }
 
-    /// Inside a dialog's or a card's own padding: the composition starts `top` points under the top of what holds it, not `TOP_EMPTY` (a dialog already has its padding; a hundred points of blank
-    /// above the mark is a pane's, where the composition sits high).
-    pub fn from_top(mut self, top: f32) -> Failed<H> {
-        self.top = Some(top);
+    /// In a dialog or a card that is as tall as its content: the column is as tall as what it says, `top` under the top and the dialog's own bottom padding under it, with no scrolling
+    /// viewport (which takes what room there is and so has none to give in a card that hugs).
+    pub fn hugging(mut self, top: f32) -> Failed<H> {
+        (self.top, self.hug) = (Some(top), true);
         self
     }
 
@@ -176,7 +182,7 @@ impl<H: 'static> Failed<H> {
             }
             None => {}
         }
-        placed(k, &self.key, self.top, children)
+        if self.hug { hugged(self.top.unwrap_or_default(), children) } else { placed(k, &self.key, self.top, children) }
     }
 }
 

@@ -5,7 +5,7 @@ automations/covered-by-floating | 18 | pressable or editable controls that an el
 automations/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 automations/disabled-text:dark | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 automations/disabled-text:light | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-automations/small-hit-boxes | 319 | pressable boxes under 24 pt on a side
+automations/small-hit-boxes | 268 | pressable boxes under 24 pt on a side
 automations/small-hit-kinds | 7 | kinds of pressable thing under 24 pt on a side
 automations/text-runs:dark | 2583 | text runs measured: a floor, it may not fall without --update
 automations/text-runs:light | 2583 | text runs measured: a floor, it may not fall without --update
@@ -23,7 +23,7 @@ board/covered-by-floating | 0 | pressable or editable controls that an element o
 board/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 board/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 board/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-board/small-hit-boxes | 54 | pressable boxes under 24 pt on a side
+board/small-hit-boxes | 45 | pressable boxes under 24 pt on a side
 board/small-hit-kinds | 4 | kinds of pressable thing under 24 pt on a side
 board/text-runs:dark | 656 | text runs measured: a floor, it may not fall without --update
 board/text-runs:light | 656 | text runs measured: a floor, it may not fall without --update
@@ -41,10 +41,10 @@ changes/covered-by-floating | 10 | pressable or editable controls that an elemen
 changes/covered-controls | 300 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/disabled-text:light | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-changes/small-hit-boxes | 1118 | pressable boxes under 24 pt on a side
-changes/small-hit-kinds | 9 | kinds of pressable thing under 24 pt on a side
-changes/text-runs:dark | 4016 | text runs measured: a floor, it may not fall without --update
-changes/text-runs:light | 4016 | text runs measured: a floor, it may not fall without --update
+changes/small-hit-boxes | 1108 | pressable boxes under 24 pt on a side
+changes/small-hit-kinds | 8 | kinds of pressable thing under 24 pt on a side
+changes/text-runs:dark | 4007 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:light | 4007 | text runs measured: a floor, it may not fall without --update
 changes/text-under-3:dark | 0 | text runs under 3:1
 changes/text-under-3:light | 0 | text runs under 3:1
 changes/text-under-4.5:dark | 80 | text runs under 4.5:1 on what is under them
@@ -77,8 +77,8 @@ dialogs/covered-by-floating | 0 | pressable or editable controls that an element
 dialogs/covered-controls | 44 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 dialogs/disabled-text:dark | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dialogs/disabled-text:light | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-dialogs/small-hit-boxes | 382 | pressable boxes under 24 pt on a side
-dialogs/small-hit-kinds | 11 | kinds of pressable thing under 24 pt on a side
+dialogs/small-hit-boxes | 366 | pressable boxes under 24 pt on a side
+dialogs/small-hit-kinds | 9 | kinds of pressable thing under 24 pt on a side
 dialogs/text-runs:dark | 1112 | text runs measured: a floor, it may not fall without --update
 dialogs/text-runs:light | 1112 | text runs measured: a floor, it may not fall without --update
 dialogs/text-under-3:dark | 0 | text runs under 3:1
@@ -95,8 +95,8 @@ dictation/covered-by-floating | 0 | pressable or editable controls that an eleme
 dictation/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 dictation/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dictation/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-dictation/small-hit-boxes | 16 | pressable boxes under 24 pt on a side
-dictation/small-hit-kinds | 4 | kinds of pressable thing under 24 pt on a side
+dictation/small-hit-boxes | 12 | pressable boxes under 24 pt on a side
+dictation/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
 dictation/text-runs:dark | 75 | text runs measured: a floor, it may not fall without --update
 dictation/text-runs:light | 75 | text runs measured: a floor, it may not fall without --update
 dictation/text-under-3:dark | 0 | text runs under 3:1
@@ -167,8 +167,8 @@ ports/covered-by-floating | 0 | pressable or editable controls that an element o
 ports/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 ports/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 ports/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-ports/small-hit-boxes | 12 | pressable boxes under 24 pt on a side
-ports/small-hit-kinds | 4 | kinds of pressable thing under 24 pt on a side
+ports/small-hit-boxes | 9 | pressable boxes under 24 pt on a side
+ports/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
 ports/text-runs:dark | 59 | text runs measured: a floor, it may not fall without --update
 ports/text-runs:light | 59 | text runs measured: a floor, it may not fall without --update
 ports/text-under-3:dark | 0 | text runs under 3:1
@@ -185,8 +185,8 @@ rewind/covered-by-floating | 0 | pressable or editable controls that an element 
 rewind/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 rewind/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 rewind/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-rewind/small-hit-boxes | 4 | pressable boxes under 24 pt on a side
-rewind/small-hit-kinds | 4 | kinds of pressable thing under 24 pt on a side
+rewind/small-hit-boxes | 3 | pressable boxes under 24 pt on a side
+rewind/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
 rewind/text-runs:dark | 29 | text runs measured: a floor, it may not fall without --update
 rewind/text-runs:light | 29 | text runs measured: a floor, it may not fall without --update
 rewind/text-under-3:dark | 10 | text runs under 3:1
@@ -203,7 +203,7 @@ settings/covered-by-floating | 0 | pressable or editable controls that an elemen
 settings/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 settings/disabled-text:dark | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 settings/disabled-text:light | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-settings/small-hit-boxes | 74 | pressable boxes under 24 pt on a side
+settings/small-hit-boxes | 62 | pressable boxes under 24 pt on a side
 settings/small-hit-kinds | 15 | kinds of pressable thing under 24 pt on a side
 settings/text-runs:dark | 543 | text runs measured: a floor, it may not fall without --update
 settings/text-runs:light | 543 | text runs measured: a floor, it may not fall without --update
@@ -221,10 +221,10 @@ shell/covered-by-floating | 28 | pressable or editable controls that an element 
 shell/covered-controls | 185 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 shell/disabled-text:light | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-shell/small-hit-boxes | 524 | pressable boxes under 24 pt on a side
-shell/small-hit-kinds | 11 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2366 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2366 | text runs measured: a floor, it may not fall without --update
+shell/small-hit-boxes | 480 | pressable boxes under 24 pt on a side
+shell/small-hit-kinds | 10 | kinds of pressable thing under 24 pt on a side
+shell/text-runs:dark | 2360 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2360 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 40 | text runs under 4.5:1 on what is under them
@@ -257,10 +257,10 @@ tips/covered-by-floating | 0 | pressable or editable controls that an element of
 tips/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 tips/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 tips/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-tips/small-hit-boxes | 18 | pressable boxes under 24 pt on a side
+tips/small-hit-boxes | 16 | pressable boxes under 24 pt on a side
 tips/small-hit-kinds | 5 | kinds of pressable thing under 24 pt on a side
-tips/text-runs:dark | 76 | text runs measured: a floor, it may not fall without --update
-tips/text-runs:light | 76 | text runs measured: a floor, it may not fall without --update
+tips/text-runs:dark | 74 | text runs measured: a floor, it may not fall without --update
+tips/text-runs:light | 74 | text runs measured: a floor, it may not fall without --update
 tips/text-under-3:dark | 0 | text runs under 3:1
 tips/text-under-3:light | 0 | text runs under 3:1
 tips/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
@@ -277,8 +277,8 @@ walkthrough/disabled-text:dark | 0 | text runs under a disabled control (WCAG ex
 walkthrough/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 walkthrough/small-hit-boxes | 167 | pressable boxes under 24 pt on a side
 walkthrough/small-hit-kinds | 2 | kinds of pressable thing under 24 pt on a side
-walkthrough/text-runs:dark | 1608 | text runs measured: a floor, it may not fall without --update
-walkthrough/text-runs:light | 1608 | text runs measured: a floor, it may not fall without --update
+walkthrough/text-runs:dark | 1609 | text runs measured: a floor, it may not fall without --update
+walkthrough/text-runs:light | 1609 | text runs measured: a floor, it may not fall without --update
 walkthrough/text-under-3:dark | 0 | text runs under 3:1
 walkthrough/text-under-3:light | 0 | text runs under 3:1
 walkthrough/text-under-4.5:dark | 10 | text runs under 4.5:1 on what is under them
@@ -293,16 +293,16 @@ worktree/covered-by-floating | 0 | pressable or editable controls that an elemen
 worktree/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers over 4 pt by 4 pt or more (dark and light at 1280 pt, and 860 pt wide)
 worktree/disabled-text:dark | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 worktree/disabled-text:light | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-worktree/small-hit-boxes | 60 | pressable boxes under 24 pt on a side
-worktree/small-hit-kinds | 5 | kinds of pressable thing under 24 pt on a side
-worktree/text-runs:dark | 161 | text runs measured: a floor, it may not fall without --update
-worktree/text-runs:light | 161 | text runs measured: a floor, it may not fall without --update
+worktree/small-hit-boxes | 53 | pressable boxes under 24 pt on a side
+worktree/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
+worktree/text-runs:dark | 179 | text runs measured: a floor, it may not fall without --update
+worktree/text-runs:light | 179 | text runs measured: a floor, it may not fall without --update
 worktree/text-under-3:dark | 2 | text runs under 3:1
 worktree/text-under-3:light | 0 | text runs under 3:1
 worktree/text-under-4.5:dark | 13 | text runs under 4.5:1 on what is under them
 worktree/text-under-4.5:light | 2 | text runs under 4.5:1 on what is under them
-worktree/trees | 26 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
-worktree/type-styles | 8 | distinct type styles of the scenes' text
+worktree/trees | 22 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+worktree/type-styles | 12 | distinct type styles of the scenes' text
 worktree/type-weights | 2 | distinct weights of the scenes' text
 worktree/unnamed-controls | 0 | pressable or editable controls with no accessible name
 worktree/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name

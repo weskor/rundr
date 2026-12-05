@@ -335,6 +335,23 @@ pub fn top_status<'a>(statuses: impl IntoIterator<Item = &'a str>) -> Option<&'a
     })
 }
 
+/// What every listed agent's row says (`family_status`), by address: the words the sidebar's rows, a space's row and a tab's end mark are all made of, so none of them can say less than another.
+pub fn family_words(rows: &[Agent], kids: &[Kid], tracker: &Tracker) -> HashMap<String, &'static str> {
+    let listed: HashMap<&str, &str> = rows.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
+    rows.iter().map(|a| (a.address.clone(), family_status(tracker, a, kids, &listed))).collect()
+}
+
+/// What each space's row says: the most urgent ([`top_status`]) of its agents' words.
+pub fn space_words(rows: &[Agent], words: &HashMap<String, &'static str>) -> HashMap<String, &'static str> {
+    let mut out: HashMap<String, &'static str> = HashMap::new();
+    for a in rows {
+        let word = words.get(&a.address).copied().unwrap_or("");
+        let top = out.entry(a.space.clone()).or_insert(word);
+        *top = top_status([*top, word]).unwrap_or("");
+    }
+    out
+}
+
 /// What an agent's row says: the tracker's word (a done agent being looked at stays done), and when a
 /// sub-agent is more urgent than it, that one's word (a parent takes its most urgent sub-agent's place).
 pub fn family_status(tracker: &Tracker, a: &Agent, kids: &[Kid], listed: &HashMap<&str, &str>) -> &'static str {
@@ -434,6 +451,25 @@ mod tests {
         let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
         assert_eq!(family_status(&t, &agents[0], &kids, &listed), "blocked");
         assert_eq!(family_status(&t, &agents[1], &kids, &listed), "working");
+    }
+
+    /// A tab and a space say the same thing of the same agents: the most urgent word in the sidebar's order, and a sub-agent that needs you makes its parent's word Needs you.
+    #[test]
+    fn a_group_says_its_most_urgent_word_in_the_sidebars_order() {
+        let order = ["idle", "working", "done", "blocked"];
+        for (a, b) in order.iter().flat_map(|a| order.iter().map(move |b| (a, b))) {
+            let want = if order.iter().position(|w| w == a) >= order.iter().position(|w| w == b) { a } else { b };
+            assert_eq!(top_status([*a, *b]), Some(*want), "{a} with {b}");
+            assert_eq!(top_status([*b, *a]), Some(*want), "{b} with {a}");
+        }
+        assert_eq!(top_status([]), None);
+        let t = Tracker::default();
+        let rows = [agent("t1", "a", "working", 1), agent("t2", "a", "idle", 2), agent("t3", "b", "working", 3)];
+        let kids = vec![kid("t1", None, Some("working")), kid("t9", Some("t1"), Some("error")), kid("t2", None, Some("idle")), kid("t3", None, Some("working"))];
+        let words = family_words(&rows, &kids, &t);
+        assert_eq!((words["t1"], words["t2"], words["t3"]), ("blocked", "idle", "working"));
+        let spaces = space_words(&rows, &words);
+        assert_eq!((spaces["a"], spaces["b"]), ("blocked", "working"));
     }
 
     #[test]

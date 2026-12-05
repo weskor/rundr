@@ -1,8 +1,8 @@
 //! The one count of files (`docs/design-system.md`, "Words"): the files that count, how many of them are viewed, and which files are not counted (a lock file, a deleted or binary file, a
 //! file whose changed lines are all left out). The Review tab, the bar, the Summary, Your review and the panel's tab all read a [`FileCount`] and write its words, so no two of them can
-//! say a different number of files for one change.
+//! say a different number of files for one change. [`StepCount`] is the same for a walkthrough's steps.
 
-use rundr_explain::coverage::{Summary, Tally};
+use rundr_explain::coverage::{StepsDone, Summary, Tally};
 
 /// How many files count in a change, how many of those are viewed, and the files that do not count.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -64,6 +64,53 @@ impl FileCount {
     }
 }
 
+/// The one count of a walkthrough's steps: the steps that count (an outdated step is not one), how many of them are done, and how many are outdated. The Walkthrough tab, the list's head, the
+/// rail's head and the bar's tooltip all write their words from it, so no two of them can say a different number of steps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepCount {
+    pub done: usize,
+    pub counted: usize,
+    pub outdated: usize,
+}
+
+impl StepCount {
+    /// The count of `listed` steps of which `progress` counts some.
+    pub fn of(progress: StepsDone, listed: usize) -> StepCount {
+        StepCount { done: progress.done, counted: progress.total, outdated: listed.saturating_sub(progress.total) }
+    }
+
+    /// The tab's count: `2/4 done`.
+    pub fn tab(&self) -> String {
+        format!("{}/{} done", self.done, self.counted)
+    }
+
+    /// The head of the list: `4 steps`.
+    pub fn steps_words(&self) -> String {
+        format!("{} {}", self.counted, if self.counted == 1 { "step" } else { "steps" })
+    }
+
+    /// The value of the list's head: `2 done`.
+    pub fn done_words(&self) -> String {
+        format!("{} done", self.done)
+    }
+
+    /// The rail's figure: `2 of 4 done`.
+    pub fn of_words(&self) -> String {
+        format!("{} of {} done", self.done, self.counted)
+    }
+
+    /// `1 outdated`, in a run of its own after the count; none when no step is outdated.
+    pub fn outdated_words(&self) -> Option<String> {
+        (self.outdated > 0).then(|| format!("{} outdated", self.outdated))
+    }
+
+    /// Why the bar's position can name more steps than the count: `1 outdated step is not counted`.
+    pub fn outdated_tip(&self) -> Option<String> {
+        let n = self.outdated;
+        (n > 0).then(|| format!("{n} outdated {} not counted", if n == 1 { "step is" } else { "steps are" }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +152,15 @@ mod tests {
         assert_eq!((c.tab(), c.tab_tip(), c.not_counted_words()), (None, None, None));
         let many = FileCount { viewed: 0, counted: 1, not_counted: (0..5).map(|i| format!("d/f{i}.lock")).collect() };
         assert_eq!(many.not_counted_words().as_deref(), Some("5 not counted (f0.lock, f1.lock, f2.lock, and 2 more)"));
+    }
+
+    /// An outdated step is in no number: the tab, the list's head and the rail say the steps that count, and the outdated one is told apart, so three readers never give three denominators.
+    #[test]
+    fn outdated_steps_are_in_no_count_and_are_told_apart() {
+        let c = StepCount::of(StepsDone { done: 1, total: 3, looks_left: 0 }, 4);
+        assert_eq!((c.tab().as_str(), c.steps_words().as_str(), c.done_words().as_str(), c.of_words().as_str()), ("1/3 done", "3 steps", "1 done", "1 of 3 done"));
+        assert_eq!((c.outdated_words().as_deref(), c.outdated_tip().as_deref()), (Some("1 outdated"), Some("1 outdated step is not counted")));
+        let none = StepCount::of(StepsDone { done: 0, total: 1, looks_left: 0 }, 1);
+        assert_eq!((none.steps_words().as_str(), none.outdated_words(), none.outdated_tip()), ("1 step", None, None));
     }
 }

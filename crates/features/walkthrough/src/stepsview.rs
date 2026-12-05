@@ -132,12 +132,9 @@ pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -
 
 /// What the list says is done, as the row under its header: `4 steps`, `2 done` and the bar. The bar's own position (`Step 2 of 4`) is the bar's; a step is done once its page was reached and stayed on.
 fn progress<V: WalkViews>(v: &Change<V>, p: &Pal) -> El {
-    let (done, counted) = v.steps_done();
-    let share = if counted == 0 { 0.0 } else { done as f32 / counted as f32 };
-    let total = v.steps().len();
-    let outdated = (0..v.steps().len()).filter(|n| v.check_of(*n) == Check::Outdated).count();
-    let label = format!("{total} {}{}", if total == 1 { "step" } else { "steps" }, if outdated > 0 { format!(" \u{b7} {outdated} outdated") } else { String::new() });
-    let row = rundr_ui::progress_row::Progress::new("steps-progress", label, format!("{done} done"), share);
+    let count = v.step_count();
+    let share = if count.counted == 0 { 0.0 } else { count.done as f32 / count.counted as f32 };
+    let row = rundr_ui::progress_row::Progress::new("steps-progress", count.steps_words(), count.done_words(), share).detail(count.outdated_words());
     rundr_ui::progress_row::build(p, row).px(BAR_PAD).py(8.0).help("A step is done once you reached its page yourself and stayed on it for a moment")
 }
 
@@ -461,7 +458,10 @@ pub fn menu_button<H: WalkHost>(v: &CV<H>, p: &Pal, short: bool) -> El {
         .role("button")
         .expanded(open)
         .label(format!("Steps: {label}"))
-        .help("Steps")
+        .help(match v.step_count().outdated_tip() {
+            Some(tip) => format!("Steps \u{b7} {tip}"),
+            None => "Steps".to_owned(),
+        })
         .child(opencode_ui::odometer::odometer("step-count", label, v.lesson.walk.step as f64, UI_MED, p.text))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
     row().key("step-rail-trigger").child(leaves_keys(b).on_press_tx(|s: &mut H, tx: &mut Tx| {
@@ -553,7 +553,6 @@ pub fn popover_layer<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut
         }
     }
     let list = rundr_ui::scrolls::area(p, "step-rail-list", rundr_ui::scrolls::Cue::List, col().w_full().max_h(360.0).min_h(0.0), list);
-    let (done, total) = v.steps_done();
     let head = row()
         .key("step-rail-head")
         .w_full()
@@ -562,7 +561,7 @@ pub fn popover_layer<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut
         .gap(8.0)
         .center_y()
         .child(text("Steps").font(UI_MED).color(p.text).single_line().key("steps-title"))
-        .child(text(format!("{done} of {total} done")).font(UI_SMALL).color(p.muted).single_line().key("steps-read"));
+        .child(text(v.step_count().of_words()).font(UI_SMALL).color(p.muted).single_line().key("steps-read"));
     let content = col().key("step-rail-popover").role("dialog").label("Steps").w(360.0).child(head).child(list);
     rundr_ui::list::under(s, p, "step-rail", "step-rail-trigger", Align::Start, "Steps", content, H::change_close_steps, false, layer);
 }

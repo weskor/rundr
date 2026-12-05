@@ -299,7 +299,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
     let mic = rundr_feature_dictation::mic(s, k, focused);
     let has_mic = mic.is_some();
-    // What the pointer reveals (zoom, split, the menu) is laid by `pane::header`: over the title's end where nothing pressable is, in its own room where a mark or the mic is.
+    // What the pointer reveals (zoom, split, the menu) is laid by `pane::header` over the title's end, before the mark, the chip and the mic: nothing is reserved at rest.
     let revealed = row()
         .key(format!("reveal-{id}"))
         .center_y()
@@ -318,7 +318,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         None => el().size(space::ICON, space::ICON),
     };
     let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.waiting_ticket(address).map(|_| waiting_strip(k, &id, address))).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
-    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address, rune::memo::layout_size(&format!("header-{id}")).zip(rune::memo::layout_size(&format!("close-{id}"))).map(|(h, c)| pane::chip_room(h[0], c[0] + pane::REVEALED + if has_mic { rune::memo::layout_size("dictate").map_or(0.0, |m| m[0]) } else { 0.0 }))));
+    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address, rune::memo::layout_size(&format!("header-{id}")).zip(rune::memo::layout_size(&format!("close-{id}"))).map(|(h, c)| pane::chip_room(h[0], c[0] + if has_mic { rune::memo::layout_size("dictate").map_or(0.0, |m| m[0]) } else { 0.0 }))));
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), if alone { "" } else { &title }, focused, marked.into_iter().chain(ports).collect(), actions)
         // Named by the pane's title even where the switcher's lit chip is what draws it.
         .label(title.clone())

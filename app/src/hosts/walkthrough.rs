@@ -53,7 +53,7 @@ impl WalkDialogs for Rundr {
     fn open_replace_confirm(&mut self) {
         self.open_overlay(Overlay::Confirm {
             title: "Regenerate walkthrough?".into(),
-            detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the model fails, the current one stays as it is.".into(),
+            detail: "The current walkthrough is replaced only if the new one passes its checks. If it does not, or the agent fails, the current one stays as it is.".into(),
             action: "Regenerate".into(),
             command: "change.generate".into(),
             args: serde_json::json!({ "confirmed": true }),

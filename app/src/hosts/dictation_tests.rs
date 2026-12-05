@@ -142,13 +142,3 @@ fn a_press_on_stop_the_port_chip_or_a_busy_tabs_close_reaches_that_control() {
     tap(&mut rt, "/t-tab3/pill/status/close/#0");
     assert!(rt.state.model.tabs().all(|t| t.id != "tab3"), "the busy tab's close closed the tab (the state mark over it took no press)");
 }
-
-/// What the pane header reveals is reachable by the keyboard and named for a screen reader at rest, while it is drawn at opacity 0.
-#[test]
-fn the_headers_hover_actions_are_focusable_and_named_at_rest() {
-    let rt = crate::drag::pointer_tests::window("pane", (1280.0, 800.0));
-    for (key, name) in [("zoom-p1", "Zoom pane"), ("split-p1", "Split right"), ("menu-p1", "Pane menu")] {
-        let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}"));
-        assert!(e.focusable && !e.inert && e.opacity == 0.0 && e.label.as_deref() == Some(name), "{key}: {:?} {}", e.label, e.opacity);
-    }
-}

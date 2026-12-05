@@ -77,18 +77,6 @@ fn frames(rt: &mut Runtime<Rundr>, n: usize) {
     }
 }
 
-fn find(rt: &Runtime<Rundr>, key: &str) -> Option<rune::ElementInfo> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-}
-
-fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
-    find(rt, key).is_some()
-}
-
-fn text_of(rt: &Runtime<Rundr>, key: &str) -> String {
-    find(rt, key).unwrap_or_else(|| panic!("no element {key:?}")).text.unwrap_or_default()
-}
-
 fn press(rt: &mut Runtime<Rundr>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
     frames(rt, 6);
@@ -122,7 +110,7 @@ fn the_command_opens_one_dialog_for_a_space_on_this_computer_and_reads_the_repos
 }
 
 #[test]
-fn a_space_on_another_machine_is_refused_with_its_reason_and_a_folder_outside_git_says_so() {
+fn a_space_on_another_machine_is_refused_with_its_reason_and_a_folder_outside_git_says_so_in_a_toast() {
     let mut s = world("/work/rundr");
     let remote = s.run_as("worktree.new", json!({ "space": "vps/sp4" }), true, &mut Tx::default());
     assert_eq!(remote["error"], "Only for spaces on this computer");
@@ -130,12 +118,12 @@ fn a_space_on_another_machine_is_refused_with_its_reason_and_a_folder_outside_gi
     let none = s.run_as("worktree.new", json!({ "space": "nope" }), true, &mut Tx::default());
     assert!(none["error"].as_str().unwrap().contains("no space"));
     assert!(s.overlays.is_empty());
-    // A folder that is no repository opens the dialog, which says so and has no form.
+    // A folder that is no repository: git answers, the dialog goes and a toast says why, with the folder named. There is no form and nothing in it to do.
     open(&mut s, "sp3");
-    assert!(matches!(&s.worktree.phase, Phase::Refused(Refusal::NotARepository)));
-    let rt = runtime(s);
-    assert!(text_of(&rt, "worktree-refusal").contains("is not in a git repository"));
-    assert!(!has(&rt, "worktree-name") && !has(&rt, "worktree-create") && !has(&rt, "worktree-cancel"), "a refusal has its reason and no form; the cross closes it");
+    assert!(s.overlays.is_empty(), "the refusal is not a dialog");
+    let toasts = s.toasts.take_queue();
+    assert_eq!(toasts.len(), 1);
+    assert!(toasts[0].body.contains("/work/scratch is not in a git repository"), "{:?}", toasts[0].body);
 }
 
 // ---- the form ------------------------------------------------------------------------------------------------------------------------

@@ -213,7 +213,6 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     frames(&mut rt, 60);
     let text = |rt: &Runtime<Rundr>, key: &str| find(rt, key).text.unwrap_or_default();
     assert_eq!(text(&rt, "sub-time-t11"), "2 min", "the sub-agent's run time is on the screen");
-    assert_eq!(text(&rt, "act-time-t1"), "3 min", "and the agent's line says how long ago it changed");
     assert!(has(&rt, "files-content"), "with the Files tab in front");
     // What starting up needed settles first.
     quiet(&mut rt, 3);

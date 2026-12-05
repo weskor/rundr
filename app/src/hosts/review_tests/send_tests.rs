@@ -182,7 +182,7 @@ fn with_the_setting_off_nothing_about_sending_is_drawn_and_the_command_refuses()
     assert!(s.changes.review.send.is_none() && s.overlays.is_empty());
     s.change_open_summary("sp1", &mut Tx::default());
     let rt = window(s);
-    assert!(element(&rt, "export").is_some(), "the closing summary is there");
+    assert!(element(&rt, "summary-close").is_some(), "the closing summary is there");
     assert!(element(&rt, rundr_feature_review::sendview::BUTTON).is_none() && element(&rt, rundr_feature_review::sendview::CAVEAT).is_none(), "and has no Send review button or reason");
     assert!(calls_of(9001).is_empty());
 }

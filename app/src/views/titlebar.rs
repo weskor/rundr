@@ -20,6 +20,7 @@ use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use rundr_ui::window::Panel;
 use rundr_ui::tokens::{self, radius, space};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// The kit the tab strip is built with: `k`, but with what a tab is filled with while it is the selected one (`pressed`, a translucent white over the
 /// strip's ground in the kit) as OpenCode's panel tab has it: `layer_02`, opaque (`features/panels/src/view/strip.rs`, the tab at `side-tab-<id>`: h 28, r 6,
@@ -94,7 +95,7 @@ pub fn overflows(count: usize, room: f32) -> bool {
 
 /// What a tab says at its end: a live microphone in one of its panes (`danger`, as the pane's header says it), else the state of its terminals, which is `agent_mark` at dot size as everywhere. The kit's own dots
 /// are not used: it is given a placeholder in its end slot (so the slot, its room and its hiding under the pointer are the kit's) and the mark is drawn over it.
-fn end_mark(s: &Rundr, info: &TabInfo, k: &Kit) -> Option<(&'static str, El)> {
+fn end_mark(s: &Rundr, info: &TabInfo, status: Option<&str>, k: &Kit) -> Option<(&'static str, El)> {
     let recording = rundr_feature_dictation::recording_place(s).is_some_and(|place| s.model.tabs().find(|t| t.id == info.id).is_some_and(|t| t.root.panes().iter().any(|p| s.pane_key(&p.id) == place)));
     let key = format!("tab-state-{}", info.id);
     if recording && !info.active {
@@ -102,15 +103,20 @@ fn end_mark(s: &Rundr, info: &TabInfo, k: &Kit) -> Option<(&'static str, El)> {
         return Some(("Recording", el().key(key).size(space::REC_DOT, space::REC_DOT).radius(radius::round(space::REC_DOT)).fill(dot)));
     }
     // A saved window shows no ring that turns (`rundr_ui::stale`); the tab that was shown looks selected, and so has no mark (a working one keeps its ring).
-    let state = info.status.and_then(AgentState::from_word).filter(|st| *st != AgentState::Working || !rundr_ui::stale::is()).filter(|st| !info.active || *st == AgentState::Working)?;
+    let state = status.and_then(AgentState::from_word).filter(|st| *st != AgentState::Working || !rundr_ui::stale::is()).filter(|st| !info.active || *st == AgentState::Working)?;
     Some((state.words(), agent_mark(k, &key, state, MarkSize::Dot)))
 }
 
-fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
+/// What a tab's end mark says: the most urgent word among its terminals' (`rundr_core::view_data::tab_status`), as the sidebar's rows say theirs.
+fn status_of(s: &Rundr, id: &str, words: &HashMap<String, &'static str>) -> Option<&'static str> {
+    s.model.tabs().find(|t| t.id == id).and_then(|t| data::tab_status(t, words))
+}
+
+fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static str>, k: &Kit) -> TabItem<'a, Rundr> {
     let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
     let id = info.id.clone();
     let selected = info.active;
-    let mark = end_mark(s, info, k);
+    let mark = end_mark(s, info, status_of(s, &info.id, words), k);
     let item = TabItem::new(info.id.clone(), title).status(mark.as_ref().map(|_| TabItemStatus::Busy));
     let item = match info.icon.as_deref() {
         Some(icon) => item.avatar(super::program_icon(s, k, icon, info.tint, 14.0, k.c.text_muted)),
@@ -197,9 +203,10 @@ impl Rundr {
     fn tabs_menu(&mut self, tx: &mut Tx) {
         let Some(space) = self.model.active_space() else { return };
         let mut menu = Menu::new("Tabs").width(260.0);
+        let words = crate::agents::family_words(&self.agent_rows(), &self.kids(), &self.tracker);
         for t in data::tab_infos(&self.model, space, &self.live) {
             let item = Item::new(t.id.clone(), t.name.clone()).checked(t.active);
-            menu = menu.item(match t.status {
+            menu = menu.item(match status_of(self, &t.id, &words) {
                 Some("working") => item.status(Indicator::Connecting),
                 Some("blocked") => item.status(Indicator::Incompatible),
                 Some("done") => item.status(Indicator::Healthy),
@@ -217,10 +224,11 @@ impl Rundr {
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
+    let words = crate::agents::family_words(&s.agent_rows(), &s.kids(), &s.tracker);
     let active = infos.iter().find(|t| t.active).map(|t| t.id.as_str());
     let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
-        .tabs(infos.iter().map(|i| item_of(s, i, k)))
+        .tabs(infos.iter().map(|i| item_of(s, i, &words, k)))
         .active(active)
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
         .overflow(TABS)

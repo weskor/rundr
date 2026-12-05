@@ -19,7 +19,7 @@
 //!   library's `notes`). A summary (or an existing file kept) after two answers that failed the checks is a toast naming who answered and a
 //!   notice in the view with the reasons, muted. Any failure of the model CLI is a toast naming the cause in a line and giving the library's whole
 //!   text (who was tried, why, what to do), and the view keeps that text (`State::Failed`) for the card to show, selectable, with "Try again" and
-//!   "Choose model…"; the file is not touched and what the view shows stays.
+//!   "Choose agent…"; the file is not touched and what the view shows stays.
 use crate::prelude::*;
 use rundr_change::generate::{LOOK_EVERY, Look, Msg, QUIT_WAIT, Worker, cli_word, failure_words, options, product_words, ran_with};
 

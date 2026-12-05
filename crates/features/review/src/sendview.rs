@@ -114,7 +114,6 @@ fn working<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending, progress: Prog
     let status = opencode_ui::widgets::status_row(p, "send-progress", &words);
     let note = if progress == Progress::Publishing { "The comments are made; this is the last step, and it cannot be cancelled." } else { "Nothing is visible to anyone until the last step." };
     let mut spec = Spec::new("send-review-progress", format!("Sending {} to {}", notes_as_comments(plan.items.len()), plan.reference()), DialogSize::Normal, H::change_send_dismiss)
-        .own_keys()
         .body(col().key("send-body").w_full().gap(8.0).child(status).child(muted(p, note).key("send-note")));
     if progress != Progress::Publishing && !cancelling {
         spec = spec.button(focusable(p, cancel(p, "send-cancel", "Cancel", H::change_send_cancel)));

@@ -287,7 +287,7 @@ fn hit_boxes<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         vec![
             ("slot button 20", area(widgets::slot_button(k, &ic::PLUS).key("story-slot").label("New space").help("New space"))),
             ("disclosure toggle 16", area(toggle)),
-            ("text action 16 high", row().size(space::HIT + 12.0 + 40.0, space::HIT + 12.0).center().child(held)),
+            ("strip button 20 high", row().size(space::HIT + 12.0 + 40.0, space::HIT + 12.0).center().child(held)),
             ("a close, 20 (drawn only)", area(close)),
         ],
     )

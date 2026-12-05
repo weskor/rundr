@@ -370,11 +370,7 @@ fn switch<H: AutosView>(s: &H, r: &Row) -> El {
     let key = s.autos().workspace.clone().unwrap_or_default();
     let id = r.id.clone();
     let on = !r.off;
-    Switch::new(on)
-        .label(format!("{} in this space", r.name))
-        .hide_label()
-        .on_toggle(move |s: &mut H| autos_switch(s, &id, &key, on))
-        .build(rundr_ui::theme::kit(s.dark()))
+    rundr_ui::switch::build(rundr_ui::theme::kit(s.dark()), Switch::new(on).label(format!("{} in this space", r.name)).hide_label().on_toggle(move |s: &mut H| autos_switch(s, &id, &key, on)))
         .key("auto-switch")
 }
 

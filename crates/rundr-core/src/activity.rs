@@ -107,7 +107,10 @@ fn run_time(record: &Value, mark: Mark, now: u64) -> Option<u64> {
 /// used when the record has no `status_ms`.
 pub fn derive(live: &HashMap<String, Value>, kids: &[Kid], address: &str, now: u64, stamp: u64) -> Activity {
     let record = live.get(address);
-    let line = record.and_then(title_of).map(|text| {
+    // The agent's row is named by its title when that tells the task; the line is the last thing it did, so it is not that title again.
+    let program = record.map(|r| &r["program"]);
+    let (name, key) = (program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()));
+    let line = record.and_then(title_of).filter(|text| !crate::titles::is_the_rows_task(text, name, key)).map(|text| {
         let at = record.and_then(|r| r["status_ms"].as_u64()).or((stamp > 0).then_some(stamp));
         Line { text: text.to_owned(), since_ms: at.map(|at| now.saturating_sub(at)) }
     });
@@ -161,6 +164,15 @@ mod tests {
     }
 
     #[test]
+    fn the_first_row_is_never_the_title_the_agent_row_already_says() {
+        let line = |title: &str| derive(&world(&[("t1", json!({ "title": title, "program": { "name": "Claude Code", "key": "claude" } }))]), &[kid("t1", None, true)], "t1", NOW, 0).line.map(|l| l.text);
+        assert_eq!(line("Remove the old toast code"), None, "the row says it");
+        assert_eq!(line("\u{2733} Remove the old toast code"), None, "marked the same");
+        assert_eq!(line("~/src/rundr"), Some("~/src/rundr".into()), "a folder is not the row's title");
+        assert_eq!(line("Claude Code"), Some("Claude Code".into()), "nor is the program");
+    }
+
+    #[test]
     fn a_running_sub_agent_counts_from_its_start_and_a_done_one_stops_at_its_last_change() {
         let live = world(&[
             ("t1", json!({ "title": "Fix the build", "status": "working", "status_ms": NOW - 5_000 })),
@@ -169,7 +181,7 @@ mod tests {
         ]);
         let kids = [kid("t1", None, true), kid("t2", Some("t1"), true), kid("t3", Some("t1"), true)];
         let a = derive(&live, &kids, "t1", NOW, 0);
-        assert_eq!(a.line, Some(Line { text: "Fix the build".into(), since_ms: Some(5_000) }));
+        assert_eq!(a.line, None, "its title is what the agent row says");
         assert_eq!(a.subs.len(), 2);
         assert_eq!((a.subs[0].title.as_str(), a.subs[0].detail.as_deref(), a.subs[0].mark, a.subs[0].elapsed_ms), ("reviewer", Some("reading src/lib.rs"), Mark::Running, Some(125_000)));
         // The same record a minute later: the running one went on, the done one stays at 60 s.
@@ -211,7 +223,7 @@ mod tests {
 
     #[test]
     fn the_line_falls_back_to_the_sidebars_own_stamp_and_has_no_time_without_either() {
-        let live = world(&[("t1", json!({ "title": "Join the refund tables" }))]);
+        let live = world(&[("t1", json!({ "title": "~/src/costs" }))]);
         let kids = [kid("t1", None, true)];
         assert_eq!(derive(&live, &kids, "t1", NOW, NOW - 61_000).line.unwrap().since_ms, Some(61_000));
         let none = derive(&live, &kids, "t1", NOW, 0);

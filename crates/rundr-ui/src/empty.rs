@@ -8,7 +8,6 @@ use crate::{card as frame, theme};
 use rune::{El, Icon, col, el, icon, row, text};
 use rune_kit::Kit;
 use opencode_ui::palette::Pal;
-use opencode_ui::style::UI_MED;
 use rune_theme_opencode::icons as ic;
 
 /// The mark: `glyph` at 56 pt, at 10 % of the text ink. The window's empty card says "terminal"; a page says its own thing (the sidebar footer's icon for it).
@@ -82,25 +81,15 @@ pub fn starting(k: &Kit) -> El {
     col().key("empty-pane").w_full().grow(1.0).min_h(0.0).items_center().justify_center().gap(space::S5).pb(space::PB_NOTE).child(mark(k, &ic::TERMINAL)).child(crate::motion::loading(crate::widgets::spinner(k, space::ICON)).key("starting-busy"))
 }
 
-/// A state with nothing to read: a title and a line under it, and what can be done about it (`action`: the page's primary, or a ghost button, never the `layer2` plate, which is the
-/// disabled primary's look). OpenCode's empties: 13/530, then 13/440 in the muted ink, at most 282 wide. It sits where `problem::Failed` and `Waiting` sit (`problem::placed`), so a pane
-/// that has nothing to show has one place for it.
+/// A state with nothing to read: the column of `problem::Failed` without its mark (the one alignment for "nothing to show": centred, the `TITLE` role, a `BODY` `muted` sentence centred line by line), and what
+/// can be done about it (`action`, centred below: the page's primary, or a ghost button, never the `layer2` plate, which is the disabled primary's look). It sits where `problem::Failed` and
+/// `Waiting` sit (`problem::placed`), so a pane that has nothing to show has one place for it.
 pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, action: Option<El>) -> El {
-    let mut card = col()
-        .key(format!("{key}-card"))
-        .w_full()
-        .max_w(STATE_W)
-        .gap(4.0)
-        .child(text(title.to_owned()).font(UI_MED).color(p.text).key("state-title"))
-        .child(text(detail.to_owned()).font(ty::BODY).color(p.muted).wrap().key("state-detail"));
+    let k = crate::theme::kit(p.dark);
+    let mut children = vec![crate::problem::words(k, title, detail, crate::tokens::On::Card)];
     if busy {
-        card = card.child(el().h(8.0)).child(opencode_ui::style::activity_ring(p));
+        children.push(opencode_ui::style::activity_ring(p));
     }
-    if let Some(action) = action {
-        card = card.child(el().h(12.0)).child(row().gap(8.0).child(action));
-    }
-    crate::problem::placed(crate::theme::kit(p.dark), key, None, vec![card])
+    children.extend(action.map(|a| row().center().child(a)));
+    crate::problem::placed(k, key, None, children)
 }
-
-/// The width of a state's text: OpenCode's empty states hold theirs to 282.
-const STATE_W: f32 = 282.0;

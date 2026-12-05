@@ -19,7 +19,7 @@ use rundr_ui::buttons::{text_button};
 use crate::stepsview::LIST_W;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{INSTANT, UI, UI_MED, UI_SMALL};
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{Align, El, Tx, col, el, icon, row, text};
 use rundr_explain::generator::Phase;
 use rundr_explain::model::WalkthroughKind;
 use rune_theme_opencode::icons as ic;
@@ -48,10 +48,7 @@ pub fn tab<V: WalkViews>(v: Option<&Change<V>>) -> (&'static str, Option<String>
     if let Some((now, total)) = v.filter(|v| v.steps().is_empty()).and_then(written) {
         return ("Writing\u{2026}", Some(format!("{now} of {total}")));
     }
-    let count = v.filter(|v| !v.steps().is_empty()).map(|v| {
-        let (done, total) = v.steps_done();
-        format!("{done}/{total} done")
-    });
+    let count = v.filter(|v| !v.steps().is_empty()).map(|v| v.step_count().tab());
     ("Walkthrough", count)
 }
 
@@ -86,22 +83,22 @@ fn review<H: WalkHost>(p: &Pal) -> El {
     ghost(p, "walk-read-diff", "Read the diff").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx))
 }
 
-/// A state in the page: a block `w` wide, centred, sitting high, as OpenCode's empties do.
+/// A state in the page: the one alignment for "nothing to show" (`rundr_ui::empty::state`): a centred column of at most `w`, sitting where `problem::Failed` sits.
 fn centred(p: &Pal, key: &'static str, w: f32, content: Vec<El>) -> El {
-    let card = col().key(format!("{key}-card")).w_full().max_w(w).gap(4.0).children(content);
+    let card = col().key(format!("{key}-card")).w_full().max_w(w).items_center().gap(4.0).children(content);
     rundr_ui::problem::placed(kit(p), key, None, vec![card])
 }
 
 fn title(p: &Pal, words: &str) -> El {
-    text(words.to_owned()).font(UI_MED).color(p.text).key("state-title")
+    text(words.to_owned()).font(ty::TITLE).color(p.text).wrap().align(Align::Center).key("state-title")
 }
 
 fn detail(p: &Pal, words: &str) -> El {
-    text(words.to_owned()).font(ty::BODY).color(p.muted).wrap().w_full().key("state-detail")
+    text(words.to_owned()).font(ty::BODY).color(p.muted).wrap().align(Align::Center).w_full().key("state-detail")
 }
 
 fn actions(items: Vec<El>) -> El {
-    col().key("state-actions").w_full().pt(12.0).child(row().gap(8.0).children(items))
+    col().key("state-actions").w_full().items_center().pt(12.0).child(row().gap(8.0).center().children(items))
 }
 
 /// "Uses omp · anthropic/claude-sonnet-5-5" (or why nothing can be used), found before a run.
@@ -153,21 +150,21 @@ pub fn none<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str) -> El {
     }
     let mut c = vec![
         title(p, "No walkthrough yet"),
-        detail(p, "A walkthrough cuts the change into steps, each with a narration, a diagram that builds up and the code it is about. It takes a model, so it is made on request."),
+        detail(p, "A walkthrough cuts the change into steps, each with a narration, a diagram that builds up and the code it is about. It takes an agent, so it is made on request."),
     ];
     if let Some(line) = plan(s, p) {
         c.push(el().h(8.0).a11y_hidden());
-        c.push(line);
+        c.push(row().center().child(line));
     }
     if let Some(line) = instructions_line(s, v, p, space) {
         c.push(el().h(8.0).a11y_hidden());
-        c.push(line);
+        c.push(row().center().child(line));
     }
     c.push(actions(vec![text_button(p, GENERATE, "Generate walkthrough", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx)), review::<H>(p)]));
     centred(p, "walk-none", 282.0, c)
 }
 
-/// No model can be used before a run: who was tried and why, in a sentence, "Choose model…" as the one filled button and "Read the diff" beside it, the library's whole words, as they are, behind "Show details".
+/// No agent can be used before a run: who was tried and why, in a sentence, "Choose agent…" as the one filled button and "Read the diff" beside it, the library's whole words, as they are, behind "Show details".
 fn plan_failed<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
     no_model(s, p, error)
 }
@@ -175,27 +172,27 @@ fn plan_failed<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
 /// What a person can do about a model that cannot be used, in at most 80 characters: sign in, or choose another.
 fn no_model_sentence(error: &ModelCliError) -> &'static str {
     match (error.reason, error.cli) {
-        (Reason::NotFound, _) => "It is not installed. Install it, or choose another model.",
-        (Reason::NotSubscription, Cli::Omp) => "omp is not signed in. Sign in, or choose another model.",
-        (Reason::NotSubscription, Cli::Claude) => "Claude Code is not on a subscription. Sign in, or choose another model.",
-        (Reason::NotSubscription, Cli::None) => "No model is signed in. Sign in, or choose another model.",
-        (Reason::NoModel, _) => "No model is set. Choose one.",
-        _ => "It cannot be used here. Choose another model.",
+        (Reason::NotFound, _) => "It is not installed. Install it, or choose another agent.",
+        (Reason::NotSubscription, Cli::Omp) => "omp is not signed in. Sign in, or choose another agent.",
+        (Reason::NotSubscription, Cli::Claude) => "Claude Code is not on a subscription. Sign in, or choose another agent.",
+        (Reason::NotSubscription, Cli::None) => "No agent is signed in. Sign in, or choose another agent.",
+        (Reason::NoModel, _) => "No agent is set. Choose one.",
+        _ => "It cannot be used here. Choose another agent.",
     }
 }
 
-/// No model can write the walkthrough (before a run, or after one): what is wrong in a sentence, the command that signs in, "Choose model…" as the one filled button and "Read the diff" as the way out; the library's whole words, with the
+/// No agent can write the walkthrough (before a run, or after one): what is wrong in a sentence, the command that signs in, "Choose agent…" as the one filled button and "Read the diff" as the way out; the library's whole words, with the
 /// path and the options it names, behind Details.
 fn no_model<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
     let whole = error.explain();
     let toggle = |b: El| b.on_press_tx(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
     let read = |s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx);
-    let mut failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "No model can write the walkthrough", no_model_sentence(error)).details_behind(&whole, s.walk().details, toggle);
+    let mut failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "No agent can write the walkthrough", no_model_sentence(error)).details_behind(&whole, s.walk().details, toggle);
     if let Some(command) = fix_command(error) {
         failed = failed.command(&command);
     }
     failed
-        .fix(CHOOSE_MODEL, "Choose model\u{2026}", |s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx))
+        .fix(CHOOSE_MODEL, "Choose agent\u{2026}", |s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx))
         .quiet("walk-read-diff", "Read the diff", read)
         .build(kit(p))
 }
@@ -283,20 +280,20 @@ pub fn failed<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     let again = |s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx);
     let choose = |s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx);
     let problem = match &v.lesson.generation.state {
-        // Trying again helps only where the program did run: for a missing or signed-out one, the fix is another model.
+        // Trying again helps only where the program did run: for a missing or signed-out one, the fix is another agent.
         State::Failed(error) if !matches!(error.reason, Reason::Timeout | Reason::Exit | Reason::Envelope | Reason::Empty | Reason::TooLarge | Reason::Spawn) => return no_model(s, p, error),
         State::Failed(error) => {
             let whole = error.explain();
             rundr_ui::problem::Failed::<H>::new("walk-failed", "The walkthrough could not be made", &told(&whole))
                 .details_behind(&whole, open, toggle)
                 .fix(TRY_AGAIN, "Try again", again)
-                .quiet(CHOOSE_MODEL, "Choose model\u{2026}", choose)
+                .quiet(CHOOSE_MODEL, "Choose agent\u{2026}", choose)
         }
-        State::Summary { reasons } | State::Kept { reasons } => rundr_ui::problem::Failed::<H>::new("walk-failed", "The model\u{2019}s answer failed its checks", "It failed them twice, so nothing was written. Try again, or choose another model.")
+        State::Summary { reasons } | State::Kept { reasons } => rundr_ui::problem::Failed::<H>::new("walk-failed", "The agent\u{2019}s answer failed its checks", "It failed them twice, so nothing was written. Try again, or choose another agent.")
             .details_behind(&reasons.join("\n"), open, toggle)
             .fix(TRY_AGAIN, "Try again", again)
-            .quiet(CHOOSE_MODEL, "Choose model\u{2026}", choose),
-        _ => rundr_ui::problem::Failed::<H>::new("walk-failed", "The walkthrough could not be made", "Try again, or choose another model.").fix(TRY_AGAIN, "Try again", again).quiet(CHOOSE_MODEL, "Choose model\u{2026}", choose),
+            .quiet(CHOOSE_MODEL, "Choose agent\u{2026}", choose),
+        _ => rundr_ui::problem::Failed::<H>::new("walk-failed", "The walkthrough could not be made", "Try again, or choose another agent.").fix(TRY_AGAIN, "Try again", again).quiet(CHOOSE_MODEL, "Choose agent\u{2026}", choose),
     };
     problem.build(k)
 }
@@ -310,7 +307,7 @@ pub fn summary<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
         let open = s.walk().details;
         let n = reasons.len();
         c.push(el().h(8.0).a11y_hidden());
-        c.push(text(format!("{n} {} failed, so there are no steps to show.", if n == 1 { "check" } else { "checks" })).font(UI_SMALL).color(p.muted).wrap().w_full().key("reasons-title"));
+        c.push(text(format!("{n} {} failed, so there are no steps to show.", if n == 1 { "check" } else { "checks" })).font(UI_SMALL).color(p.muted).wrap().align(Align::Center).w_full().key("reasons-title"));
         c.push(
             leaves_keys(
                 row()
@@ -320,7 +317,6 @@ pub fn summary<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
                     .gap(2.0)
                     .radius(rundr_ui::tokens::radius::SMALL)
                     .center_y()
-                    .self_start()
                     .hover(p.hover)
                     .hover_motion(INSTANT, INSTANT)
                     .role("button")
@@ -339,7 +335,7 @@ pub fn summary<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     }
     if let Some(line) = plan(s, p) {
         c.push(el().h(8.0).a11y_hidden());
-        c.push(line);
+        c.push(row().center().child(line));
     }
     let mut buttons = vec![text_button(p, GENERATE, "Try again", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx))];
     buttons.push(review::<H>(p));
@@ -484,16 +480,16 @@ pub const GENERATE: &str = "change-generate";
 
 pub const CANCEL: &str = "change-generate-cancel";
 
-/// The key a script presses "Choose model…" by, and "Try again".
+/// The key a script presses "Choose agent…" by, and "Try again".
 pub const CHOOSE_MODEL: &str = "change-choose-model";
 
 pub const TRY_AGAIN: &str = "change-try-again";
 
 /// Who the run asks, for the card's sentence: the agent and model the model call named (`Claude Code`, `omp (anthropic/claude-sonnet-5-5)`), or what the
-/// plan says will be used (`Auto: omp · anthropic/claude-sonnet-5-5`) before the call, or "The model" where neither is known.
+/// plan says will be used (`Auto: omp · anthropic/claude-sonnet-5-5`) before the call, or "The agent" where neither is known.
 pub fn who<H: WalkHost>(s: &H, v: &CV<H>) -> String {
     let call = v.lesson.generation.seen().and_then(|seen| seen.iter().rev().find(|p| p.phase == Phase::Call));
-    product_words(&call.map(|p| asked(p).to_owned()).or_else(|| s.walk().plan.ready().map(|plan| plan.label())).unwrap_or_else(|| "The model".to_owned()))
+    product_words(&call.map(|p| asked(p).to_owned()).or_else(|| s.walk().plan.ready().map(|plan| plan.label())).unwrap_or_else(|| "The agent".to_owned()))
 }
 
 /// What will be used, before a run: `Uses omp · anthropic/claude-sonnet-5-5`, found off the UI thread ([`crate::plan`]). While it is being found a
@@ -511,9 +507,9 @@ pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
                 .h(control::REGULAR)
                 .gap(space::SM)
                 .items_center()
-                .label("Checking which model will be used")
+                .label("Checking which agent will be used")
                 .child(rundr_ui::widgets::spinner(k, layout::icon::SMALL))
-                .child(text("Checking which model will be used\u{2026}").font(k.ty.ui).color(c.text_faint).single_line()),
+                .child(text("Checking which agent will be used\u{2026}").font(k.ty.ui).color(c.text_faint).single_line()),
         ));
     }
     match card {

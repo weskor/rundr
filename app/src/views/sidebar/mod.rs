@@ -57,15 +57,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let agents = s.agent_rows();
     let kids = s.kids();
     let requests = rundr_explain::forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
-    let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
-    let mut space_status: HashMap<String, &'static str> = HashMap::new();
-    for a in &agents {
-        let word = crate::agents::family_status(&s.tracker, a, &kids, &listed);
-        let top = space_status.entry(a.space.clone()).or_insert(word);
-        if crate::agents::rank_of(word) > crate::agents::rank_of(top) {
-            *top = word;
-        }
-    }
+    let space_status = crate::agents::space_words(&agents, &crate::agents::family_words(&agents, &kids, &s.tracker));
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
     let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, spaces_cap: ((window_height - band - FOOTER_H) * 0.45).max(2.0 * space::H_CONTROL), twins: &twins };
     let top = top(s, k, band, rail, lights);

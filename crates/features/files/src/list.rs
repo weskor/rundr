@@ -171,13 +171,12 @@ pub fn changed_since(root: &Path, rel: &str, listing: &Listing) -> bool {
     fs::metadata(place.real()).and_then(|m| m.modified()).ok() != listing.stamp
 }
 
-/// What git says of the folder's changes: a letter for each changed path, and every folder that has a change somewhere under it.
+/// What git says of the folder's changes: a letter for each changed path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     letters: HashMap<String, Letter>,
     /// Folders git lists as one entry because everything in them is untracked.
     untracked_dirs: Vec<String>,
-    under: HashSet<String>,
 }
 
 impl Status {
@@ -187,11 +186,6 @@ impl Status {
             let path = c.path.trim_end_matches('/').to_owned();
             if c.path.ends_with('/') {
                 status.untracked_dirs.push(path.clone());
-            }
-            let mut up = parent(&path);
-            while !up.is_empty() {
-                status.under.insert(up.to_owned());
-                up = parent(up);
             }
             status.letters.insert(path, c.letter);
         }
@@ -206,10 +200,6 @@ impl Status {
         self.untracked_dirs.iter().any(|d| path.strip_prefix(d.as_str()).is_some_and(|rest| rest.starts_with('/'))).then_some(Letter::Untracked)
     }
 
-    /// Whether a folder has a change under it (what a folder's row says in place of a letter).
-    pub fn under(&self, dir: &str) -> bool {
-        self.under.contains(dir)
-    }
 }
 
 /// What git says of the folder, or nothing where it is not in a repository (or git is missing).
@@ -350,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn status_says_a_letter_per_path_and_every_folder_with_a_change_under_it() {
+    fn status_says_a_letter_per_path() {
         let status = Status::from(vec![
             Changed { path: "src/a/b.rs".into(), letter: Letter::Modified },
             Changed { path: "docs/".into(), letter: Letter::Untracked },
@@ -360,7 +350,6 @@ mod tests {
         assert_eq!(status.letter("gone.txt"), Some(Letter::Deleted));
         assert_eq!(status.letter("docs/readme.md"), Some(Letter::Untracked), "in an untracked folder");
         assert_eq!(status.letter("docs2/readme.md"), None, "a folder with the same start is another");
-        assert!(status.under("src") && status.under("src/a") && !status.under("docs2") && !status.under("src/a/b.rs"));
     }
 
     #[test]

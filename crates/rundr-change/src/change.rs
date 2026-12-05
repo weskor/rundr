@@ -314,10 +314,9 @@ impl<V: Views> Change<V> {
             None => Default::default(),
         }
     }
-    /// The steps that count and the ones of them that are done: "2 of 6 steps done".
-    pub fn steps_done(&self) -> (usize, usize) {
-        let p = self.steps_progress();
-        (p.done, p.total)
+    /// The one count of the walkthrough's steps (the tab, the list, the rail and the bar's tooltip write theirs from it).
+    pub fn step_count(&self) -> crate::count::StepCount {
+        crate::count::StepCount::of(self.steps_progress(), self.steps().len())
     }
     /// The step the cursor is in: the one the player is on (`walk.step`) when its excerpt holds the cursor's line, so Review and the
     /// player agree about the step when two overlap; else the step that owns the hunk under the cursor: the first on that hunk whose

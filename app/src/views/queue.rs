@@ -30,11 +30,16 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .enumerate()
         .map(|(n, item)| {
             let here = n == q.active;
-            let first = item.text.lines().next().unwrap_or_default().to_owned();
+            // A message starts with the space's name in brackets, as the agent will read it: the row is the message alone, and the space is in the line under it.
+            let line = item.text.lines().next().unwrap_or_default();
+            let (space, first) = match line.strip_prefix('[').and_then(|rest| rest.split_once("] ")) {
+                Some((space, rest)) => (Some(space), rest.to_owned()),
+                None => (None, line.to_owned()),
+            };
             let place = if n == 0 { "next".to_owned() } else { rundr_change::sends::ordinal(n + 1) };
             let from = item.from_words();
             // The line under the message says where it stands and where it came from; when it expires is in the row's tooltip with the whole message, which the list cuts.
-            let facts = format!("{place} \u{b7} {from}");
+            let facts = [Some(place), space.map(str::to_owned), Some(from)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
             let whole = format!("{}\n{facts} \u{b7} {}", item.text.trim(), expires(item.expires, now));
             let act = |key: String, label: &str| send_line::act(k, &key, label);
             let buttons = row()
@@ -64,7 +69,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let list = if rows.is_empty() {
         col().key("queue-list").w_full().child(text("Nothing is queued.".to_owned()).font(UI).color(p.muted).key("queue-none"))
     } else {
-        col().key("queue-list").w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| queue_key(s, ev, tx)).children(rows)
+        col().key("queue-list").w_full().gap(2.0).role("list").focusable(true).autofocus().on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| queue_key(s, ev, tx)).children(rows)
     };
     let hint = format!("Sent one at a time, in this order, each when {} is idle. Nothing is sent until then.", q.agent);
     let keys = rundr_ui::widgets::key_line(p, "queue-keys", &[("Alt+Up", "move up"), ("Alt+Down", "down"), ("Enter", "edit"), ("S", "send"), ("Delete", "remove")], rundr_ui::tokens::On::LAYER1);

@@ -59,6 +59,11 @@ pub fn valid<H: Scene>(s: &mut H) {
     typed(s, "feature/login");
 }
 
+/// A folder that is no repository: no dialog opens, a toast says why.
+pub fn not_a_repo<H: Scene>(s: &mut H) {
+    open(s, "/work/scratch");
+}
+
 /// A name git does not take.
 pub fn bad_name<H: Scene>(s: &mut H) {
     open(s, "/work/rundr");
@@ -107,21 +112,6 @@ pub fn existing_picked<H: Scene>(s: &mut H) {
 pub fn dirty<H: Scene>(s: &mut H) {
     open(s, "/work/rundr-dirty");
     typed(s, "feature/login");
-}
-
-/// A folder that is no repository.
-pub fn not_a_repo<H: Scene>(s: &mut H) {
-    open(s, "/work/scratch");
-}
-
-/// A bare repository.
-pub fn bare<H: Scene>(s: &mut H) {
-    open(s, "/work/bare.git");
-}
-
-/// A repository with no commits.
-pub fn unborn<H: Scene>(s: &mut H) {
-    open(s, "/work/fresh");
 }
 
 /// What a scene of the dialog needs of the window.

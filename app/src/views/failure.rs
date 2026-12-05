@@ -22,7 +22,7 @@ pub fn over(f: &Failure, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn card_of(f: &Failure, k: &Kit) -> El {
-    let mut failed = Failed::<Rundr>::new("failure", &f.title, &f.hint).detail(&f.detail).from_top(tokens::space::S7);
+    let mut failed = Failed::<Rundr>::new("failure", &f.title, &f.hint).detail(&f.detail).hugging(tokens::space::S7);
     if let Some(command) = &f.command {
         failed = failed.command(command);
     }
@@ -31,5 +31,6 @@ fn card_of(f: &Failure, k: &Kit) -> El {
         .quiet("quit", "Quit", |s: &mut Rundr, tx: &mut Tx| s.run("app.quit", serde_json::Value::Null, tx))
         .build(k);
     // The failure is a card in the window: raised, as every surface that sits in it is.
-    card::raised(theme::pal(k.dark)).key("failure").w(520.0).h(360.0).child(card::clipped(col().w_full().h_full()).child(body))
+    // It hugs its content (the composition has its own top and bottom padding); a long detail scrolls inside the 480 pt it is held to.
+    card::raised(theme::pal(k.dark)).key("failure").w(520.0).max_h(480.0).child(card::clipped(col().w_full()).child(body))
 }

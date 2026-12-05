@@ -104,7 +104,7 @@ fn text_area(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn switch(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
-    let s = |on: bool, label: &'static str| Switch::new(on).label(label).hide_label().on_toggle(|_: &mut Rundr| {}).build(k);
+    let s = |on: bool, label: &'static str| rundr_ui::switch::build(k, Switch::new(on).label(label).hide_label().on_toggle(|_: &mut Rundr| {}));
     states(ctx, "story-switch", vec![("on", s(true, "On")), ("off", s(false, "Off")), ("disabled", s(true, "Disabled").disabled(true))])
 }
 

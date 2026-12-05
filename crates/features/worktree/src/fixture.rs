@@ -3,7 +3,7 @@
 //!
 //! The repository the fixture stands for is `rundr` in `/work/rundr` (on `design-system-kit`, with `main` as its default branch, a worktree `explain-mr` and
 //! another, `fix-term-reflow`, that holds `fix/term-reflow`), its worktrees going to `/home/dev/.herdr/worktrees/rundr/`. What a folder is decides what git says
-//! of it: `scratch` is no repository, `bare.git` is a bare one, `fresh` has no commits, `rundr-dirty` has changes that are not committed and `rundr-inside` is a
+//! of it: `scratch` is no repository, `rundr-dirty` has changes that are not committed and `rundr-inside` is a
 //! repository whose worktrees would go inside it. What `git worktree add` does is `RUNDR_WORKTREE_OUTCOME`'s (read when it is asked, and only a scene or a test holds
 //! this git): `ok` (the default), `fail` (git refuses with a message), `left` (the same, and a folder is left behind) or `forever` (it never ends, so a picture
 //! can be taken of it at work).
@@ -30,8 +30,6 @@ fn checkout(path: &str, branch: &str) -> Checkout {
 pub fn inspect(folder: &str, _root: &str, _home: &str) -> Result<Facts, Refusal> {
     match leaf(folder) {
         "scratch" => Err(Refusal::NotARepository),
-        "bare.git" => Err(Refusal::Bare),
-        "fresh" => Err(Refusal::NoCommits),
         kind => Ok(facts(folder, kind)),
     }
 }

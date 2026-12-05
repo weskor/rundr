@@ -21,7 +21,7 @@ pub fn applies<V: WalkViews>(v: &Change<V>) -> bool {
 /// The words of the steps button, whole or short. Where the steps' list is folded into the button (the card is under 900), the button is also where the person sees how many are done.
 pub fn steps_words<V: WalkViews>(v: &Change<V>, short: bool) -> String {
     let count = v.steps().len();
-    let done = if crate::stepsview::list_shown(v) { String::new() } else { format!(" \u{b7} {} done", v.steps_done().0) };
+    let done = if crate::stepsview::list_shown(v) { String::new() } else { format!(" \u{b7} {} done", v.step_count().done) };
     match (v.lesson.walk.closing, short) {
         (true, false) => format!("After step {count}{done}"),
         (true, true) => format!("{count}/{count}"),

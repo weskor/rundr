@@ -59,7 +59,7 @@ fn notifications<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 
 /// A small switch with its word before it.
 fn labelled<H: PageView>(k: &Kit, key: String, word: &'static str, on: bool, flip: impl Fn(&mut H) + 'static) -> El {
-    let switch = Switch::new(on).label(word).hide_label().on_toggle(flip).build(k).key(key.clone());
+    let switch = rundr_ui::switch::build(k, Switch::new(on).label(word).hide_label().on_toggle(flip)).key(key.clone());
     row().key(format!("{key}-group")).gap(8.0).center_y().child(text(word).font(k.ty.small).color(k.c.text_muted)).child(switch)
 }
 

@@ -8,14 +8,14 @@ pub use opencode_ui::keycap::{Size as KeySize, Tone as KeyTone};
 use opencode_ui::palette::Pal;
 use rune_kit::{Kit, TooltipAppearance, TooltipStyle};
 
-/// How one key is written in a cap, the one function that decides it for every caller and every platform (OpenCode's spelling, `keymap::base::caps`): `Enter` and `Return` are `⏎`,
+/// How one key is written in a cap, the one function that decides it for every caller and every platform (OpenCode's spelling, `keymap::base::caps`): `Enter` and `Return` are the word `Enter` (OpenCode draws Desktop's submit hint as a glyph; rundr writes the word, as it writes `Esc` and `Tab`: one kind of cap for the named keys),
 /// `Escape` is `Esc`, `space` is `Space`; a modifier is the Mac's glyph (`⌃ ⌥ ⇧ ⌘`) on a Mac and OpenCode's word (`Ctrl`, `Alt`, `Shift`, `Super`) elsewhere, whichever way the caller wrote it;
 /// `mod` is the platform's main modifier (`⌘`, `Ctrl`). The cap draws the name in capitals (`keycap::cap`), so the case is the cap's, not the caller's.
 pub fn spell(key: &str) -> String {
     let mac = KeyPlatform::current() == KeyPlatform::Mac;
     let pick = |glyph: &str, word: &str| (if mac { glyph } else { word }).to_owned();
     match key.to_ascii_lowercase().as_str() {
-        "enter" | "return" | "\u{21a9}" | "\u{23ce}" | "\u{21b5}" => "\u{23ce}".to_owned(),
+        "enter" | "return" | "\u{21a9}" | "\u{23ce}" | "\u{21b5}" => "Enter".to_owned(),
         "esc" | "escape" => "Esc".to_owned(),
         "ctrl" | "control" | "\u{2303}" => pick("\u{2303}", "Ctrl"),
         "alt" | "option" | "\u{2325}" => pick("\u{2325}", "Alt"),
@@ -60,15 +60,14 @@ pub fn keycaps(label: &str) -> Vec<String> {
     caps.iter().map(|c| spell(c)).collect()
 }
 
-/// The caps of a chord (`Chord`, one stroke) on this platform, OpenCode's (`keymap::caps`): built from the chord's modifiers and key, so `Page Down` alone is one cap.
+/// The caps of a chord (`Chord`, one stroke) on this platform, OpenCode's (`keymap::caps`): built from the chord's modifiers and key, so `Page Down` alone is one cap. Its Enter glyph is [`spell`]'s word.
 pub fn chord_caps(chord: Chord) -> Vec<String> {
-    opencode_ui::keymap::caps(chord)
+    opencode_ui::keymap::caps(chord).into_iter().map(|cap| spell(&cap)).collect()
 }
 
-/// What a person says for one cap: `⌃` and `Ctrl` are "Control", `⏎` is "Enter".
+/// What a person says for one cap: `⌃` and `Ctrl` are "Control", `Esc` is "Escape".
 fn say(cap: &str) -> String {
     match cap {
-        "\u{23ce}" => "Enter",
         "\u{2303}" | "Ctrl" => "Control",
         "\u{2325}" => "Option",
         "\u{21e7}" => "Shift",
@@ -98,7 +97,7 @@ fn hint<S: AsRef<str>>(p: &Pal, caps: &[S], size: KeySize, tone: KeyTone, sequen
     caps.iter().fold(row().role("group").label(name).dir(Direction::Ltr).gap(size.gap()).center_y(), |r, c| r.child(keycap::cap(p, c.as_ref(), size, tone).a11y_hidden()))
 }
 
-/// A key hint: the keys of `label` (`Ctrl+Shift+T`, `space u`, `\u{2318}\u{23ce}`) as OpenCode's caps (`opencode_ui::keycap`), `tone` for the surface they sit on
+/// A key hint: the keys of `label` (`Ctrl+Shift+T`, `space u`, `\u{2318}Enter`) as OpenCode's caps (`opencode_ui::keycap`), `tone` for the surface they sit on
 /// (a plain row, the lit row, a quiet one). Every key hint of the window is this, [`key_caps`] or [`help_keys`] for a tooltip: none writes a key as text or draws a cap of its own.
 pub fn key_hint(p: &Pal, label: &str, size: KeySize, tone: KeyTone) -> El {
     hint(p, &keycaps(label), size, tone, is_sequence(label))

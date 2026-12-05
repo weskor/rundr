@@ -42,10 +42,10 @@ struct Decor {
     dark: bool,
     faint: rune::Color,
     accent: rune::Color,
-    /// The status letters' words: added, deleted, renamed, and the `U` of a file pushed to since, each reading 4.5:1 on the selected row (the worst ground a row has).
+    /// The status letters' words: added, deleted, renamed, each reading 4.5:1 on the selected row (the worst ground a row has); a file pushed to since has the caveat mark, not a letter.
+    kit: &'static Kit,
     added: rune::Color,
     deleted: rune::Color,
-    updated: rune::Color,
     muted: rune::Color,
     ticks: HashMap<String, Tick>,
     query: String,
@@ -174,11 +174,11 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
     let words = |hue| c.words_on(hue, Surface::Pressed, Ground::Base);
     let decor = Rc::new(Decor {
         dark: p.dark,
+        kit: nk,
         faint: c.faint,
         accent: p.accent,
         added: words(Hue::Success),
         deleted: words(Hue::Danger),
-        updated: words(Hue::Warning),
         muted: c.muted_on(Surface::Pressed, Ground::Base),
         ticks,
         query: v.browse.tree.query.clone(),
@@ -204,7 +204,7 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
 }
 
 /// One row: a folder is its name behind a chevron alone; a file its badge and name and a slot at the end for what is notable: the letter of a file added, deleted or renamed, the check of
-/// one viewed, `U` for one pushed to since. The counts are in the row's tooltip (`docs/window-features.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
+/// one viewed, the caveat mark for one pushed to since. The counts are in the row's tooltip (`docs/window-features.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
 fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     if n.dir {
         return tree_icons::item(&n.name, &n.path, true, false, d.dark);
@@ -232,7 +232,7 @@ fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     let updated = d.ticks.get(&n.path) == Some(&Tick::Changed);
     let counts = rundr_change::words::counts(e.added, e.removed);
     let tip = match e.mark {
-        _ if updated => "Updated: pushed to since you viewed it".to_owned(),
+        _ if updated => "Updated since you viewed it".to_owned(),
         Some(mark) if counts.is_empty() => mark.word().to_owned(),
         Some(mark) => format!("{} \u{b7} {counts}", mark.word()),
         None => counts,
@@ -241,7 +241,7 @@ fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     let slot = if viewed {
         slot.child(icon(&ic::CHECK, 14.0).color(d.accent).key("viewed-check"))
     } else if updated {
-        slot.child(text("U").font(ty::COUNT).color(d.updated).key("updated"))
+        slot.child(rundr_ui::caveat::mark(d.kit, "updated", "Updated since you viewed it"))
     } else if let Some(letter) = letter {
         slot.child(text(letter).font(ty::COUNT).color(ink).key("letter"))
     } else {

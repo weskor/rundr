@@ -154,9 +154,7 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<u
             })
             .help("Open the list of notes")
     };
-    // What is done with the notes stands on their row: sending them to an agent and exporting them (the footer asks one thing, to go on reading).
-    let notes_acts = (notes > 0).then(|| row().key("summary-notes-acts").gap(4.0).center_y().child(crate::tell::button::<H>(p)).child(ghost_button(p, "export", "Export notes").help("Writes notes.md in the session\u{2019}s folder and copies it.").on_press_tx(|s: &mut H, tx: &mut Tx| s.change_export(tx))));
-    let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)).child(row().key("summary-notes-space").grow(1.0).min_w(0.0).a11y_hidden()).children(notes_acts));
+    let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)));
     // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
     if let Some(words) = v.all_ref().lesson.walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note) {
         body = body.child(text(words).font(ty::BODY).color(p.muted).wrap().key("summary-stale"));

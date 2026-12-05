@@ -76,6 +76,23 @@ pub fn tab_title(tab_name: &str, program_name: Option<&str>, program_key: Option
     if Some(tab_name) == program_name && telling { safe(live, ROW) } else { tab_name.to_owned() }
 }
 
+/// Whether a terminal's title (`stripped` of controls, `live` also cleaned of its mark) says what the agent is doing: a task, not nothing, a folder, a `user@host`, a shell's name or the program again.
+fn tells_the_task(stripped: &str, live: &str, program_name: Option<&str>, program_key: Option<&str>) -> bool {
+    !live.is_empty()
+        && Some(live) != program_name
+        && !is_path(stripped.trim())
+        && !live.contains('@')
+        && Some(live.to_lowercase().as_str()) != program_key
+        && !matches!(live, "zsh" | "bash" | "fish" | "sh" | "nu" | "pwsh")
+}
+
+/// Whether the agent's row already says `live_title` (it is the task the row is named by: `agent_label`'s first choice), so an activity line that repeated it would say nothing new.
+pub fn is_the_rows_task(live_title: &str, program_name: Option<&str>, program_key: Option<&str>) -> bool {
+    let stripped = strip(live_title);
+    let live = clean(&stripped);
+    !safe(live, ROW).is_empty() && tells_the_task(&stripped, live, program_name, program_key)
+}
+
 /// What an agent is doing, as a row of the sidebar or the palette names it: the terminal's own title when it tells something (a task, not a folder, a `user@host` or the program again),
 /// else the tab's name when a person gave the tab one (`tab_name` is the stored name: empty, a `tbN` id name or a bare number is the app's own), else the program, else the tab's
 /// shown name.
@@ -83,13 +100,7 @@ pub fn agent_label(tab_name: &str, shown_tab_name: &str, program_name: Option<&s
     let stripped = strip(live_title);
     let live = clean(&stripped);
     let tab_name = strip(tab_name);
-    // A shell's own name says nothing of what the agent is doing.
-    let telling = !live.is_empty()
-        && Some(live) != program_name
-        && !is_path(stripped.trim())
-        && !live.contains('@')
-        && Some(live.to_lowercase().as_str()) != program_key
-        && !matches!(live, "zsh" | "bash" | "fish" | "sh" | "nu" | "pwsh");
+    let telling = tells_the_task(&stripped, live, program_name, program_key);
     let own = tab_name.is_empty() || tab_name.bytes().all(|b| b.is_ascii_digit()) || tab_name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     // The first name of the order that says something once it is safe to show.
     let named = (!own && Some(tab_name.as_str()) != program_name).then_some(tab_name.as_str());

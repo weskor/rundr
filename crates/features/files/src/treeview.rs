@@ -47,7 +47,6 @@ struct Decor {
     dark: bool,
     faint: rune::Color,
     text: rune::Color,
-    icon_muted: rune::Color,
 }
 
 /// The column at `width`: the filter and its tools, then the tree.
@@ -171,7 +170,7 @@ fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit
         }
         return if pane.tree.filtering() { said("No file matches", "Nothing in this folder matches the filter.") } else { said("This folder is empty", "There is nothing in it to open.") };
     }
-    let decor = Rc::new(Decor { status: pane.status.clone(), dark: p.dark, faint: p.faint, text: p.text, icon_muted: p.icon_muted });
+    let decor = Rc::new(Decor { status: pane.status.clone(), dark: p.dark, faint: p.faint, text: p.text });
     let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref::<H>, model_mut::<H>, Node::label)
@@ -200,12 +199,9 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     let mut item = tree_icons::item(&n.name, &n.path, n.dir, false, d.dark);
     let letter = d.status.letter(&n.path);
     if n.dir {
-        // A folder is its name behind a chevron; one with a change somewhere under it has a dot where a file's letter would be.
+        // A folder is its name behind a chevron and nothing else: a dot that nothing explains says nothing.
         if meta.ignored {
             item = item.label_color(d.faint);
-        }
-        if d.status.under(&n.path) || letter.is_some() {
-            item = item.trailing(el().key("tail").size(16.0, 16.0).center().help("Has changes").child(el().key("files-dirty").size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(d.icon_muted)));
         }
         return item;
     }

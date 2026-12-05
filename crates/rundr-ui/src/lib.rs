@@ -35,6 +35,7 @@ pub mod caveat;
 pub mod command;
 pub mod card;
 pub mod checkbox;
+pub mod switch;
 pub mod dialog;
 pub mod empty;
 pub mod fonts;

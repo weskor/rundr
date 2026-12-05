@@ -9,14 +9,13 @@ use rune_theme_opencode::icons as ic;
 
 /// A switch row: its press flips one setting.
 pub fn switch<H: PageView>(k: &Kit, key: &'static str, title: &str, detail: &str, on: bool, flip: fn(&mut Settings)) -> El {
-    let control = Switch::new(on)
+    let control = rundr_ui::switch::build(k, Switch::new(on)
         .label(title.to_owned())
         .hide_label()
         .on_toggle(move |s: &mut H| {
             flip(s.settings_mut());
             s.settings_changed();
-        })
-        .build(k);
+        }));
     line(k, key, title, detail, control)
 }
 

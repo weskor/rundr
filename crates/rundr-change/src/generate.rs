@@ -167,7 +167,7 @@ pub fn failure_words(err: &ModelCliError) -> (String, String) {
         (_, Reason::Cancelled) => return ("Generation cancelled".to_owned(), format!("{} The walkthrough is unchanged.", err.explain())),
         (_, Reason::NoModel) => "The model setting cannot be used".to_owned(),
         (Cli::None, Reason::NotFound) => "Neither omp nor Claude Code is on PATH".to_owned(),
-        (Cli::None, _) => "No model CLI can be used".to_owned(),
+        (Cli::None, _) => "No agent can be used".to_owned(),
         (_, Reason::NotFound) => format!("{who} is not on PATH"),
         (Cli::Omp, Reason::NotSubscription) => "omp is not logged in with a subscription".to_owned(),
         (_, Reason::NotSubscription) => "Claude Code is not signed in with a subscription".to_owned(),
@@ -186,7 +186,7 @@ pub fn failure_words(err: &ModelCliError) -> (String, String) {
 
 /// Who a run asks, as the library said it on the model call (`omp (provider/name)`, `claude (default model)`): "the model" where an event names no one.
 pub fn asked(p: &Progress) -> &str {
-    p.detail.as_deref().unwrap_or("the model")
+    p.detail.as_deref().unwrap_or("the agent")
 }
 
 /// The CLI as a person writes it: the agent by its product name.
@@ -194,7 +194,7 @@ pub fn cli_word(cli: Cli) -> &'static str {
     match cli {
         Cli::Omp => "omp",
         Cli::Claude => "Claude Code",
-        Cli::None => "the model",
+        Cli::None => "the agent",
     }
 }
 
@@ -252,7 +252,7 @@ pub fn phase_label(p: &Progress) -> String {
     match p.phase {
         Phase::Resolve => "Resolve the change".to_owned(),
         Phase::Diff => "Read the diff".to_owned(),
-        Phase::Select => "Choose the model CLI".to_owned(),
+        Phase::Select => "Choose the agent".to_owned(),
         Phase::Call if p.attempt.unwrap_or(1) > 1 => format!("Ask {} again", product_words(asked(p))),
         Phase::Call => format!("Ask {}", product_words(asked(p))),
         Phase::Validate => "Check the answer".to_owned(),
