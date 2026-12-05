@@ -3233,6 +3233,7 @@ dependencies = [
  "rundr-core",
  "rundr-explain",
  "rundr-feature-automations-ui",
+ "rundr-feature-board",
  "rundr-feature-dictation",
  "rundr-feature-files",
  "rundr-feature-find-files",
@@ -3352,6 +3353,22 @@ dependencies = [
  "rune-kit",
  "rune-theme-opencode",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-board"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-board",
+ "rundr-kernel",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
  "serde_json",
 ]
 

@@ -74,11 +74,13 @@ pub struct Automations {
     was_running: bool,
     /// The first-quit notice owed by an earlier close was looked at (once an engine ran).
     noticed: bool,
+    /// The Board page's state: it lives with the engine's client, whose files it shows.
+    pub(crate) board: rundr_feature_board::Page,
 }
 
 impl Automations {
     fn new(client: Client) -> Automations {
-        Automations { client, given: Vec::new(), key_of: HashMap::new(), forgetting: HashMap::new(), space_of: HashMap::new(), present: HashMap::new(), wake: None, launched: false, was_running: false, noticed: false }
+        Automations { client, given: Vec::new(), key_of: HashMap::new(), forgetting: HashMap::new(), space_of: HashMap::new(), present: HashMap::new(), wake: None, launched: false, was_running: false, noticed: false, board: Default::default() }
     }
 
     /// The workspace key of a space, as the client was last given it.

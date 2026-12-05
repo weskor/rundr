@@ -114,6 +114,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         rundr_feature_settings::build(s, cx, k, &mut layer)
     } else if s.autos.is_open() {
         rundr_feature_automations_ui::view::build(s, cx, k, &mut layer)
+    } else if rundr_feature_board::BoardHost::board(s).is_open() {
+        rundr_feature_board::view::build(s, cx, k, &mut layer)
     } else {
         crate::side::view::build(s, cx, k, &mut layer)
     };

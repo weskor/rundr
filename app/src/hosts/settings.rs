@@ -77,7 +77,7 @@ impl PageHost for Rundr {
     }
 
     fn leave_other_pages(&mut self) {
-        rundr_feature_automations_ui::close_autos(self);
+        self.show_page(super::Front::Settings);
     }
 
     fn page_opened(&mut self) {

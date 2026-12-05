@@ -62,8 +62,7 @@ impl Rundr {
         rundr_ui::motion::colours_at_once(tx);
         // What takes a person to a space, a tab, a pane, an agent or the Changes view leaves Settings first: the page is a place, and they are going somewhere else.
         if ["tab.", "space.", "pane.", "agent.", "terminal.", "change.", "side."].iter().any(|prefix| name.starts_with(prefix)) {
-            rundr_feature_settings::close_settings(self);
-            rundr_feature_automations_ui::close_autos(self);
+            self.show_page(crate::hosts::Front::Panes);
         }
         let Some(command) = commands::find(name) else {
             return json!({ "error": format!("unknown command {name:?}") });
@@ -1096,6 +1095,15 @@ impl Rundr {
                     rundr_feature_settings::close_settings(self);
                 } else {
                     rundr_feature_settings::open_settings(self, section);
+                }
+                return;
+            }
+            "board.open" => {
+                // The key and the sidebar's row open the page, and press again to go back.
+                if rundr_feature_board::BoardHost::board(self).is_open() {
+                    rundr_feature_board::close_board(self);
+                } else {
+                    rundr_feature_board::open_board(self);
                 }
                 return;
             }

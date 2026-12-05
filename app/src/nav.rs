@@ -74,7 +74,7 @@ impl Rundr {
 
     /// Shows `place`: its space and tab, and where in it as far as the view can say (a Changes view that has not loaded keeps the cursor it has).
     fn nav_show(&mut self, place: &Place, tx: &mut rune::Tx) {
-        rundr_feature_settings::close_settings(self);
+        self.show_page(crate::hosts::Front::Panes);
         self.model.active = Some(place.space.clone());
         let shown = match &place.at {
             Where::Tab(id) => self.model.select_tab(id).then(|| self.side_reveal(tx)).is_some(),

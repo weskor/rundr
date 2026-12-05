@@ -23,6 +23,7 @@ pub const SCENES: &[super::Scene] = &[
     ("perf-palette", palette),
     ("perf-automations", super::automations::stress),
     ("perf-automations-history", super::automations::stress_history),
+    ("perf-board", rundr_feature_board::scenes::stress::<Rundr>),
 ];
 
 /// Lists them in the window's tables (a developer build's: a release build has none of them).
@@ -41,6 +42,7 @@ pub fn workload(name: &str) -> Option<Workload> {
         "perf-sidebar" | "perf-grid" => Workload { frames: 240, script: |_| "[]".to_owned(), size: (name == "perf-grid").then_some("1886x1280") },
         "perf-palette" => Workload { frames: 240, script: |n| typing_script(n, "go to space 9", 2, None), size: None },
         "perf-automations" | "perf-automations-history" => Workload { frames: 300, script: if name == "perf-automations" { |n| wheel_script(n, "auto-list-scroll") } else { |n| wheel_script(n, "autos-history-scroll") }, size: None },
+        "perf-board" => Workload { frames: 300, script: |n| wheel_script(n, "board-list-scroll"), size: None },
         _ => return None,
     })
 }

@@ -136,6 +136,11 @@ tasks assign <id> <profile|actor id>|--pool    tasks needs <id> <id>…|--none  
 --wait 10m` asks again every second until one is ready or the time is up (exit 1, `reason: "timeout"` in `--json`). A channel left out of `tasks` or `claim --ready` is the workspace of the current folder, by the name the Automations page shows (spaces made `-`), and the command says which on stderr (`channel: …`); tasks for it are created in that channel. Without an engine `tasks` and `read <channel>` say on stderr that it is not running and as of when the snapshot is. An older engine that does not know the board is told apart (`rundr automation engine restart`). Exit codes: 0, 1 for a refusal or nothing ready, 2 for usage.
 `skills/board/SKILL.md` is the agent's side. A refusal prints three parts: what failed, why, and the command that is the way out.
 
+## The page
+
+The window's Board page (`crates/features/board`, `docs/window-features.md`, "Board") shows every task and who holds it, read-only: the engine writes `snapshot.json` and `places.json` in the `board` folder of its own and the
+window reads them with its other engine files (`rundr_automations::client`, `Client::board()`). Tasks are grouped by what needs the person (needs you, working, ready, waiting, finished); the page changes no task.
+
 ## Out of this slice
 
 Board events as automation triggers, the page in the window, diff sizes and overlap between worktrees (`places_file` has only the types).

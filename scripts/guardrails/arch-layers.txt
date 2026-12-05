@@ -24,6 +24,7 @@ rundr-feature-dictation | feature | Dictation: hold to talk through the Hex app,
 rundr-feature-rewind | feature | Rewind: the frame recorder and its scrubber, the folders it writes, Send and Save
 rundr-feature-find-files | feature | Search in files: the dialog over one space's folder, its state, the search it starts and its view
 rundr-feature-automations-ui | feature | The Automations page: the list, the inspector, the editor, the Test panel and the marks an automation leaves on a terminal
+rundr-feature-board | feature | The Board page: every task of the board and who holds it, read-only (grouped by what needs the person, the list, the detail, the lease in words)
 rundr-feature-settings | feature | The Settings page: its sections, search and rail, and the shortcut editor (the page's rows, the recorder, the keys.json editor)
 rundr-feature-terminal-safety | feature | What a paste and a link in terminal text may do before they reach anything (the paste rule and the two questions), and the find bar over a terminal
 rundr-feature-files | feature | The Files pane: a space's folder as a tree and its files in tabs, previews, the file jump, "ask the agent" about lines; reads and never writes

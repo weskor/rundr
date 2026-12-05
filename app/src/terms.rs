@@ -508,6 +508,10 @@ impl Rundr {
         if !in_terminal && rundr_feature_automations_ui::autos_key(self, ev, tx) {
             return true;
         }
+        // The Board page, where no menu has the keys: the row up and down, Enter to the terminal, Escape closes it.
+        if !in_terminal && rundr_feature_board::board_key(self, ev, tx) {
+            return true;
+        }
         // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.
         if !in_terminal && self.change_has_keys() {
             return self.change_key(ev, tx);

@@ -38,6 +38,7 @@ pub(crate) mod side;
 use rundr_feature_side::{By, Focus, State, Tabs};
 use rundr_ui::window::Panel::{Changes, Files};
 mod automations;
+pub(crate) mod board;
 mod automations_pump;
 mod send;
 mod settings;

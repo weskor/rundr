@@ -11,6 +11,9 @@ pub mod grammar;
 pub mod alerts;
 pub mod code_font;
 pub mod keyedit;
+pub mod keyfile;
+#[cfg(test)]
+mod keyfile_tests;
 pub mod keys;
 pub mod keysave;
 pub mod recorder;

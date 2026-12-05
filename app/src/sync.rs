@@ -182,6 +182,7 @@ impl Rundr {
         rundr_feature_automations_ui::autos_reconcile(self, tx);
         self.poll_records(tx);
         changed |= rundr_feature_automations_ui::autos_tick(self);
+        changed |= rundr_feature_board::board_tick(self);
         self.poll_walk_plan();
         // The agents list's ages ("5m") move on.
         if now.duration_since(self.aged) > AGES_MOVE_ON {

@@ -68,7 +68,7 @@ impl AutosHost for Rundr {
     }
 
     fn leave_other_pages(&mut self) {
-        rundr_feature_settings::close_settings(self);
+        self.show_page(super::Front::Automations);
     }
 
     fn is_narrow(&self) -> bool {

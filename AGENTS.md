@@ -27,6 +27,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the side region beside the terminals | `crates/features/side/src/lib.rs` (driver: `app/src/side/`) |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |
+| the Board page: every task and who holds it, read-only (the board itself is `crates/rundr-board`) | `crates/features/board/src/lib.rs` (the window's half: `app/src/hosts/board.rs`) |
 | the automation engine and its process | `crates/rundr-automations/src/lib.rs`, `crates/rundr-service/src/lib.rs` |
 | model CLIs, forge readers, explain-mr logic | `crates/rundr-explain/src/lib.rs` |
 | the window: titlebar, tabs, sidebar, palette, state root, command table, the hosts | `app/src/main.rs` (`views/`, `state.rs`, `commands.rs`, `dispatch.rs`, `hosts/`) |

@@ -7,6 +7,8 @@ rundr-change::Views | 2
 rundr-core::Window | 14
 rundr-feature-automations-ui::AutosHost | 19
 rundr-feature-automations-ui::Reach | 1
+rundr-feature-board::BoardHost | 7
+rundr-feature-board::BoardScenes | 1
 rundr-feature-dictation::DictationHost | 7
 rundr-feature-dictation::Transport | 2
 rundr-feature-files::FilesHost | 29 | the Files pane's host predates the ceiling: the agents it shares with Review, its menus and the open-in rows are the cuts to make
@@ -73,6 +75,7 @@ rundr-service::Source | 3
 rundr-settings::Catalog | 4
 rundr-settings::SettingsHost | 4
 rundr-term::Atlas | 3
+rundr-settings::Table | 2
 rundr-ui::Borders | 8
 rundr-ui::Commands | 1
 rundr-ui::DiagramHost | 1

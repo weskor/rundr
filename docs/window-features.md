@@ -757,6 +757,29 @@ the row says why and nothing was sent. The agent behind them is `scenes/agent.rs
 `send-refused` says what rundr sees (scenes `send-refused-blocked`, `-unknown`, `-shell`; each with "Copy instead", and "Send anyway" only for `-unknown` and `-shell`).
 
 
+### Board
+
+`crates/features/board/` (the page: `groups.rs` the grouping and order, `list.rs` the virtual list and its rows, `detail.rs` the selected task's facts, `layout.rs` where the detail goes, `lines.rs` the lines the page keeps for the board's revision and the fold, `words.rs` the lease and the ages and the stamp that says when they read differently, `plain.rs` the one function every untrusted text goes through, `mode.rs` whether the page is in front),
+`app/src/hosts/board.rs` (the host) and `app/src/scenes/board.rs` (the scenes' window). The page shows the board (`docs/board.md`) **read-only**: it changes no task. It is a page of the main window like Automations
+(`board.open`: the footer's Board row above Automations, the palette's "Board"; pressed again, Escape or the back arrow close it, and so does going to a space, tab or terminal). What it shows is the engine's
+`snapshot.json` and `places.json` of its `board` folder, which the window reads with the engine's other files (`rundr_automations::client::Look`, on a worker, two stats a turn; only the file whose signature moved is read, none over 8 MiB; `Client::board()`, with a revision of its own, `Client::board_revision()`, so a board write rebuilds nothing of the Automations page); the first read
+is the client's open, so the page never says "No board yet" of a board that is there. Its rows are read one at a time: a task or place that does not read (a state a newer rundr wrote) is counted, left out, and said under the header. The page's state lives with
+the engine's client, so the window has no field for it. **One page is in front:** Settings, Automations and the Board shut the other two through one function (`Rundr::show_page`, `app/src/hosts.rs`, with its table test).
+
+- **Groups,** quiet headers in this order, one that holds nothing not drawn: **Needs you** (`blocked`: the hold's kind and reason, in the warning ink), **Working** (`claimed`: the lease that ends first on top, so one that ran out is first),
+  **Ready**, **Waiting** (`Waits on #12 #13`), **Finished** (folded: completed, failed, canceled, failed first and the newest first, each with its outcome; the folded header says "· N failed" in the danger ink). The order is `groups::grouped`, with its table test.
+- **A row** is the state's dot, `#id`, the title (one line, faded, the whole title as its tooltip), the lease in words ("12 m left", "under a minute", "lease ran out"; while the engine is not running nothing looks after a lease, so the row says "was working" in the muted ink and the dot is not the working green) and the age of the last post; under it the holder
+  (the agent's mark where rundr has one, its profile, and the space its terminal is in, or "terminal gone" in the warning ink where the terminal is in no space), the labels as quiet chips (the board's `board.` and the engine's
+  `rundr.` ones are facts, not chips) and, where `places.json` has the task's worktree, `+N −M` in the diff's colours and "overlaps #14 in 3 files" with a warning mark (its tooltip: the files, at most ten). A press selects the row and shows its detail; Enter, a double press or the detail's "Go to terminal" button goes to the holder's terminal (`agent.focus`) when it is in a space. Every text of the board's goes through `plain::plain` (line breaks as spaces, control characters and the bidirectional controls U+202A to U+202E and U+2066 to U+2069 replaced); chips, profiles and branches have a width limit, fade and say the whole of it in their help.
+- **The detail** of the selected row: state, owner, assigned to, holder and lease, since, created, last post, what it needs and still waits on, the hold, the outcome, its worktree and overlaps, every label, and the quiet line
+  `rundr board read <id>`. It stands at the right (340 pt) from a window 1100 pt wide (`layout::detail_for`, with its table test) and under the list below that.
+- **Plain states:** the engine is not running (the Automations page's banner and words, and its "Start the engine"; what the engine last wrote is still listed), no snapshot yet, and an empty board (what the board is and
+  `rundr board tasks create <channel> "<text>"`).
+- **Keys:** up and down (`j`, `k`) move the row, Enter goes to the terminal (not while a control of the page that is not a row has the focus), Escape closes the page; nothing else is taken. The one command is `board.open`.
+- **The clock:** while the page is open the words that move with the time (every age, and the leases while the engine runs) are looked at on the window's one-second poll and the page is drawn again when one reads differently (`words::clock_stamp`, made of the same steps as the words: a minute at most).
+- **Scenes:** `board-empty`, `board` (every state, two holders in two spaces, a waiting chain, labels, the finished ones open), `board-stalled` (a lease that ran out, a hold awaiting approval, a terminal that is gone), `board-places`
+  (diff sizes, one overlap), `board-narrow` (render it narrow: `scripts/look.sh board --size 900x700`), `board-off` (the engine is not running: the board as of the snapshot's time), `board-hostile` (long, multi-line and bidirectional text), `board-none` (no snapshot yet), and `perf-board` (300 tasks).
+
 ### Ask the agent about a selection
 
 `crates/features/review/src/ask.rs` (the view's side), `crates/features/review/src/askview.rs` (the two dialogs) and `requests/ask.rs` (the rules; also what a step's question in the Read layout does, one path for both: `Rundr::ask_the_agent`). **Opening it:** `a` in Review
