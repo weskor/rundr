@@ -65,16 +65,10 @@ fn tab<H: SideHost>(p: &'static Pal, s: &Strip, d: &TabDesc) -> El {
     let front = s.open.front == d.panel;
     let lit = front && s.owner == Owner::Panel;
     let panel = d.panel;
-    let close = el()
+    // 20 pt drawn, 24 pt to hit (`slot_button`).
+    let close = rundr_ui::widgets::slot_button(rundr_ui::theme::kit(p.dark), &rune_theme_opencode::icons::XMARK_SMALL)
         .key(format!("side-tab-close-{}", d.panel.word()))
-        .size(space::H_SLOT, space::H_SLOT)
-        .radius(radius::SMALL)
-        .center()
-        .hover(p.hover)
-        .hover_motion(INSTANT, INSTANT)
-        .role("button")
         .label(format!("Close {}", d.label))
-        .child(icon(&rune_theme_opencode::icons::XMARK_SMALL, space::ICON).color(p.icon_muted))
         .on_press_tx(move |h: &mut H, tx: &mut Tx| h.side_close_tab(panel, tx));
     let close = rundr_ui::buttons::leaves_keys(close);
     // The front tab always carries its cross; another's shows on hover.
@@ -83,7 +77,7 @@ fn tab<H: SideHost>(p: &'static Pal, s: &Strip, d: &TabDesc) -> El {
         text(d.label.clone()).font(ty::UI_MED).color(if lit { p.text } else { p.muted }).single_line().truncate_fade().shrink().min_w(0.0),
     );
     if let Some(count) = &d.count {
-        label = label.child(text(count.clone()).font(ty::COUNT).color(p.faint).single_line());
+        label = label.child(text(count.clone()).font(ty::COUNT).color(p.muted).single_line());
     }
     if d.dot {
         label = label.child(el().key(format!("side-tab-dot-{}", d.panel.word())).size(7.0, 7.0).radius(radius::round(7.0)).fill(p.accent).a11y_hidden());

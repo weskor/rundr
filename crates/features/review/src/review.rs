@@ -131,12 +131,25 @@ fn totals_w<V: ReviewViews>(v: &Change<V>) -> f32 {
     sides.iter().flatten().sum::<f32>() + 8.0 * (sides.iter().flatten().count().saturating_sub(1)) as f32
 }
 
-/// One 40 pt half of an 80 pt group of `layer1`: its icon, whether it is the half that is on (`bg_base`), what it is called, its tooltip and what a press does.
-fn half<H: ReviewHost>(p: &Pal, key: &'static str, glyph: &'static rune::Icon, label: &str, tip: String, on: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    let b = el()
+/// What one half of a group is: its key, its icon, what it is called and its tooltip; whether it is the half that is on (`bg_base`), and whether it has room for its name after the icon.
+struct Half<'a> {
+    key: &'static str,
+    glyph: &'static rune::Icon,
+    label: &'a str,
+    tip: String,
+    on: bool,
+    words: bool,
+}
+
+/// One half of a group of `layer1`: its icon (a 40 pt box) and, where there is room (`words`), its name after it; `press` is what a press does.
+fn half<H: ReviewHost>(p: &Pal, h: Half<'_>, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
+    let Half { key, glyph, label, tip, on, words } = h;
+    let b = row()
         .key(key)
-        .size(40.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
+        .h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
         .center()
+        .gap(4.0)
+        .px(if words { HALF_PAD } else { 12.0 })
         .fill(if on { p.bg_base } else { Color::TRANSPARENT })
         .box_shadow(rundr_ui::tokens::elevation::ring_out(if on { p.q.border_strong } else { Color::TRANSPARENT }))
         .hover(if on { p.bg_base } else { p.hover })
@@ -145,34 +158,44 @@ fn half<H: ReviewHost>(p: &Pal, key: &'static str, glyph: &'static rune::Icon, l
         .label(label.to_owned())
         .help(tip)
         .child(icon(glyph, 16.0).color(if on { p.icon } else { p.icon_muted }))
+        .children(words.then(|| text(label.to_owned()).font(FONT).color(if on { p.text } else { p.muted }).single_line().key("half-words")))
         .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx));
     rundr_ui::buttons::leaves_keys(b)
 }
 
-/// Two halves in one 80 pt group of `layer1` under a 0.5 pt `border` ring outside it and, on the half that is on, a `border_strong` one (OpenCode's `ui.segmented`).
+/// The side padding of a half that has its words, and what the icon and its gap take: a half's width is these and its words.
+const HALF_PAD: f32 = 10.0;
+const HALF_ICON: f32 = 16.0 + 4.0;
+
+/// What a group of two halves takes, in icons alone (two 40 pt boxes) or with the words of each.
+fn group_w(words: Option<(&str, &str)>) -> f32 {
+    words.map_or(80.0, |(a, b)| 4.0 * HALF_PAD + 2.0 * HALF_ICON + said(a) + said(b))
+}
+
+/// Two halves in one group of `layer1` under a 0.5 pt `border` ring outside it and, on the half that is on, a `border_strong` one (OpenCode's `ui.segmented`).
 fn group(p: &Pal, key: &'static str, label: &'static str, a: El, b: El) -> El {
-    row().key(key).size(80.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_out(p.border)).role("group").label(label).child(a).child(b)
+    row().key(key).h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_out(p.border)).role("group").label(label).child(a).child(b)
 }
 
 /// Expand all and collapse all: every range of unchanged lines open, or folded again (`z R`, `z M`).
-fn fold_group<H: ReviewHost>(p: &Pal) -> El {
+fn fold_group<H: ReviewHost>(p: &Pal, words: bool) -> El {
     group(
         p,
         "change-fold",
-        "Unmodified lines",
-        half(p, "fold-expand", &ic::EXPAND, "Expand all", "Expand all unmodified lines (z R)".to_owned(), false, |s: &mut H, tx: &mut Tx| s.fold_every_range(true, tx)),
-        half(p, "fold-collapse", &ic::COLLAPSE, "Collapse all", "Collapse all unmodified lines (z M)".to_owned(), false, |s: &mut H, tx: &mut Tx| s.fold_every_range(false, tx)),
+        "Unchanged lines",
+        half(p, Half { key: "fold-expand", glyph: &ic::EXPAND, label: "Expand all", tip: "Expand all unchanged lines (z R)".to_owned(), on: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(true, tx)),
+        half(p, Half { key: "fold-collapse", glyph: &ic::COLLAPSE, label: "Collapse all", tip: "Collapse all unchanged lines (z M)".to_owned(), on: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(false, tx)),
     )
 }
 
 /// Unified and split; the half that is on is `bg_base`: the layout that is drawn, which is the person's choice where there is room for it.
-fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
+fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, words: bool) -> El {
     let _ = s;
     let now = if v.drawn_split() { ChangeLayout::Split } else { ChangeLayout::Unified };
     let cramped = v.split_wanted_but_cramped(ChangeLayout::Split);
     let side = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, which: ChangeLayout, name: &'static str| {
         let tip = if which == ChangeLayout::Split && cramped { format!("{label}. {SPLIT_CRAMPED}") } else { format!("{label} (space v)") };
-        half(p, key, glyph, label, tip, now == which, move |s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "layout", "value": name }), tx))
+        half(p, Half { key, glyph, label, tip, on: now == which, words }, move |s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "layout", "value": name }), tx))
     };
     group(p, "change-layout", "Layout", side("layout-unified", &ic::UNIFIED, "Unified", ChangeLayout::Unified, "unified"), side("layout-split", &ic::SPLIT, "Split", ChangeLayout::Split, "split"))
 }
@@ -180,9 +203,12 @@ fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
 /// What the bar says of the diff that is not a control: the index, the marks, the counts that are links.
 pub struct Bits {
     at: Option<usize>,
-    /// Where the cursor is among the files and how many are viewed (`1/4 \u{b7} 2 viewed`), and the viewed count alone (`2 of 4 viewed`) that stays when the position gives way.
-    index: String,
+    /// Where the cursor is among the files that count (`1/4`), none while it stands on a file that is not counted, and the viewed count (`2 of 4 viewed`), the one figure that
+    /// never gives way: its position goes first. Both are of [`rundr_change::count::FileCount`], the one count of files.
+    position: Option<String>,
     viewed_words: String,
+    /// What the count leaves out (`2 not counted (Cargo.lock, legacy.rs)`), the index's tooltip.
+    not_counted: Option<String>,
     /// What the figure leaves out, as the marks beside it say (see [`rundr_change::caveat::figure_marks`]): the whitespace-only lines left out of the totals while whitespace
     /// changes are hidden, the uncommitted changes' coverage that does not carry into commits, the lines carried over a refresh.
     marks: Vec<(&'static str, String)>,
@@ -199,10 +225,9 @@ impl Bits {
         let at = followed(&v.body.rows, v.nav.cursor, &v.nav.visible);
         // The files the diff lists: the test files that are hidden are in no row, and the index counts what can be stood on.
         let unlisted = v.hidden_files();
-        let listed: Vec<usize> = (0..v.body.diff.files().len()).filter(|f| !unlisted.contains(&(*f as u32))).collect();
-        let viewed = listed.iter().filter(|f| v.tick(**f) == Some(Tick::Viewed)).count();
-        let viewed_words = format!("{viewed} of {} viewed", listed.len());
-        let index = format!("{}/{} \u{b7} {viewed} viewed", at.and_then(|f| listed.iter().position(|x| *x == f)).map_or(0, |i| i + 1), listed.len());
+        let count = v.file_count();
+        let counted: Vec<usize> = (0..v.body.diff.files().len()).filter(|f| !unlisted.contains(&(*f as u32)) && !count.not_counted.iter().any(|p| p == v.body.diff.files()[*f].path())).collect();
+        let position = at.and_then(|f| counted.iter().position(|x| *x == f)).map(|i| format!("{}/{}", i + 1, counted.len()));
         let notes = v.listed_notes().len();
         let notes = (notes > 0 || matches!(v.writing.panel, rundr_change::layers::Panel::Notes { .. })).then(|| match notes {
             0 => "Notes".to_owned(),
@@ -211,7 +236,12 @@ impl Bits {
         });
         let sum = v.reading.cover.summary();
         let marks = rundr_change::caveat::figure_marks(&rundr_change::caveat::Figure { local_tree: v.is_local_tree(), whitespace: if v.body.hide_ws { sum.excluded } else { 0 }, carried: v.reading.cover.carried_in_figure() });
-        Bits { at, index, viewed_words, marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
+        Bits { at, position, viewed_words: count.viewed_words(), not_counted: count.not_counted_words(), marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
+    }
+
+    /// The bar's viewed figure (`2 of 4 viewed`): the one count of files, written the same at every width.
+    pub fn viewed_words(&self) -> &str {
+        &self.viewed_words
     }
 
     /// The words of the chip that says how many test files are hidden.
@@ -248,8 +278,15 @@ fn back<H: ReviewHost>(p: &Pal, label: String) -> El {
 
 /// The width of a piece of text in the bar's small type.
 fn said(words: &str) -> f32 {
-    rune::text::measure(words, &[], FONT, None).0
+    said_in(FONT, words)
 }
+
+fn said_in(font: rune::TextStyle, words: &str) -> f32 {
+    rune::text::measure(words, &[], font, None).0
+}
+
+/// The space between the index (`1/4`) and the viewed count.
+const INDEX_GAP: f32 = 8.0;
 
 /// What Review's controls take in the bar in each of their forms (`rundr_change::bar::Id` says what the levels are), and the width of what does not give way: the tree toggle, the
 /// marks and the room the source's name has at least. Every width has the gap before it.
@@ -266,9 +303,9 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
         Part::new(Id::Totals, &[GAP + totals_w(v), 0.0]),
         Part::new(Id::Nav, &[GAP + 36.0 + GAP + 36.0, 0.0]),
         // The viewed count is the one figure that never gives way: its position goes first, the arrows after.
-        Part::new(Id::Index, &[GAP + said(&bits.index), GAP + said(&bits.viewed_words)]),
-        Part::new(Id::Fold, &[GAP + 4.0 + 80.0, 0.0]),
-        Part::new(Id::Layout, &[GAP + 4.0 + 80.0, 0.0]),
+        Part::new(Id::Index, &[GAP + bits.position.as_ref().map_or(0.0, |n| said_in(ty::COUNT, n) + INDEX_GAP) + said(&bits.viewed_words), GAP + said(&bits.viewed_words)]),
+        Part::new(Id::Fold, &[GAP + 4.0 + group_w(Some(("Expand all", "Collapse all"))), GAP + 4.0 + group_w(None), 0.0]),
+        Part::new(Id::Layout, &[GAP + 4.0 + group_w(Some(("Unified", "Split"))), GAP + 4.0 + group_w(None), 0.0]),
     ];
     if v.has_picker() {
         parts.push(Part::new(Id::Source, &[GAP + crate::commitpick::natural_w(v).min(SOURCE_MAX), GAP + crate::commitpick::ICON_W]));
@@ -300,7 +337,8 @@ fn viewed_words(on: bool) -> String {
 fn caveat_word(marks: &[(&'static str, String)]) -> String {
     match marks {
         [(key, _)] => rundr_change::caveat::short(key).to_owned(),
-        _ => format!("{} caveats", marks.len()),
+        [(key, _), rest @ ..] => format!("{} \u{b7} {} more", rundr_change::caveat::short(key), rest.len()),
+        [] => String::new(),
     }
 }
 
@@ -328,23 +366,32 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         lead.push(totals(v, p));
     }
     let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
-    let index = text(if plan.level(Id::Index) == 0 { bits.index.clone() } else { bits.viewed_words.clone() }).font(FONT).color(p.muted).single_line().key("chg-index");
-    // The arrows hug the index: one unit, `\u{2190} 1/4 \u{b7} 2 viewed \u{2192}`.
+    // The viewed figure reads the same at every width; where the index fits it stands before it as its own run, `1/4  2 of 4 viewed`.
+    let mut index = row()
+        .key("chg-index")
+        .gap(INDEX_GAP)
+        .center_y()
+        .children(bits.position.clone().filter(|_| plan.level(Id::Index) == 0).map(|n| text(n).font(ty::COUNT).color(p.muted).single_line().key("chg-position")))
+        .child(text(bits.viewed_words.clone()).font(FONT).color(p.muted).single_line().key("chg-viewed-count"));
+    // The files that are in the tree and not in the count are said where a person would wonder.
+    if let Some(w) = bits.not_counted.clone() {
+        index = index.help(w);
+    }
+    // The arrows hug the index: one unit, `\u{2190} 1/4  2 of 4 viewed \u{2192}`.
     if plan.shown(Id::Nav) {
         lead.push(row().key("chg-nav").gap(2.0).center_y().child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(index).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]")));
     } else {
         lead.push(index);
     }
-    // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
-    let nk = opencode_ui::palette::kit(p);
+    // A figure that is partial says so, as everywhere in the view: the caveat's mark, quiet (it does not need the person).
     // A snapshot's time is in the source's name; a mark stands where a cap left something out of it.
     if let Some(what) = v.since_capped() {
-        lead.push(row().key("change-since").child(caveat::mark(nk, rundr_change::since::KEY_CAPPED, what)));
+        lead.push(row().key("change-since").child(caveat::quiet(p.icon_muted, rundr_change::since::KEY_CAPPED, what)));
     }
     // One chip for what the figure leaves out: a warning mark and a short word ("Whitespace hidden", "2 caveats"); its tooltip says each in full.
     if !bits.marks.is_empty() {
         let tip = bits.marks.iter().map(|(_, what)| what.as_str()).collect::<Vec<_>>().join("\n");
-        lead.push(row().key("change-caveats").gap(4.0).center_y().child(caveat::mark(nk, bits.marks[0].0, tip)).child(text(caveat_word(&bits.marks)).font(FONT).color(p.muted).single_line()));
+        lead.push(row().key("change-caveats").gap(4.0).center_y().child(caveat::quiet(p.icon_muted, bits.marks[0].0, tip)).child(text(caveat_word(&bits.marks)).font(FONT).color(p.muted).single_line()));
     }
     if bits.unlisted > 0 {
         // Hiding is not reading: the hidden files are in every total. The chip says so, with a way to show them again ("N test files hidden · show").
@@ -361,7 +408,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             .role("button")
             .label(format!("{words}. Show them"))
             .help(format!("{} (space h shows them)", rundr_change::caveat::hidden_tests(n)))
-            .child(caveat::mark(nk, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)));
+            .child(caveat::quiet(p.icon_muted, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)));
         if plan.shown(Id::Hidden) {
             chip = chip.child(text(words).font(FONT).color(p.muted).single_line());
         }
@@ -386,11 +433,11 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     }
     let mut trail = Vec::new();
     // The groups are 12 apart (OpenCode's), the 8 of the row and 4 more.
-    if plan.shown(Id::Fold) {
-        trail.push(fold_group::<H>(p).mr(4.0));
+    if plan.level(Id::Fold) < 2 {
+        trail.push(fold_group::<H>(p, plan.level(Id::Fold) == 0).mr(4.0));
     }
-    if plan.shown(Id::Layout) {
-        trail.push(layout_group(s, v, p).mr(4.0));
+    if plan.level(Id::Layout) < 2 {
+        trail.push(layout_group(s, v, p, plan.level(Id::Layout) == 0).mr(4.0));
     }
     // The viewed toggle of the file being read.
     if let Some(f) = bits.at.filter(|_| plan.level(Id::Viewed) < 2) {
@@ -404,16 +451,15 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             .center()
             .gap(4.0)
             .px(if words.is_some() { 8.0 } else { 10.0 })
-            .fill(if on { p.success.alpha(0.18) } else { Color::TRANSPARENT })
-            .hover(if on { p.success.alpha(0.28) } else { p.hover })
+            .hover(p.hover)
             .press(p.pressed)
             .hover_motion(INSTANT, INSTANT)
             .role("checkbox")
             .checked(on)
             .label(if on { "Viewed" } else { "Mark as viewed" })
             .help(if !allowed { "This file is not counted".to_owned() } else if on { "Viewed (M)".to_owned() } else { "Mark as viewed (M)".to_owned() })
-            .child(icon(&ic::CHECK, 16.0).color(if on { p.success } else { p.icon }))
-            .children(words.map(|w| text(w).font(FONT).color(p.muted).single_line().key("viewed-words")));
+            .child(icon(&ic::CHECK, 16.0).color(if on { p.accent } else { p.icon }))
+            .children(words.map(|w| text(w).font(FONT).color(if on { p.text } else { p.muted }).single_line().key("viewed-words")));
         let b = rundr_ui::buttons::leaves_keys(b);
         trail.push(if allowed { b.on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
     }

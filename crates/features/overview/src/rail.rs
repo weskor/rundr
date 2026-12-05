@@ -38,9 +38,8 @@ pub fn needs<H: OverviewHost>(v: &Change<H::Views>, details: Option<&RequestDeta
         out.push(Need::Threads(waiting));
     }
     let now = rundr_core::model::now_ms() as i64;
-    let ago = |now: i64, then: i64| rundr_change::safe::ago(now.max(0) as u64, then / 1000);
     for r in v.sends.records.iter().rev().filter(|r| r.unseen_answer()).take(3) {
-        let line = v.sends.line(r, now, &ago);
+        let line = v.sends.line(r, now);
         let what = match r.kind {
             rundr_automations::sendrec::Kind::Ask => "question",
             rundr_automations::sendrec::Kind::Notes => "note",
@@ -55,7 +54,7 @@ pub fn needs<H: OverviewHost>(v: &Change<H::Views>, details: Option<&RequestDeta
 /// The block at the top of the rail (or under the head): a card of one row for each thing that waits, or one quiet line that nothing does.
 pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need>) -> El {
     if list.is_empty() {
-        return row().key("overview-needs").w_full().h(H_LIST).gap(8.0).center_y().child(icon(&ic::CHECK, 16.0).color(p.success).key("mark")).child(text("Nothing needs you").font(UI).color(p.muted).single_line().key("words"));
+        return row().key("overview-needs").w_full().h(H_LIST).gap(8.0).center_y().child(icon(&ic::CHECK, 16.0).color(p.icon_muted).key("mark")).child(text("Nothing needs you").font(UI).color(p.muted).single_line().key("words"));
     }
     let rows = list
         .into_iter()
@@ -80,7 +79,10 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
                     pressable(p, r, "Show the first one in Review").on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(0), tx))
                 }
                 Need::Agent { record, words, needs_you, changes } => {
-                    let r = line(&format!("agent-{n}"), glyph(&ic::COMMENT, if needs_you { p.warning } else { p.accent }), words, None);
+                    // One mark per state wherever a send appears: the send line's (a triangle for needs you, the accent check for answered).
+                    let state = if needs_you { rundr_ui::agent_mark::AgentState::NeedsYou } else { rundr_ui::agent_mark::AgentState::Done };
+                    let lead = el().key("mark").size(16.0, 16.0).center().child(rundr_ui::agent_mark::agent_mark(rundr_ui::theme::kit(p.dark), &format!("needs-agent-{n}-lead"), state, rundr_ui::agent_mark::MarkSize::Glyph));
+                    let r = line(&format!("agent-{n}"), lead, words.clone(), None).label(words);
                     let (command, help) = if changes && !needs_you { ("sends.show_changes", "Show what changed since your note") } else { ("sends.show_terminal", "Show the agent's terminal") };
                     pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run(command, serde_json::json!({ "record": record }), tx))
                 }
@@ -108,8 +110,12 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
     let mut parts: Vec<(&'static str, &'static str, String, Color)> = Vec::new();
     let Some(info) = found else {
         // No request: the branch and what it is compared with, quietly.
+        // The section is headed "Branch": its rows are the branch's name and what the change is compared with.
         if let Some(branch) = source {
-            parts.push(("target", "Branch", against.map_or_else(|| branch.to_owned(), |a| format!("{branch} \u{2192} {a}")), p.muted));
+            parts.push(("target", "Name", branch.to_owned(), p.muted));
+        }
+        if let Some(against) = against {
+            parts.push(("target-differs", "Compared with", against.to_owned(), p.muted));
         }
         return Facts { number: None, parts };
     };
@@ -118,7 +124,7 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
     let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
     let number = if openable {
         let space = space.to_owned();
-        let link = row().key("overview-open").h(20.0).px(4.0).ml(-4.0).center().radius(rundr_ui::tokens::radius::SMALL).hover(p.hover).role("link").label(format!("Open {reference} in the browser")).child(number).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
+        let link = rundr_ui::widgets::hit_box(row().h(20.0).px(4.0).center().child(number), None, 20.0, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").ml(-4.0).role("link").label(format!("Open {reference} in the browser")).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
         rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::leaves_keys(link), "Open request in browser", Some("change.walk:open"))
     } else {
         row().key("overview-open").h(20.0).center().child(number)
@@ -135,8 +141,8 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
     }
     if let Some(d) = details {
         let when = match (d.updated_at, d.created_at) {
-            (Some(t), _) => Some(format!("updated {}", rundr_change::safe::ago(now_ms, t))),
-            (None, Some(t)) => Some(format!("opened {}", rundr_change::safe::ago(now_ms, t))),
+            (Some(t), _) => Some(format!("updated {}", rundr_ui::when::ago(t * 1000, now_ms as i64))),
+            (None, Some(t)) => Some(format!("opened {}", rundr_ui::when::ago(t * 1000, now_ms as i64))),
             _ => None,
         };
         match (d.author.is_empty(), when) {
@@ -161,7 +167,8 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
         parts.push(("state", "State", rundr_change::since::capitalised(&state_word(info, details)), p.muted));
     }
     if let Some((what, age)) = s.request(space).event {
-        let when = if age.as_secs() < 5 { "just now".to_owned() } else { format!("{} ago", rundr_core::model::duration(age.as_millis() as u64)) };
+        let now = rundr_core::model::now_ms() as i64;
+        let when = rundr_ui::when::ago(now - age.as_millis() as i64, now);
         parts.push(("event", "Last event", format!("{what} {when}"), p.muted));
     }
     Facts { number: Some(number), parts }
@@ -189,32 +196,50 @@ fn fact_row(p: &Pal, key: &'static str, label: &'static str, value: El) -> El {
 /// The facts as the rail's "Request" section, in the settings pattern: the number, then a row of each fact. The branch and what the view compares with are said here and nowhere else.
 pub fn facts_block<H: OverviewHost>(p: &'static Pal, f: Facts) -> Option<El> {
     let mut rows: Vec<Part<H>> = Vec::new();
+    let has_number = f.number.is_some();
     if let Some(number) = f.number {
         rows.push(Part::Row(fact_row(p, "number", "Number", number)));
     }
     for (key, label, words, ink) in f.parts {
         rows.push(Part::Row(fact_row(p, key, label, text(words).font(UI).color(ink).truncate_fade().key(key).grow(1.0).min_w(0.0))));
     }
-    (!rows.is_empty()).then(|| section::<H>(p, "overview-state", "overview-state-head", "Request", None, None, rows))
+    // With no request the section is the branch's: the number is what makes it a request's.
+    let head = if has_number { "Request" } else { "Branch" };
+    (!rows.is_empty()).then(|| section::<H>(p, "overview-state", "overview-state-head", head, None, None, rows))
 }
 
 // ---- who ------------------------------------------------------------------------------------------------------------------------------------
 
+/// Where a reviewer's review stands, in a word: the rail says it after the name, the narrow header has it as the mark's tooltip.
+fn reviewer_word(state: ReviewState) -> &'static str {
+    match state {
+        ReviewState::Approved => "approved",
+        ReviewState::ChangesRequested => "changes requested",
+        ReviewState::Commented => "commented",
+        ReviewState::Pending => "waiting",
+    }
+}
+
 /// A reviewer: the first letter of the login in a 16 pt tile of one of the theme's avatar colours (always the same one for a login, its letter reading 4.5:1 on it), the name beside it
-/// and, after it, where the review stands in a word (a check for approved, an undo arrow for changes requested, a bubble for commented, a ring for waiting: never a cross, which is a
-/// remove button). The word is the tooltip.
-pub fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState) -> El {
+/// and, after it, where the review stands: in the rail, a word (`UI_SMALL`, `muted`: "approved", "changes requested", "commented", "waiting"); in the header row of a narrow view, a mark
+/// (a check, an undo arrow, a bubble; none for waiting) with the word as its tooltip. Never a cross, which is a remove button.
+pub fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState, words: bool) -> El {
     let (bg, fg) = rundr_ui::theme::person_tile(login, p.dark);
     let letter = login.chars().next().map_or("?".to_owned(), |c| c.to_uppercase().to_string());
-    let mark = match state {
-        ReviewState::Approved => icon(&ic::CHECK_SMALL, 14.0).color(p.success),
-        ReviewState::ChangesRequested => icon(&ic::OUTLINE_UNDO, 12.0).color(p.icon_muted),
-        ReviewState::Commented => icon(&ic::COMMENT, 12.0).color(p.icon_muted),
-        ReviewState::Pending => el().size(10.0, 10.0).radius(rundr_ui::tokens::radius::round(10.0)).ring(p.icon_muted),
-    };
     let avatar = el().key("avatar").size(16.0, 16.0).radius(rundr_ui::tokens::radius::SMALL).fill(bg).center().child(text(letter).font(COUNT).color(fg).single_line().a11y_hidden());
     let name = text(login.to_owned()).font(UI).color(p.text).truncate_fade().key("name").shrink().min_w(0.0);
-    row().key(format!("reviewer-{n}")).h(H_SMALL).gap(6.0).center_y().px(6.0).radius(rundr_ui::tokens::radius::SMALL).edge(p.border).label(format!("{login}, {}", state.word())).help(format!("{login}: {}", state.word())).child(avatar).child(name).child(el().key("state-mark").size(14.0, 14.0).center().child(mark))
+    let said = reviewer_word(state);
+    let chip = row().key(format!("reviewer-{n}")).h(H_SMALL).gap(6.0).center_y().px(6.0).radius(rundr_ui::tokens::radius::SMALL).edge(p.border).label(format!("{login}, {said}")).help(format!("{login}: {said}")).child(avatar).child(name);
+    if words {
+        return chip.child(text(said).font(opencode_ui::style::UI_SMALL).color(p.muted).single_line().key("state"));
+    }
+    let mark = match state {
+        ReviewState::Approved => Some(icon(&ic::CHECK_SMALL, 14.0).color(p.icon_muted)),
+        ReviewState::ChangesRequested => Some(icon(&ic::OUTLINE_UNDO, 12.0).color(p.icon_muted)),
+        ReviewState::Commented => Some(icon(&ic::COMMENT, 12.0).color(p.icon_muted)),
+        ReviewState::Pending => None,
+    };
+    chip.children(mark.map(|mark| el().key("state-mark").size(14.0, 14.0).center().child(mark)))
 }
 
 /// The request's labels as badges.
@@ -226,11 +251,11 @@ pub fn labels(p: &Pal, d: &RequestDetails) -> El {
     labels
 }
 
-/// The reviewers as chips of a wrapped line: the avatar, the name and the state's mark; the state in words is the tooltip.
-pub fn people(p: &Pal, d: &RequestDetails) -> El {
+/// The reviewers as chips of a wrapped line: the avatar, the name and the state, in a word (`words`) or in a mark with the word as its tooltip.
+pub fn people(p: &Pal, d: &RequestDetails, words: bool) -> El {
     let mut people = row().key("overview-reviewers").w_full().flex_wrap().gaps(6.0, 6.0).center_y();
     for (n, r) in d.reviewers.iter().enumerate() {
-        people = people.child(reviewer(p, n, &r.login, r.state));
+        people = people.child(reviewer(p, n, &r.login, r.state, words));
     }
     people
 }
@@ -245,7 +270,7 @@ pub fn request_block<H: OverviewHost>(p: &'static Pal, f: Facts, details: Option
     let mut c = col().key("overview-request").w_full().gap(12.0).children(facts_block::<H>(p, f));
     if let Some(d) = details {
         if !d.reviewers.is_empty() {
-            c = c.child(col().key("overview-people").w_full().gap(4.0).child(label(p, "Reviewers")).child(people(p, d)));
+            c = c.child(col().key("overview-people").w_full().gap(4.0).child(label(p, "Reviewers")).child(people(p, d, true)));
         }
         if !d.labels.is_empty() {
             c = c.child(col().key("overview-tags").w_full().gap(4.0).child(label(p, "Labels")).child(labels(p, d)));
@@ -263,9 +288,23 @@ pub fn progress<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>) -> Optio
         return None;
     }
     let share = |n: u32, of: u32| if of == 0 { 0.0 } else { (n as f32 / of as f32).clamp(0.0, 1.0) };
-    let row = |key: &str, label: &str, n: u32, of: u32| Part::<H>::Row(progress_row::build(p, Progress::new(key, label, format!("{n} of {of}"), share(n, of)).value_key("figure", None)).px(12.0).py(8.0));
-    let rows = vec![row("overview-review-files", "Files viewed", t.files_viewed, t.files_total), row("overview-review-lines", "Changed lines seen", t.lines_seen, t.lines_total)];
+    let row = |key: &str, label: &str, n: u32, of: u32, detail: Option<String>| Part::<H>::Row(progress_row::build(p, Progress::new(key, label, format!("{n} of {of}"), share(n, of)).detail(detail).value_key("figure", None)).px(12.0).py(8.0));
+    let count = v.file_count();
+    let rows = vec![row("overview-review-files", "Files viewed", count.viewed, count.counted, count.not_counted_words()), row("overview-review-lines", "Changed lines seen", t.lines_seen, t.lines_total, None)];
     Some(section::<H>(p, "overview-review", "overview-review-head", "Your review", None, None, rows))
+}
+
+/// `+N` and `\u{2212}M` in the diff's words, a side that is 0 left out (zero is not a change): the figures of a kind, a commit, the uncommitted changes.
+pub fn counts(p: &Pal, added: impl Into<u64>, removed: impl Into<u64>) -> Vec<El> {
+    let (added, removed) = (added.into(), removed.into());
+    let mut out = Vec::new();
+    if added > 0 {
+        out.push(text(format!("+{added}")).font(MONO).color(p.diff.add_text).single_line().key("adds"));
+    }
+    if removed > 0 {
+        out.push(text(format!("\u{2212}{removed}")).font(MONO).color(p.diff.del_text).single_line().key("dels"));
+    }
+    out
 }
 
 /// By kind: the files, the lines and the lines seen of each kind of file, and the total (the closing summary's table, moved here).
@@ -274,20 +313,20 @@ pub fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) ->
     if b.rows.is_empty() {
         return None;
     }
-    let note = if b.total.files == 1 { "1 file".to_owned() } else { format!("{} files", b.total.files) };
+    // The head says the files that count, the one count of files; the total of the rows is the tree's, and the lines seen are Your review's.
+    let counted = v.file_count();
+    let note = match counted.not_counted.len() {
+        0 => format!("{} {}", counted.counted, if counted.counted == 1 { "file" } else { "files" }),
+        n => format!("{} {} counted \u{b7} {n} not", counted.counted, if counted.counted == 1 { "file" } else { "files" }),
+    };
     let line = |key: String, label: String, t: &rundr_explain::kinds::KindTally| {
-        let seen = rundr_change::kinds::seen_text(t.seen, t.total);
+        let seen = if t.total == 0 { "not counted".to_owned() } else { format!("{} seen", rundr_change::kinds::seen_text(t.seen, t.total)) };
         let share = if t.total == 0 { 0.0 } else { t.seen as f32 / t.total as f32 };
-        let figures = vec![
-            text(format!("{} {}", t.files, if t.files == 1 { "file" } else { "files" })).font(UI).color(p.muted).single_line().key("files"),
-            text(format!("+{}", t.additions)).font(MONO).color(p.diff.add_text).single_line().key("adds"),
-            text(format!("\u{2212}{}", t.deletions)).font(MONO).color(p.diff.del_text).single_line().key("dels"),
-        ];
-        let progress = Progress::new(key, label, format!("{seen} seen"), share).extra(figures).value_key("seen", None);
+        let figures = std::iter::once(text(format!("{} {}", t.files, if t.files == 1 { "file" } else { "files" })).font(UI).color(p.muted).single_line().key("files")).chain(counts(p, t.additions, t.deletions)).collect();
+        let progress = Progress::new(key, label, seen, share).extra(figures).value_key("seen", None);
         progress_row::build(p, progress).min_h(H_LIST).px(px).py(8.0)
     };
-    let mut rows: Vec<Part<H>> = b.rows.iter().map(|(kind, t)| Part::Row(line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t))).collect();
-    rows.push(Part::Row(line("overview-kinds-grid-total".to_owned(), "Total".to_owned(), &b.total)));
+    let rows: Vec<Part<H>> = b.rows.iter().map(|(kind, t)| Part::Row(line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t))).collect();
     Some(section::<H>(p, "overview-kinds", "overview-kinds-head", "By kind", Some((note, p.muted)), None, rows))
 }
 
@@ -296,7 +335,6 @@ pub fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) ->
 pub fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) -> Option<El> {
     let k = rundr_ui::theme::kit(p.dark);
     let now = rundr_core::model::now_ms() as i64;
-    let ago = |now: i64, then: i64| rundr_change::safe::ago(now.max(0) as u64, then / 1000);
     let open: Vec<&rundr_automations::sendrec::Record> = v.sends.records.iter().rev().filter(|r| r.state.is_open() || r.unseen_answer()).take(5).collect();
     if open.is_empty() {
         return None;
@@ -304,7 +342,7 @@ pub fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) -> 
     let rows = open
         .iter()
         .map(|r| {
-            let l = v.sends.line(r, now, &ago);
+            let l = v.sends.line(r, now);
             let what = r.places.first().map_or_else(|| "your message".to_owned(), rundr_automations::sendrec::Place::words);
             let what = if r.places.len() > 1 { format!("{what} and {} more", r.places.len() - 1) } else { what };
             let acts: Vec<El> = l

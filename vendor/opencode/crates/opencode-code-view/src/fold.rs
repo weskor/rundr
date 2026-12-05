@@ -9,7 +9,7 @@
 
 use rune_kit::diff::{EXPAND_STEP, Expand};
 
-/// How a fold opens: a separator button's step (or all of it), or its "N unmodified lines"
+/// How a fold opens: a separator button's step (or all of it), or its "N unchanged lines"
 /// text, which opens twenty lines at each end (Pierre's `both`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reveal {

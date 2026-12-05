@@ -11,7 +11,8 @@ use rune::{El, Tx};
 /// `{key}-surface` and its scrim `{key}-scrim`; `content` keeps whatever key its builder gave it.
 #[allow(clippy::too_many_arguments)]
 pub fn under<H: PopupHost + 'static>(s: &H, p: &Pal, key: &str, anchor: &str, align: Align, label: &str, content: El, close: fn(&mut H), modal: bool, layer: &mut Vec<El>) {
-    layer.push(popover::scrim(s.knobs(), format!("{key}-scrim"), move |s: &mut H, _tx: &mut Tx| close(s)));
+    // The scrim is not a control a person finds: nothing in the tree names it (the surface holds the label and Escape closes).
+    layer.push(popover::scrim(s.knobs(), format!("{key}-scrim"), move |s: &mut H, _tx: &mut Tx| close(s)).a11y_hidden());
     let surface = popover::surface::<H>(p, LIST, format!("{key}-surface"), label).child(content);
     // A popover that has no key of the view's behind it takes Escape and a press outside as a modal does (the focus trap is Rune's).
     let surface = if modal { surface.modal(true, close) } else { surface };

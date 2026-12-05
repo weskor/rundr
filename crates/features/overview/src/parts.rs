@@ -140,6 +140,6 @@ pub fn disclosure(p: &Pal, key: &'static str, lead: Option<El>, pieces: El, what
         .expanded(open)
         .children(lead)
         .child(pieces)
-        .child(text(what.to_owned()).font(UI).color(p.faint).single_line().key("what"))
+        .child(text(what.to_owned()).font(UI).color(p.muted).single_line().key("what"))
         .child(icon(glyph, 16.0).color(p.icon_muted).key("chevron").a11y_hidden())
 }

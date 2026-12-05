@@ -1,8 +1,8 @@
 //! The file tree of the Changes view, as OpenCode draws its Review tree (`rune_theme_opencode::tree_icons`, the kit's `Tree` in its style): 28 pt rows,
 //! 21.5 per level, folders as a chevron alone, a grey badge for the file's type, the name in 12/500, the pressed overlay on the selected row. Under
-//! a 28 pt filter that has no fill until it is used. A file's row ends in its counts, `+N −M` in tabular figures (a side that is 0 is left out), and its status letter
-//! (A, M, D, R) in Pierre's status colours (the theme's success, info and danger with Code colours "From the theme"); a viewed file has its badge faint and a check where the
-//! letter would be (the name is `PIERRE`'s 12/500 in the muted ink).
+//! a 28 pt filter that has no fill until it is used. A file's row ends in one 16 pt slot: the letter of a file added, deleted or renamed (A, D, R: Pierre's status colours, the theme's success and
+//! danger with Code colours "From the theme"), the `accent` check of a viewed file (done is the accent check), `U` for one pushed to since; a modified file's slot is empty. The counts are in the
+//! tooltip of the whole row. A viewed file has its badge faint (the name is `PIERRE`'s 12/500 in the muted ink).
 
 use crate::OpenSpot;
 use rundr_ui::tokens::ty;
@@ -41,7 +41,7 @@ fn model_mut<H: ReviewHost>(s: &mut H) -> &mut Model {
 struct Decor {
     dark: bool,
     faint: rune::Color,
-    success: rune::Color,
+    accent: rune::Color,
     /// The status letters' words: added, deleted, renamed, and the `U` of a file pushed to since, each reading 4.5:1 on the selected row (the worst ground a row has).
     added: rune::Color,
     deleted: rune::Color,
@@ -175,7 +175,7 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
     let decor = Rc::new(Decor {
         dark: p.dark,
         faint: c.faint,
-        success: p.success,
+        accent: p.accent,
         added: words(Hue::Success),
         deleted: words(Hue::Danger),
         updated: words(Hue::Warning),
@@ -230,15 +230,16 @@ fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     };
     // A file that was viewed and has been pushed to since is not viewed: its slot says so (the one place a warning hue is for).
     let updated = d.ticks.get(&n.path) == Some(&Tick::Changed);
-    let counts = format!("+{} \u{2212}{}", e.added, e.removed);
+    let counts = rundr_change::words::counts(e.added, e.removed);
     let tip = match e.mark {
         _ if updated => "Updated: pushed to since you viewed it".to_owned(),
+        Some(mark) if counts.is_empty() => mark.word().to_owned(),
         Some(mark) => format!("{} \u{b7} {counts}", mark.word()),
         None => counts,
     };
-    let slot = row().key("tail").size(16.0, 16.0).center().help(tip);
+    let slot = row().key("tail").size(16.0, 16.0).center();
     let slot = if viewed {
-        slot.child(icon(&ic::CHECK, 14.0).color(d.success).key("viewed-check"))
+        slot.child(icon(&ic::CHECK, 14.0).color(d.accent).key("viewed-check"))
     } else if updated {
         slot.child(text("U").font(ty::COUNT).color(d.updated).key("updated"))
     } else if let Some(letter) = letter {
@@ -246,7 +247,8 @@ fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     } else {
         slot.child(el().size(16.0, 16.0))
     };
-    item.trailing(slot)
+    // The tooltip is on the whole row (the kit's row takes no tooltip, so a layer over it carries it): a modified file has an empty slot, and nobody finds a tooltip there.
+    item.trailing(el().key("row-tip").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().help(tip)).trailing(slot)
 }
 
 /// The filter's text, after a key: the tree narrows to it (the field cannot say it changed, so the window looks, see `Rundr::filter_sync`).

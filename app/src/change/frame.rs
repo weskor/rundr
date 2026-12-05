@@ -9,9 +9,8 @@ use rundr_change::{Load, Mode};
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
 
-use rune::{Cx, El, Tx, col, el, row, text};
+use rune::{Cx, El, Tx, col, row};
 use rune_kit::Kit;
-use rundr_ui::buttons::ghost_button;
 use rundr_ui::empty::state;
 use rundr_ui::tokens::border::line_end;
 
@@ -33,7 +32,7 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
         Some(v) => match &v.subject.load {
             Load::Loading => loading(p),
             // The sentence says what to do; git's own line is under it, as it was written.
-            Load::Failed(message) => rundr_ui::problem::Failed::<Rundr>::new("change-failed", "Can\u{2019}t read this change", "Try again in a moment. If it keeps failing, the line below says why.")
+            Load::Failed(message) => rundr_ui::problem::Failed::<Rundr>::new("change-failed", "Can\u{2019}t read this change", rundr_change::words::read_failed(message))
                 .detail(&first_line(message))
                 .fix("change-try-again", "Try again", |s: &mut Rundr, tx: &mut Tx| s.run("change.open", serde_json::Value::Null, tx))
                 .build(k),
@@ -47,13 +46,14 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
                 } else {
                     rundr_change::words::empty_copy(v.subject.change.as_ref().and_then(|ch| ch.against.as_deref()))
                 };
-                // The one next action: choose what to compare against, or, from a commit's or the disk's empty view, go back to all the changes.
-                let action = if v.on_range() {
-                    v.has_picker().then(|| ghost_button(p, "change-compare", "Compare against\u{2026}").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.commits", serde_json::Value::Null, tx)))
+                // The one next action: choose what to compare against, or, from a commit's or the disk's empty view, go back to all the changes. The same column as a failure.
+                let empty = rundr_ui::problem::Empty::<Rundr>::new("change-empty", &title, &detail);
+                let empty = if v.on_range() {
+                    if v.has_picker() { empty.fix("change-compare", "Compare against\u{2026}", |s: &mut Rundr, tx: &mut Tx| s.run("change.commits", serde_json::Value::Null, tx)) } else { empty }
                 } else {
-                    Some(ghost_button(p, "change-all", "Show all changes").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("change.commit", serde_json::json!({ "to": "all" }), tx)))
+                    empty.fix("change-all", "Show all changes", |s: &mut Rundr, tx: &mut Tx| s.run("change.commit", serde_json::json!({ "to": "all" }), tx))
                 };
-                high(p, "change-empty", &title, &detail, action)
+                empty.build(k)
             }
             Load::Ready if v.mode == Mode::Walkthrough && !v.on_range() => rundr_feature_walkthrough::states::source::<Rundr>(v, p),
             Load::Ready if v.mode == Mode::Walkthrough => rundr_feature_walkthrough::walkview::build(s, v, p, &space),
@@ -95,20 +95,6 @@ fn first_line(message: &str) -> String {
     if line.chars().count() > 100 { format!("{}\u{2026}", line.chars().take(99).collect::<String>().trim_end()) } else { line.to_owned() }
 }
 
-/// A state with nothing to read, high in the pane as the empty card's content is (96 pt under the top), not at its centre: the title, a line under it and the one action.
-fn high(p: &Pal, key: &'static str, title: &str, detail: &str, action: Option<El>) -> El {
-    let mut card = col()
-        .key(format!("{key}-card"))
-        .w(282.0)
-        .gap(4.0)
-        .child(text(title.to_owned()).font(opencode_ui::style::UI_MED).color(p.text).key("state-title"))
-        .child(text(detail.to_owned()).font(rundr_ui::tokens::ty::BODY).color(p.muted).wrap().key("state-detail"));
-    if let Some(action) = action {
-        card = card.child(el().h(12.0)).child(row().gap(8.0).child(action));
-    }
-    col().key(key).w_full().grow(1.0).min_h(0.0).items_center().pt(96.0).child(card)
-}
-
 /// The change is being read: the header stays (its ring turns), the tree's column is skeleton bars and the diff's is the card's own fill. No card in the middle, nothing to press (STUDY 4.10).
 pub fn loading(p: &Pal) -> El {
     row()
@@ -119,7 +105,8 @@ pub fn loading(p: &Pal) -> El {
         .role("status")
         .label("Loading the change")
         .child(line_end(col().key("change-loading-tree").w(240.0).h_full().pt(8.0), p.border).child(rundr_ui::skeleton::list(p, "loading-rows", 7, 28.0, 10.0, false)))
-        .child(el().key("change-loading-code").grow(1.0).h_full().fill(p.bg_base).a11y_hidden())
+        // The diff's column is bars too (six), not an empty fill beside a tree that has them.
+        .child(col().key("change-loading-code").grow(1.0).h_full().fill(p.bg_base).pt(12.0).a11y_hidden().child(rundr_ui::skeleton::list(p, "loading-code-rows", 6, 24.0, 16.0, false)))
 }
 
 /// Whether the view the window shows right now is busy: the change is being read, or a walkthrough is being made.

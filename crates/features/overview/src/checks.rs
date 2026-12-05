@@ -43,9 +43,18 @@ pub fn is_quiet(status: CheckStatus) -> bool {
     matches!(status, CheckStatus::Passing | CheckStatus::Skipped)
 }
 
-/// The checks the page lists, as indexes into `details.checks` in the page's order: every one while `all` (the person pressed "Show all"), else the ones that are not quiet.
-/// A row's cursor (`Item::Check(i)`) is a place in this list.
+/// Up to this many checks the page lists every one and has no summary row over them: the rows say it (a summary of five rows is the rows again).
+pub const LISTED_WHOLE: usize = 5;
+
+/// Whether the page lists every check: the person pressed "Show all", or there are so few that the list is the summary.
+pub fn whole(details: &RequestDetails, all: bool) -> bool {
+    all || details.checks.len() <= LISTED_WHOLE
+}
+
+/// The checks the page lists, as indexes into `details.checks` in the page's order: every one when [`whole`] (the person pressed "Show all", or there are few), else the ones that are not
+/// quiet. A row's cursor (`Item::Check(i)`) is a place in this list.
 pub fn visible(details: &RequestDetails, all: bool) -> Vec<usize> {
+    let all = whole(details, all);
     order(details).into_iter().filter(|&i| all || !is_quiet(details.checks[i].status)).collect()
 }
 
@@ -75,14 +84,9 @@ pub fn commit_key(short: &str) -> String {
     format!("overview-commit-{short}")
 }
 
-/// `1m 23s`, `42s`, `1h 2m`: how long a check took.
+/// `1 min 23 s`, `42 s`, `1 h 2 min`: how long a check took (`rundr_ui::when::duration`).
 pub fn took(d: std::time::Duration) -> String {
-    let s = d.as_secs();
-    match s {
-        0..60 => format!("{s}s"),
-        60..3600 => format!("{}m {}s", s / 60, s % 60),
-        _ => format!("{}h {}m", s / 3600, s % 3600 / 60),
-    }
+    rundr_ui::when::duration(d.as_millis() as u64)
 }
 
 #[cfg(test)]
@@ -103,8 +107,10 @@ mod tests {
         assert_eq!(order(&d).into_iter().map(|i| group_of(&d.checks[i], any_named)).collect::<Vec<_>>(), [None], "no group names at all: one group with no heading");
         assert_eq!(listed(&d, false).len(), 1, "an unknown check needs somebody");
         d.checks[0].status = CheckStatus::Passing;
-        assert_eq!(listed(&d, false).len(), 0, "a check that passed is not listed until all are asked for");
-        assert_eq!(listed(&d, true).len(), 1);
+        assert_eq!(listed(&d, false).len(), 1, "a few checks are listed whole: the rows are the summary");
+        d.checks = vec![d.checks[0].clone(); LISTED_WHOLE + 1];
+        assert_eq!(listed(&d, false).len(), 0, "with many, a check that passed is not listed until all are asked for");
+        assert_eq!(listed(&d, true).len(), LISTED_WHOLE + 1);
     }
 
     #[test]

@@ -17,7 +17,7 @@ pub enum RowLoc {
     File(usize),
     /// A file with no lines to show (binary, renamed or re-moded only).
     Note(usize),
-    /// The "N unmodified lines" separator before hunk `gap` (the last one: after the last hunk).
+    /// The "N unchanged lines" separator before hunk `gap` (the last one: after the last hunk).
     Gap { file: usize, gap: usize },
     /// An unchanged line opened between hunks, by its numbers.
     Ctx { file: usize, old: u32, new: u32 },

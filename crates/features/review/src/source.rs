@@ -67,9 +67,9 @@ pub fn popover<H: ReviewHost>(s: &H, v: &CV<H>, layer: &mut Vec<El>, anchor: &st
 fn tick(p: &Pal, e: &Entry) -> El {
     let slot = el().key("tick-slot").size(16.0, 16.0).center().a11y_hidden();
     if e.done {
-        slot.child(icon(&ic::CHECK_SMALL, 16.0).color(p.success).key("tick"))
+        slot.child(icon(&ic::CHECK_SMALL, 16.0).color(p.accent).key("tick"))
     } else if e.half {
-        slot.child(icon(&ic::MINUS, 14.0).color(p.success).key("tick-half").help(FOOTER))
+        slot.child(icon(&ic::MINUS, 14.0).color(p.accent).key("tick-half").help(FOOTER))
     } else {
         slot
     }
@@ -108,7 +108,6 @@ fn entry<H: ReviewHost>(p: &Pal, e: &Entry, lit: bool) -> El {
     if e.id == "all" {
         opt = opt.medium(true).trailing(faint(p, "detail", &e.detail));
     } else if e.id == "worktree" || rundr_change::since::kind_of_id(&e.id).is_some() {
-        lead = lead.child(el().key("sha").w(64.0).a11y_hidden());
         // The uncommitted changes show their figures; a "Since" source says when its snapshot was taken (or that none is recorded), disabled or not.
         if e.id != "worktree" {
             opt = opt.trailing(faint(p, "detail", &e.detail));

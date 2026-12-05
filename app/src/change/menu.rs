@@ -101,7 +101,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
     let gone = |id: Id| !plan.shown(id);
     let review = v.is_some_and(|v| v.mode == Mode::Review && v.ready_to_read());
     if review && gone(Id::Fold) {
-        menu = menu.separator().item(row("expand", "Expand all unmodified lines", "z R", true)).item(row("collapse", "Collapse all unmodified lines", "z M", true));
+        menu = menu.separator().item(row("expand", "Expand all unchanged lines", "z R", true)).item(row("collapse", "Collapse all unchanged lines", "z M", true));
     }
     if review && gone(Id::Counts) {
         let (open, notes) = v.map_or((0, 0), |v| (v.all_ref().discuss.unresolved(), v.listed_notes().len()));

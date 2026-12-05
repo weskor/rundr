@@ -180,7 +180,7 @@ impl<V: Views> Change<V> {
             .map(|p| {
                 let (adds, dels) = touched[p];
                 let mut option = ComboboxOption::new(*p, *p);
-                option.detail = format!("+{adds} \u{2212}{dels}");
+                option.detail = crate::words::counts(adds, dels);
                 option
             })
             .collect();

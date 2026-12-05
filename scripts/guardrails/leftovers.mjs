@@ -3,7 +3,7 @@
 // In app/src and crates/ outside test code, each of these is counted per kind and file, in scripts/guardrails/leftovers-exceptions.txt (`kind:path | count | what replaces it`), and only ever shrinks:
 //   word-hue     a word (`text(..)`, `rich(..)`, a `Span`) drawn in a raw hue: `.color(c.success)`, `p.danger`, `k.c.text_accent` … A word takes a `*_text` role of `tokens::Colors` (`success_text`, `danger_text`,
 //                `warning_text`, `info_text`, `accent_text`, `interactive_text`; `Colors::words_on` on a layer or a wash), or `agent_mark` where it says a state. The hue itself is for a dot, a ring, an icon, a bar, a fill.
-//   time-words   a feature's own way to write a time (`fn ago`, `relative`, `age`, `elapsed`, `model::duration`, a `"{n} ago"` format): `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`).
+//   time-words   a feature's own way to write a time (`fn ago`, `relative`, `age`, `elapsed`, `model::duration`, a `"{n} ago"` format): `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`; the words are `rundr_kernel::when`).
 //   own-state    a hand-built empty or failed state (a key that ends `-empty`, `-failed`, `-failure`, `-error`): `rundr_ui::empty` for what has nothing, `rundr_ui::problem` for what failed or waits.
 //   page-header  a page's own header (a key that ends `-header` beside `H_BAR`): `rundr_ui::page::Header` and `page::split`.
 //   own-command  a command shown or copied by hand (`tx.copy(`): `rundr_ui::command::command_block`, `copy_button`.
@@ -15,6 +15,8 @@
 import { Report, args, dropTests, files, isTestPath, lineIndex, lineText, ratchet, text } from "./lib.mjs";
 
 const ROOTS = ["app/src/", "crates/"];
+// The one place a time is written: the pure words (the kernel's) and the element that draws them (the ui's).
+const WHEN = new Set(["crates/rundr-ui/src/when.rs", "crates/rundr-kernel/src/when.rs"]);
 const SKIP = (file) => file.startsWith("vendor/") || file.startsWith("crates/rundr-ui/src/tokens/") || file === "crates/rundr-ui/src/stories.rs" || file.includes("/scenes") || file.includes("/stories") || file.includes("/examples/");
 
 const HUE = String.raw`[\w.]*\b(?:success|warning|danger|info|accent|interactive|text_accent)(?:\.fg)?(?![\w])`;
@@ -25,8 +27,8 @@ const WORD_HUE = new RegExp(String.raw`\b(?:text|rich)${ARGS}${CHAIN}\s*\.\s*col
 // [kind, regex, flavour ("bare": strings blanked, "code": strings kept), what replaces it, extra test on the file]
 const KINDS = [
   ["word-hue", WORD_HUE, "bare", "a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state"],
-  ["time-words", /\bfn\s+(?:ago|relative|age|elapsed)\b|\bmodel::duration\s*\(/g, "bare", "`rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)", (f) => f !== "crates/rundr-ui/src/when.rs"],
-  ["time-words", /\bformat!\(\s*"[^"]*\bago"/g, "code", "`rundr_ui::when::ago`", (f) => f !== "crates/rundr-ui/src/when.rs"],
+  ["time-words", /\bfn\s+(?:ago|relative|age|elapsed)\b|\bmodel::duration\s*\(/g, "bare", "`rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)", (f) => !WHEN.has(f)],
+  ["time-words", /\bformat!\(\s*"[^"]*\bago"/g, "code", "`rundr_ui::when::ago`", (f) => !WHEN.has(f)],
   ["own-state", /\.key\(\s*(?:format!\(\s*)?"[a-z0-9-]*(?:-failed|-failure|-empty|-error)["{]/g, "code", "`rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`", (f) => !f.startsWith("crates/rundr-ui/src/")],
   ["page-header", /\.key\(\s*(?:format!\(\s*)?"[a-z0-9-]*-header["{]/g, "code", "`rundr_ui::page::Header` and `page::split`", (f) => !f.startsWith("crates/rundr-ui/src/") && !/pane|diff|file|walk|queue|peek|section|group|dialog|tab|machine|overview|ask|notes?|tree|sidebar|agent|step|excerpt|titlebar|sheet|cards|bar/.test(f)],
   ["own-command", /\btx\s*\.\s*copy\s*\(/g, "bare", "`rundr_ui::command::command_block` or `copy_button` (a copy of text the person selected is the terminal's own)", (f) => f !== "crates/rundr-ui/src/command.rs" && /(?:automations-ui|board|settings|walkthrough|overview|review)\//.test(f)],

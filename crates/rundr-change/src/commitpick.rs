@@ -44,8 +44,6 @@ pub struct Entry {
 pub fn entries<V: Views>(v: &Change<V>, now_ms: u64, clock: &dyn Fn(u64) -> String) -> Vec<Entry> {
     let all = v.all_ref();
     let current = v.commit().map(|c| c.sha.as_str());
-    let t = all.total();
-    let figure = if t.lines_total > 0 { format!(" \u{b7} {} of {} lines seen", t.lines_seen, t.lines_total) } else { String::new() };
     let commits = all.subject.commits.total.max(all.subject.commits.list.len());
     let mut out = vec![Entry {
         id: ALL_ID.to_owned(),
@@ -58,7 +56,7 @@ pub fn entries<V: Views>(v: &Change<V>, now_ms: u64, clock: &dyn Fn(u64) -> Stri
         done: false,
         half: false,
         current: v.on_range(),
-        detail: format!("{commits} {}{figure}", if commits == 1 { "commit" } else { "commits" }),
+        detail: format!("{commits} {}", if commits == 1 { "commit" } else { "commits" }),
         disabled: false,
     }];
     // The uncommitted changes, after All changes and before the commits: pickable while the tree is dirty (or while they are shown), "Working tree clean" and
@@ -114,7 +112,7 @@ pub fn entries<V: Views>(v: &Change<V>, now_ms: u64, clock: &dyn Fn(u64) -> Stri
             id: c.sha.clone(),
             short: short(&c.sha).to_owned(),
             subject: c.subject.clone(),
-            age: format!("{} ago", rundr_core::model::duration(now_ms.saturating_sub((c.time.max(0) as u64) * 1000))),
+            age: rundr_kernel::when::ago(c.time.max(0) * 1000, now_ms as i64),
             adds: c.additions,
             dels: c.deletions,
             merge: c.merge,

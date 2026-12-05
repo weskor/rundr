@@ -1,0 +1,62 @@
+--- a/crates/opencode-code-view/src/diff/chrome.rs
++++ b/crates/opencode-code-view/src/diff/chrome.rs
+@@ -33,7 +33,7 @@
+     body: r#"<path fill="currentColor" d="M11.47 9.47a.75.75 0 1 1 1.06 1.06l-4 4a.75.75 0 0 1-1.06 0l-4-4a.75.75 0 1 1 1.06-1.06L8 12.94zM7.526 1.418a.75.75 0 0 1 1.004.052l4 4a.75.75 0 1 1-1.06 1.06L8 3.06 4.53 6.53a.75.75 0 1 1-1.06-1.06l4-4z"/>"#,
+ };
+ 
+-/// The separator's "N unmodified lines": the page's sans at Pierre's 13 px on the 24 px row.
++/// The separator's "N unchanged lines": the page's sans at Pierre's 13 px on the 24 px row.
+ const SEPARATOR_TEXT: TextStyle = UI.lh(GAP_H);
+ /// Pierre's 2 px of diff background right of the buttons, and between two stacked ones.
+ const SEPARATOR_GAP: f32 = 2.0;
+@@ -448,7 +448,7 @@
+ 
+     /// The unchanged lines between two hunks, folded, as Desktop's review draws them (Pierre's
+     /// `line-info-basic` separator on session-ui's 24 px row): buttons across the gutter, then
+-    /// "N unmodified lines" in the page's sans where the code starts. A range of more than
++    /// "N unchanged lines" in the page's sans where the code starts. A range of more than
+     /// twenty lines between hunks gets two half-height buttons, each opening twenty more lines at
+     /// its end; a shorter one gets one button that opens it all; the first and last ranges get
+     /// one button that opens toward their hunk. The count opens twenty lines at each end, and
+@@ -460,7 +460,7 @@
+         let can_expand = hidden > 0 && (st.has_full_text(f) || self.d.on_fetch_text.is_some() || self.d.on_gap.is_some());
+         let fill = p.diff.separator;
+         // Pierre's text, which Desktop's review shows untranslated.
+-        let count = if hidden == 1 { "1 unmodified line".to_owned() } else { format!("{hidden} unmodified lines") };
++        let count = if hidden == 1 { "1 unchanged line".to_owned() } else { format!("{hidden} unchanged lines") };
+         let hint = hint.map(|h| gap_hint_base(p, h));
+         let cursor = marked.then_some(p.accent);
+         if !can_expand {
+--- a/crates/opencode-code-view/src/diff/host.rs
++++ b/crates/opencode-code-view/src/diff/host.rs
+@@ -17,7 +17,7 @@
+     File(usize),
+     /// A file with no lines to show (binary, renamed or re-moded only).
+     Note(usize),
+-    /// The "N unmodified lines" separator before hunk `gap` (the last one: after the last hunk).
++    /// The "N unchanged lines" separator before hunk `gap` (the last one: after the last hunk).
+     Gap { file: usize, gap: usize },
+     /// An unchanged line opened between hunks, by its numbers.
+     Ctx { file: usize, old: u32, new: u32 },
+--- a/crates/opencode-code-view/src/diff/view.rs
++++ b/crates/opencode-code-view/src/diff/view.rs
+@@ -35,7 +35,7 @@
+     pub(super) header_for: Option<Rc<dyn Fn(&S, &Pal, usize, bool) -> El>>,
+     /// rundr's patch: a press on a file's header, in place of folding the file here.
+     pub(super) on_file_press: Option<Rc<dyn Fn(&mut S, usize, &mut Tx)>>,
+-    /// rundr's patch: the words after a separator's "N unmodified lines" (what the hunk below it is in).
++    /// rundr's patch: the words after a separator's "N unchanged lines" (what the hunk below it is in).
+     pub(super) gap_hint: Option<Rc<dyn Fn(&S, usize, usize) -> Option<String>>>,
+     /// rundr's patch: a press on a separator: the host opens the lines and tells the view (`DiffDocState::set_gap_shown`).
+     pub(super) on_gap: Option<Rc<dyn Fn(&mut S, usize, usize, Reveal, &mut Tx)>>,
+--- a/crates/opencode-code-view/src/fold.rs
++++ b/crates/opencode-code-view/src/fold.rs
+@@ -9,7 +9,7 @@
+ 
+ use rune_kit::diff::{EXPAND_STEP, Expand};
+ 
+-/// How a fold opens: a separator button's step (or all of it), or its "N unmodified lines"
++/// How a fold opens: a separator button's step (or all of it), or its "N unchanged lines"
+ /// text, which opens twenty lines at each end (Pierre's `both`).
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Reveal {

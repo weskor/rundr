@@ -18,6 +18,7 @@ pub mod ask;
 pub mod change;
 pub mod commitpick;
 pub mod commits;
+pub mod count;
 pub mod discuss;
 pub mod files;
 pub mod gate;

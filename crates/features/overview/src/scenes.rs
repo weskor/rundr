@@ -12,7 +12,7 @@ pub enum Scene {
     Failing,
     /// `Failing` with every check passing: the Checks section is its heading and one summary line.
     Passing,
-    /// `Failing` after an event: the state row shows the event's words.
+    /// `Passing` after an event: the Request section's "Last event" row shows its words.
     Tell,
     /// A branch that has no open request: the change is named by its first commit.
     NoRequest,

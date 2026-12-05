@@ -11,9 +11,8 @@ use rundr_ui::dialog::{self, Spec, cancel, primary};
 use rundr_ui::dialog::focusable;
 use rundr_automations::ask::{Agent, Choice, choose};
 use opencode_ui::dialog::DialogSize;
-use opencode_ui::palette::{Pal, kit};
+use opencode_ui::palette::Pal;
 use rune::{El, Tx, col, row, text};
-use rune_kit::Checkbox;
 
 const CODE: rune::TextStyle = ty::MONO;
 
@@ -32,7 +31,6 @@ pub fn target<H: ReviewHost>(s: &H, space: &str) -> (String, String) {
 
 /// The dialog for `preview`.
 pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal, preview: &Preview) -> Vec<El> {
-    let nk = kit(p);
     let draft = preview.draft();
     let (goes, button) = target(s, &preview.space);
     let n = draft.included.len();
@@ -54,7 +52,7 @@ pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal, preview: &Preview) -> Vec<E
     let sent = preview.sent_count();
     if sent > 0 {
         let (label, again) = (if sent == 1 { "Include the note already sent".to_owned() } else { format!("Include the {sent} notes already sent") }, preview.again);
-        body = body.child(row().key("tell-again").w_full().child(Checkbox::new(again).label(label).on_toggle_tx(move |s: &mut H, _tx: &mut Tx| s.change_tell_notes_again(!again)).build(nk).key("tell-again-box")));
+        body = body.child(row().key("tell-again").w_full().child(rundr_ui::checkbox::checkbox(p, "tell-again-box", &label, again).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_tell_notes_again(!again))));
     }
     let title = if preview.single { "Send this note to the agent?" } else { "Send notes to the agent?" };
     let mut spec = Spec::new("tell-notes", title, DialogSize::Large, H::change_tell_notes_close)

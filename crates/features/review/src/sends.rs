@@ -36,10 +36,6 @@ fn now_ms() -> i64 {
     rundr_core::model::now_ms() as i64
 }
 
-fn ago(now: i64, then: i64) -> String {
-    rundr_change::safe::ago(now.max(0) as u64, then / 1000)
-}
-
 /// The line of `record` for the view `v` (keyed `key`): its words, and the actions the state offers, each a press that acts on the front space.
 pub fn line<H: ReviewHost>(v: &CV<H>, p: &opencode_ui::palette::Pal, key: &str, record: &Record) -> El {
     full::<H>(v, p, key, record, true)
@@ -52,7 +48,7 @@ pub fn line_short<H: ReviewHost>(v: &CV<H>, p: &opencode_ui::palette::Pal, key: 
 
 fn full<H: ReviewHost>(v: &CV<H>, p: &opencode_ui::palette::Pal, key: &str, record: &Record, with_acts: bool) -> El {
     let k = kit(p);
-    let l = v.sends.line(record, now_ms(), &ago);
+    let l = v.sends.line(record, now_ms());
     let lead = match l.tone {
         Tone::Waiting => Lead::Waiting,
         Tone::Busy => Lead::Busy,

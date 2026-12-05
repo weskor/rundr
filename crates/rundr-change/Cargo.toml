@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 rundr-core.workspace = true
 rundr-explain.workspace = true
+rundr-kernel.workspace = true
 rundr-settings.workspace = true
 rundr-automations.workspace = true
 rune.workspace = true

@@ -16,7 +16,6 @@ use opencode_code_view::diff::DiffViewer;
 use opencode_code_view::fold::Reveal;
 use opencode_code_view::notes::{Handoff, LineNotes, LineRange};
 use opencode_ui::palette::Pal;
-use opencode_ui::style::INSTANT;
 use rune::{Color, El, Tx, col, el, icon, row, text};
 use rundr_ui::tokens::border::line_bottom;
 use rune_kit::diff::{Expand, FileStatus, Side};
@@ -175,20 +174,20 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
     // The viewed toggle: shown on hover, and kept once the file is viewed. A file that does not count has none.
     let counts_here = v.subject.index.as_ref().is_some_and(|_| v.tick_allowed(f));
     let toggle = counts_here.then(|| {
-        let b = el()
-            .key("viewed")
+        // The box is 20 pt drawn and 24 pt to hit (`hit_box`).
+        let drawn = el()
             .size(20.0, 20.0).radius(rundr_ui::tokens::radius::SMALL)
             .center()
-            .fill(if viewed { p.success.alpha(0.18) } else { Color::TRANSPARENT })
+            .fill(if viewed { p.layer2 } else { Color::TRANSPARENT })
             // The file being read has its box at rest, outlined (it is the one act of the view); the others show theirs on hover.
             .box_shadow(rundr_ui::tokens::elevation::ring_out(if here && !viewed { p.q.border_strong } else { Color::TRANSPARENT }))
-            .hover(if viewed { p.success.alpha(0.28) } else { p.hover })
-            .hover_motion(INSTANT, INSTANT)
+            .child(icon(&ic::CHECK, 14.0).color(if viewed { p.accent } else { p.icon_muted }));
+        let b = rundr_ui::widgets::hit_box(drawn, Some(20.0), 20.0, if viewed { p.layer2 } else { p.hover }, p.pressed, rundr_ui::tokens::radius::SMALL)
+            .key("viewed")
             .role("checkbox")
             .checked(viewed)
             .label(if viewed { "Viewed" } else { "Mark as viewed" })
             .help(if viewed { "Viewed (M)" } else { "Mark as viewed (M)" })
-            .child(icon(&ic::CHECK, 14.0).color(if viewed { p.success } else { p.icon_muted }))
             .on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx));
         let b = rundr_ui::buttons::leaves_keys(b);
         if viewed || here { b } else { rundr_ui::tokens::motion::reveal(b) }

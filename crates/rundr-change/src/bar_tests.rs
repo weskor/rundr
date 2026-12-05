@@ -20,8 +20,8 @@ fn review() -> (Vec<Part>, f32) {
         Part::new(Id::Nav, &[8.0 + 72.0, 0.0]),
         Part::new(Id::Index, &[8.0 + 28.0, 0.0]),
         Part::new(Id::Counts, &[8.0 + 56.0 + 8.0 + 62.0, 0.0]),
-        Part::new(Id::Fold, &[8.0 + 84.0, 0.0]),
-        Part::new(Id::Layout, &[8.0 + 84.0, 0.0]),
+        Part::new(Id::Fold, &[8.0 + 4.0 + 168.0, 8.0 + 4.0 + 80.0, 0.0]),
+        Part::new(Id::Layout, &[8.0 + 4.0 + 130.0, 8.0 + 4.0 + 80.0, 0.0]),
         Part::new(Id::Viewed, &[8.0 + 36.0 + 4.0 + 4.0, 8.0 + 36.0, 0.0]),
         Part::new(Id::Request, &[8.0 + 120.0, 0.0]),
     ];
@@ -95,15 +95,18 @@ fn review_gives_the_info_first_then_the_controls_in_the_stated_order() {
     let parts = review();
     // `Switch:n` is the switch's form, which is the width's (above); the rest is what the order has given up to fit what is left.
     for (width, want) in [
-        (1280.0, "everything"),
-        (1000.0, "Counts:1 Index:1 Viewed:1 Request:1"),
-        (900.0, "Counts:1 Index:1 Totals:1 Fold:1 Viewed:1 Request:1"),
-        (760.0, "Switch:1 Counts:1 Index:1 Totals:1 Fold:1 Viewed:1 Request:1"),
-        (640.0, "Switch:1 Counts:1 Index:1 Totals:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (480.0, "Switch:2 Counts:1 Index:1 Totals:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (400.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (352.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Fold:1 Layout:1 Viewed:2 Request:1"),
-        (320.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:1 Layout:1 Viewed:2 Request:1"),
+        (1500.0, "everything"),
+        (1400.0, "Fold:1"),
+        (1280.0, "Fold:1 Layout:1"),
+        (1200.0, "Fold:1 Layout:1 Viewed:1 Request:1"),
+        (1000.0, "Counts:1 Index:1 Fold:1 Layout:1 Viewed:1 Request:1"),
+        (900.0, "Counts:1 Index:1 Totals:1 Fold:2 Layout:1 Viewed:1 Request:1"),
+        (760.0, "Switch:1 Counts:1 Index:1 Totals:1 Fold:2 Layout:1 Viewed:1 Request:1"),
+        (640.0, "Switch:1 Counts:1 Index:1 Totals:1 Fold:2 Layout:2 Viewed:1 Request:1"),
+        (480.0, "Switch:2 Counts:1 Index:1 Totals:1 Fold:2 Layout:2 Viewed:1 Request:1"),
+        (400.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Fold:2 Layout:2 Viewed:1 Request:1"),
+        (352.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Fold:2 Layout:2 Viewed:2 Request:1"),
+        (320.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
     ] {
         assert_eq!(at(Mode::Review, &parts, width), want, "review at {width}");
     }
@@ -165,4 +168,3 @@ fn before_the_card_is_laid_out_everything_is_drawn_and_a_piece_the_bar_lacks_is_
     assert_eq!(plan.level(Id::Viewed), 0);
     assert_eq!(plan.level(Id::Counts), 0);
 }
-

@@ -35,7 +35,7 @@ pub struct DiffViewer<S> {
     pub(super) header_for: Option<Rc<dyn Fn(&S, &Pal, usize, bool) -> El>>,
     /// rundr's patch: a press on a file's header, in place of folding the file here.
     pub(super) on_file_press: Option<Rc<dyn Fn(&mut S, usize, &mut Tx)>>,
-    /// rundr's patch: the words after a separator's "N unmodified lines" (what the hunk below it is in).
+    /// rundr's patch: the words after a separator's "N unchanged lines" (what the hunk below it is in).
     pub(super) gap_hint: Option<Rc<dyn Fn(&S, usize, usize) -> Option<String>>>,
     /// rundr's patch: a press on a separator: the host opens the lines and tells the view (`DiffDocState::set_gap_shown`).
     pub(super) on_gap: Option<Rc<dyn Fn(&mut S, usize, usize, Reveal, &mut Tx)>>,

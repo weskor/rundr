@@ -12,7 +12,7 @@ pub const STORIES: &[Story] = &[
     Story::new("diff-rows", "Review", "Diff rows: added, removed, context, with the words that changed marked; a fold between hunks", diff_rows).from("change-review"),
     Story::new("diff-note", "Review", "A note on a line: the card under it, and the line it is on", diff_rows).from("change-notes"),
     Story::new("diff-thread", "Review", "A thread of the request\u{2019}s discussion under its line", diff_rows).from("change-discussion"),
-    Story::new("change-bar-review", "Review", "The Changes view\u{2019}s one bar over Review at each width: 320, 352, 480, 640, 840 and 1280", change_bar).from("change-review"),
+    Story::new("change-bar-review", "Review", "The Changes view\u{2019}s one bar over Review at each width: 320, 352, 480, 640, 840 and 1200", change_bar).from("change-review"),
     Story::new("change-bar-walk", "Review", "The same bar over the Walkthrough\u{2019}s player", change_bar).from("change-walk"),
     Story::new("change-bar-overview", "Review", "The same bar over the Overview", change_bar).from("change-overview"),
     Story::new("step-row", "Review", "The Walkthrough\u{2019}s steps: the current one, the ones read, the rest", step_rows).from("change-read"),
@@ -47,7 +47,7 @@ fn diff_rows(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 fn change_bar(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let Some((space, v)) = front(ctx) else { missing("story-change-bar", "a Changes view") };
     let mut bars = col().key("story-change-bars").gap(12.0);
-    for w in [320.0, 352.0, 480.0, 640.0, 840.0, 1280.0] {
+    for w in [320.0, 352.0, 480.0, 640.0, 840.0, 1200.0] {
         let bar = crate::change::header::build_at(ctx.s, Some(v), space, layer, w);
         bars = bars.child(el().key(format!("story-change-bar-{w}")).w(w).radius(ctx.k.radius.md).clip_rounded(ctx.k.radius.md).fill(ctx.p.bg_base).edge(ctx.p.border_muted).child(bar));
     }
@@ -61,7 +61,7 @@ fn step_rows(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn summary(ctx: &Ctx, layer: &mut Vec<El>) -> El {
     let Some((_, v)) = front(ctx) else { missing("story-summary", "a Changes view") };
-    layer.extend(rundr_feature_review::summary::dialog(ctx.s, v, ctx.p, 0));
+    layer.extend(rundr_feature_review::summary::dialog(ctx.s, v, ctx.p, None));
     el().key("story-summary").size(1.0, 1.0)
 }
 

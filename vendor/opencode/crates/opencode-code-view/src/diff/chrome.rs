@@ -33,7 +33,7 @@ static EXPAND_ALL: Icon = Icon {
     body: r#"<path fill="currentColor" d="M11.47 9.47a.75.75 0 1 1 1.06 1.06l-4 4a.75.75 0 0 1-1.06 0l-4-4a.75.75 0 1 1 1.06-1.06L8 12.94zM7.526 1.418a.75.75 0 0 1 1.004.052l4 4a.75.75 0 1 1-1.06 1.06L8 3.06 4.53 6.53a.75.75 0 1 1-1.06-1.06l4-4z"/>"#,
 };
 
-/// The separator's "N unmodified lines": the page's sans at Pierre's 13 px on the 24 px row.
+/// The separator's "N unchanged lines": the page's sans at Pierre's 13 px on the 24 px row.
 const SEPARATOR_TEXT: TextStyle = UI.lh(GAP_H);
 /// Pierre's 2 px of diff background right of the buttons, and between two stacked ones.
 const SEPARATOR_GAP: f32 = 2.0;
@@ -118,14 +118,12 @@ fn number_cell_base(
         .pr(l.adv)
         .justify_end()
         .items_start()
-        .children(bar(l, kind, seen));
+        .children(bar(l, kind, seen))
+        // rundr's patch: a selected row has a 2 pt accent bar beside the diff's (not in its place), the same on a changed and an unchanged row.
+        .children(selected.then(|| el().key("selected-bar").absolute(BAR_W, 0.0).w(BAR_W).h_full().fill(l.selected_number).a11y_hidden()));
     if let Some(n) = n {
-        // rundr's patch: a changed line's number stays in its bar's colour when selected (the accent on its tint is a new hue).
-        let color = if selected && kind == LineKind::Context {
-            l.selected_number
-        } else {
-            tints(l, kind).map_or(l.faint, |t| t.number)
-        };
+        // rundr's patch: a selected line's number is in the text ink, changed or not (its row's lift and its accent bar say the rest).
+        let color = if selected { l.text } else { tints(l, kind).map_or(l.faint, |t| t.number) };
         c = c.child(text(n.to_string()).font(l.mono).color(color));
     }
     let at = n.map(|num| LineRef::new(side, num)).or_else(|| {
@@ -450,7 +448,7 @@ impl<S: 'static> Inner<S> {
 
     /// The unchanged lines between two hunks, folded, as Desktop's review draws them (Pierre's
     /// `line-info-basic` separator on session-ui's 24 px row): buttons across the gutter, then
-    /// "N unmodified lines" in the page's sans where the code starts. A range of more than
+    /// "N unchanged lines" in the page's sans where the code starts. A range of more than
     /// twenty lines between hunks gets two half-height buttons, each opening twenty more lines at
     /// its end; a shorter one gets one button that opens it all; the first and last ranges get
     /// one button that opens toward their hunk. The count opens twenty lines at each end, and
@@ -462,7 +460,7 @@ impl<S: 'static> Inner<S> {
         let can_expand = hidden > 0 && (st.has_full_text(f) || self.d.on_fetch_text.is_some() || self.d.on_gap.is_some());
         let fill = p.diff.separator;
         // Pierre's text, which Desktop's review shows untranslated.
-        let count = if hidden == 1 { "1 unmodified line".to_owned() } else { format!("{hidden} unmodified lines") };
+        let count = if hidden == 1 { "1 unchanged line".to_owned() } else { format!("{hidden} unchanged lines") };
         let hint = hint.map(|h| gap_hint_base(p, h));
         let cursor = marked.then_some(p.accent);
         if !can_expand {

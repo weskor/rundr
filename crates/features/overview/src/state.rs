@@ -92,6 +92,8 @@ pub struct State {
     pub checks_open: bool,
     /// Whether the person opened the resolved threads (the page lists the ones that wait for an answer or are plain comments, then "N resolved").
     pub resolved_open: bool,
+    /// Whether the person opened the whole description of the request (a long one shows its first twelve lines or so, then "Show all"). One flag per request, not saved.
+    pub description_open: bool,
     /// A jump asked for before the page was drawn (by `change.overview`): made once it has been laid out.
     pub pending: Option<Section>,
     /// Where the pending jump's section was, and how far the page could scroll, at the last poll.

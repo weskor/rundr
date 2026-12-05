@@ -232,6 +232,10 @@ impl<V: Views> Change<V> {
     pub fn total(&self) -> Tally {
         self.reading.cover.summary().total
     }
+    /// The one count of files: the files that count, how many are viewed, and the files that are not counted.
+    pub fn file_count(&self) -> crate::count::FileCount {
+        crate::count::FileCount::of(&self.reading.cover.summary())
+    }
     /// A changed line of a counted file that has not been seen yet.
     pub fn unseen(&self, f: u32, h: u32, i: u32) -> bool {
         index_hunk(&self.subject.index, &self.body.file_map, f as usize, h as usize)

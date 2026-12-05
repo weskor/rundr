@@ -613,9 +613,9 @@ fn change_overview_passing(s: &mut Rundr) {
     }
 }
 
-/// `change-overview` after an event: the state row shows the event's words (`review from alice`). (The scene kept its name from when the "⋯" menu had "Tell the agent" in it.)
+/// The Overview of a request whose checks all pass (the rail is short, so its Request section is in view) after an event: its "Last event" row says `review from alice` just now.
 fn change_overview_tell(s: &mut Rundr) {
-    change_overview(s);
+    change_overview_passing(s);
     s.requests.show_event("sp1", "review from alice", false, false, std::time::Instant::now());
 }
 
@@ -1298,7 +1298,7 @@ fn change_summary(s: &mut Rundr) {
     change_space(s, 3);
     let seed = fixture::Seed { reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = s.change_view(1, fixture::loaded(&explain_root(), seed));
-    v.writing.panel = Panel::Summary { active: 0 };
+    v.writing.panel = Panel::Summary { active: None };
     s.changes.insert("sp1".into(), v);
 }
 
@@ -1311,7 +1311,7 @@ fn change_summary_look(s: &mut Rundr) {
     change_space(s, 3);
     let seed = fixture::Seed { look: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = s.change_view(1, fixture::loaded(&explain_root(), seed));
-    v.writing.panel = Panel::Summary { active: 0 };
+    v.writing.panel = Panel::Summary { active: None };
     s.changes.insert("sp1".into(), v);
 }
 
@@ -1323,7 +1323,7 @@ fn change_summary_rich(s: &mut Rundr) {
     change_space(s, 3);
     let seed = fixture::Seed { rich: true, reading: fixture::Reading::Marked, notes: true, ..Default::default() };
     let mut v = s.change_view(1, fixture::loaded(&explain_root(), seed));
-    v.writing.panel = Panel::Summary { active: 0 };
+    v.writing.panel = Panel::Summary { active: None };
     s.changes.insert("sp1".into(), v);
 }
 

@@ -36,10 +36,9 @@ use rundr_ui::tokens::ty;
 use rundr_ui::dialog::focusable;
 use crate::{Gate, SafetyHost};
 use opencode_ui::dialog::DialogSize;
-use opencode_ui::palette::{Pal, kit};
+use opencode_ui::palette::Pal;
 use opencode_ui::style::CODE;
 use rune::{El, Tx, col, text};
-use rune_kit::Checkbox;
 use rundr_term::LinkTarget;
 use rundr_term::links::{self, Doubt, Target};
 
@@ -258,15 +257,11 @@ pub fn paste_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> 
     }
     let preview = rundr_ui::scrolls::area(p, "paste-preview", rundr_ui::scrolls::Cue::List, col().w_full().max_h(220.0).radius(rundr_ui::tokens::radius::SMALL).fill(p.layer2), preview);
     let body = col().key("paste-body").w_full().gap(8.0).child(text(why).key("paste-why").font(ty::BODY).color(p.muted).wrap().w_full()).child(preview);
-    let ticked = Checkbox::new(pending.dont_ask)
-        .label("Don't ask again")
-        .on_toggle(|s: &mut H| {
-            if let Some(p) = &mut s.safety_mut().paste {
-                p.dont_ask = !p.dont_ask;
-            }
-        })
-        .build(kit(p))
-        .key("paste-dont-ask");
+    let ticked = rundr_ui::checkbox::checkbox(p, "paste-dont-ask", "Don't ask again", pending.dont_ask).on_press(|s: &mut H| {
+        if let Some(p) = &mut s.safety_mut().paste {
+            p.dont_ask = !p.dont_ask;
+        }
+    });
     // The dialog says what is risky (control characters, the end of a bracketed paste): then the confirm is the destructive one and Cancel has the first focus; a plain paste of lines is the neutral primary.
     let spec = Spec::new("terminal-paste", title, DialogSize::Normal, paste_cancel::<H>).body(body).own_keys().lead(ticked);
     if shown.controls || shown.ends_paste {

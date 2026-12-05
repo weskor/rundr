@@ -165,12 +165,11 @@ fn tint(base: Color, hue: Color, t: f32) -> Color {
     Color::from_oklab([0, 1, 2, 3].map(|i| if i == 3 { a[3] } else { a[i] + (b[i] - a[i]) * t }))
 }
 
-/// rundr's patch: what a row is washed with, the way Chromium paints it (`opencode_ui::palette::over`). An unchanged row takes the accent at opacity `a`; a changed one takes the
-/// text ink at `lift` over its own tint, so it is lighter or darker and still green or red (the accent over green or red is a new hue, steel blue or lilac, that reads as a third
-/// diff state).
-fn washes(p: &Pal, a: f32, lift: f32) -> Washes {
+/// rundr's patch: what a row is washed with, the way Chromium paints it (`opencode_ui::palette::over`): the text ink at `lift` over the row's own tint, whatever it is, so a row is lighter
+/// or darker and still green, red or plain (the accent over green or red is a new hue, steel blue or lilac, that reads as a third diff state). One rule for every row.
+fn washes(p: &Pal, lift: f32) -> Washes {
     use opencode_ui::palette::over;
-    Washes { add: over(p.diff.add_row, p.text, lift), del: over(p.diff.del_row, p.text, lift), context: over(p.code_bg, p.bg_accent, a) }
+    Washes { add: over(p.diff.add_row, p.text, lift), del: over(p.diff.del_row, p.text, lift), context: over(p.code_bg, p.text, lift) }
 }
 
 impl CodeLook {
@@ -215,8 +214,8 @@ impl CodeLook {
             empty_bg: d.empty,
             selected: d.selected,
             selected_number: p.accent,
-            noted: washes(p, 0.06, 0.05),
-            picked: washes(p, 0.2, 0.10),
+            noted: washes(p, 0.04),
+            picked: washes(p, 0.08),
             // `[data-diff]::selection`: `--timeline-quote-background` (session-ui `pierre/index.ts:76-79`).
             selection: p.timeline_selection,
             match_bg: tint(bg, p.warning, if dark { 0.28 } else { 0.22 }),

@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 rundr-core.workspace = true
 serde_json.workspace = true
+# The one way a time is written (`when`): the full date and time of a tooltip, in the person's zone.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
 [lib]

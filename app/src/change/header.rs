@@ -25,14 +25,14 @@ const BUSY_W: f32 = GAP + CONTROL_H;
 const CHIPS_MIN: f32 = GAP + 30.0;
 
 /// The three modes as the switch shows them, with what follows each name.
-fn items(v: Option<&ChangeView>, mode: Mode) -> Vec<Item> {
+pub(crate) fn items(v: Option<&ChangeView>, mode: Mode) -> Vec<Item> {
     let empty = v.is_some_and(|v| matches!(v.all_ref().subject.load, Load::Empty));
-    let files = v.filter(|v| v.ready_to_read()).map(|v| v.body.diff.files().len()).filter(|n| *n > 0);
+    let left = v.filter(|v| v.ready_to_read()).map(|v| v.file_count());
     let (walk_name, walk) = rundr_feature_walkthrough::states::tab(v);
     let item = |mode_name: &'static str, name: &str, count: Option<String>, glyph, tip, active, enabled| Item { mode: mode_name, name: name.to_owned(), count, glyph, tip, active, enabled };
     // A tab that cannot be used says why in its tooltip.
     vec![
-        item("review", "Review", files.map(|n| n.to_string()), &ic::REVIEW, if empty { "Review (1): there is nothing to review" } else { "Review (1)" }, mode == Mode::Review, !empty),
+        item("review", "Review", left.as_ref().and_then(|c| c.tab()), &ic::REVIEW, if empty { "Review (1): there is nothing to review" } else { "Review (1)" }, mode == Mode::Review, !empty),
         item("walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, if empty { "Walkthrough (2): there is nothing to walk through" } else { "Walkthrough (2)" }, mode == Mode::Walkthrough, !empty),
         item("overview", "Overview", None, &ic::BULLET_LIST, "Overview (3)", mode == Mode::Overview, true),
     ]

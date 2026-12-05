@@ -53,7 +53,8 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
     if form >= 2 {
         let mut group = row().key("view-switch").h(CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).box_shadow(crate::tokens::elevation::ring_out(p.border)).role("tablist").label("View");
         for i in items {
-            let ink = if !i.enabled { p.faint } else if i.active { p.icon } else { p.icon_muted };
+            // The tab that is on never looks disabled, whatever its state: its words are `text` (its icon `icon`).
+            let ink = if i.active { p.icon } else if !i.enabled { p.faint } else { p.icon_muted };
             let half = el()
                 .key(format!("tab-{}", i.mode))
                 .size(HALF_W, CONTROL_H)
@@ -75,7 +76,7 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
     }
     let mut tabs = row().key("view-switch").gap(8.0).center_y().role("tablist").label("View");
     for i in items {
-        let ink = if !i.enabled { p.faint } else if i.active { p.text } else { p.muted };
+        let ink = if i.active { p.text } else if !i.enabled { p.faint } else { p.muted };
         let mut t = row()
             .key(format!("tab-{}", i.mode))
             .h(CONTROL_H)

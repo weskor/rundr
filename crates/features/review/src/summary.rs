@@ -1,7 +1,7 @@
 //! The summary (`space e`) in OpenCode's usage dialog's language: a Normal dialog of three rows on one filled card (the settings pattern: 0.5 pt rules between the
 //! rows, no tiles), each a label in the medium weight, its figure at the right and a 4 pt bar under it: files viewed, changed lines seen; a third,
-//! look-closely steps done, where the walkthrough has any. Under the card the notes as one link (it opens the notes list) and what exporting does. `Continue review`
-//! (the first thing not read; `Export notes` where all of it is read) is the one filled button, `Export notes` a ghost beside it, `Send review…` (where sending is allowed, and as ever it only opens its preview) and `Close` are ghosts. The change by kind is
+//! look-closely steps done, where the walkthrough has any. Under the card the notes as one link (it opens the notes list), with what is done with them beside it: `Send to agent…` and `Export notes`. `Continue review`
+//! (the first thing not read) is the one filled button and `Close summary` a ghost beside it (where all of it is read, `Close summary` is the filled one); `Send review…` (where sending is allowed, and as ever it only opens its preview) is a ghost at the footer's left. The change by kind is
 //! the Overview's now, and the lists of hunks of the old summary are gone: a press on a row (or `j` `k` and Enter) goes to the first thing of it not read yet.
 
 use crate::prelude::*;
@@ -50,10 +50,11 @@ fn share(n: u32, of: u32) -> f32 {
 pub fn rows<V: ReviewViews>(v: &Change<V>) -> Vec<Row> {
     let Some(summary) = v.summary() else { return Vec::new() };
     let f = summary.figures;
+    let count = v.file_count();
     let first = |standing: Standing| summary.hunks.iter().find(|h| h.standing == standing).map(|h| Go::Hunk(h.f, h.h));
     let unviewed_file = (0..v.body.diff.files().len()).find(|&file| v.tick_allowed(file) && v.tick(file) != Some(Tick::Viewed)).map(|file| Go::Hunk(file, 0));
     let mut out = vec![
-        Row { key: "summary-files", label: "Files viewed", figure: format!("{} of {}", f.files_viewed, f.files_total), detail: None, share: share(f.files_viewed, f.files_total), go: unviewed_file.unwrap_or(Go::Nowhere) },
+        Row { key: "summary-files", label: "Files viewed", figure: count.figure(), detail: count.not_counted_words(), share: share(count.viewed, count.counted), go: unviewed_file.unwrap_or(Go::Nowhere) },
         Row {
             key: "summary-lines",
             label: "Changed lines seen",
@@ -126,19 +127,19 @@ fn one<H: ReviewHost>(p: &Pal, r: &Row, here: bool, n: usize) -> El {
 }
 
 /// The summary dialog of the front view.
-pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: usize) -> Vec<El> {
+pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<usize>) -> Vec<El> {
     let rows = rows(v);
     if rows.is_empty() {
         return Vec::new();
     }
     let nk = kit(p);
-    let active = active.min(rows.len() - 1);
+    let active = active.map(|a| a.min(rows.len() - 1));
     let mut card = col().key("summary-card").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.bg_base).clip_rounded(rundr_ui::tokens::radius::CONTROL);
     for (n, r) in rows.iter().enumerate() {
         if n > 0 {
             card = card.child(opencode_ui::popover::divider(p, &format!("summary-rule-{n}")));
         }
-        card = card.child(one::<H>(p, r, n == active, n));
+        card = card.child(one::<H>(p, r, active == Some(n), n));
     }
     let notes = v.listed_notes().len();
     let notes_row = if notes == 0 {
@@ -153,29 +154,28 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: usize) -
             })
             .help("Open the list of notes")
     };
-    let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)));
+    // What is done with the notes stands on their row: sending them to an agent and exporting them (the footer asks one thing, to go on reading).
+    let notes_acts = (notes > 0).then(|| row().key("summary-notes-acts").gap(4.0).center_y().child(crate::tell::button::<H>(p)).child(ghost_button(p, "export", "Export notes").help("Writes notes.md in the session\u{2019}s folder and copies it.").on_press_tx(|s: &mut H, tx: &mut Tx| s.change_export(tx))));
+    let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)).child(row().key("summary-notes-space").grow(1.0).min_w(0.0).a11y_hidden()).children(notes_acts));
     // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
     if let Some(words) = v.all_ref().lesson.walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note) {
         body = body.child(text(words).font(ty::BODY).color(p.muted).wrap().key("summary-stale"));
     }
-    body = body.child(text("Exporting writes notes.md in the session\u{2019}s folder and copies it.").font(ty::NOTE).color(p.muted).wrap().key("export-says"));
     let mut spec = Spec::new("change-summary", "Summary", Size::Normal, H::change_panel_close).own_keys().body(body);
-    // The actions on the notes at the footer's left: "Send review…" where sending is allowed, and "Send to agent…" while there are notes (both open a preview).
+    // "Send review…" at the footer's left where sending is allowed (it opens a preview and sends nothing itself).
     let send = s.change_front().and_then(|id| send_button(s, nk, p, id));
-    // The one thing the summary asks is to go on reading what is not read; where all of it is read, it is to export the notes (a ghost at the left until then).
+    // The one thing the summary asks is to go on reading what is not read; where all of it is read, it only closes.
     let left = rows.iter().any(|r| r.go != Go::Nowhere);
-    let export = (left && notes > 0).then(|| ghost_button(p, "export", "Export notes").on_press_tx(|s: &mut H, tx: &mut Tx| s.change_export(tx)));
-    if send.is_some() || notes > 0 {
-        spec = spec.lead(row().key("summary-lead").center_y().gap(8.0).children(send).children((notes > 0).then(|| crate::tell::button::<H>(p))).children(export));
+    if send.is_some() {
+        spec = spec.lead(row().key("summary-lead").center_y().gap(8.0).children(send));
     }
-    spec = spec.button(cancel(p, "summary-close", "Close", H::change_panel_close));
     spec = if left {
-        spec.button(primary(p, "summary-continue", "Continue review", |s: &mut H, tx: &mut Tx| {
+        spec.button(cancel(p, "summary-close", "Close summary", H::change_panel_close)).button(primary(p, "summary-continue", "Continue review", |s: &mut H, tx: &mut Tx| {
             s.change_panel_close();
             s.run("change.unseen", serde_json::Value::Null, tx);
         }))
     } else {
-        spec.button(primary(p, "export", "Export notes", |s: &mut H, tx: &mut Tx| s.change_export(tx)))
+        spec.button(primary(p, "summary-close", "Close summary", |s: &mut H, _tx: &mut Tx| s.change_panel_close()))
     };
     dialog::layer(s, p, s.window_size(), spec)
 }

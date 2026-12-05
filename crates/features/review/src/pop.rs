@@ -48,7 +48,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
         let id = note.as_ref().map(|note| note.id.clone());
         if let Some(record) = id.as_deref().and_then(|id| v.sends.for_note(id)) {
             if id.as_deref().is_some_and(|id| record.note_touched(id)) {
-                second = second.child(rundr_ui::caveat::mark(nk, rundr_change::caveat::KEY_OUTDATED, "The code under this note changed"));
+                second = second.child(row().key("touched").gap(4.0).center_y().child(rundr_ui::caveat::mark(nk, rundr_change::caveat::KEY_OUTDATED, "The code under this note changed")).child(text("Code changed").font(ty::SMALL).color(p.muted).single_line()));
             }
             second = second.child(row().key("send").shrink().min_w(0.0).child(crate::sends::line_short::<H>(v, p, "send-line", record)));
         } else if note.as_ref().is_some_and(|note| note.told.is_some()) {

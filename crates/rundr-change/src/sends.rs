@@ -5,6 +5,7 @@
 
 use rundr_automations::model::Ms;
 use rundr_automations::sendrec::{Record, State};
+use rundr_kernel::when::ago;
 
 /// What a line looks like: which mark leads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,8 +98,8 @@ impl View {
     }
 
     /// The line of `record`: its place in the queue and its snapshot are this view's to know.
-    pub fn line(&self, record: &Record, now: Ms, ago: &dyn Fn(Ms, Ms) -> String) -> Line {
-        line(record, now, self.queue.get(&record.id).copied(), self.kept.contains(&record.id), ago)
+    pub fn line(&self, record: &Record, now: Ms) -> Line {
+        line(record, now, self.queue.get(&record.id).copied(), self.kept.contains(&record.id))
     }
 }
 
@@ -120,7 +121,7 @@ pub fn ordinal(n: usize) -> String {
 }
 
 /// The line of `record` at `now`. `place`: where it is in the agent's queue (1 is next), for a queued one. `snapshot_kept`: the snapshot the record points at is still on disk.
-pub fn line(record: &Record, now: Ms, place: Option<usize>, snapshot_kept: bool, ago: &dyn Fn(Ms, Ms) -> String) -> Line {
+pub fn line(record: &Record, now: Ms, place: Option<usize>, snapshot_kept: bool) -> Line {
     let agent = &record.agent;
     let can_show = record.snapshot.is_some() && snapshot_kept;
     match &record.state {
@@ -128,7 +129,7 @@ pub fn line(record: &Record, now: Ms, place: Option<usize>, snapshot_kept: bool,
         State::Sent => Line { tone: Tone::Waiting, short: "Sending\u{2026}".to_owned(), text: format!("Sending to {agent}\u{2026}"), why: None, acts: Vec::new() },
         State::Working { .. } => Line { tone: Tone::Busy, short: "Working\u{2026}".to_owned(), text: format!("{agent} is working on this\u{2026}"), why: Some("rundr knows the agent's turn is going on. What it says and does is in its terminal.".to_owned()), acts: vec![Act::ShowTerminal] },
         State::Answered { at, .. } => {
-            let mut text = format!("Answered {}", ago(now, *at));
+            let mut text = format!("Answered {}", ago(*at, now));
             let short = text.clone();
             let mut acts = Vec::new();
             match (record.changed, can_show) {
@@ -145,7 +146,7 @@ pub fn line(record: &Record, now: Ms, place: Option<usize>, snapshot_kept: bool,
         State::NeedsYou { .. } => Line { tone: Tone::Needs, short: "Needs you".to_owned(), text: "Needs you in the terminal".to_owned(), why: None, acts: vec![Act::ShowTerminal] },
         State::NotStarted => Line { tone: Tone::Muted, short: "Not started".to_owned(), text: "Not started".to_owned(), why: Some(format!("rundr cannot tell whether {agent} started on it: it did not report working within a few seconds, or it reports no status.")), acts: vec![Act::ShowTerminal] },
         State::Gone => Line { tone: Tone::Muted, short: "Terminal closed".to_owned(), text: "Terminal closed".to_owned(), why: None, acts: Vec::new() },
-        State::Unknown => Line { tone: Tone::Muted, short: "Cannot tell".to_owned(), text: format!("Sent to {agent} {} \u{b7} rundr cannot tell what came of it", ago(now, record.at)), why: Some("The core's record of the terminal no longer shows the turn this was sent on.".to_owned()), acts: vec![Act::ShowTerminal] },
+        State::Unknown => Line { tone: Tone::Muted, short: "Cannot tell".to_owned(), text: format!("Sent to {agent} {} \u{b7} rundr cannot tell what came of it", ago(record.at, now)), why: Some("The core's record of the terminal no longer shows the turn this was sent on.".to_owned()), acts: vec![Act::ShowTerminal] },
         State::Superseded => Line { tone: Tone::Muted, short: "Sent again".to_owned(), text: "Sent again".to_owned(), why: None, acts: Vec::new() },
     }
 }
@@ -160,33 +161,29 @@ mod tests {
         Record::of(seed, "w", "[rundr] 1 review note", "t1", "Claude Code", 1_000, Some("d".repeat(40)), state)
     }
 
-    fn ago(now: Ms, then: Ms) -> String {
-        format!("{}s ago", (now - then) / 1000)
-    }
-
     #[test]
     fn the_words_never_say_the_agent_changed_a_file_and_an_answer_offers_the_changes_only_while_the_snapshot_is_kept() {
         let mut r = record(State::Answered { end: End::Idle, at: 61_000 });
         r.changed = Some(2);
-        let l = line(&r, 121_000, None, true, &ago);
-        assert_eq!(l.text, "Answered 60s ago \u{b7} 2 files changed since your note");
+        let l = line(&r, 121_000, None, true);
+        assert_eq!(l.text, "Answered 1 min ago \u{b7} 2 files changed since your note");
         assert_eq!(l.acts, [Act::ShowChanges, Act::ShowTerminal]);
         assert!(!l.text.to_lowercase().contains("agent changed"));
-        let gone = line(&r, 121_000, None, false, &ago);
+        let gone = line(&r, 121_000, None, false);
         assert_eq!(gone.acts, [Act::ShowTerminal], "the snapshot was pruned: nothing to read the changes against");
         r.changed = Some(0);
-        assert!(line(&r, 121_000, None, true, &ago).text.ends_with("nothing changed since your note"));
+        assert!(line(&r, 121_000, None, true).text.ends_with("nothing changed since your note"));
     }
 
     #[test]
     fn every_state_has_words_and_only_a_going_one_is_busy() {
         for state in [State::Queued, State::Sent, State::Working { turn: 1, since: 1 }, State::NeedsYou { turn: 1 }, State::Answered { end: End::Done, at: 2 }, State::NotStarted, State::Gone, State::Superseded, State::Unknown] {
             let busy = matches!(state, State::Working { .. });
-            let l = line(&record(state), 5_000, Some(2), true, &ago);
+            let l = line(&record(state), 5_000, Some(2), true);
             assert!(!l.text.is_empty());
             assert_eq!(l.tone == Tone::Busy, busy);
         }
-        assert_eq!(line(&record(State::Queued), 5_000, Some(2), true, &ago).text, "Queued for Claude Code \u{b7} 2nd in line");
-        assert_eq!(line(&record(State::NotStarted), 5_000, None, true, &ago).text, "Not started");
+        assert_eq!(line(&record(State::Queued), 5_000, Some(2), true).text, "Queued for Claude Code \u{b7} 2nd in line");
+        assert_eq!(line(&record(State::NotStarted), 5_000, None, true).text, "Not started");
     }
 }

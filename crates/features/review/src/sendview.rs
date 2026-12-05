@@ -16,7 +16,7 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::UI_MED;
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Checkbox, Markdown, MarkdownStyle};
+use rune_kit::{Markdown, MarkdownStyle};
 use rundr_explain::forge;
 use rundr_explain::forge::post::{Place, PostError, Progress, Why};
 use rundr_ui::layout::space;
@@ -71,7 +71,7 @@ fn preview<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending) -> Vec<El> {
         top = top.child(row().key("space").grow(1.0).a11y_hidden());
         if again {
             // Sent before and written to since, and included here: a new comment next to the first. Unchecking leaves it out; the count of the button follows.
-            top = top.child(Checkbox::new(true).label("Included: posts as a new comment").on_toggle_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, false)).build(nk).key(format!("send-leave-{n}")));
+            top = top.child(rundr_ui::checkbox::checkbox(p, &format!("send-leave-{n}"), "Included: posts as a new comment", true).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, false)));
         }
         // The comment as the forge draws it: Markdown (a code span is code, not backticks), with no link that could be pressed from here.
         let rendered = Markdown::new(item.body.clone()).style(MarkdownStyle::from_kit(nk).body_font(BODY).code_block_font(SMALL)).autolink(false).selectable(true).build(nk).key("body");
@@ -91,7 +91,7 @@ fn preview<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending) -> Vec<El> {
             );
             if u.why == Why::Edited {
                 // The "Include" row: a note that was sent and written to since goes again, as a new comment.
-                r = r.child(Checkbox::new(false).label(format!("Include {} as a new comment", u.label)).on_toggle_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, true)).build(nk).key(format!("send-again-{n}")).self_start());
+                r = r.child(rundr_ui::checkbox::checkbox(p, &format!("send-again-{n}"), &format!("Include {} as a new comment", u.label), false).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, true)).self_start());
             }
             section = section.child(r);
         }
@@ -137,11 +137,11 @@ pub const BUTTON: &str = "send-review-button";
 
 pub const CAVEAT: &str = "caveat-send";
 
-/// "Sent 2h ago", and " · edited since" after it where the note was written to after it went: what the note's row and the notes list say of a sent note.
-pub fn sent_words(note: &Note, now_ms: u64) -> Option<String> {
+/// "Posted 2 h ago", and " · edited since" after it where the note was written to after it went to the forge: what the note's head and the notes list say of a posted note.
+pub fn posted_words(note: &Note, now_ms: u64) -> Option<String> {
     let mark = note.posted.as_ref()?;
     let then = forge::parse_time(&mark.at)?;
-    Some(format!("Sent {}{}", rundr_change::safe::ago(now_ms, then), if note.edited_since_posted() { " \u{b7} edited since" } else { "" }))
+    Some(format!("Posted {}{}", rundr_ui::when::ago(then * 1000, now_ms as i64), if note.edited_since_posted() { " \u{b7} edited since" } else { "" }))
 }
 
 /// The "Send review…" button of a panel's footer, with what is wrong beside it when it is off: nothing at all while the setting is off. "Refresh first"

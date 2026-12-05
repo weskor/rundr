@@ -352,6 +352,8 @@ fn scrim<S: PopupHost + 'static>(hover_passes: bool) -> El {
         .w_full()
         .h_full()
         .focusable(false)
+        // rundr's patch: the dismiss layer is not a control a person finds: nothing in the accessibility tree names it (the menu has its own label and Escape closes it).
+        .a11y_hidden()
         .on_press_tx(|s: &mut S, tx: &mut Tx| {
             popover::motion::closing(s.knobs(), tx);
             close(s, None, focus::Reason::Outside, tx);

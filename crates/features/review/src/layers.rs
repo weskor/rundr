@@ -60,24 +60,26 @@ pub trait LayersActs: ReviewHost {
     /// `j`, `k` and `Enter` in the list of notes or the summary. Every other key is the panel's too: none reaches the diff.
     fn change_panel_list_act(&mut self, id: &str, act: Act, tx: &mut Tx) -> bool {
         let Some(v) = self.view_mut(id) else { return true };
+        // The summary lights no row until a key moves it (`None`): a person who has not touched the keys has not chosen one.
         let (summary, active) = match v.writing.panel {
             Panel::Notes { active } => (false, active),
-            Panel::Summary { active } => (true, active),
+            Panel::Summary { active } => (true, active.unwrap_or(0)),
             _ => return false,
         };
+        let lit = matches!(v.writing.panel, Panel::Summary { active: Some(_) });
         // The summary is three or four rows, each of which goes to what of it is not read yet (`summary`); the notes list is the popover's rows.
         if summary {
             let len = crate::summary::rows(v).len();
             let current = active.min(len.saturating_sub(1));
             let moved = match act {
-                Act::Down => Some((current + 1).min(len.saturating_sub(1))),
+                Act::Down => Some(if lit { (current + 1).min(len.saturating_sub(1)) } else { 0 }),
                 Act::Up => Some(current.saturating_sub(1)),
                 Act::Top => Some(0),
                 Act::Bottom => Some(len.saturating_sub(1)),
                 _ => None,
             };
             if let Some(to) = moved {
-                v.writing.panel = Panel::Summary { active: to };
+                v.writing.panel = Panel::Summary { active: Some(to) };
             } else if act == Act::Activate {
                 self.summary_go(id, current, tx);
             }
@@ -175,7 +177,7 @@ pub trait LayersActs: ReviewHost {
         if let Some(v) = self.view_mut(id) {
             v.compose_cancel();
             v.reading.offer = false;
-            v.writing.panel = Panel::Summary { active: 0 };
+            v.writing.panel = Panel::Summary { active: None };
         }
         self.change_send_wants(id);
         tx.focus("summary-list", false);

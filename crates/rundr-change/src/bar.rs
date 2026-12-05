@@ -12,7 +12,7 @@
 //!
 //! | Mode | Order |
 //! |---|---|
-//! | Review | what fails in the request; the faint counts ("5 waiting", "2 notes"); the hidden-tests chip's words; the way back to a step; the index's position ("1/4 · 2 viewed" becomes "2 of 4 viewed", which never goes); the totals `+N −M`; expand/collapse all; the unified/split pair; the source's name (it is its icon); the viewed toggle's words; the viewed toggle; previous/next file |
+//! | Review | the words of expand/collapse all and of the unified/split pair (they become their icons); the viewed toggle's words; what fails in the request; the faint counts ("5 waiting", "2 notes"); the hidden-tests chip's words; the way back to a step; the index's position ("1/4  2 of 4 viewed" becomes "2 of 4 viewed", which never goes); the totals `+N −M`; expand/collapse all; the unified/split pair; the source's name (it is its icon); the viewed toggle; previous/next file |
 //! | Walkthrough | the request's number; "Open in Review" becomes its icon; the speaker; "Step 2 of 4" becomes "2/4"; previous/next step; "Open in Review" goes; Read | Play becomes one button |
 //! | Overview | none: the bar says nothing of the request (the page's Request and Checks do) |
 //!
@@ -30,7 +30,7 @@ pub enum Id {
     Switch,
     /// Review: the faint counts that are buttons ("5 waiting", "2 notes"): 0 shown, 1 gone (items of the menu).
     Counts,
-    /// Review: where the cursor is among the files and how many are viewed, "1/4 · 2 viewed": 0 so, 1 the viewed count alone, "2 of 4 viewed" (the one figure the bar never gives up).
+    /// Review: where the cursor is among the files that count and how many are viewed, "1/4  2 of 4 viewed": 0 so, 1 the viewed count alone, "2 of 4 viewed" (the one figure the bar never gives up).
     Index,
     /// Review: the change's totals, `+N −M`: 0 shown, 1 gone.
     Totals,
@@ -42,9 +42,9 @@ pub enum Id {
     Source,
     /// Review: previous and next file: 0 shown, 1 gone (keys `[` and `]`, and the menu).
     Nav,
-    /// Review: expand all and collapse all: 0 shown, 1 gone (the menu).
+    /// Review: expand all and collapse all: 0 each with its words ("Expand all", "Collapse all"), 1 the two icons, 2 gone (the menu).
     Fold,
-    /// Review: unified and split: 0 shown, 1 gone (the menu's Diff options).
+    /// Review: unified and split: 0 each with its words ("Unified", "Split"), 1 the two icons, 2 gone (the menu's Diff options).
     Layout,
     /// Review: the viewed toggle of the file being read: 0 its words ("Mark as viewed") and its check, 1 the check alone (the words and the key are its tooltip), 2 gone (`M`, the menu).
     Viewed,
@@ -121,6 +121,8 @@ impl Plan {
 pub fn order(mode: crate::Mode) -> &'static [(Id, u8)] {
     match mode {
         crate::Mode::Review => &[
+            (Id::Fold, 1),
+            (Id::Layout, 1),
             (Id::Viewed, 1),
             (Id::Request, 1),
             (Id::Counts, 1),
@@ -128,8 +130,8 @@ pub fn order(mode: crate::Mode) -> &'static [(Id, u8)] {
             (Id::Back, 1),
             (Id::Index, 1),
             (Id::Totals, 1),
-            (Id::Fold, 1),
-            (Id::Layout, 1),
+            (Id::Fold, 2),
+            (Id::Layout, 2),
             (Id::Source, 1),
             (Id::Viewed, 2),
             (Id::Nav, 1),

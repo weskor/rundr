@@ -7,7 +7,6 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::UI;
 use rundr_ui::dialog::{self, Spec, cancel, field_box, primary};
 use rune::{El, Tx, col, row, text};
-use rundr_ui::tokens::border::Borders as _;
 
 // ---- asking the agent --------------------------------------------------------------------------------------------------------------------------
 
@@ -93,9 +92,7 @@ pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El
     dialog::layer(s, p, s.window_size(), spec)
 }
 
-/// "Always use this agent for this space": a 16 pt box with an edge of its own (the kit's unchecked box has none that shows on a dialog's fill) and its words, one control.
+/// "Always use this agent for this space": the app's one checkbox.
 fn always<H: ReviewHost>(p: &Pal, on: bool) -> El {
-    let words = "Always use this agent for this space";
-    let tick = rune::el().key("box").size(16.0, 16.0).radius(rundr_ui::tokens::radius::SMALL).center().ring(p.q.border_strong).fill(if on { p.text } else { rune::Color::TRANSPARENT }).a11y_hidden().children(on.then(|| rune::icon(&rune_theme_opencode::icons::CHECK, 14.0).color(p.bg_base)));
-    rundr_ui::buttons::leaves_keys(row().key("ask-agents-always").h(24.0).gap(8.0).center_y().role("checkbox").checked(on).label(words).hover(p.hover).child(tick).child(text(words).font(UI).color(p.text).single_line().a11y_hidden()).on_press_tx(|s: &mut H, _tx: &mut Tx| s.change_ask_always()))
+    rundr_ui::checkbox::checkbox(p, "ask-agents-always", "Always use this agent for this space", on).on_press_tx(|s: &mut H, _tx: &mut Tx| s.change_ask_always())
 }

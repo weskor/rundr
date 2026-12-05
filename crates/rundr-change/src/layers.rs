@@ -14,8 +14,8 @@ pub enum Panel {
     Notes { active: usize },
     /// `space g`: the repository search (its state is [`ChangeView::grep`]).
     Grep,
-    /// `space e`: the closing summary; `active` is the hunk the keys are on, in [`ChangeView::summary`]'s list.
-    Summary { active: usize },
+    /// `space e`: the closing summary; `active` is the row the keys are on, none until a key moves it.
+    Summary { active: Option<usize> },
 }
 
 impl Panel {

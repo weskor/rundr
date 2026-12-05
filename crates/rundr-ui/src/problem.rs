@@ -1,4 +1,4 @@
-//! A thing that could not happen ([`Failed`]) and a thing that is still happening ([`Waiting`]): the one composition for a pane, a page or a card that has nothing to show yet
+//! A thing that could not happen ([`Failed`]), a thing that is still happening ([`Waiting`]) and a thing with nothing to show ([`Empty`]): the one composition for a pane, a page or a card that has nothing to show yet
 //! (`docs/design-system.md`, "A thing that failed, a thing that waits"). Use it for a terminal that will not start, a boot that fails, a walkthrough with no agent to write it,
 //! git that is busy, a change that cannot be read; never lay out a failure by hand, and never centre one in its card. It sits where the empty card ([`crate::empty::card`]) sits: a column
 //! at most `W_EMPTY` wide, under the top of what holds it by the smaller of `TOP_EMPTY` (96 pt) and a fifth of its height, and it scrolls when it still does not fit (a terminal pane 200 pt wide).
@@ -177,6 +177,33 @@ impl<H: 'static> Failed<H> {
             None => {}
         }
         placed(k, &self.key, self.top, children)
+    }
+}
+
+/// Nothing to show, and nothing wrong: the same column as a failure with no mark (`Empty::new("key", "Nothing ahead of main", "Commit some work and it shows here.").fix("compare", "Compare against…", |s: &mut Rundr, tx| …).build(k)`).
+/// The one button is the filled one: where there is a button at all it is the only way forward.
+pub struct Empty<H> {
+    key: String,
+    title: String,
+    sentence: String,
+    fix: Option<Action<H>>,
+}
+
+impl<H: 'static> Empty<H> {
+    pub fn new(key: &str, title: &str, sentence: &str) -> Empty<H> {
+        Empty { key: key.to_owned(), title: title.to_owned(), sentence: sentence.to_owned(), fix: None }
+    }
+
+    /// The one button, filled: what to do next.
+    pub fn fix(mut self, key: &'static str, label: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> Empty<H> {
+        self.fix = Some(Action::new(key, label, press));
+        self
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        let mut children = vec![words(k, &self.title, &self.sentence, On::Card)];
+        children.extend(buttons(narrow(&self.key), self.fix.map(|a| a.filled(k)), None));
+        placed(k, &self.key, None, children)
     }
 }
 

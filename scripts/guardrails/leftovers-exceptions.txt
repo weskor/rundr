@@ -10,9 +10,5 @@ own-state:crates/features/review/src/pop.rs | 1 | `rundr_ui::empty` (nothing to 
 own-state:crates/features/review/src/sendview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 own-state:crates/features/review/src/treeview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
 page-header:app/src/change/header.rs | 1 | `rundr_ui::page::Header` and `page::split`
-time-words:crates/features/overview/src/rail.rs | 2 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
-time-words:crates/features/review/src/sends.rs | 1 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/rundr-automations/src/report.rs | 1 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/rundr-automations/src/why.rs | 1 | `rundr_ui::when::ago`
-time-words:crates/rundr-change/src/commitpick.rs | 2 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
-time-words:crates/rundr-change/src/safe.rs | 3 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)

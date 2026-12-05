@@ -52,6 +52,13 @@ pub fn toggle_checks<H: OverviewHost>(s: &mut H, id: &str) {
     clamp_cursor(s, id);
 }
 
+/// "Show all" under a long description: the whole of it is drawn, or its first lines again.
+pub fn toggle_description<H: OverviewHost>(s: &mut H, id: &str) {
+    if let Some(o) = s.overview_mut(id) {
+        o.description_open = !o.description_open;
+    }
+}
+
 /// "N resolved" under the discussion: the resolved threads are listed, or folded away again. The cursor leaves a row that goes.
 pub fn toggle_resolved<H: OverviewHost>(s: &mut H, id: &str) {
     let Some(o) = s.overview_mut(id) else { return };

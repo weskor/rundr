@@ -1,4 +1,4 @@
-//! What may be done with text and addresses that come from a forge, which are not trusted: how long ago it was (`ago`), the description and the notes of a thread made safe to draw (`sanitize`), and which
+//! What may be done with text and addresses that come from a forge, which are not trusted: the description and the notes of a thread made safe to draw (`sanitize`), and which
 //! address may be opened (`open_rule`). Pure; the Overview, the thread cards under the lines of Review, the send dialog and the toasts of the window use the same rules.
 //!
 //! The kit's `Markdown` draws what `sanitize` has read once: an image becomes its alt text and address as text (nothing is fetched: the kit is given no pictures to show), a link whose address is not
@@ -8,11 +8,6 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
 use rundr_explain::forge;
 use std::ops::Range;
-
-/// How long ago `then` (unix seconds) was, in the words the sidebar and the commit list use.
-pub fn ago(now_ms: u64, then: i64) -> String {
-    format!("{} ago", rundr_core::model::duration(now_ms.saturating_sub(then.max(0) as u64 * 1000)))
-}
 
 /// What may be done with an address from the forge's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -125,17 +125,8 @@ fn trigger_key(n: usize) -> String {
 /// The `⋯` of a saved note: 20×20 with 4 pt corners at the card's top right, the 16 pt dots in the muted icon ink, the `hover` and `pressed` overlays. It is
 /// always there (a note is the person's own object), and does not take the keyboard.
 fn more<H: ReviewHost>(p: &Pal, at: Row, n: usize) -> El {
-    let b = el()
-        .key(trigger_key(n))
-        .size(20.0, 20.0).radius(rundr_ui::tokens::radius::SMALL)
-        .center()
-        .hover(p.hover)
-        .press(p.pressed)
-        .hover_motion(INSTANT, INSTANT)
-        .role("button")
-        .label("More options")
-        .help("More options")
-        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted));
+    // 20 pt drawn, 24 pt to hit (`slot_button`).
+    let b = rundr_ui::widgets::slot_button(kit(p), &ic::OUTLINE_DOTS).key(trigger_key(n)).label("More options").help("More options");
     leaves_keys(b).menu_button(trigger_key(n), move |s: &mut H, tx: &mut Tx| s.note_menu_open(at, n, tx))
 }
 
@@ -146,9 +137,13 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El
     let place = matches!(note.scope, rundr_explain::model::NoteScope::Hunk).then(|| format!("{} \u{b7} hunk", note.path.rsplit('/').next().unwrap_or(&note.path)));
     // A press on a card puts the cursor on it.
     let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
-    // The person's own object: "You \u{b7} draft" or "You \u{b7} sent 2h ago", its `\u{22ef}` always there.
-    let sent = crate::sendview::sent_words(&note, rundr_core::model::now_ms()).map(|w| w.to_lowercase());
-    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(24.0).child(text("You").font(UI_MED).color(p.text).single_line().key("author")).child(text(sent.unwrap_or_else(|| "draft".to_owned())).font(SMALL).color(p.muted).single_line().key("sent"));
+    // The person's own object: "You \u{b7} draft" while nothing was done with it, else what happened to it last ("sent to Claude Code", "posted 2 h ago"); its `\u{22ef}` always there.
+    let record = v.sends.for_note(&note.id);
+    let last = record
+        .map(|r| format!("sent to {}", r.agent))
+        .or_else(|| note.told.as_ref().map(|t| format!("sent to {}", t.agent)))
+        .or_else(|| crate::sendview::posted_words(&note, rundr_core::model::now_ms()).map(|w| w.to_lowercase()));
+    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(24.0).child(text("You").font(UI_MED).color(p.text).single_line().key("author")).child(text(last.unwrap_or_else(|| "draft".to_owned())).font(SMALL).color(p.muted).single_line().key("sent"));
     if let Some(place) = place {
         head = head.child(text(place).font(SMALL).color(p.muted).truncate_fade().min_w(0.0).shrink().key("place"));
     }
@@ -156,7 +151,6 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El
         head = head.child(text(origin).font(SMALL).color(p.muted).single_line().key("commit"));
     }
     // What the agent did with it: the answer changed the lines this note was on (the outdated treatment of every caveat), in words.
-    let record = v.sends.for_note(&note.id);
     if record.is_some_and(|r| r.note_touched(&note.id)) {
         head = head.child(row().key("touched").gap(4.0).center_y().child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, "The code under this note changed")).child(text("Code changed since").font(SMALL).color(p.muted).single_line()));
     }
@@ -220,7 +214,7 @@ fn byline(p: &Pal, note: &Note, now_ms: u64) -> El {
     let avatar = el().key("avatar").size(16.0, 16.0).radius(rundr_ui::tokens::radius::SMALL).fill(tile).center().a11y_hidden().child(text(letter).font(ty::COUNT).color(ink).single_line());
     let mut line = row().key("byline").center_y().gap(8.0).min_w(0.0).child(avatar).child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author"));
     if let Some(at) = note.created_at {
-        line = line.child(text(rundr_change::safe::ago(now_ms, at)).font(SMALL).color(p.muted).single_line().key("age"));
+        line = line.child(text(rundr_ui::when::ago(at * 1000, now_ms as i64)).font(SMALL).color(p.muted).single_line().key("age"));
     }
     line
 }
