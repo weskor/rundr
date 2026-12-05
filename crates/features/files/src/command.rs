@@ -151,7 +151,7 @@ pub fn files_command_in_front(s: &mut dyn FilesHost, name: &str, a: &Value, tx: 
     Ok(())
 }
 
-/// A link of a file the pane shows (Markdown): a path of the folder opens in the pane, a web or mail address is asked about first, anything else is refused.
+/// A link of a file the pane shows (Markdown): a path of the folder opens in the pane, a web, mail or editor address is asked about first, anything else is refused.
 pub fn files_md_link(s: &mut dyn FilesHost, space: &str, from: &str, url: &str, tx: &mut Tx) {
     let url = url.trim();
     if url.is_empty() || url.starts_with('#') {
@@ -159,7 +159,7 @@ pub fn files_md_link(s: &mut dyn FilesHost, space: &str, from: &str, url: &str, 
     }
     let scheme = rundr_term::links::scheme(url);
     match scheme.as_deref() {
-        Some(scheme) if rundr_term::links::OPENABLE.contains(&scheme) => files_confirm_link(s, from, url),
+        Some(scheme) if rundr_term::links::OPENABLE.contains(&scheme) || rundr_term::links::EDITORS.contains(&scheme) => files_confirm_link(s, from, url),
         Some(other) => s.toast("Link", &format!("Links that start with {other}: are not opened from a file."), false),
         None => match resolve_link(from, url) {
             None => s.toast("Link", &Refusal::Escapes.words(), false),
@@ -191,7 +191,7 @@ pub fn files_show_dir(s: &mut dyn FilesHost, space: &str, rel: &str, tx: &mut Tx
     Ok(())
 }
 
-/// A web or mail address in a file: the link dialog asks before it opens (a file's words are not the person's), whatever the address.
+/// A web, mail or editor address in a file: the link dialog asks before it opens (a file's words are not the person's), whatever the address.
 pub fn files_confirm_link(s: &mut dyn FilesHost, from: &str, url: &str) {
     let odd_scheme = rundr_term::links::doubt(&rundr_term::links::Target::Url(url.to_owned()), None).is_some_and(|d| d.odd_scheme);
     s.confirm_link(url, from, odd_scheme);

@@ -242,7 +242,7 @@ fn a_link_that_is_not_what_it_says_waits_and_nothing_opens_without_open() {
 fn only_a_mail_link_of_the_not_web_ones_asks_and_any_other_scheme_opens_nothing() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();
-    for refused in ["ssh://deploy@build-7.example:2222", "smb://host/share", "vscode://file/etc/passwd", "/Applications/X.app", " file:///tmp/x.command"] {
+    for refused in ["ssh://deploy@build-7.example:2222", "smb://host/share", "/Applications/X.app", " file:///tmp/x.command"] {
         rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url(refused), None));
         frames(&mut rt, 3);
         assert!(!link_open(&rt) && opened.borrow().is_empty(), "{refused:?} is refused: no question, nothing opened");
@@ -252,6 +252,26 @@ fn only_a_mail_link_of_the_not_web_ones_asks_and_any_other_scheme_opens_nothing(
     assert!(link_open(&rt), "a mail link is asked about, though its text is its target");
     tap(&mut rt, "link-confirm");
     assert_eq!(*opened.borrow(), [Target::Url("mailto:a@b.example".into())]);
+    links::set_opener(None);
+}
+
+#[test]
+fn an_editor_link_whose_text_is_its_target_still_asks_and_opens_nothing_before_open() {
+    let (mut rt, _home) = window("pane");
+    let opened = recorder();
+    for editor in ["vscode://file/home/a/x.rs:3", "cursor://file/home/a/x.rs", "zed://file/home/a/x.rs", "vscode-insiders://file/home/a/x.rs", "VSCODE://file/home/a/x.rs"] {
+        rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url(editor), Some(editor)));
+        frames(&mut rt, 3);
+        assert!(link_open(&rt) && opened.borrow().is_empty(), "{editor:?}: asked, nothing opened yet");
+        assert_eq!(text_of(&rt, "link-target"), editor, "the whole address is shown");
+        assert_eq!(text_of(&rt, "title"), "Open in another app?");
+        press(&mut rt, Key::Escape);
+        assert!(!link_open(&rt) && opened.borrow().is_empty(), "{editor:?}: cancelled, nothing opened");
+    }
+    rt.update(|s, _| rundr_feature_terminal_safety::open_link(s, url("vscode://file/home/a/x.rs:3"), None));
+    frames(&mut rt, 3);
+    tap(&mut rt, "link-confirm");
+    assert_eq!(*opened.borrow(), [Target::Url("vscode://file/home/a/x.rs:3".into())], "Open opens exactly that, once");
     links::set_opener(None);
 }
 

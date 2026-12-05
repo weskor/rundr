@@ -92,6 +92,12 @@ pub fn link_both(s: &mut Rundr) {
     link_dialog(s, "mailto:security@example.com?subject=reset%20password", Some("Click here for your invoice"), Doubt { text_differs: true, odd_scheme: true });
 }
 
+/// An editor link whose text is its target: asked all the same, in another app's words.
+pub fn link_editor(s: &mut Rundr) {
+    let target = "vscode://file/home/wes/work/rundr/crates/rundr-term/src/links.rs:77:5";
+    link_dialog(s, target, Some(target), Doubt { text_differs: false, odd_scheme: true });
+}
+
 /// The find bar, opened by the key (Ctrl Shift F) on a terminal with scrollback: empty, with the query typed, with no result, with the case switch on.
 /// The scripts of the proof type into it; these scenes only open the terminal.
 pub fn find(s: &mut Rundr) {

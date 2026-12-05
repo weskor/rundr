@@ -199,6 +199,7 @@ const SCENES: &[Scene] = &[
     ("term-link-text", term::link_text),
     ("term-link-scheme", term::link_scheme),
     ("term-link-both", term::link_both),
+    ("term-link-editor", term::link_editor),
     ("term-path-hover", term::path_hover),
     ("term-path-files", term::path_files),
     ("term-path-review", term::path_review),

@@ -72,9 +72,13 @@ pub enum Target {
     Url(String),
 }
 
-/// The schemes the system's opener is ever handed, from a terminal or a file: web and mail addresses. The one list; nothing else (a `file:` URL, `smb:`, `vscode:`,
+/// The schemes the system's opener is handed without a question, from a terminal or a file: web and mail addresses. Nothing else (a `file:` URL, `smb:`,
 /// `x-apple.systempreferences:`, a path...) is resolved locally by `open`/`xdg-open`, which on macOS runs an app or a `.command`.
 pub const OPENABLE: [&str; 3] = ["http", "https", "mailto"];
+
+/// The editor schemes: a link with one opens a file in another app, so it is ALWAYS asked about first (`doubt`: not a web scheme) and only [`open_asked`], which
+/// the question's Open calls, hands it to the opener. [`open`] refuses them.
+pub const EDITORS: [&str; 4] = ["vscode", "vscode-insiders", "cursor", "zed"];
 
 /// The scheme of `link`, trimmed and lower-cased (`https:`, `mailto:`, `ssh:`...); None for a word without one (a path).
 pub fn scheme(link: &str) -> Option<String> {
@@ -83,10 +87,16 @@ pub fn scheme(link: &str) -> Option<String> {
     valid.then(|| s.to_ascii_lowercase())
 }
 
-/// Whether the system's opener may be handed `url`: one of [`OPENABLE`] after trimming and lower-casing its scheme, and no control character in it.
+/// Whether the system's opener may be handed `url` without a question: one of [`OPENABLE`] after trimming and lower-casing its scheme, and no control character in it.
 pub fn is_openable(url: &str) -> bool {
     let url = url.trim();
     !url.chars().any(char::is_control) && scheme(url).is_some_and(|s| OPENABLE.contains(&s.as_str()))
+}
+
+/// Whether `url` is an editor link ([`EDITORS`], scheme trimmed and lower-cased, no control character in it): one that is asked about and opened only by [`open_asked`].
+pub fn is_editor(url: &str) -> bool {
+    let url = url.trim();
+    !url.chars().any(char::is_control) && scheme(url).is_some_and(|s| EDITORS.contains(&s.as_str()))
 }
 
 /// The address a link is, if it has a scheme (`https:`, `mailto:`, `ssh:`...); a word without one is not an address. Trimmed.
@@ -172,14 +182,29 @@ pub fn set_opener(opener: Option<Opener>) {
     OPENER.with(|o| *o.borrow_mut() = opener);
 }
 
-/// Hands the target to the system (xdg-open, open on macOS, explorer on Windows), trimmed. Only an address of [`OPENABLE`]: anything else (a `file:` URL, a path, another scheme)
-/// the system would resolve locally, open or run; it is dropped, whoever asks.
+/// Hands the target to the system (xdg-open, open on macOS, explorer on Windows), trimmed. Only an address of [`OPENABLE`]: anything else (an editor link, a `file:` URL,
+/// a path, another scheme) is dropped, whoever asks. An editor link goes through [`open_asked`].
 pub fn open(target: &Target) {
     let Target::Url(url) = target;
     if !is_openable(url) {
-        tracing::warn!("a link that is not a web or mail address is not handed to the system");
+        tracing::warn!("a link that is not a web or mail address is not handed to the system without a question");
         return;
     }
+    hand_over(url);
+}
+
+/// [`open`] for a link the person has just been asked about and answered Open: also an editor link ([`EDITORS`]). Only the link question's confirm calls this;
+/// anything outside both lists is dropped as in [`open`].
+pub fn open_asked(target: &Target) {
+    let Target::Url(url) = target;
+    if !is_openable(url) && !is_editor(url) {
+        tracing::warn!("a link that is not a web, mail or editor address is not handed to the system");
+        return;
+    }
+    hand_over(url);
+}
+
+fn hand_over(url: &str) {
     let target = &Target::Url(url.trim().to_owned());
     if OPENER.with(|o| o.borrow().as_ref().map(|f| f(target)).is_some()) {
         return;
@@ -405,39 +430,71 @@ mod tests {
         }
     }
 
-    /// What the system's opener is handed from a terminal: only web and mail addresses, whatever the caller checked before.
+    /// What the system's opener is handed from a terminal, whatever the caller checked before: web and mail addresses by `open`; the editor schemes only by
+    /// `open_asked` (the question's Open) and never by `open`; every other row is refused by both.
     #[test]
-    fn the_system_opener_is_handed_only_web_and_mail_addresses() {
-        let cases: &[(&str, Option<&str>)] = &[
+    fn the_system_opener_is_handed_web_and_mail_addresses_and_only_when_asked_editor_ones() {
+        // Web and mail rows: `open` and `open_asked` hand them over; editor rows: only `open_asked`; refused rows: neither.
+        let web: &[(&str, Option<&str>)] = &[
             ("http://example.com/a", Some("http://example.com/a")),
             ("https://example.com/a", Some("https://example.com/a")),
             ("mailto:a@b.c", Some("mailto:a@b.c")),
             ("HTTP://EXAMPLE.COM/", Some("HTTP://EXAMPLE.COM/")),
             ("  https://example.com/a \n", Some("https://example.com/a")),
-            ("file:///tmp/x.command", None),
-            ("FILE:///Applications/Some.app", None),
-            (" file:///tmp/x.command", None),
-            ("/Applications/Some.app", None),
-            ("Some.app/Contents", None),
-            ("~/x.command", None),
-            ("javascript:alert(1)", None),
-            ("vscode://file/etc/passwd", None),
-            ("x-apple.systempreferences:com.apple.preference.security", None),
-            ("smb://host/share", None),
-            ("ssh://host", None),
-            ("", None),
-            ("https://example.com/\x1b[31m", None),
-            ("https://example.com/\r\nfile:///tmp/x", None),
-            ("mailto:a@b.c\0", None),
+        ];
+        let editors: &[(&str, &str)] = &[
+            ("vscode://file/home/a/x.rs:3", "vscode://file/home/a/x.rs:3"),
+            ("vscode-insiders://file/home/a/x.rs", "vscode-insiders://file/home/a/x.rs"),
+            ("cursor://file/home/a/x.rs:3:1", "cursor://file/home/a/x.rs:3:1"),
+            ("zed://file/home/a/x.rs", "zed://file/home/a/x.rs"),
+            ("VSCODE://file/home/a/x.rs", "VSCODE://file/home/a/x.rs"),
+            ("  Zed://file/a \n", "Zed://file/a"),
+        ];
+        let refused: &[&str] = &[
+            "file:///tmp/x.command",
+            "FILE:///Applications/Some.app",
+            " file:///tmp/x.command",
+            "/Applications/Some.app",
+            "Some.app/Contents",
+            "~/x.command",
+            "javascript:alert(1)",
+            "x-apple.systempreferences:com.apple.preference.security",
+            "smb://host/share",
+            "ssh://host",
+            "tel:+123",
+            "vscodes://file/a",
+            "code://file/a",
+            "",
+            "https://example.com/\x1b[31m",
+            "https://example.com/\r\nfile:///tmp/x",
+            "mailto:a@b.c\0",
+            "vscode://file/a\x1b[31m",
+            "zed://file/a\r\nssh://host",
         ];
         let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let log = seen.clone();
         set_opener(Some(Box::new(move |t| log.borrow_mut().push(t.clone()))));
-        for (link, opened) in cases {
+        let handed = |f: fn(&Target), link: &str| {
             seen.borrow_mut().clear();
-            open(&Target::Url((*link).to_owned()));
+            f(&Target::Url(link.to_owned()));
+            seen.borrow().clone()
+        };
+        let one = |u: &str| vec![Target::Url(u.to_owned())];
+        for (link, opened) in web {
             let expected: Vec<Target> = opened.iter().map(|u| Target::Url((*u).to_owned())).collect();
-            assert_eq!(*seen.borrow(), expected, "{link:?}");
+            assert_eq!(handed(open, link), expected, "open {link:?}");
+            assert_eq!(handed(open_asked, link), expected, "open_asked {link:?}");
+            assert!(!is_editor(link), "{link:?}");
+        }
+        for (link, opened) in editors {
+            assert!(is_editor(link) && !is_openable(link), "{link:?}");
+            assert!(doubt(&Target::Url((*link).to_owned()), Some(link)).is_some_and(|d| d.odd_scheme), "{link:?} is asked about even when its text is its target");
+            assert!(handed(open, link).is_empty(), "never opened without the question: {link:?}");
+            assert_eq!(handed(open_asked, link), one(opened), "opened once asked: {link:?}");
+        }
+        for link in refused {
+            assert!(handed(open, link).is_empty(), "open {link:?}");
+            assert!(handed(open_asked, link).is_empty(), "open_asked {link:?}");
         }
         set_opener(None);
     }

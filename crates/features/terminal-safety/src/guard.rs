@@ -20,8 +20,10 @@
 //!
 //! A link opens at once when it is what it says and is a web one: found in the text (its text is its target), or marked by the program (OSC 8)
 //! with text equal to its target, and `http` or `https`. Otherwise (the text shown differs from the target, or the scheme is
-//! another one: `mailto`) the dialog says both and asks. Only `http`, `https` and `mailto` (`rundr_term::links::OPENABLE`, after trimming and lower-casing the scheme) ever reach the system's
-//! opener, which `links::open` itself enforces: a link with another scheme (`ssh`, `smb`, `vscode`, `x-apple.systempreferences`, ...), or a control character, opens nothing and a toast names the scheme.
+//! another one: `mailto`) the dialog says both and asks. Only `http`, `https` and `mailto` (`rundr_term::links::OPENABLE`, after trimming and lower-casing the scheme) reach the system's
+//! opener without a question, which `links::open` itself enforces. The editor schemes `vscode`, `vscode-insiders`, `cursor` and `zed` (`links::EDITORS`) are ALWAYS asked about, also
+//! when the text is the target, in a question that says it opens in another app; only its Open reaches the opener, through `links::open_asked` (`links::open` refuses them). A link with another
+//! scheme (`ssh`, `smb`, `x-apple.systempreferences`, ...), or a control character, opens nothing and a toast names the scheme.
 //!
 //! A `file:` URL (in the text, or marked by the program) is a path: when it names a file of this computer that exists, it is taken as a path in the text is (below);
 //! otherwise (a terminal on another computer, no such file) nothing opens and a toast says so. The system's opener never gets one: on macOS it would run a `.command`.
@@ -191,20 +193,20 @@ pub fn open_link(s: &mut dyn SafetyHost, link: LinkTarget, shown: Option<&str>) 
 /// What a toast says when a `file:` URL could not be taken as a path.
 pub const FILE_LINK: &str = "A file: link opens only a file that exists on this computer, from a terminal on this computer";
 
-/// A target the system's opener may not be handed (`links::is_openable`: only web and mail addresses): it opens nothing, and the toast says why. A `file:` URL that got here is one the path
+/// A target the system's opener may not be handed (`links::is_openable`, `links::is_editor`: only web, mail and editor addresses): it opens nothing, and the toast says why. A `file:` URL that got here is one the path
 /// route could not take (`rundr_term::Terminal` routes the others).
 fn refuses(s: &mut dyn SafetyHost, target: &Target) -> bool {
     let Target::Url(url) = target;
-    if links::is_openable(url) {
+    if links::is_openable(url) || links::is_editor(url) {
         return false;
     }
     if links::is_file(url) {
         s.toast("Not opened", FILE_LINK, false);
     } else {
         let why = match links::scheme(url) {
-            Some(scheme) if links::OPENABLE.contains(&scheme.as_str()) => "A link with control characters in it is not opened".to_owned(),
-            Some(scheme) => format!("Links that start with {scheme}: are not opened from a terminal, only web and mail addresses are"),
-            None => "A link without a scheme is not opened from a terminal, only web and mail addresses are".to_owned(),
+            Some(scheme) if links::OPENABLE.contains(&scheme.as_str()) || links::EDITORS.contains(&scheme.as_str()) => "A link with control characters in it is not opened".to_owned(),
+            Some(scheme) => format!("Links that start with {scheme}: are not opened from a terminal, only web, mail and editor addresses are"),
+            None => "A link without a scheme is not opened from a terminal, only web, mail and editor addresses are".to_owned(),
         };
         s.toast("Not opened", &why, false);
     }
@@ -217,12 +219,12 @@ pub fn link_cancel<H: SafetyHost>(s: &mut H) {
     s.cancel_gate(Gate::Link);
 }
 
-/// Open: the link goes to the system's opener, the one way anything of a terminal opens.
+/// Open: the link goes to the system's opener, the one way anything of a terminal opens, and the only caller of `links::open_asked` (an editor link opens nowhere else).
 pub fn link_confirm(s: &mut dyn SafetyHost, tx: &mut Tx) {
     let Some(p) = s.safety_mut().link.take() else { return };
     s.finish_gate(Gate::Link);
     if !refuses(s, &p.target) {
-        links::open(&p.target);
+        links::open_asked(&p.target);
     }
     s.focus_element(tx);
 }
@@ -273,13 +275,17 @@ pub fn paste_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> 
     dialog::layer(s, p, s.window_size(), spec)
 }
 
-/// The question a link that is not what it says, or not a web one, asks: the text shown beside the full target.
+/// The question a link that is not what it says, or not a web one, asks: the text shown beside the full target. An editor link's says it opens in another app.
 pub fn link_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> {
     let Some(pending) = &s.safety().link else { return Vec::new() };
     let Target::Url(target) = &pending.target;
     let target = target.clone();
-    let scheme = target.split_once(':').map_or("", |(sc, _)| sc).to_ascii_lowercase();
+    let scheme = target.split_once(':').map_or("", |(sc, _)| sc).trim().to_ascii_lowercase();
+    let editor = links::is_editor(&target);
     let why = match (&pending.file, pending.doubt.text_differs, pending.doubt.odd_scheme) {
+        (Some(file), _, _) if editor => format!("This link is in {file}, and what a file says is not what is on the other end. It opens in another app: a {scheme} link opens a file in your editor."),
+        (None, true, _) if editor => format!("This link points to a different address than the text shown in the terminal. It opens in another app: a {scheme} link opens a file in your editor."),
+        (None, false, _) if editor => format!("It opens in another app: a {scheme} link opens a file in your editor."),
         (Some(file), _, true) => format!("This link is in {file}, and what a file says is not what is on the other end. It is not a web page: it opens a {scheme} link."),
         (Some(file), _, false) => format!("This link is in {file}, and what a file says is not what is on the other end."),
         (None, true, true) => format!("This link points to a different address than the text shown in the terminal, and it is not a web page: it opens a {scheme} link."),
@@ -294,7 +300,8 @@ pub fn link_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> {
             .child(block(p, "link-shown-box").child(text(shown.clone()).key("link-shown").font(CODE).color(p.text).wrap().w_full().selectable(true)));
     }
     body = body.child(label("It opens").key("link-target-label")).child(block(p, "link-target-box").child(text(target).key("link-target").font(CODE).color(p.text).wrap().w_full().selectable(true)));
-    let spec = Spec::new("terminal-link", "Open link?", DialogSize::Normal, link_cancel::<H>)
+    let title = if editor { "Open in another app?" } else { "Open link?" };
+    let spec = Spec::new("terminal-link", title, DialogSize::Normal, link_cancel::<H>)
         .body(body)
         .own_keys()
         .button(focusable(p, cancel(p, "link-cancel", "Cancel", |s: &mut H| link_cancel(s))).autofocus())
