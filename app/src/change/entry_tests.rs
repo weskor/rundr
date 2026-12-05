@@ -178,6 +178,7 @@ fn with_a_file_there_the_command_opens_the_dialog_and_nothing_runs_until_the_dan
     let (title, action, command, args) = confirm_of(&w.s).expect("a dialog");
     assert_eq!((title, action, command), ("Regenerate walkthrough?", "Regenerate", "change.generate"));
     assert_eq!(args["confirmed"], true);
+    assert!(crate::commands::destroys("change.generate"), "the confirm is the danger one: the command is declared as destroying what it replaces");
     assert!(!w.view().lesson.generation.running() && w.fake.calls() == 0, "asking starts nothing");
     // Cancel: the dialog closes, nothing ran, the file is the same.
     w.s.close_overlay();

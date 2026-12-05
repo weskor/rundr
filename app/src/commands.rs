@@ -2,8 +2,9 @@
 //! these. Names, arguments and descriptions follow herdr-app's table (docs/commands.md)
 //! minus what only concerns its mod system (layouts, mods, overlays, updates, the welcome).
 
+pub use rundr_kernel::command::{missing, shorthand, validate_args};
 use rundr_kernel::command::{Command, cmd, internal, opt, req};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// The window's own commands. The features list theirs (`rundr_kernel::registry`, `hosts::registry`): [`all`] is both, and the tables-check guardrail reads both.
 const COMMANDS: &[Command] = &[
@@ -93,19 +94,19 @@ const COMMANDS: &[Command] = &[
     cmd("automation.answer", &[], "Answer the question a script of an automation asks and that waits (its notice has an Answer button too): it opens in the palette. A question never opens by itself over what has the keyboard, except in the window where you started its run a moment ago."),
     internal("automation.ask_done", &[], "A question a script asked was answered or cancelled: the palette that showed it closes."),
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
-    cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (Hold for me: nothing was sent). Everything held for it goes together as one message; a blocked agent refuses it."),
-    cmd("automations.held_edit", &[], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send."),
-    cmd("automations.held_discard", &[], "Discard the message an automation holds for the terminal that has the keyboard; the history says it was discarded.").destroying(),
+    cmd("automations.held_send", &[opt("workspace"), opt("terminal")], "Send the message an automation holds for the terminal that has the keyboard (Hold for me: nothing was sent). Everything held for it goes together as one message; a blocked agent refuses it. With workspace and terminal (what the row and the pane's strip pass) it is that terminal's, and only if something is held for exactly that terminal in that workspace: that is checked first, and it is refused in words otherwise."),
+    cmd("automations.held_edit", &[opt("workspace"), opt("terminal")], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send, and a dialog emptied of its instruction sends nothing. With workspace and terminal it is that terminal's, and only if something is held for exactly that terminal in that workspace: checked first, refused in words otherwise."),
+    cmd("automations.held_discard", &[opt("workspace"), opt("terminal"), opt("confirmed")], "Discard the message an automation holds for the terminal that has the keyboard; the history says it was discarded. It asks first unless confirmed. With workspace and terminal (the row and the pane's strip) it is that terminal's, and only if something is held for exactly that terminal in that workspace: checked before it asks and before it acts, refused in words otherwise.").destroying(),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
-    cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen.").destroying(),
+    cmd("app.reset", &[opt("confirmed")], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen. The palette's entry asks first (Cancel changes nothing); the reserved key (Ctrl+Alt+Shift+Escape, the way out of a broken keys.json) resets at once with confirmed, with no dialog: a person whose keys are broken may not be able to answer one. A key in keys.json can never be bound to it.").destroying(),
     cmd("app.theme", &[req("name")], "Use a theme: dark, light or system."),
     cmd("app.color_theme", &[opt("name")], "Choose the colour theme (one of OpenCode's 47, by id: `oc-2`, `dracula`, `nord`, …) or, with no name, open the picker: a list to search, each theme shown on the window as it is lit, Escape puts the saved one back."),
     cmd("app.text_rendering", &[opt("name")], "Draw the window's own text with a renderer by name (default, windfoil, windfoil-chromium, slug, windfoil-rgb, chromium, cleartype, retina, hinted-gpu), or with no name the next one this machine can draw; each says which it is in a toast. The default draws without font smoothing's heavier stems on a Mac, as OpenCode does."),
     cmd("app.zoom_in", &[], "Draw the whole window bigger, terminals included."),
     cmd("app.zoom_out", &[], "Draw the whole window smaller."),
     cmd("app.zoom_reset", &[], "Back to the normal size.").keeping(),
-    cmd("app.quit", &[], "Quit (the terminals keep running in the core, and so do the automations unless Settings › Automations › Keep automations running when rundr is closed is off)."),
+    cmd("app.quit", &[opt("notice")], "Quit (the terminals keep running in the core, and so do the automations unless Settings › Automations › Keep automations running when rundr is closed is off). The first quit that leaves automations running says so and asks; the Quit of that notice passes `notice` to quit at once."),
     cmd("window.close", &[], "Close the window (the app keeps running on macOS).").keeping(),
     cmd("window.minimize", &[], "Minimize the window."),
     cmd("window.maximize", &[], "Maximize the window, or back."),
@@ -126,17 +127,6 @@ pub fn find(name: &str) -> Option<&'static Command> {
     all().find(|c| c.name == name)
 }
 
-/// A key's `name:value` shorthand: the value fills the first argument (a
-/// number fills `index` when there is one).
-pub fn shorthand(c: &Command, value: &str) -> Value {
-    let index = value.parse::<u64>().ok().filter(|_| c.args.iter().any(|a| a.name == "index"));
-    match (index, c.args.first()) {
-        (Some(i), _) => json!({ "index": i }),
-        (None, Some(a)) => json!({ a.name: value }),
-        (None, None) => Value::Null,
-    }
-}
-
 /// An action string (`pane.split:right`) as a command and its arguments.
 pub fn parse_action(action: &str) -> Result<(&'static Command, Value), String> {
     let (name, value) = match action.split_once(':') {
@@ -149,33 +139,6 @@ pub fn parse_action(action: &str) -> Result<(&'static Command, Value), String> {
         Some(_) if c.args.is_empty() => Err(format!("{name}: unexpected shorthand argument; valid arguments: none")),
         Some(v) => Ok((c, shorthand(c, v))),
     }
-}
-
-/// Reject misspelled arguments before a command can use its current-target default.
-/// Null is the argument-free form used by keys.
-pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
-    let valid = if c.args.is_empty() { "none".into() } else { c.args.iter().map(|a| a.name).collect::<Vec<_>>().join(", ") };
-    match args {
-        Value::Null => Ok(()),
-        Value::Object(args) => {
-            let unknown: Vec<_> = args.keys().filter(|key| !c.args.iter().any(|a| a.name == key.as_str())).map(String::as_str).collect();
-            if unknown.is_empty() {
-                Ok(())
-            } else {
-                Err(format!("{}: unknown argument(s): {}; valid arguments: {valid}", c.name, unknown.join(", ")))
-            }
-        }
-        _ => Err(format!("{}: arguments must be an object; valid arguments: {valid}", c.name)),
-    }
-}
-
-/// The first required argument that's missing (an empty string counts as missing).
-pub fn missing(c: &Command, args: &Value) -> Option<&'static str> {
-    c.args.iter().filter(|a| a.required).map(|a| a.name).find(|k| match args.get(k) {
-        None | Some(Value::Null) => true,
-        Some(Value::String(s)) => s.trim().is_empty(),
-        _ => false,
-    })
 }
 
 /// What the palette lists: a title, and the action it runs. Commands that need
@@ -330,6 +293,7 @@ pub fn set_by_hand(list: Vec<(String, String)>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn unknown_arguments_are_rejected_for_every_command() {
@@ -373,6 +337,16 @@ mod tests {
         assert_eq!((c.name, a), ("tab.new", Value::Null));
         assert!(parse_action("tab.next:3").is_err());
         assert!(parse_action("mod.open:picker").is_err());
+    }
+
+    /// A button that passes its command an argument the command does not declare fails with a toast and does nothing (`validate_args`): the held message's Discard, the escape hatch and the Quit of the
+    /// keep notice did exactly that. Every source of the app and its crates is read for the calls that name a command and pass it a literal object (`rundr_testkit::command_args`).
+    #[test]
+    fn every_argument_a_source_passes_to_a_command_by_name_is_declared_by_that_command() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the workspace");
+        let (checked, wrong) = rundr_testkit::command_args::undeclared(root, &["app/src", "crates"], |name| find(name).map(|c| c.args.iter().map(|a| a.name).collect()));
+        assert!(checked > 60, "the scan found only {checked} calls: it is not reading the sources");
+        assert!(wrong.is_empty(), "{} undeclared argument(s):\n{}", wrong.len(), wrong.join("\n"));
     }
 
     #[test]

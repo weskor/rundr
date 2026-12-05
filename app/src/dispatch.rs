@@ -1099,9 +1099,11 @@ impl Rundr {
                 return;
             }
             "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
-                // A press that names its message (the row, the pane's strip, the confirm that follows) carries it; a key or the palette means the terminal that has the keyboard.
-                let named = arg(a, "workspace").zip(arg(a, "terminal")).map(|(w, t)| (w.to_owned(), t.to_owned()));
-                let held = named.or_else(|| self.focused_address().and_then(|address| self.automations.as_ref()?.client.held_for(&address)).map(|h| (h.workspace, h.terminal)));
+                let focused = self.focused_address();
+                let held = match rundr_feature_automations_ui::autos_held_target(self, name, arg(a, "workspace"), arg(a, "terminal"), focused.as_deref()) {
+                    Ok(held) => held,
+                    Err(why) => return self.fail(why),
+                };
                 let Some((workspace, terminal)) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };
                 match name {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal),
@@ -1259,7 +1261,7 @@ mod tests {
         let (mut s, _home) = state("unknown");
         let answer = s.run_as("space.explode", json!({}), false, &mut Tx::default());
         assert!(answer["error"].as_str().unwrap().contains("unknown command"));
-        let typo = s.run_as("tab.new", json!({ "nam": "x" }), false, &mut Tx::default());
+        let typo = s.run_as("tab.new", json!({ "nam": "x" }), false, &mut Tx::default()); // undeclared on purpose: the refusal is the test
         assert!(typo["error"].as_str().unwrap().contains("unknown argument(s): nam"));
     }
 

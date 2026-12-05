@@ -3,7 +3,7 @@
 //! a toast. Ported from herdr-app's `sound.rs` and `window.rs` (`alert`).
 
 use crate::state::Rundr;
-use rundr_settings::alerts::Kind;
+use rundr_settings::alerts::{Kind, sample, words};
 use crate::titles;
 use rundr_ui::agent_mark::AgentState;
 use rundr_core::model::{Alert, Model};
@@ -25,28 +25,6 @@ const PLAYERS: &[(&str, &[&str])] = &[
     ("mpv", &["--no-video", "--really-quiet"]),
 ];
 const PLAYER_LIMIT: Duration = Duration::from_secs(15); const PLAYER_POLL: Duration = Duration::from_millis(25);
-
-/// What a Test sends: the title and body the real thing would have, with a place that is plainly an example.
-pub fn sample(kind: Kind) -> (String, String) {
-        match kind {
-            Kind::NeedsYou => (words(Alert::Blocked, "Claude Code").0, "example space / tab".to_owned()),
-            Kind::Finished => (words(Alert::Done, "Claude Code").0, "example space / tab".to_owned()),
-            Kind::AutomationTyped => ("example: Pipeline failed sent a message".to_owned(), "A sample notification from Settings".to_owned()),
-            Kind::AutomationNotice => ("example: Weekly summary".to_owned(), "A sample notification from Settings".to_owned()),
-            Kind::AutomationPaused => ("example: Pipeline failed paused".to_owned(), "A sample notification from Settings".to_owned()),
-            _ => {
-                let what = match kind {
-                    Kind::ChecksFailed => "checks failing",
-                    Kind::ChecksPassed => "checks passed",
-                    Kind::Comment => "comment from alice",
-                    Kind::Review => "review from alice",
-                    Kind::Conflicts => "conflicts",
-                    _ => "merged",
-                };
-                (format!("example: !12 {what}"), "A sample notification from Settings".to_owned())
-            }
-        }
-}
 
 /// What went out, as a test or a scene sees it (`RUNDR_NOTIFY_LOG`): nothing real is posted or played then.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,14 +157,6 @@ fn banner(title: &str, body: &str) {
 /// Other systems have no second way to post one.
 #[cfg(not(target_os = "macos"))]
 fn banner(_title: &str, _body: &str) {}
-
-/// What the person reads: "Claude Code needs you" and where it is.
-pub fn words(alert: Alert, name: &str) -> (String, bool) {
-    match alert {
-        Alert::Blocked => (format!("{name} needs you"), true),
-        Alert::Done => (format!("{name} finished"), false),
-    }
-}
 
 impl Rundr {
     /// The top of an agent's family: a sub-agent lives where its top agent does.

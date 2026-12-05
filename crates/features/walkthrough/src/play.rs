@@ -345,7 +345,7 @@ fn code_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
     let cell = v.views.walk().play.scroll.clone();
     let mut list = col().key("walk-code-list").w_full().padding(12.0).gap(16.0);
     for i in 0..step.excerpt_count().min(excerpt::MAX) {
-        list = list.child(excerpt::card(s, v, p, space, i, false, (if g.stacked { g.w } else { g.code }) - 24.0, false));
+        list = list.child(excerpt::card(s, v, p, &excerpt::CardAt { space, i, cursor: false, width: (if g.stacked { g.w } else { g.code }) - 24.0, words: false }));
     }
     let viewport = col().w_full().grow(1.0).min_h(0.0).fill(p.bg_base).on_scroll_offset(move |pos: ScrollPos| cell.set([pos.offset[1], pos.max[1], pos.viewport[1]]));
     let scroll = rundr_ui::scrolls::area(p, &code_scroll_key(n), rundr_ui::scrolls::Cue::Body, viewport, list);

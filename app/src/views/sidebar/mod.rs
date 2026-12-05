@@ -11,7 +11,7 @@ mod footer;
 mod spaces;
 
 use crate::agents::{Agent, Kid};
-use crate::spaces::Request;
+use rundr_explain::forge::space_requests::Request;
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use rundr_settings::space_colors;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row};
@@ -56,7 +56,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let twins = rundr_core::spaces::twin_notes(&folders);
     let agents = s.agent_rows();
     let kids = s.kids();
-    let requests = crate::spaces::requests(&s.live, &s.requests.found, &s.request_events());
+    let requests = rundr_explain::forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
     let listed: HashMap<&str, &str> = agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
     let mut space_status: HashMap<String, &'static str> = HashMap::new();
     for a in &agents {

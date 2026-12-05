@@ -15,6 +15,9 @@ use rune_kit::Kit;
 
 /// A pane header's height: the 24 pt step (`space::H_SMALL`).
 pub const HEADER: f32 = space::H_SMALL;
+/// What the pointer reveals in a header (zoom, split, the menu: three 24 pt buttons, `main_area::header`) is laid over the end of the title and takes the press before what is under it: a strip with buttons of
+/// its own keeps this much clear at its end, so that none of its buttons lies under them.
+pub const REVEALED: f32 = 3.0 * space::HIT;
 /// The least width the title keeps in a header that also has a chip: under it the chip gives way (a title shorter than this is cut with its fade, as it is without a chip).
 pub const TITLE_MIN: f32 = 64.0;
 
@@ -46,7 +49,8 @@ pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     let c = &k.c;
     let dot = agent_mark(k, &format!("header-dot-{id}"), AgentState::NeedsYou, MarkSize::Dot).a11y_hidden();
     let words = text(words.to_owned()).key(format!("header-auto-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
-    row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
+    let room = (!actions.is_empty()).then(|| el().w(REVEALED).h(1.0).inert());
+    row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions).children(room)
 }
 
 /// The strip of the person's own queue for the agent ("queued for Claude Code, waiting for it to finish"): the count of what is queued in a small badge (a ring is Idle's, in the sidebar), the words, and
@@ -55,7 +59,8 @@ pub fn queued(k: &Kit, id: &str, count: Option<usize>, words: &str, actions: Vec
     let c = &k.c;
     let badge = count.map(|n| row().key(format!("header-queue-count-{id}")).h(space::ICON).min_w(space::ICON).px(space::S2).center().radius(radius::MARK).edge(crate::tokens::colors(k.dark).border).a11y_hidden().child(text(n.to_string()).font(ty::COUNT).color(c.text_muted).single_line()));
     let words = text(words.to_owned()).key(format!("header-queue-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
-    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).children(badge).child(words).children(actions)
+    let room = (!actions.is_empty()).then(|| el().w(REVEALED).h(1.0).inert());
+    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).children(badge).child(words).children(actions).children(room)
 }
 
 /// The queue strip's "Show": a ghost button, an edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`); the caller gives it its press.

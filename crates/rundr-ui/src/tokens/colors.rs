@@ -489,6 +489,25 @@ mod tests {
                             }
                         }
                     }
+                    // What the `contrast` guardrail held before this test took the window's words over, each at the floor it held it to: `muted` on `layer1` and `layer2` (3.0), `faint` on `layer1` (2.0), and the
+                    // description of a command on the palette's lit row (3.0), which is the muted-on ink there (the raw `muted` is never drawn on a lit row). A hue's words on `layer1` (the accent, 4.5 before, and the status
+                    // hues, 3.0) are `words_on` above, 4.5 where `text` reads; the floor under it, where `text` does not, is 3.0.
+                    let lit = c.surface(Surface::Lit, Ground::Layer1);
+                    let old = [
+                        ("muted on layer1", c.muted, c.layer1, 3.0),
+                        ("muted on layer2", c.muted, c.layer2, 3.0),
+                        ("faint on layer1", c.faint, c.layer1, 2.0),
+                        ("the palette's description on its lit row", c.muted_on(Surface::Lit, Ground::Layer1), lit, 3.0),
+                    ]
+                    .into_iter()
+                    .chain(Hue::ALL.into_iter().map(|hue| ("a hue's words on layer1", c.words_on(hue, Surface::Layer1, Ground::Base), c.layer1, 3.0)));
+                    for (what, ink, on, floor) in old {
+                        let r = contrast(ink, on);
+                        worst.push((r, format!("{half} {what}: {r:.2}")));
+                        if r < floor {
+                            failures.push(format!("{half} {what}: {r:.2}, the guardrail held it to {floor}"));
+                        }
+                    }
                     let mut roomless = false;
                     for (ground, g) in [("base", c.base), ("deep", c.deep)] {
                         let (a, b, f) = (contrast(c.text, g), contrast(c.muted, g), contrast(c.faint, g));

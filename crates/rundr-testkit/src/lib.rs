@@ -2,5 +2,6 @@
 //! handler needs `unsafe` (the foundation and the features forbid it, this crate does not).
 
 pub mod clock;
+pub mod command_args;
 pub mod machine_table;
 pub mod tmp;

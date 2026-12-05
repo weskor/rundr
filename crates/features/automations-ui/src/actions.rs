@@ -655,6 +655,21 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
     marks || changed
 }
 
+/// The terminal an `automations.held_send`, `held_edit` or `held_discard` is about, as `(workspace, terminal)`, or none where nothing is held for the one that has the keyboard (`focused`). A press that
+/// names its message (the row, the pane's strip, the confirm that follows) carries both `workspace` and `terminal`: they are checked **before anything is asked or done**, and name a terminal only when a
+/// message is held for exactly that terminal in exactly that workspace, so that no script or command-socket call can act on what is not held. One of the two alone is refused.
+pub fn autos_held_target(s: &dyn AutosHost, name: &str, workspace: Option<&str>, terminal: Option<&str>, focused: Option<&str>) -> Result<Option<(String, String)>, String> {
+    let held_for = |terminal: &str| s.engine().and_then(|client| client.held_for(terminal));
+    match (workspace, terminal) {
+        (Some(workspace), Some(terminal)) => match held_for(terminal).filter(|h| h.workspace == workspace) {
+            Some(h) => Ok(Some((h.workspace, h.terminal))),
+            None => Err(format!("{name}: nothing is held for {terminal} in {workspace}; it may have been sent, edited or discarded already")),
+        },
+        (None, None) => Ok(focused.and_then(held_for).map(|h| (h.workspace, h.terminal))),
+        _ => Err(format!("{name}: give workspace and terminal together, or neither (the terminal that has the keyboard)")),
+    }
+}
+
 /// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced.
 pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
     autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action: HeldAction::Send });

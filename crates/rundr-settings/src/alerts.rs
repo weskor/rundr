@@ -109,3 +109,33 @@ impl Kind {
         }
     }
 }
+
+/// What a Test sends: the title and body the real thing would have, with a place that is plainly an example.
+pub fn sample(kind: Kind) -> (String, String) {
+    match kind {
+        Kind::NeedsYou => (words(Alert::Blocked, "Claude Code").0, "example space / tab".to_owned()),
+        Kind::Finished => (words(Alert::Done, "Claude Code").0, "example space / tab".to_owned()),
+        Kind::AutomationTyped => ("example: Pipeline failed sent a message".to_owned(), "A sample notification from Settings".to_owned()),
+        Kind::AutomationNotice => ("example: Weekly summary".to_owned(), "A sample notification from Settings".to_owned()),
+        Kind::AutomationPaused => ("example: Pipeline failed paused".to_owned(), "A sample notification from Settings".to_owned()),
+        _ => {
+            let what = match kind {
+                Kind::ChecksFailed => "checks failing",
+                Kind::ChecksPassed => "checks passed",
+                Kind::Comment => "comment from alice",
+                Kind::Review => "review from alice",
+                Kind::Conflicts => "conflicts",
+                _ => "merged",
+            };
+            (format!("example: !12 {what}"), "A sample notification from Settings".to_owned())
+        }
+    }
+}
+
+/// What the person reads: "Claude Code needs you" and where it is.
+pub fn words(alert: Alert, name: &str) -> (String, bool) {
+    match alert {
+        Alert::Blocked => (format!("{name} needs you"), true),
+        Alert::Done => (format!("{name} finished"), false),
+    }
+}

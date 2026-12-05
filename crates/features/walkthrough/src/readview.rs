@@ -78,12 +78,12 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     let plan = layout::plan(v.browse.tree.card_w, v.views.walk().main_w);
     let cursor = v.read_cursor();
     let mut page = col().key("read-page").w_full().max_w(plan.page).pt(SIDE).pb(40.0).gap(GAP);
-    page = page.child(head(s, v, p, space, n, step, &plan, cursor));
+    page = page.child(head(s, v, p, &Lead { space, n, step, plan: &plan, cursor }));
     if let Some(m) = map(s, v, p, n, &plan) {
         page = page.child(m);
     }
     for i in 0..step.excerpt_count().min(read::MAX_BLOCKS) {
-        page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), plan.page, true));
+        page = page.child(excerpt::card(s, v, p, &excerpt::CardAt { space, i, cursor: cursor == Some(Stop::Excerpt(i)), width: plan.page, words: true }));
     }
     if let Some(also) = also::<H>(v, p, step, cursor) {
         page = page.child(also);
@@ -140,10 +140,19 @@ fn files<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> 
     Some(chips)
 }
 
+/// What the lead of the page is made of: the space, the number of the step and the step, the page's plan, and where the read cursor is.
+struct Lead<'a> {
+    space: &'a str,
+    n: usize,
+    step: &'a Step,
+    plan: &'a layout::Plan,
+    cursor: Option<Stop>,
+}
+
 /// The lead of the page: where the step is, the title and the narration (spoken, the word being said is lit; at rest the prose is plain; a fenced ```` ```mermaid ```` block in the narration is a
 /// diagram, see `mermaid_view`), the callout for a step that needs a close look, and the files the step quotes. The prose is as wide as the measure; a diagram in it is as wide as the Map.
-#[allow(clippy::too_many_arguments)]
-fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str, n: usize, step: &Step, plan: &layout::Plan, cursor: Option<Stop>) -> El {
+fn head<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, lead: &Lead) -> El {
+    let Lead { space, n, step, plan, cursor } = *lead;
     let width = plan.prose;
     let nk = kit(p);
     let word = v.lesson.walk.word();

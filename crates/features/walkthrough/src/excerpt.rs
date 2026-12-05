@@ -265,9 +265,19 @@ pub fn code_key(i: usize) -> String {
     format!("read-code-{i}")
 }
 
-/// What the person sees of an excerpt: the card (its header and its rows), and above it the caption. `words`: the header says "Open in Review" where it has the room; Play's does not (the bar has that button).
-#[allow(clippy::too_many_arguments)]
-pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, i: usize, cursor: bool, width: f32, words: bool) -> El {
+/// Which excerpt's card is drawn, and how: the space it is in, its index in the step, whether the read cursor is on it, the width of the card, and `words`: the header says "Open in Review" where it has the
+/// room; Play's does not (the bar has that button).
+pub struct CardAt<'a> {
+    pub space: &'a str,
+    pub i: usize,
+    pub cursor: bool,
+    pub width: f32,
+    pub words: bool,
+}
+
+/// What the person sees of an excerpt: the card (its header and its rows), and above it the caption.
+pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, at: &CardAt) -> El {
+    let CardAt { space, i, cursor, width, words } = *at;
     let Some(ex) = v.views.walk().ex.list.get(i) else { return col() };
     let caption = (!ex.caption.is_empty()).then(|| text(ex.caption.clone()).font(UI).color(p.muted).wrap().w_full().key(format!("caption-{i}")));
     let mut body = col().key(format!("read-excerpt-{i}")).w_full().radius(rundr_ui::tokens::radius::CONTROL).clip_rounded(rundr_ui::tokens::radius::CONTROL).edge(p.border).border_layout().fill(p.code_bg).drawn_rect_into(&v.views.walk().read.frame.blocks[i.min(MAX - 1)]);

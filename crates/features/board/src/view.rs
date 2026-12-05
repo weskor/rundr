@@ -120,8 +120,8 @@ fn split<H: BoardHost>(s: &H, p: &'static Pal, k: &Kit) -> El {
     let detail = selected.map_or_else(|| el().key("board-nothing"), |i| detail::pane(s, k, &tasks(s)[i]));
     let to_list = page::back_to(k, "board-to-list", "Back to the list").on_press(|s: &mut H| {
         if let Some(page) = s.board_mut() {
-            page.show_detail = false;
+            crate::mode::step(&mut page.mode, crate::mode::Event::Back);
         }
     });
-    page::split(k, "board-body", Side::InspectorEnd(INSPECTOR_W), s.board().show_detail && selected.is_some(), list, detail, to_list)
+    page::split(k, "board-body", Side::InspectorEnd(INSPECTOR_W), s.board().shows_detail() && selected.is_some(), list, detail, to_list)
 }

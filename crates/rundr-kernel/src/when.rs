@@ -136,8 +136,9 @@ pub fn next_change(at_ms: i64, now_ms: i64) -> std::time::Duration {
     };
     let ahead = at_ms.saturating_sub(now_ms);
     let wait = if ahead > 0 {
-        // Counting down: "in under 1 min" until it is now, then one step lower each time the span drops under a multiple of its step.
-        if ahead < MINUTE { ahead } else { ahead % step(ahead) + 1 }
+        // Counting down: "in under 1 min" until it is now, then one step lower each time the span drops under a multiple of its step. A year's words are "1 y" from `YEAR` (360 days, where "11 mo" ends) up to
+        // two calendar years, so "1 y" changes where the span drops under `YEAR`, not at a calendar year; from two calendar years on a year is a calendar year's step.
+        if ahead < MINUTE { ahead } else if (YEAR..2 * CALENDAR_YEAR).contains(&ahead) { ahead - YEAR + 1 } else { ahead % step(ahead) + 1 }
     } else {
         // Counting up: "just now" until a minute, then the next multiple of the step.
         let span = now_ms.saturating_sub(at_ms);
@@ -249,7 +250,8 @@ mod tests {
             assert_ne!(ago(at, NOW + wait), ago(at, NOW), "{span} ms ago: the words change at {wait} ms");
             assert_eq!(ago(at, NOW + wait - 1), ago(at, NOW), "{span} ms ago: nothing changes before {wait} ms");
         }
-        let futures = [1, 30 * SECOND, MINUTE - 1, MINUTE, 90 * SECOND, HOUR, 5 * HOUR + 7, 3 * DAY, 70 * DAY];
+        // Counting down across the year edge: "11 mo" until 360 days, "1 y" from there to two calendar years, "2 y" after, with the calendar year's 365 days inside "1 y" and no word change at it.
+        let futures = [1, 30 * SECOND, MINUTE - 1, MINUTE, 90 * SECOND, HOUR, 5 * HOUR + 7, 3 * DAY, 70 * DAY, YEAR - 1, YEAR, YEAR + 1, YEAR + 3 * DAY, CALENDAR_YEAR - 1, CALENDAR_YEAR, CALENDAR_YEAR + 5 * DAY, 2 * CALENDAR_YEAR - 1, 2 * CALENDAR_YEAR, 3 * CALENDAR_YEAR + 100 * DAY];
         for ahead in futures {
             let at = NOW + ahead;
             let wait = next_change(at, NOW).as_millis() as i64;

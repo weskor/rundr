@@ -223,10 +223,11 @@ const FONT: rune::TextStyle = ty::SMALL;
 impl Bits {
     pub fn of<V: ReviewViews>(v: &Change<V>) -> Bits {
         let at = followed(&v.body.rows, v.nav.cursor, &v.nav.visible);
-        // The files the diff lists: the test files that are hidden are in no row, and the index counts what can be stood on.
+        // The position is among the files that count, hidden test files included: hiding is not reading, so the figures keep every file (`2 of 10 viewed`), and a position of `3/8` beside them would
+        // be a second count. The cursor can only stand on a listed file, so its position may skip the ones that are hidden.
         let unlisted = v.hidden_files();
         let count = v.file_count();
-        let counted: Vec<usize> = (0..v.body.diff.files().len()).filter(|f| !unlisted.contains(&(*f as u32)) && !count.not_counted.iter().any(|p| p == v.body.diff.files()[*f].path())).collect();
+        let counted: Vec<usize> = (0..v.body.diff.files().len()).filter(|f| !count.not_counted.iter().any(|p| p == v.body.diff.files()[*f].path())).collect();
         let position = at.and_then(|f| counted.iter().position(|x| *x == f)).map(|i| format!("{}/{}", i + 1, counted.len()));
         let notes = v.listed_notes().len();
         let notes = (notes > 0 || matches!(v.writing.panel, rundr_change::layers::Panel::Notes { .. })).then(|| match notes {
@@ -242,6 +243,11 @@ impl Bits {
     /// The bar's viewed figure (`2 of 4 viewed`): the one count of files, written the same at every width.
     pub fn viewed_words(&self) -> &str {
         &self.viewed_words
+    }
+
+    /// The bar's position (`3/10`): where the cursor is among the files that count, none while it stands on one that is not counted.
+    pub fn position(&self) -> Option<&str> {
+        self.position.as_deref()
     }
 
     /// The words of the chip that says how many test files are hidden.

@@ -90,6 +90,44 @@ pub fn argv(args: &serde_json::Value) -> Option<Vec<String>> {
     args.get("argv").and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
+/// A key's `name:value` shorthand: the value fills the first argument (a
+/// number fills `index` when there is one).
+pub fn shorthand(c: &Command, value: &str) -> serde_json::Value {
+    let index = value.parse::<u64>().ok().filter(|_| c.args.iter().any(|a| a.name == "index"));
+    match (index, c.args.first()) {
+        (Some(i), _) => serde_json::json!({ "index": i }),
+        (None, Some(a)) => serde_json::json!({ a.name: value }),
+        (None, None) => serde_json::Value::Null,
+    }
+}
+
+/// Reject misspelled arguments before a command can use its current-target default.
+/// Null is the argument-free form used by keys.
+pub fn validate_args(c: &Command, args: &serde_json::Value) -> Result<(), String> {
+    let valid = if c.args.is_empty() { "none".into() } else { c.args.iter().map(|a| a.name).collect::<Vec<_>>().join(", ") };
+    match args {
+        serde_json::Value::Null => Ok(()),
+        serde_json::Value::Object(args) => {
+            let unknown: Vec<_> = args.keys().filter(|key| !c.args.iter().any(|a| a.name == key.as_str())).map(String::as_str).collect();
+            if unknown.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{}: unknown argument(s): {}; valid arguments: {valid}", c.name, unknown.join(", ")))
+            }
+        }
+        _ => Err(format!("{}: arguments must be an object; valid arguments: {valid}", c.name)),
+    }
+}
+
+/// The first required argument that's missing (an empty string counts as missing).
+pub fn missing(c: &Command, args: &serde_json::Value) -> Option<&'static str> {
+    c.args.iter().filter(|a| a.required).map(|a| a.name).find(|k| match args.get(k) {
+        None | Some(serde_json::Value::Null) => true,
+        Some(serde_json::Value::String(s)) => s.trim().is_empty(),
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

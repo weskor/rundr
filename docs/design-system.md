@@ -325,8 +325,8 @@ Every icon button has a tooltip (`views::tip`, `tip_keys`).
 | End a terminal (`terminal.kill`, from the peek and the agent's menu): no confirm yet, the shell area adds `Spec::destroys` | danger | End terminal |
 | Regenerate walkthrough? (`change.generate`, only where it replaces one) | danger | Regenerate |
 | Discard changes? (Automations) | danger | Discard changes |
-| Discard the held message? (`automations.held_discard`, from the row, the pane's strip and the palette; its confirm names the message) | danger | Discard |
-| Reset keys and view? (`app.reset`; the reserved key, the escape hatch, resets without asking: it exists for when nothing else works) | danger | Reset |
+| Discard the held message? (`automations.held_discard`, from the row, the pane's strip and the palette; a press names its terminal and workspace, which are checked against what is held before it asks and before it acts) | danger | Discard |
+| Reset keys and view? (`app.reset`, from the palette: Cancel changes nothing; the reserved key, the escape hatch, runs it with `confirmed` and resets at once with no dialog, because a person whose keys are broken may not be able to answer one) | danger | Reset |
 | Reset all shortcuts? (Settings › Shortcuts, "Reset all") | danger | Reset all shortcuts |
 | Delete automation (Automations) | danger | Delete |
 | Forget this workspace's automations | danger | Delete its automation data |

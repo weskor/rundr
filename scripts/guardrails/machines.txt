@@ -26,7 +26,7 @@ crates/rundr-automations/src/explicit.rs | crates/rundr-automations/src/explicit
 crates/rundr-automations/src/sources/agent.rs | crates/rundr-automations/src/sources/agent_tests.rs | an agent's events: stopped, needs input, idle for minutes
 crates/rundr-automations/src/sources/git.rs | crates/rundr-automations/src/sources/git_tests.rs | a checkout's git events: target moved, behind, tree dirty or clean
 crates/features/automations-ui/src/mode.rs | crates/features/automations-ui/src/mode_tests.rs | what the Automations page is doing: browsing, editing, asking to discard, delete, run now, show an output, forget a workspace, resume one that presses Enter
-crates/features/board/src/mode.rs | crates/features/board/src/mode_tests.rs | whether the Board page is in front: closed, open
+crates/features/board/src/mode.rs | crates/features/board/src/mode_tests.rs | whether the Board page is in front, and what a narrow page shows: closed, open (the list), detail
 crates/rundr-ui/src/tab_preview.rs | crates/rundr-ui/src/tab_preview_tests.rs | a tab's hover card: waiting for the pointer to rest, shown, a streak after the card goes, kept away until the pointer returns
 crates/features/side/src/machine.rs | crates/features/side/src/machine_tests.rs | a space's side region: closed, open (the keyboard in the terminals or the panel), maximised (by the person or a narrow window)
 crates/features/side/src/resize.rs | crates/features/side/src/resize_tests.rs | the divider between the terminals and the side panel: idle, dragging (a double press resets)

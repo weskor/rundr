@@ -390,3 +390,55 @@ fn a_path_in_the_change_opens_review_on_the_nearest_line_and_a_file_it_does_not_
     let last = file.hunks.iter().flat_map(|h| h.lines.iter()).filter_map(|l| l.new_no).max();
     assert_eq!(file.hunks[h as usize].lines[i as usize].new_no, last);
 }
+
+/// What a person with a keys.json that does not read has: the file, and the problems the loader named.
+fn with_broken_keys(rt: &mut Runtime<Rundr>) -> std::path::PathBuf {
+    let path = rundr_settings::file("keys.json");
+    std::fs::write(&path, "{ this is not json").expect("the file is written");
+    rt.update(|s, _| {
+        let (keymap, problems) = crate::keys::load();
+        s.set_keymap(keymap);
+        s.keys_problems = problems;
+    });
+    assert!(!rt.state.keys_problems.is_empty(), "the loader named a problem");
+    path
+}
+
+/// The files `reset` put aside, by what they were called.
+fn set_aside(path: &std::path::Path) -> usize {
+    let (dir, stem) = (path.parent().expect("a folder"), path.file_stem().and_then(|s| s.to_str()).expect("a name"));
+    std::fs::read_dir(dir).expect("the folder").flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{stem}.old-"))).count()
+}
+
+/// The reserved key is the way out of a keys.json that does not read: it resets at once, with no dialog (a person whose keys are broken may not be able to answer one).
+#[test]
+fn the_reserved_key_resets_a_broken_keymap_at_once_and_asks_nothing() {
+    let (mut rt, _home) = window("automations-empty");
+    let path = with_broken_keys(&mut rt);
+    let chord = KeyEvent { key: Key::Escape, mods: Mods { ctrl: true, alt: true, shift: true, ..Default::default() } };
+    let mut taken = false;
+    rt.update(|s, tx| taken = s.handle_key(&chord, tx, false));
+    frames(&mut rt, 3);
+    assert!(taken && !has(&rt, "confirm-ok"), "no dialog stands in the way");
+    assert!(!path.exists() && set_aside(&path) == 1, "keys.json was set aside, not deleted");
+    assert!(rt.state.keys_problems.is_empty(), "the default keys are in: {:?}", rt.state.keys_problems);
+}
+
+/// The palette's "Reset keys and view" asks first: Cancel changes nothing, the danger button resets.
+#[test]
+fn the_palettes_reset_asks_first_cancel_changes_nothing_and_the_danger_button_resets() {
+    let (mut rt, _home) = window("automations-empty");
+    let path = with_broken_keys(&mut rt);
+    let problems = rt.state.keys_problems.clone();
+    let choose = |rt: &mut Runtime<Rundr>| {
+        rt.update(|s, tx| s.choose_palette(rundr_ui::palette_list::Pick::Action("app.reset".into()), tx));
+        frames(rt, 3);
+    };
+    choose(&mut rt);
+    assert!(has(&rt, "confirm-ok") && path.exists() && set_aside(&path) == 0, "asked, and nothing is touched yet");
+    tap(&mut rt, "confirm-cancel");
+    assert!(!has(&rt, "confirm-ok") && path.exists() && set_aside(&path) == 0 && rt.state.keys_problems == problems, "Cancel changes nothing");
+    choose(&mut rt);
+    tap(&mut rt, "confirm-ok");
+    assert!(!path.exists() && set_aside(&path) == 1 && rt.state.keys_problems.is_empty(), "the danger button resets");
+}

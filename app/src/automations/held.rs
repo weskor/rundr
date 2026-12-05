@@ -47,7 +47,7 @@ impl Rundr {
             },
         };
         // The instruction is what is edited; the event's data after it is shown beside it, as it is, and goes back after the edited text.
-        let (text, data) = match rundr_automations::prompt::split_block(&text) {
+        let (text, data) = match rundr_automations::prompt::split_one_block(&text) {
             Some(end) => (text[..end].to_owned(), text[end..].to_owned()),
             None => (text, String::new()),
         };
@@ -62,7 +62,9 @@ impl Rundr {
     /// The dialog's Send (or Return in its field): the engine is asked to send what it says in place of what was held, as one message; the dialog closes when it says yes, and says why when it will not.
     pub fn held_edit_send(&mut self) {
         let Some(edit) = self.delivery.held_edit.as_ref() else { return };
-        let (workspace, terminal, text) = (edit.workspace.clone(), edit.terminal.clone(), format!("{}{}", edit.field.text, edit.data));
+        // An instruction emptied (or only spaces) sends nothing: the engine's rule for an emptied dialog ("the messages stay held") sees an empty text, never the event's data block alone.
+        let text = if rundr_automations::deliver::typed_text(&edit.field.text).is_empty() { String::new() } else { format!("{}{}", edit.field.text, edit.data) };
+        let (workspace, terminal) = (edit.workspace.clone(), edit.terminal.clone());
         self.held_command(calls::keys::held_send(&terminal), &workspace, &terminal, HeldAction::EditDone(text));
     }
 

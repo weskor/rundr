@@ -71,8 +71,6 @@ pub struct Page {
     pub finished_open: bool,
     /// When the words that move with the clock next read differently (ms on the page's clock, [`words::next_change`]); 0 until the first look.
     pub next_words: Ms,
-    /// One column (a narrow page) shows the selected task's detail in place of the list.
-    pub show_detail: bool,
     /// The lines of the list for the board and the fold they were made from ([`lines`]).
     cache: Mutex<Option<Cached>>,
 }
@@ -85,11 +83,16 @@ struct Cached {
 
 impl Page {
     pub const fn closed() -> Page {
-        Page { mode: mode::State::Closed, selected: None, finished_open: false, next_words: 0, show_detail: false, cache: Mutex::new(None) }
+        Page { mode: mode::State::Closed, selected: None, finished_open: false, next_words: 0, cache: Mutex::new(None) }
     }
 
     pub fn is_open(&self) -> bool {
-        self.mode == mode::State::Open
+        self.mode != mode::State::Closed
+    }
+
+    /// The detail of the selected task is what a one-column page shows (a wide page shows it beside the list whatever this says).
+    pub fn shows_detail(&self) -> bool {
+        self.mode == mode::State::Detail
     }
 }
 
@@ -153,7 +156,7 @@ pub fn open_board(s: &mut dyn BoardHost) {
     if let Some(page) = s.board_mut() {
         for effect in mode::step(&mut page.mode, mode::Event::Open) {
             match effect {
-                mode::Effect::Fresh => (page.selected, page.finished_open, page.next_words, page.show_detail) = (None, false, 0, false),
+                mode::Effect::Fresh => (page.selected, page.finished_open, page.next_words) = (None, false, 0),
             }
         }
     }
@@ -198,7 +201,8 @@ pub fn go_to(s: &mut dyn BoardHost, id: &str, tx: &mut Tx) -> bool {
 pub fn pick(s: &mut dyn BoardHost, id: &str, tx: &mut Tx) {
     tx.instant();
     if let Some(page) = s.board_mut() {
-        (page.selected, page.show_detail) = (Some(id.to_owned()), true);
+        page.selected = Some(id.to_owned());
+        mode::step(&mut page.mode, mode::Event::Pick);
     }
 }
 
