@@ -3283,6 +3283,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-board"
+version = "0.0.0"
+dependencies = [
+ "rundr-testkit",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "rundr-change"
 version = "0.0.0"
 dependencies = [

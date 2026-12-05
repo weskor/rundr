@@ -20,6 +20,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the herdr-core client, layout model, panes that are starting, git runner | `crates/rundr-core/src/lib.rs` |
 | the terminal grid and its rendering | `crates/rundr-term/src/lib.rs` |
 | what a change is (rows, sources, coverage, notes, threads, walkthrough state) | `crates/rundr-change/src/lib.rs` |
+| the board: tasks as threads with a state, claims, the log and snapshot files, `rundr board`'s grammar | `crates/rundr-board/src/lib.rs` |
 | the Changes view's parts | `crates/features/{overview,review,walkthrough}/src/lib.rs` |
 | the Files pane, Search, Rewind, Tips, Dictation, Open in, New worktree | `crates/features/{files,find-files,rewind,tips,dictation,open-in,worktree}/src/lib.rs` |
 | the Settings page, the shortcut editor | `crates/features/settings/src/lib.rs` (rows that need the window: `app/src/settings_page/`) |

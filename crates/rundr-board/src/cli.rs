@@ -1,0 +1,575 @@
+//! `rundr board`: the grammar and the lines, both pure. `parse` turns the words after `board` into an `Invocation`; the transport that runs it (the next task) builds the `Command` or the read
+//! from it, adds the claim's epoch and token it keeps, and hands the answer to `render`, `list` or `thread`. Their verbs and their line shapes, so their docs read as ours.
+//! Exit codes: 0, 1 for a refusal or nothing ready, 2 for usage.
+
+use std::collections::BTreeMap;
+
+use crate::command::{Outcome, Refusal, Reply, Snapshot, TaskRow, Thread};
+use crate::event::Ms;
+use crate::machine::TaskState;
+use crate::plan::{LEASE_MAX, LEASE_MIN};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Usage {
+    pub words: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Invocation {
+    pub verb: Verb,
+    /// `--as <profile>`.
+    pub profile: Option<String>,
+    pub json: bool,
+}
+
+/// What `tasks` lists: the open states, one state, or all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StateFilter {
+    Open,
+    One(TaskState),
+    All,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verb {
+    Post { channel: String, text: String },
+    Reply { id: String, text: String },
+    /// A task or message id, or a channel.
+    Read { target: String },
+    Tasks { channel: Option<String>, state: StateFilter, labels: BTreeMap<String, String> },
+    Create { channel: String, text: String, labels: BTreeMap<String, String>, needs: Vec<String>, assign: Option<String>, key: Option<String> },
+    CreateOf { id: String, needs: Vec<String>, assign: Option<String> },
+    Claim { id: String, lease_ms: Option<Ms> },
+    ClaimReady { channel: String, labels: BTreeMap<String, String>, from: Vec<String>, wait_ms: Option<Ms>, lease_ms: Option<Ms> },
+    Renew { id: String, lease_ms: Option<Ms> },
+    Release { id: String },
+    Complete { id: String, result: Option<String> },
+    Fail { id: String, reason: String },
+    Block { id: String, reason: String, kind: Option<String> },
+    Unblock { id: String },
+    Reopen { id: String },
+    /// The word as typed, or a whole actor id (`assignee` makes the id); `None` for `--pool`.
+    Assign { id: String, to: Option<String> },
+    /// Empty for `--none`.
+    Needs { id: String, needs: Vec<String> },
+    Cancel { id: String, reason: String },
+}
+
+const USAGE: &str = "rundr board post <channel> \"<text>\" | reply <id> \"<text>\" | read <id|channel> | tasks [channel] [--state s|all] [--label k=v] | tasks create|claim|renew|release|complete|fail|block|unblock|reopen|assign|needs|cancel …  (--as <profile>, --json)";
+
+fn usage(words: impl Into<String>) -> Usage {
+    Usage { words: format!("{}\n  {USAGE}", words.into()) }
+}
+
+/// `30s`, `15m`, `1h`, or a number of seconds.
+pub fn duration(s: &str) -> Option<Ms> {
+    let (digits, unit) = match s.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
+        None => (s, 1_000),
+        Some((i, _)) => (&s[..i], match &s[i..] {
+            "s" => 1_000,
+            "m" => 60_000,
+            "h" => 3_600_000,
+            _ => return None,
+        }),
+    };
+    digits.parse::<Ms>().ok()?.checked_mul(unit)
+}
+
+fn kv(s: &str) -> Result<(String, String), Usage> {
+    match s.split_once('=') {
+        Some((k, v)) if !k.is_empty() => Ok((k.to_owned(), v.to_owned())),
+        _ => Err(usage(format!("A label is key=value, not {s:?}."))),
+    }
+}
+
+fn is_id(s: &str) -> bool {
+    let s = s.strip_prefix('#').unwrap_or(s);
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn bare(s: &str) -> String {
+    s.strip_prefix('#').unwrap_or(s).to_owned()
+}
+
+#[derive(Default)]
+struct Args {
+    pos: Vec<String>,
+    /// The flags as written, for the verb to hold against the ones it takes.
+    seen: Vec<&'static str>,
+    labels: BTreeMap<String, String>,
+    needs: Vec<String>,
+    from: Vec<String>,
+    assign: Option<String>,
+    key: Option<String>,
+    lease: Option<Ms>,
+    wait: Option<Ms>,
+    kind: Option<String>,
+    state: Option<String>,
+    profile: Option<String>,
+    json: bool,
+    ready: bool,
+    pool: bool,
+    none: bool,
+}
+
+const FLAGS: &[&str] = &["--json", "--ready", "--pool", "--none", "--label", "--needs", "--from", "--for", "--idempotency-key", "--kind", "--state", "--as", "--lease", "--wait"];
+
+fn scan(args: &[String]) -> Result<Args, Usage> {
+    let mut a = Args::default();
+    let mut it = args.iter();
+    let mut only_words = false;
+    while let Some(arg) = it.next() {
+        if only_words || !arg.starts_with("--") {
+            a.pos.push(arg.clone());
+            continue;
+        }
+        if arg == "--" {
+            only_words = true;
+            continue;
+        }
+        let Some(flag) = FLAGS.iter().copied().find(|f| f == arg) else { return Err(usage(format!("Unknown option {arg}."))) };
+        a.seen.push(flag);
+        let mut value = || it.next().cloned().ok_or_else(|| usage(format!("{flag} needs a value.")));
+        match flag {
+            "--json" => a.json = true,
+            "--ready" => a.ready = true,
+            "--pool" => a.pool = true,
+            "--none" => a.none = true,
+            "--label" => {
+                let (k, v) = kv(&value()?)?;
+                a.labels.insert(k, v);
+            }
+            "--needs" => a.needs.push(bare(&value()?)),
+            "--from" => a.from.push(value()?),
+            "--for" => a.assign = Some(value()?),
+            "--idempotency-key" => a.key = Some(value()?),
+            "--kind" => a.kind = Some(value()?),
+            "--state" => a.state = Some(value()?),
+            "--as" => a.profile = Some(value()?),
+            "--lease" => {
+                let v = value()?;
+                let ms = duration(&v).ok_or_else(|| usage(format!("{v:?} is no duration: write 30s, 15m or 1h.")))?;
+                if !(LEASE_MIN..=LEASE_MAX).contains(&ms) {
+                    return Err(usage("A lease is 30s to 1h."));
+                }
+                a.lease = Some(ms);
+            }
+            _ => {
+                let v = value()?;
+                a.wait = Some(duration(&v).ok_or_else(|| usage(format!("{v:?} is no duration: write 30s, 10m or 1h.")))?);
+            }
+        }
+    }
+    Ok(a)
+}
+
+/// The flags a verb takes besides `--as` and `--json`, which every verb takes.
+fn takes(a: &Args, what: &str, flags: &[&str]) -> Result<(), Usage> {
+    match a.seen.iter().find(|f| !flags.contains(f) && !["--as", "--json"].contains(*f)) {
+        Some(f) => Err(usage(format!("{what} takes no {f}."))),
+        None => Ok(()),
+    }
+}
+
+/// Exactly `min..=max` words after the verb: a text with spaces is one word, so one that was not quoted is usage, not a shorter text.
+fn words(what: &str, rest: &[&str], min: usize, max: usize, wants: &str) -> Result<(), Usage> {
+    if (min..=max).contains(&rest.len()) {
+        return Ok(());
+    }
+    let more = if rest.len() > max { " Quote text that has spaces, so it is one word." } else { "" };
+    Err(usage(format!("{what} takes {wants}.{more}")))
+}
+
+fn state_filter(s: Option<&str>) -> Result<StateFilter, Usage> {
+    Ok(match s {
+        None | Some("open") => StateFilter::Open,
+        Some("all") => StateFilter::All,
+        Some(w) => StateFilter::One(
+            [TaskState::Waiting, TaskState::Ready, TaskState::Claimed, TaskState::Blocked, TaskState::Completed, TaskState::Failed, TaskState::Canceled]
+                .into_iter()
+                .find(|s| s.word() == w)
+                .ok_or_else(|| usage(format!("{w:?} is no state: waiting, ready, claimed, blocked, completed, failed, canceled, open or all.")))?,
+        ),
+    })
+}
+
+/// The words after `rundr board`.
+pub fn parse(args: &[String]) -> Result<Invocation, Usage> {
+    let a = scan(args)?;
+    let mut pos = a.pos.iter().map(String::as_str);
+    let word = pos.next().ok_or_else(|| usage("Say what to do."))?;
+    let rest: Vec<&str> = pos.collect();
+    let verb = match word {
+        "post" => {
+            takes(&a, word, &[])?;
+            words(word, &rest, 2, 2, "a channel and the text")?;
+            Verb::Post { channel: rest[0].to_owned(), text: rest[1].to_owned() }
+        }
+        "reply" => {
+            takes(&a, word, &[])?;
+            words(word, &rest, 2, 2, "an id and the text")?;
+            Verb::Reply { id: bare(rest[0]), text: rest[1].to_owned() }
+        }
+        "read" => {
+            takes(&a, word, &[])?;
+            words(word, &rest, 1, 1, "an id or a channel")?;
+            Verb::Read { target: if is_id(rest[0]) { bare(rest[0]) } else { rest[0].to_owned() } }
+        }
+        "tasks" => return task_verb(&a, &rest),
+        other => return Err(usage(format!("{other:?} is not a board command."))),
+    };
+    Ok(Invocation { verb, profile: a.profile, json: a.json })
+}
+
+const SUBVERBS: [&str; 12] = ["create", "claim", "renew", "release", "complete", "fail", "block", "unblock", "reopen", "assign", "needs", "cancel"];
+
+/// Whether `a` is `b` with a letter added, dropped or changed, or two letters swapped.
+fn one_edit(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (short, long) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+    match long.len() - short.len() {
+        0 => {
+            let at: Vec<usize> = (0..a.len()).filter(|i| a[*i] != b[*i]).collect();
+            match at[..] {
+                [_] => true,
+                [i, j] => j == i + 1 && a[i] == b[j] && a[j] == b[i],
+                _ => false,
+            }
+        }
+        1 => (0..long.len()).any(|skip| long.iter().enumerate().filter(|(i, _)| *i != skip).map(|(_, c)| c).eq(short.iter())),
+        _ => false,
+    }
+}
+
+/// The channel `tasks <word>` lists, by the grammar's own rule for a channel (`plan::channel_ok`: a path of words without spaces, `work` or `work/web`; `work/` for everything under it), and one more:
+/// a word of five letters or more that is one letter from a command (`claimm`) is a misspelt command, not a channel. Write it with a slash (`claimm/`) to list it.
+fn channel(word: &str) -> Result<String, Usage> {
+    crate::plan::channel_ok(word.strip_suffix('/').unwrap_or(word)).map_err(|r| usage(r.words))?;
+    if !word.ends_with('/')
+        && word.len() >= 5
+        && let Some(v) = SUBVERBS.iter().find(|v| one_edit(word, v))
+    {
+        return Err(usage(format!("{word:?} is not a tasks command: did you mean `tasks {v}`? To list a channel with that name, write it {word}/.")));
+    }
+    Ok(word.to_owned())
+}
+
+fn task_verb(a: &Args, rest: &[&str]) -> Result<Invocation, Usage> {
+    let invocation = |verb| Ok(Invocation { verb, profile: a.profile.clone(), json: a.json });
+    let Some(sub) = rest.first().copied().filter(|w| SUBVERBS.contains(w)) else {
+        takes(a, "tasks", &["--state", "--label"])?;
+        words("tasks", rest, 0, 1, "at most a channel")?;
+        let channel = rest.first().map(|w| channel(w)).transpose()?;
+        return invocation(Verb::Tasks { channel, state: state_filter(a.state.as_deref())?, labels: a.labels.clone() });
+    };
+    let what = format!("tasks {sub}");
+    let args = &rest[1..];
+    let id = |i: usize| -> Result<String, Usage> {
+        let v = args.get(i).ok_or_else(|| usage(format!("{what} needs a task id.")))?;
+        if is_id(v) { Ok(bare(v)) } else { Err(usage(format!("{v:?} is not a task id."))) }
+    };
+    let text = |i: usize| args[i].to_owned();
+    let verb = match sub {
+        "create" => {
+            takes(a, &what, &["--label", "--needs", "--for", "--idempotency-key"])?;
+            words(&what, args, 1, 2, "a channel and the text, or the id of a thread that is there")?;
+            match args {
+                [one] if is_id(one) => {
+                    if !a.labels.is_empty() || a.key.is_some() {
+                        return Err(usage("tasks create <id> makes a task of a thread that is there: it takes --needs and --for, not --label or --idempotency-key."));
+                    }
+                    Verb::CreateOf { id: bare(one), needs: a.needs.clone(), assign: a.assign.clone() }
+                }
+                [_] => return Err(usage("tasks create takes a channel and the text, or the id of a thread that is there.")),
+                _ => Verb::Create { channel: text(0), text: text(1), labels: a.labels.clone(), needs: a.needs.clone(), assign: a.assign.clone(), key: a.key.clone() },
+            }
+        }
+        "claim" if a.ready => {
+            takes(a, "tasks claim --ready", &["--ready", "--label", "--from", "--wait", "--lease"])?;
+            words("tasks claim --ready", args, 1, 1, "a channel")?;
+            Verb::ClaimReady { channel: text(0), labels: a.labels.clone(), from: a.from.clone(), wait_ms: a.wait, lease_ms: a.lease }
+        }
+        "claim" => {
+            takes(a, &what, &["--lease"])?;
+            words(&what, args, 1, 1, "a task id (or --ready and a channel)")?;
+            Verb::Claim { id: id(0)?, lease_ms: a.lease }
+        }
+        "renew" => {
+            takes(a, &what, &["--lease"])?;
+            words(&what, args, 1, 1, "a task id")?;
+            Verb::Renew { id: id(0)?, lease_ms: a.lease }
+        }
+        "release" | "unblock" | "reopen" => {
+            takes(a, &what, &[])?;
+            words(&what, args, 1, 1, "a task id")?;
+            let id = id(0)?;
+            match sub {
+                "release" => Verb::Release { id },
+                "unblock" => Verb::Unblock { id },
+                _ => Verb::Reopen { id },
+            }
+        }
+        "complete" => {
+            takes(a, &what, &[])?;
+            words(&what, args, 1, 2, "a task id and, if you like, the result")?;
+            Verb::Complete { id: id(0)?, result: args.get(1).map(|s| (*s).to_owned()) }
+        }
+        "fail" | "cancel" => {
+            takes(a, &what, &[])?;
+            words(&what, args, 2, 2, "a task id and the reason")?;
+            if sub == "fail" { Verb::Fail { id: id(0)?, reason: text(1) } } else { Verb::Cancel { id: id(0)?, reason: text(1) } }
+        }
+        "block" => {
+            takes(a, &what, &["--kind"])?;
+            words(&what, args, 2, 2, "a task id and the reason")?;
+            Verb::Block { id: id(0)?, reason: text(1), kind: a.kind.clone() }
+        }
+        "assign" => {
+            takes(a, &what, &["--pool"])?;
+            match (a.pool, args.len()) {
+                (true, 1) => Verb::Assign { id: id(0)?, to: None },
+                (false, 2) => Verb::Assign { id: id(0)?, to: Some(text(1)) },
+                _ => return Err(usage("tasks assign takes a task id and a profile (or a whole actor id), or a task id and --pool.")),
+            }
+        }
+        _ => {
+            takes(a, &what, &["--none"])?;
+            let needs: Vec<String> = args.iter().skip(1).map(|s| bare(s)).collect();
+            match (a.none, needs.is_empty()) {
+                (true, true) if args.len() == 1 => Verb::Needs { id: id(0)?, needs },
+                (false, false) if needs.iter().all(|n| is_id(n)) => Verb::Needs { id: id(0)?, needs },
+                _ => return Err(usage("tasks needs takes the ids it waits for, or --none, never neither.")),
+            }
+        }
+    };
+    invocation(verb)
+}
+
+/// The actor id an assignment carries: a whole id as it is, a bare word (`fixer`) as a profile of the caller's person (`local:user:wes+fixer`).
+pub fn assignee(caller: &crate::Actor, word: &str) -> String {
+    if word.contains(['+', ':']) { word.to_lowercase() } else { format!("{}+{}", caller.person_id(), word.to_lowercase()) }
+}
+
+// ---- the lines -------------------------------------------------------------------------------------------------------------------------------
+
+/// `5m`, `15m`, `1h 5m`, `30s`: how long a lease has to go.
+pub fn span(ms: Ms) -> String {
+    let s = (ms.max(0) + 999) / 1000;
+    match s {
+        0..=89 => format!("{s}s"),
+        _ if s < 3600 => format!("{}m", (s + 30) / 60),
+        _ => match ((s / 60) % 60, s / 3600) {
+            (0, h) => format!("{h}h"),
+            (m, h) => format!("{h}h {m}m"),
+        },
+    }
+}
+
+fn labels_of(row: &TaskRow) -> String {
+    row.labels.iter().filter(|(k, _)| !k.starts_with("board.")).map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
+}
+
+fn needs_of(row: &TaskRow) -> String {
+    if row.waiting_on.is_empty() { String::new() } else { format!("needs {}", row.waiting_on.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(" ")) }
+}
+
+/// What a row says after its title: labels and what it waits for for an open task, how it ended for a finished one, what it is held for for a blocked one.
+fn tail(row: &TaskRow, now: Ms) -> String {
+    let parts: Vec<String> = match row.state {
+        TaskState::Completed | TaskState::Failed | TaskState::Canceled => vec![row.outcome.clone().unwrap_or_default()],
+        TaskState::Blocked => {
+            let hold = row.hold.as_ref().map(|h| h.kind.iter().cloned().chain([h.reason.clone()]).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
+            vec![hold, needs_of(row)]
+        }
+        TaskState::Claimed => vec![
+            row.holder.as_ref().zip(row.until).map(|(h, u)| format!("{} · {} left", h.name, span(u - now))).unwrap_or_default(),
+            labels_of(row),
+        ],
+        _ => vec![labels_of(row), needs_of(row)],
+    };
+    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("  ")
+}
+
+fn line(row: &TaskRow, width: usize, now: Ms) -> String {
+    let title: String = row.title.chars().take(width).collect();
+    let pad = width.saturating_sub(title.chars().count());
+    format!("#{:<4} {:<10} {title}{}  {}", row.id, row.state.word(), " ".repeat(pad), tail(row, now)).trim_end().to_owned()
+}
+
+/// Open tasks, oldest first (or one state, or all), narrowed by channel and labels: the lines of `rundr board tasks`.
+pub fn list(snapshot: &Snapshot, channel: Option<&str>, state: &StateFilter, labels: &BTreeMap<String, String>, json: bool) -> (String, i32) {
+    let under = |c: &str| match channel {
+        None => true,
+        Some(p) => match p.strip_suffix('/') {
+            Some(p) => c == p || c.starts_with(&format!("{p}/")),
+            None => c == p,
+        },
+    };
+    let rows: Vec<&TaskRow> = snapshot
+        .tasks
+        .iter()
+        .filter(|r| under(&r.channel))
+        .filter(|r| match state {
+            StateFilter::Open => r.state.is_open(),
+            StateFilter::All => true,
+            StateFilter::One(s) => r.state == *s,
+        })
+        .filter(|r| labels.iter().all(|(k, v)| r.labels.get(k) == Some(v)))
+        .collect();
+    if json {
+        return (serde_json::json!({ "tasks": rows, "cursor": snapshot.cursor }).to_string(), 0);
+    }
+    let width = rows.iter().map(|r| r.title.chars().count()).max().unwrap_or(0).min(40);
+    (rows.iter().map(|r| line(r, width, snapshot.at)).collect::<Vec<_>>().join("\n"), 0)
+}
+
+/// `rundr board read <id>`: the root, the state under it, and the replies.
+pub fn thread(thread: &Thread, now: Ms, json: bool) -> (String, i32) {
+    if json {
+        return (serde_json::to_string(thread).unwrap_or_default(), 0);
+    }
+    let labels = thread.root.labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+    let mut out = format!("#{}  {}  [{labels}]\n      {}", thread.root.id, thread.root.by.name, thread.root.text);
+    if let Some(t) = &thread.task {
+        let who = match (&t.holder, t.until) {
+            (Some(h), Some(u)) => format!(" by {} · {} left", h.name, span(u - now)),
+            _ => String::new(),
+        };
+        let mut say = format!("\n      task  {}{who}", t.state.word());
+        if let Some(h) = &t.hold {
+            say += &format!(" · {}", h.kind.iter().cloned().chain([h.reason.clone()]).collect::<Vec<_>>().join(" · "));
+        }
+        if !t.waiting_on.is_empty() {
+            say += &format!(" · {}", needs_of(t));
+        }
+        if let Some(o) = &t.outcome {
+            say += &format!(" · {o}");
+        }
+        out += &say;
+    }
+    for r in &thread.replies {
+        out += &format!("\n  ↳ #{}  {}\n    {}", r.id, r.by.name, r.text);
+    }
+    (out, 0)
+}
+
+fn target(verb: &Verb) -> String {
+    match verb {
+        Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => format!("task #{id}"),
+        Verb::ClaimReady { channel, .. } | Verb::Create { channel, .. } | Verb::Post { channel, .. } => channel.clone(),
+        Verb::Read { target } => target.clone(),
+        Verb::Tasks { .. } => "the board".to_owned(),
+    }
+}
+
+fn what(verb: &Verb) -> &'static str {
+    match verb {
+        Verb::Post { .. } => "post",
+        Verb::Reply { .. } => "reply",
+        Verb::Read { .. } => "read",
+        Verb::Tasks { .. } => "list tasks",
+        Verb::Create { .. } | Verb::CreateOf { .. } => "create",
+        Verb::Claim { .. } | Verb::ClaimReady { .. } => "claim",
+        Verb::Renew { .. } => "renew",
+        Verb::Release { .. } => "release",
+        Verb::Complete { .. } => "complete",
+        Verb::Fail { .. } => "fail",
+        Verb::Block { .. } => "block",
+        Verb::Unblock { .. } => "unblock",
+        Verb::Reopen { .. } => "reopen",
+        Verb::Assign { .. } => "assign",
+        Verb::Needs { .. } => "change what it needs of",
+        Verb::Cancel { .. } => "cancel",
+    }
+}
+
+fn id_of(verb: &Verb) -> Option<&str> {
+    match verb {
+        Verb::Claim { id, .. } | Verb::Renew { id, .. } | Verb::Release { id } | Verb::Complete { id, .. } | Verb::Fail { id, .. } | Verb::Block { id, .. } | Verb::Unblock { id } | Verb::Reopen { id } | Verb::Assign { id, .. } | Verb::Needs { id, .. } | Verb::Cancel { id, .. } | Verb::CreateOf { id, .. } | Verb::Reply { id, .. } => Some(id),
+        Verb::Read { target } if is_id(target) => Some(target),
+        _ => None,
+    }
+}
+
+/// The commands that are the way out of a refusal, each under what it does.
+fn ways(code: &str, verb: &Verb) -> Vec<(&'static str, String)> {
+    let id = id_of(verb).unwrap_or("<id>");
+    let read = ("See where it stands:", format!("rundr board read {id}"));
+    match code {
+        "task_claimed" | "task_finished" | "task_not_owned" | "task_waiting" | "task_blocked" | "label_conflict" => vec![read],
+        "claim_lost" => vec![read, ("Or claim it again:", format!("rundr board tasks claim {id}"))],
+        "claim_not_held" => vec![("Claim it:", format!("rundr board tasks claim {id}"))],
+        "task_assigned" => vec![("See whom it's for:", format!("rundr board read {id}")), ("Or, as its owner, return it to the pool:", format!("rundr board tasks assign {id} --pool"))],
+        "invalid_needs" => vec![("List the tasks it can need:", "rundr board tasks --state all".to_owned()), ("Or make it wait for nothing:", format!("rundr board tasks needs {id} --none"))],
+        "nothing_ready" => match verb {
+            Verb::ClaimReady { channel, .. } => vec![("Wait for one:", format!("rundr board tasks claim --ready {channel} --wait 10m"))],
+            _ => vec![],
+        },
+        "message_not_found" | "not_a_task" => vec![("List what is there:", "rundr board tasks --state all".to_owned())],
+        "already_a_task" => vec![read],
+        _ => vec![],
+    }
+}
+
+fn refusal(verb: &Verb, r: &Refusal, json: bool) -> (String, i32) {
+    if json {
+        return (serde_json::json!({ "error": { "code": r.code, "words": r.words } }).to_string(), 1);
+    }
+    let mut out = format!("error: Can't {} {}. {}", what(verb), target(verb), r.words);
+    for (i, (label, cmd)) in ways(&r.code, verb).into_iter().enumerate() {
+        out += &format!("{}\n  {label}\n    {cmd}", if i == 0 { "\n" } else { "" });
+    }
+    (out, 1)
+}
+
+/// What a write answers: their lines (`#812  yours for 15m  fix CVE-123`, `completed 812`), JSON as `{ task, claim }` (the claim without its token) or `{ task, outcome }`, and for a
+/// refusal their three parts: what failed, why, and the command that is the way out. Exit 1 for a refusal, 0 otherwise.
+pub fn render(inv: &Invocation, result: &Result<Reply, Refusal>, json: bool) -> (String, i32) {
+    let reply = match result {
+        Ok(r) => r,
+        Err(r) => return refusal(&inv.verb, r, json),
+    };
+    match reply {
+        Reply::Message { message } => (if json { serde_json::json!({ "message": message }).to_string() } else { message.id.clone() }, 0),
+        Reply::Claim { task, claim, lease_ms } => {
+            if json {
+                return (serde_json::json!({ "task": task, "claim": { "epoch": claim.epoch, "until": claim.until } }).to_string(), 0);
+            }
+            (format!("#{}  yours for {}  {}", task.id, span(*lease_ms), task.title), 0)
+        }
+        Reply::Task { task, outcome } => {
+            if json {
+                return (serde_json::json!({ "task": task, "outcome": outcome }).to_string(), 0);
+            }
+            let id = &task.id;
+            let line = match outcome {
+                Outcome::Created => id.clone(),
+                Outcome::Released => format!("released {id}"),
+                Outcome::Completed => format!("completed {id}"),
+                Outcome::Failed => format!("failed {id}"),
+                Outcome::Blocked => format!("blocked {id}"),
+                Outcome::Unblocked => format!("unblocked {id}"),
+                Outcome::Reopened => format!("reopened {id}"),
+                Outcome::Assigned => format!("assigned {id} to {}", task.assigned.as_ref().map_or("", |a| a.name.as_str())),
+                Outcome::Unassigned => format!("unassigned {id}"),
+                Outcome::Canceled => format!("canceled {id}"),
+                Outcome::Set => needs_line(task),
+                Outcome::Extended => format!("extended {id}"),
+                Outcome::Ended => format!("ended {id}"),
+                Outcome::Unchanged => match inv.verb {
+                    Verb::Unblock { .. } => format!("{id} wasn't blocked"),
+                    Verb::Reopen { .. } => format!("{id} wasn't failed"),
+                    Verb::Block { .. } => format!("{id} was blocked already"),
+                    Verb::Needs { .. } => needs_line(task),
+                    Verb::Assign { .. } => format!("{id} was assigned so already"),
+                    _ => format!("{id} is as it was"),
+                },
+            };
+            (line, 0)
+        }
+    }
+}
+
+fn needs_line(task: &TaskRow) -> String {
+    if task.needs.is_empty() { format!("{} needs nothing", task.id) } else { format!("{} needs {}", task.id, task.needs.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(" ")) }
+}

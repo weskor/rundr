@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-board", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -20,6 +20,7 @@ rundr-ui = { path = "crates/rundr-ui" }
 rundr-settings = { path = "crates/rundr-settings" }
 rundr-change = { path = "crates/rundr-change" }
 rundr-testkit = { path = "crates/rundr-testkit" }
+rundr-board = { path = "crates/rundr-board" }
 # The features (`crates/features/<id>`, docs/architecture.md): crates that depend on no other feature and never on `rundr`.
 rundr-feature-open-in = { path = "crates/features/open-in" }
 rundr-feature-worktree = { path = "crates/features/worktree" }
