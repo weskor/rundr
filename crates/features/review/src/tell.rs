@@ -52,7 +52,7 @@ pub fn dialog<H: ReviewHost>(s: &H, p: &'static Pal, preview: &Preview) -> Vec<E
     let sent = preview.sent_count();
     if sent > 0 {
         let (label, again) = (if sent == 1 { "Include the note already sent".to_owned() } else { format!("Include the {sent} notes already sent") }, preview.again);
-        body = body.child(row().key("tell-again").w_full().child(rundr_ui::checkbox::checkbox(p, "tell-again-box", &label, again).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_tell_notes_again(!again))));
+        body = body.child(row().key("tell-again").w_full().child(rundr_ui::checkbox::checkbox(p, "tell-again-box", &label, again, false).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_tell_notes_again(!again))));
     }
     let title = if preview.single { "Send this note to the agent?" } else { "Send notes to the agent?" };
     let mut spec = Spec::new("tell-notes", title, DialogSize::Large, H::change_tell_notes_close)

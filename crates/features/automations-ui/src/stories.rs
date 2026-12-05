@@ -94,14 +94,14 @@ fn automation_row<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         (
             "held for the person: Send, Edit, Discard",
             Row {
-                held: Some(Held { workspace: "local:/work/herdr-core".to_owned(), workspace_name: "herdr-core".to_owned(), terminal: "t1".to_owned(), count: 2, text: "Job [test] failed in [unit]. Look at the log and fix it.".to_owned(), phase: HeldPhase::Waiting, failure: None }),
+                held: Some(Held { workspace: "local:/work/herdr-core".to_owned(), workspace_name: "herdr-core".to_owned(), terminal: "t1".to_owned(), count: 2, text: "Job [test] failed in [unit]. Look at the log and fix it.".to_owned(), phase: HeldPhase::Waiting, failure: None, stamp: String::new() }),
                 ..stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} Hold for me", Some(now - 5 * 60_000), None)
             },
         ),
         (
             "held, and sending it failed",
             Row {
-                held: Some(Held { workspace: "local:/work/herdr-core".to_owned(), workspace_name: "herdr-core".to_owned(), terminal: "t1".to_owned(), count: 1, text: "Look at the conflicts.".to_owned(), phase: HeldPhase::Failed, failure: Some("Claude Code is asking a question: answer it in the terminal first".to_owned()) }),
+                held: Some(Held { workspace: "local:/work/herdr-core".to_owned(), workspace_name: "herdr-core".to_owned(), terminal: "t1".to_owned(), count: 1, text: "Look at the conflicts.".to_owned(), phase: HeldPhase::Failed, failure: Some("Claude Code is asking a question: answer it in the terminal first".to_owned()), stamp: String::new() }),
                 ..stub("Conflicts \u{2192} rebase on target", Dot::Active, "Active", None, "when it conflicts with its target", "existing agent \u{b7} Hold for me", Some(now - 9 * 60_000), None)
             },
         ),

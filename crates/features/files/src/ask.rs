@@ -105,7 +105,7 @@ fn agents<H: FilesView>(s: &H, p: &'static Pal, pending: &Pending) -> Vec<El> {
     let list = col().key(PICKER).w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| files_key(s, ev, tx, false)).children(rows);
     let spec = Spec::new("files-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
-        .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(ty::BODY).color(p.muted).wrap().key("files-ask-agents-help")).child(list).child(rundr_ui::checkbox::checkbox(p, "files-ask-always", "Always use this agent for this workspace", pending.always).on_press(|s: &mut H| files_ask_always(s))))
+        .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(ty::BODY).color(p.muted).wrap().key("files-ask-agents-help")).child(list).child(rundr_ui::checkbox::checkbox(p, "files-ask-always", "Always use this agent for this workspace", pending.always, true).on_press(|s: &mut H| files_ask_always(s))))
         .lead(rundr_ui::widgets::key_line(p, "files-ask-agents-keys", &[("j k", "move"), ("Enter", "sends it to that terminal"), ("Esc", "cancels")], rundr_ui::tokens::On::LAYER1))
         .button(cancel(p, "files-ask-agents-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     dialog::layer(s, p, s.window_size(), spec)

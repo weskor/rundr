@@ -28,7 +28,8 @@ struct Case {
 }
 
 const NOTHING: &str = "[]";
-const ZOOM: &str = r#"[{"t": 0.5, "type": "tap", "key": "zoom-p2"}]"#;
+/// The buttons a header reveals are built only while the pointer is over it: the pointer goes there first.
+const ZOOM: &str = r#"[{"t": 0.3, "type": "move", "key": "header-p2"}, {"t": 0.5, "type": "tap", "key": "zoom-p2"}]"#;
 /// Splits the focused pane right: herdr-app's keys differ by platform (`cmd-d` on macOS, `ctrl-shift-o` elsewhere).
 const SPLIT: &str = if cfg!(target_os = "macos") { r#"[{"t": 0.5, "type": "key", "name": "d", "cmd": true}]"# } else { r#"[{"t": 0.5, "type": "key", "name": "o", "cmd": true, "shift": true}]"# };
 const KEEP: &str = r#"[{"t": 0.5, "type": "tap", "key": "peek-keep"}]"#;
@@ -173,7 +174,7 @@ fn the_seam_the_quiet_test_points_at_is_there_and_resizes_the_panes_when_dragged
 /// the same one again, and no other; the terminal on a peek card is fitted once and keeping the peek as a tab does not refit it.
 #[test]
 fn each_terminal_is_fitted_once_when_first_shown_and_once_per_layout_change() {
-    const ZOOM_AND_BACK: &str = r#"[{"t": 0.5, "type": "tap", "key": "zoom-p2"}, {"t": 1.5, "type": "tap", "key": "zoom-p2"}]"#;
+    const ZOOM_AND_BACK: &str = r#"[{"t": 0.3, "type": "move", "key": "header-p2"}, {"t": 0.5, "type": "tap", "key": "zoom-p2"}, {"t": 1.5, "type": "tap", "key": "zoom-p2"}]"#;
     assert_eq!(grid_changes("pane", NOTHING, 2.0), 1, "the one terminal is fitted once, when it first fills its card");
     assert_eq!(grid_changes("pane", SPLIT, 2.0), 2, "the split halves it: one more");
     let quiet = grid_changes("split", NOTHING, 2.0);

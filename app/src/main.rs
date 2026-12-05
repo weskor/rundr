@@ -197,7 +197,7 @@ fn main() {
     }
     // `--list-areas` and `--list-area NAME|--all` are what `scripts/look.sh` reads (`scenes::areas`).
     if argv.iter().any(|a| a == "--list-areas") {
-        print!("{}", scenes::areas::list());
+        print!("{}", rundr_kernel::areas::list(scenes::areas::areas()));
         return;
     }
     if let Some(i) = argv.iter().position(|a| a == "--list-area") {

@@ -94,5 +94,5 @@ pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El
 
 /// "Always use this agent for this space": the app's one checkbox.
 fn always<H: ReviewHost>(p: &Pal, on: bool) -> El {
-    rundr_ui::checkbox::checkbox(p, "ask-agents-always", "Always use this agent for this space", on).on_press_tx(|s: &mut H, _tx: &mut Tx| s.change_ask_always())
+    rundr_ui::checkbox::checkbox(p, "ask-agents-always", "Always use this agent for this space", on, true).on_press_tx(|s: &mut H, _tx: &mut Tx| s.change_ask_always())
 }

@@ -76,7 +76,7 @@ fn segments<H: AutosView>(k: &Kit, key: &'static str, label: &str, items: &[&str
 }
 
 fn tick<H: AutosView>(k: &Kit, key: String, label: &str, on: bool, flip: impl Fn(&mut H) + 'static) -> El {
-    rundr_ui::checkbox::checkbox(rundr_ui::theme::pal(k.dark), &key, label, on).on_press(move |s: &mut H| {
+    rundr_ui::checkbox::checkbox(rundr_ui::theme::pal(k.dark), &key, label, on, false).on_press(move |s: &mut H| {
         flip(s);
         autos_changed(s);
     })

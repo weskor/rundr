@@ -64,7 +64,7 @@ impl Rundr {
                 let program = &record["program"];
                 let name = program["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("agent");
                 let key = self.pane_key(&pane);
-                let tab_title = titles::tab_label(&titles::tab_title(&tab.name, program["name"].as_str(), program["key"].as_str(), record["title"].as_str().unwrap_or_default()), program["name"].as_str());
+                let tab_title = titles::tab_label(&titles::tab_title(&tab.name(), program["name"].as_str(), program["key"].as_str(), record["title"].as_str().unwrap_or_default()), program["name"].as_str());
                 out.push(Agent {
                     main: record.pointer("/labels/rundr.main").and_then(Value::as_str) == Some("1"),
                     key,

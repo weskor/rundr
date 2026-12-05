@@ -69,6 +69,9 @@ pub struct Seat {
     pub space: String,
     /// What the agent in it is doing (`rundr_core::titles::terminal_label`): its title, else its tab, else its program.
     pub label: String,
+    /// The program the terminal runs now, as the core's live record says it ("Claude Code"); none when the terminal is not live or runs on another machine. An address is reused after a core restart, so
+    /// what a terminal says of itself is the actor's only when this is the actor's program.
+    pub program: Option<String>,
 }
 
 /// What the page keeps.

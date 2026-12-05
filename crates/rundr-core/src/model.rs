@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Clone, Debug)]
 pub struct Tab {
     pub id: String,
-    pub name: String,
+    /// What a person named it, as stored and as the shared layout document has it: never cleaned and never cut. Private to the crate; what is drawn is [`Tab::name`].
+    pub(crate) name: String,
     /// The arrangement: a row/column tree of terminal blocks. Its id is the tab's.
     pub root: Node,
     pub focused: Option<String>,
@@ -29,15 +30,30 @@ pub struct Tab {
 #[derive(Clone, Debug)]
 pub struct Space {
     pub id: String,
-    /// The name someone gave it; empty: named after where its first
-    /// terminal is (Herdr's way, `Model::space_name`).
-    pub name: String,
+    /// The name someone gave it, as stored and as the shared layout document has it: never cleaned and never cut; empty: named after where its first terminal is (Herdr's way, `Model::space_name`).
+    /// Private to the crate; what is drawn is [`Space::name`].
+    pub(crate) name: String,
     pub folder: String,
     /// The machine its terminals run on (`hc machine ls`); None: this one.
     pub machine: Option<String>,
     pub tabs: Vec<Tab>,
     /// The selected tab.
     pub active: Option<String>,
+}
+
+impl Space {
+    /// Its name as it is drawn (see [`Tab::name`]); empty when it has none to show. The one way a view reads a space's name.
+    pub fn name(&self) -> String {
+        crate::titles::safe(&self.name, crate::titles::ROW)
+    }
+
+    /// A person renamed it (see [`Tab::rename`]).
+    pub fn rename(&mut self, text: &str) {
+        let text = text.trim();
+        if text != self.name() {
+            self.name = text.to_owned();
+        }
+    }
 }
 
 /// A closed space, so opening it again doesn't ask for its name.
@@ -107,12 +123,25 @@ impl Tab {
     pub fn with_pane(id: &str, name: &str, pane: Node) -> Tab {
         Tab {
             id: id.to_owned(),
-            name: crate::titles::safe(name, crate::titles::ROW),
+            name: name.to_owned(),
             focused: Some(pane.id.clone()),
             before: Vec::new(),
             root: Node::container(id, Axis::Row, vec![pane]),
             zoomed: None,
             settled: None,
+        }
+    }
+
+    /// Its name as it is drawn: without controls, bidi overrides and zero-width characters, at most a row long. Empty when it has none to show. The one way a view reads a tab's name.
+    pub fn name(&self) -> String {
+        crate::titles::safe(&self.name, crate::titles::ROW)
+    }
+
+    /// A person renamed it. Text equal to what is drawn of the current name changes nothing, so confirming an unchanged field never rewrites a name that holds what the safe form hides.
+    pub fn rename(&mut self, text: &str) {
+        let text = text.trim();
+        if text != self.name() {
+            self.name = text.to_owned();
         }
     }
 
@@ -223,8 +252,9 @@ impl Model {
     /// What a space is called: its name, else its first terminal's checkout
     /// (a worktree's own folder; outside git its folder), as Herdr names workspaces.
     pub fn space_name(&self, p: &Space, home: &str) -> String {
-        if !p.name.is_empty() {
-            return p.name.clone();
+        let named = p.name();
+        if !named.is_empty() {
+            return named;
         }
         let first = p.tabs.iter().flat_map(|c| c.root.terminals()).next();
         let folder = first
@@ -240,15 +270,16 @@ impl Model {
 
     /// What a tab is called: its name, else its place in its space (1, 2, ...).
     pub fn tab_name(p: &Space, c: &Tab) -> String {
-        if !c.name.is_empty() {
-            return c.name.clone();
+        let named = c.name();
+        if !named.is_empty() {
+            return named;
         }
         (p.tabs.iter().position(|x| x.id == c.id).unwrap_or(0) + 1).to_string()
     }
 
     pub fn add_space(&mut self, id: &str, name: &str, folder: &str, ctx: Tab) {
         let active = Some(ctx.id.clone());
-        self.spaces.push(Space { id: id.to_owned(), name: crate::titles::safe(name, crate::titles::ROW), folder: folder.to_owned(), machine: None, tabs: vec![ctx], active });
+        self.spaces.push(Space { id: id.to_owned(), name: name.to_owned(), folder: folder.to_owned(), machine: None, tabs: vec![ctx], active });
         self.recent.retain(|r| r.name != name);
         self.active = Some(id.to_owned());
     }
@@ -589,6 +620,24 @@ pub struct FolderInfo {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A name a person gave is stored whole: a long folder's name is not cut with an ellipsis (the shared document and the recent list would hold the cut one), and the recent entry of it is removed.
+    #[test]
+    fn a_space_and_a_tab_keep_the_name_they_were_given() {
+        let long = format!("{}\u{200d}\u{1f4bb}  x", "folder".repeat(40));
+        let mut m = Model { recent: vec![Recent { name: long.clone(), folder: "/f".into() }, Recent { name: "other".into(), folder: "/o".into() }], ..Default::default() };
+        m.add_space("s", &long, "/f", Tab::new("t", &long, "p", "t1"));
+        assert_eq!((m.spaces[0].name.as_str(), m.spaces[0].tabs[0].name.as_str()), (long.as_str(), long.as_str()));
+        assert_eq!(m.recent.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["other"]);
+        // Drawn it is cut; stored it is not.
+        assert_eq!(m.spaces[0].name().chars().count(), crate::titles::ROW);
+        // Confirming a rename field that shows the drawn name changes nothing; a new text is stored as typed.
+        let shown = m.spaces[0].name();
+        m.spaces[0].rename(&shown);
+        assert_eq!(m.spaces[0].name, long);
+        m.spaces[0].rename("  \u{1f469}\u{200d}\u{1f4bb} ");
+        assert_eq!(m.spaces[0].name, "\u{1f469}\u{200d}\u{1f4bb}");
+    }
 
     #[test]
     fn durations_read_short() {

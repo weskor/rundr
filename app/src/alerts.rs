@@ -200,7 +200,7 @@ impl Rundr {
             let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
             let program = rec.map(|r| &r["program"]);
             let title = rec.and_then(|r| r["title"].as_str()).map(titles::shown_title).unwrap_or_default();
-            let what = |cap| titles::agent_label(&c.name, &Model::tab_name(p, c), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap);
+            let what = |cap| titles::agent_label(&c.name(), &Model::tab_name(p, c), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap);
             // What it is doing, then the space, which never breaks at its hyphen (a non-breaking one). A toast's row and a notification's body have their own lengths of a stranger's title.
             let space = self.model.space_name(p, &self.home()).replace('-', "\u{2011}");
             Some((format!("{} \u{b7} {space}", what(titles::ROW)), format!("{} \u{b7} {space}", what(titles::NOTIFICATION))))

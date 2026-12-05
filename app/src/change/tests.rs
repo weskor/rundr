@@ -643,9 +643,9 @@ fn a_restart_reads_back_what_is_open_its_mode_and_its_cursor_and_the_layout_has_
     assert_eq!(ui.mode, Mode::Walkthrough);
     assert_eq!(ui.cursor, Some(Anchor { path: fixture::PARSE.into(), hunk: Some(0), line: Some(0) }));
     // Only the app's own state file has it: the layout the core keeps is the model's, which knows nothing of it.
-    let layout = serde_json::to_string(&s.model.tabs().map(|t| t.name.clone()).collect::<Vec<_>>()).unwrap();
+    let layout = serde_json::to_string(&s.model.tabs().map(|t| t.name()).collect::<Vec<_>>()).unwrap();
     assert!(!layout.contains("change") && !layout.contains("Change"), "{layout}");
-    assert!(s.model.space("sp1").unwrap().tabs.iter().all(|t| t.name != "Change"), "it is not a tab of the space");
+    assert!(s.model.space("sp1").unwrap().tabs.iter().all(|t| t.name() != "Change"), "it is not a tab of the space");
 }
 
 #[test]

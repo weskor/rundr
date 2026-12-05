@@ -24,9 +24,10 @@ pub struct HeldEdit {
 
 impl Rundr {
     /// "Edit" on the messages held for `address`: the engine is asked to mark them as being edited (they are not sent or expired meanwhile); the dialog opens on their text when it says yes.
-    pub fn held_edit_open(&mut self, workspace: &str, address: &str, _tx: &mut Tx) {
+    pub fn held_edit_open(&mut self, workspace: &str, address: &str, asked: Option<&str>, _tx: &mut Tx) {
         self.delivery.opening_edit = Some((workspace.to_owned(), address.to_owned(), None));
-        self.held_command(calls::keys::held_edit(address), workspace, address, HeldAction::Edit);
+        let action = asked.map_or(HeldAction::Edit, |a| HeldAction::EditAsked(a.to_owned()));
+        self.held_command(calls::keys::held_edit(address), workspace, address, action);
     }
 
     /// "Edit" on one queued message: the engine is asked to mark it as being edited (it is not sent meanwhile); the dialog opens on its text when it says yes.

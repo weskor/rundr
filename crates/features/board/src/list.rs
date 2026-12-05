@@ -264,19 +264,16 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
         if task.state == TaskState::Waiting {
             said.push_str(&format!(" \u{b7} {}", waits_words(&task.waiting_on, tasks(s))));
         }
-        return plain_line(said, text_ink);
+        return plain_line(said, text_ink).help(who::proposed_help(task));
     }
     match task.state {
         TaskState::Claimed => holder_line(s, p, task, on),
         TaskState::Blocked => plain_line(hold_words(task), words_on(p, Hue::Warning, on)),
         TaskState::Waiting => plain_line(waits_words(&task.waiting_on, tasks(s)), dim),
-        TaskState::Ready => plain_line(
-            match &task.assigned {
-                Some(a) => format!("For {}", who::of(s, a)),
-                None => "Ready for agents told to take your tasks".to_owned(),
-            },
-            dim,
-        ),
+        TaskState::Ready => match &task.assigned {
+            Some(a) => plain_line(format!("For {}", who::of(s, a)), dim).help(a.id.clone()),
+            None => plain_line("Ready for agents told to take your tasks".to_owned(), dim),
+        },
         TaskState::Completed | TaskState::Failed | TaskState::Canceled => {
             let outcome = task.outcome.as_deref().filter(|o| !o.is_empty());
             plain_line(outcome.map_or_else(|| finished_word(task.state).to_owned(), |o| format!("{} \u{b7} {}", finished_word(task.state), plain(o))), if task.state == TaskState::Failed { words_on(p, Hue::Danger, on) } else { dim })

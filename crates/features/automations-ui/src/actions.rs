@@ -670,22 +670,42 @@ pub fn autos_held_target(s: &dyn AutosHost, name: &str, workspace: Option<&str>,
     }
 }
 
-/// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced.
-pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str) {
-    autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action: HeldAction::Send });
+/// What a press on Send, Edit or Discard of the message held for `terminal` carries: the stamp ([`rundr_automations::engine::stamp`]) of what the person was shown. `shown` is the stamp the strip or the row
+/// was drawn with (or a script's `held`); none: what the window holds now. A `shown` that is not what the window holds is refused here in the engine's words, at once and to the caller; one the window's copy still
+/// agrees with is checked again by the engine, which may know of a message the window does not yet. None when the window holds nothing for the terminal.
+pub fn autos_held_asked(s: &dyn AutosHost, action: &str, workspace: &str, terminal: &str, shown: Option<&str>) -> Result<Option<String>, String> {
+    let now = autos_held_stamp(s, workspace, terminal);
+    match (shown, now) {
+        (Some(shown), Some(now)) if shown != now => Err(match action {
+            "automations.held_send" => HeldAction::SendAsked(String::new()),
+            "automations.held_edit" => HeldAction::EditAsked(String::new()),
+            _ => HeldAction::DiscardAsked(String::new()),
+        }
+        .changed_words()
+        .to_owned()),
+        (shown, now) => Ok(shown.map(str::to_owned).or(now)),
+    }
 }
 
-/// "Edit" on a message held for a terminal: a small dialog with its text first; nothing is sent until its own Send.
-pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, tx: &mut Tx) {
-    s.held_edit(workspace, terminal, tx);
+/// "Send" on a message held for a terminal (the pane's header, the workspace's row, the page): everything held for that terminal goes together as one `terminal.send`, never forced, and only if it is what
+/// `asked` says (the stamp of what the strip or the row showed); none: whatever is held when the engine gets it.
+pub fn autos_held_send(s: &mut dyn AutosHost, workspace: &str, terminal: &str, asked: Option<&str>) {
+    let action = asked.map_or(HeldAction::Send, |a| HeldAction::SendAsked(a.to_owned()));
+    autos_send(s, calls::keys::held(terminal), Command::Held { workspace: workspace.to_owned(), terminal: terminal.to_owned(), action });
 }
 
-/// The person pressed "Discard" on a message held for a terminal: the window asks first (`automations.held_discard` opens its confirm, and does this once it is said yes).
-pub fn autos_held_discard_ask(s: &mut dyn AutosHost, workspace: &str, terminal: &str, tx: &mut Tx) {
-    s.run("automations.held_discard", serde_json::json!({ "workspace": workspace, "terminal": terminal }), tx);
+/// "Edit" on a message held for a terminal: a small dialog with its text first, if it is what `asked` says; nothing is sent until its own Send.
+pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, asked: Option<&str>, tx: &mut Tx) {
+    s.held_edit(workspace, terminal, asked, tx);
 }
 
-/// What is held for `terminal` in `workspace` as the confirm of a discard names it ([`rundr_automations::engine::stamp`]): the window's read copy at the time of the question.
+/// The person pressed "Discard" on a message held for a terminal: the window asks first (`automations.held_discard` opens its confirm, and does this once it is said yes). `asked`: what the strip or the
+/// row showed.
+pub fn autos_held_discard_ask(s: &mut dyn AutosHost, workspace: &str, terminal: &str, asked: &str, tx: &mut Tx) {
+    s.run("automations.held_discard", serde_json::json!({ "workspace": workspace, "terminal": terminal, "held": asked }), tx);
+}
+
+/// What is held for `terminal` in `workspace` as a press names it ([`rundr_automations::engine::stamp`]): the window's read copy at the time of the question.
 pub fn autos_held_stamp(s: &dyn AutosHost, workspace: &str, terminal: &str) -> Option<String> {
     Some(rundr_automations::engine::stamp(&s.engine()?.held_of(workspace, terminal)?.items))
 }

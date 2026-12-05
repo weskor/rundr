@@ -182,7 +182,7 @@ fn mixed(s: &mut Rundr, name: &str) {
     // The held message was sent by the person: nothing is held for the agent any more, and the history says who sent it.
     let held = rundr_feature_automations_ui::autos_engine(s).and_then(|e| e.held_for("t2")).map(|h| (h.workspace, h.terminal));
     if let Some((workspace, terminal)) = held {
-        rundr_feature_automations_ui::autos_held_send(s, &workspace, &terminal);
+        rundr_feature_automations_ui::autos_held_send(s, &workspace, &terminal, None);
         s.poll_automations();
     }
     fire(s, &standup, 0, None, now() - HOUR);
@@ -546,7 +546,7 @@ pub fn held_row(s: &mut Rundr) {
 pub fn held_edit(s: &mut Rundr) {
     held_row(s);
     let (key, ..) = workspace(s, 0);
-    s.held_edit_open(&key, "t2", &mut rune::Tx::default());
+    s.held_edit_open(&key, "t2", None, &mut rune::Tx::default());
 }
 
 /// A held message the person sent and the core refused (the agent asks a permission question): it stays held, with the reason, and Send tries again.
@@ -554,7 +554,7 @@ pub fn held_failed(s: &mut Rundr) {
     held_row(s);
     report_as(s, "t2", "blocked", Some("permission"));
     let (key, ..) = workspace(s, 0);
-    rundr_feature_automations_ui::autos_held_send(s, &key, "t2");
+    rundr_feature_automations_ui::autos_held_send(s, &key, "t2", None);
     s.poll_automations();
 }
 

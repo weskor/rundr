@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod areas;
 pub mod clock;
 pub mod command;
 pub mod host;

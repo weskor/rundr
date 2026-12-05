@@ -163,12 +163,12 @@ impl Rundr {
         }
         let (title, hint, current) = if name == "space.rename" {
             let id = owned(&args, "id").or_else(|| self.model.active.clone());
-            let current = id.as_deref().and_then(|i| self.model.space(i)).map(|p| p.name.clone());
+            let current = id.as_deref().and_then(|i| self.model.space(i)).map(|p| p.name());
             args["id"] = json!(id);
             ("Rename space", "empty: named after its folder", current)
         } else {
             let id = owned(&args, "id").or_else(|| self.model.active_tab().map(|c| c.id.clone()));
-            let current = id.as_deref().and_then(|i| self.model.tab(i)).map(|c| c.name.clone());
+            let current = id.as_deref().and_then(|i| self.model.tab(i)).map(|c| c.name());
             args["id"] = json!(id);
             ("Rename tab", "empty: its number", current)
         };
@@ -453,7 +453,7 @@ impl Rundr {
                 let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to rename") };
                 let Some(name) = arg(a, "name") else { return self.fail("space.rename needs name (empty: automatic)") };
                 let Some(p) = self.model.space_mut(&id) else { return self.fail(format!("no space {id:?}")) };
-                p.name = rundr_core::titles::strip(name.trim());
+                p.rename(name);
             }
             "space.move" => {
                 let (Some(id), Some(target)) = (arg(a, "id"), arg(a, "target")) else { return self.fail("space.move needs id and target") };
@@ -517,7 +517,7 @@ impl Rundr {
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };
                 let Some(name) = arg(a, "name") else { return self.fail("tab.rename needs name (empty: its number)") };
                 let Some(c) = self.model.tab_mut(&id) else { return self.fail(format!("no tab {id:?}")) };
-                c.name = rundr_core::titles::strip(name.trim());
+                c.rename(name);
             }
             "tab.move" => {
                 let (Some(id), Some(i)) = (arg(a, "id"), a.get("index").and_then(Value::as_u64)) else { return self.fail("tab.move needs id and index") };
@@ -1105,12 +1105,17 @@ impl Rundr {
                     Err(why) => return self.fail(why),
                 };
                 let Some((workspace, terminal)) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };
+                // What the person was shown (the strip or the row names it as `held`), else what the window holds now: a message that came after is refused, in words, to the caller.
+                let Ok(asked) = rundr_feature_automations_ui::autos_held_asked(self, name, &workspace, &terminal, arg(a, "held")).map_err(|why| self.fail(why)) else { return };
+                let asked = asked.as_deref();
                 match name {
-                    "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal),
-                    "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, tx),
-                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, arg(a, "held")),
-                    _ => self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": rundr_feature_automations_ui::autos_held_stamp(self, &workspace, &terminal), "confirmed": true })),
+                    "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal, asked),
+                    "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
+                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked),
+                    _ => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),
                 }
+                // The engine answers off the UI thread, and may still refuse (what it holds is newer than the window's copy): the caller is told it was asked, not that it was done. A refusal is the strip's words.
+                self.answer(Ok(json!({ "pending": true })));
                 return;
             }
             "app.reset" if a.get("confirmed").and_then(Value::as_bool) != Some(true) => self.confirm("Reset keys and view?", "keys.json and the saved view are set aside, kept next to the files with the time in their names, and the keys and the view go back to the defaults.", "Reset", "app.reset", json!({ "confirmed": true })),

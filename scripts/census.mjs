@@ -4,7 +4,7 @@
 //     theme. A text under a DISABLED control (the accessibility tree says `disabled`, WCAG exempts it) is found by the control's own path and counted in a line of its own;
 //   - TYPE: the distinct type styles (family, size, weight, line height, tracking, italic) and the distinct weights of the scenes' text (stories and fallback families left out);
 //   - HIT BOXES: the kinds of pressable thing (role and key, digits folded) with a box under 24 pt on a side, and how many boxes there are;
-//   - COVERED CONTROLS: a pressable or editable element whose box (as far as it shows, 4 pt or more each way) is covered (its centre, a quarter of its box, or for a box of 32 pt or less a third of a side: scripts/census-cover.mjs), by a LATER element that is not its ancestor or its
+//   - COVERED CONTROLS: a pressable or editable element whose box (as far as it shows, 4 pt or more each way) is covered (its centre, a quarter of its box, or a third of both its width and its height: scripts/census-cover.mjs), by a LATER element that is not its ancestor or its
 //     descendant, is not text and is not `inert` (itself or an ancestor): it takes the press, or lets it fall to what it is in, and the control under it never has it (rune's a11y-hidden elements draw
 //     and take input as well). A hover-revealed piece is in the tree at rest, at opacity 0: it is counted as it is. Not counted: a control under a modal, a menu or a toast (another layer of the root:
 //     they cover on purpose, with a scrim), under the float (`float-host/float`), the cards of one toast stack (Sonner's stack: the front one takes the press) and the scrubber of Rune's rewind
@@ -67,7 +67,7 @@ const CONTROL = new Set([...PRESSABLE, "textbox"]);
 const EXEMPT = new Set(["kit-root/toast-stack", "kit-root/rewind"]);
 // The layers that cover what is under them without a scrim: a toast, the float. A control under one of them has the press go to it.
 const FLOATING = (layer) => layer === "kit-root/toast-stack" || layer.startsWith("float-host/");
-// How much of a control a cover must take to count: scripts/census-cover.mjs (its centre, a quarter of its box, or a third of a side of a small one).
+// How much of a control a cover must take to count: scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height).
 const CLIP = /(^|-)(scroll-area|scroll|stage)$|^#\d+$|^files-tabs$/;
 function covered(els, [vw, vh]) {
   const byPath = new Map(els.map((e) => [e.path, e]));
@@ -295,8 +295,8 @@ const NOTES = {
   "small-hit-kinds": "kinds of pressable thing under 24 pt on a side",
   "unnamed-kinds": "kinds of pressable or editable thing with no accessible name",
   warnings: "framework warnings",
-  "covered-controls": "pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of a side of a box of 32 pt or less; dark and light at 1280 pt, and 860 pt wide)",
-  "covered-by-floating": "pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of a side of a box of 32 pt or less; dark and light at 1280 pt, and 860 pt wide)",
+  "covered-controls": "pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)",
+  "covered-by-floating": "pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)",
 };
 const noteOf = (metric) => NOTES[metric.split(":")[0]];
 const HEADER = `# scope/metric | n | note: what scripts/census.sh counts over the app's element trees (scripts/census.mjs says how). A number may only fall: a worse one fails, and one that could

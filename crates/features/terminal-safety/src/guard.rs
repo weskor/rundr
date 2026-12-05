@@ -257,7 +257,7 @@ pub fn paste_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> 
     }
     let preview = rundr_ui::scrolls::area(p, "paste-preview", rundr_ui::scrolls::Cue::List, col().w_full().max_h(220.0).radius(rundr_ui::tokens::radius::SMALL).fill(p.layer2), preview);
     let body = col().key("paste-body").w_full().gap(8.0).child(text(why).key("paste-why").font(ty::BODY).color(p.muted).wrap().w_full()).child(preview);
-    let ticked = rundr_ui::checkbox::checkbox(p, "paste-dont-ask", "Don't ask again", pending.dont_ask).on_press(|s: &mut H| {
+    let ticked = rundr_ui::checkbox::checkbox(p, "paste-dont-ask", "Don't ask again", pending.dont_ask, false).on_press(|s: &mut H| {
         if let Some(p) = &mut s.safety_mut().paste {
             p.dont_ask = !p.dont_ask;
         }

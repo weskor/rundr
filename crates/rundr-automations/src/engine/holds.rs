@@ -15,8 +15,12 @@ use crate::model::{Delivered, Gate, Hold, Ms, Outcome, Run, WorkspaceState};
 pub enum HeldAction {
     /// Send them (together, as one message): `terminal.send`, never forced.
     Send,
+    /// Send them if they are what the person was shown: the stamp ([`stamp`]) of the messages held when the strip or the row they pressed was drawn. Any other, and nothing is sent: the engine says so.
+    SendAsked(String),
     /// Open their text in the dialog.
     Edit,
+    /// Open their text in the dialog if they are what the person was shown (see [`HeldAction::SendAsked`]); else nothing opens and the engine says so.
+    EditAsked(String),
     /// The dialog's text: sent as one message in place of them.
     EditDone(String),
     /// The dialog was closed without sending.
@@ -67,8 +71,31 @@ pub fn stamp(items: &[Item]) -> String {
     items.iter().map(|i| format!("{}:{}:{}:{}", i.uid, i.automation, i.at, i.text.len())).collect::<Vec<_>>().join("|")
 }
 
+impl HeldAction {
+    /// The stamp of what the person was shown, for an action that carries one.
+    pub fn asked(&self) -> Option<&str> {
+        match self {
+            HeldAction::SendAsked(asked) | HeldAction::EditAsked(asked) | HeldAction::DiscardAsked(asked) => Some(asked),
+            _ => None,
+        }
+    }
+
+    /// What the engine says when this action was asked about messages that are no longer what is held: nothing was done.
+    pub fn changed_words(&self) -> &'static str {
+        match self {
+            HeldAction::SendAsked(_) => SEND_CHANGED,
+            HeldAction::EditAsked(_) => EDIT_CHANGED,
+            _ => DISCARD_CHANGED,
+        }
+    }
+}
+
 /// What the engine says when a Discard was asked about messages that are no longer what is held.
 pub const DISCARD_CHANGED: &str = "What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.";
+/// What the engine says when a Send was asked about messages that are no longer what is held.
+pub const SEND_CHANGED: &str = "What is held for this agent changed since you were shown it, so nothing was sent. Look at it and press Send again.";
+/// What the engine says when an Edit was asked about messages that are no longer what is held.
+pub const EDIT_CHANGED: &str = "What is held for this agent changed since you were shown it, so nothing was opened. Look at it and press Edit again.";
 
 impl HeldView {
     /// The earliest time one of them expires.

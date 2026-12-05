@@ -158,15 +158,11 @@ fn review_asks_about_the_selection_else_the_cursors_line_and_a_row_that_is_no_li
 // ---- which agent -------------------------------------------------------------------------------------------------------------------------
 
 fn tab(id: &str, panes: &[(&str, &str)], focused: &str, before: &[&str]) -> Tab {
-    Tab {
-        id: id.into(),
-        name: id.into(),
-        root: Node::container(id, Axis::Row, panes.iter().map(|(p, a)| pane(p, a)).collect()),
-        focused: Some(focused.into()),
-        before: before.iter().map(|b| (*b).to_owned()).collect(),
-        zoomed: None,
-        settled: None,
-    }
+    let mut tab = Tab::new(id, id, "unused", "unused");
+    tab.root = Node::container(id, Axis::Row, panes.iter().map(|(p, a)| pane(p, a)).collect());
+    tab.focused = Some(focused.into());
+    tab.before = before.iter().map(|b| (*b).to_owned()).collect();
+    tab
 }
 
 /// `sp1` with three tabs: `tabA` (`pa` on `ta`, `pb` on `tb`, `pc` on `tc`: focused `pb`, `pa` before it, `pc` before that, and a pane that is gone), `tabB` (`pd`
@@ -433,6 +429,22 @@ fn escape_closes_the_list_of_agents_and_sends_nothing_and_a_press_on_a_row_choos
     s.change_ask_choose(1, &mut tx);
     assert_eq!(typed(&mut s), Some(format!("{ASKED}Why?")));
     assert_eq!(toasts(&mut s)[0].show.as_deref(), Some("t2"));
+}
+
+/// Ticking "Always use this agent" with the pointer leaves the keyboard in the list of agents beside it, so Enter still picks the one the list is on (the box is a Tab stop all the same).
+#[test]
+fn ticking_always_use_this_agent_leaves_enter_with_the_list_that_picks_the_highlighted_agent() {
+    let mut s = two_agents("ask-pick-always");
+    ask(&mut s, "Why?");
+    let mut rt = window(s);
+    let at = element(&rt, "ask-agents-always").expect("the box is in the dialog").rect;
+    let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+    _ = (rt.pointer_move(x, y), rt.pointer_down(x, y), rt.pointer_up(x, y));
+    frames(&mut rt, 3);
+    assert!(matches!(&view(&rt.state).ask, Some(Ask::Pick(p)) if p.always), "the box is ticked");
+    assert_eq!(typed(&mut rt.state), None, "ticking it sent nothing");
+    key(&mut rt, Key::Enter);
+    assert_eq!(typed(&mut rt.state), Some(format!("{ASKED}Why?")), "Enter picked the highlighted agent");
 }
 
 // ---- the Read layout ---------------------------------------------------------------------------------------------------------------------

@@ -25,6 +25,39 @@ pub fn chip_room(width: f32, actions: f32) -> f32 {
     width - 2.0 * space::S4 - space::ICON - TITLE_MIN - actions - 3.0 * space::S3
 }
 
+/// Which header has its revealed group built: the one the pointer is over, and the one the keyboard is in. Rune gives a hidden `group_opacity(0)` member the presses of its group's rect (it ties hits to the
+/// group's rect, not to what is drawn), so a press aimed at a header's title would land on a button nobody could see; the group is built only for a header that is lit, and a header at rest has none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lit {
+    pointer: Option<String>,
+    keys: Option<String>,
+}
+
+impl Lit {
+    /// Whether the header of pane `id` builds its revealed group.
+    pub fn shows(&self, id: &str) -> bool {
+        self.pointer.as_deref() == Some(id) || self.keys.as_deref() == Some(id)
+    }
+
+    /// The pointer entered (`inside`) or left the header of pane `id`. A leave of a header the pointer is no longer in is not news (a pointer moved to another header first).
+    pub fn pointer(&mut self, id: &str, inside: bool) {
+        if inside {
+            self.pointer = Some(id.to_owned());
+        } else if self.pointer.as_deref() == Some(id) {
+            self.pointer = None;
+        }
+    }
+
+    /// The keyboard entered or left the header of pane `id` (the focus is on, or inside, it).
+    pub fn keys(&mut self, id: &str, inside: bool) {
+        if inside {
+            self.keys = Some(id.to_owned());
+        } else if self.keys.as_deref() == Some(id) {
+            self.keys = None;
+        }
+    }
+}
+
 /// What a header has at its end: the dictation's `mic` if there is one, `revealed` (zoom, split, the menu: they fade in with the hover, over the title) if the header has them, and `always` (the close button; the
 /// floating card's three), which is always there. `fill` is the card's own.
 pub struct Actions {
@@ -58,12 +91,15 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Ve
 
 /// The width of the revealed group: three 24 pt buttons.
 const REVEALED: f32 = 3.0 * space::HIT;
+/// The title the group leaves beside it: a person aims a press at the header's title, and the group lies over the title's end, so a slot too narrow to keep this much of the title does not have the group.
+const TITLE_BESIDE: f32 = 72.0;
 
-/// The title's room, which takes what is left of the row: the title, and over its end the `revealed` buttons (right-aligned, on `fill`) where the room, as of the last layout, is as wide as they are: in a
-/// header with less than that left for its title the group would lie over what is beside the pane, so it is not drawn (the pane's menu is the right-click, and every command has its key).
+/// The title's room, which takes what is left of the row: the title, and over its end the `revealed` buttons (right-aligned, on `fill`) where the room, as of the last layout, is as wide as they are and
+/// [`TITLE_BESIDE`] more: in a narrower slot the group would lie over most of the title, and a press aimed at the header (to focus it, to drag it) would land on a button, so it is not built (the pane's menu
+/// is the right-click, and every command has its key). Built, it takes no input until it is shown: rune gives a hover group's `group_opacity(0)` member no hit while it is hidden.
 fn title_slot(id: &str, title: El, revealed: Option<El>, fill: Color) -> El {
     let key = format!("title-slot-{id}");
-    let fits = rune::memo::layout_size(&key).is_none_or(|[w, _]| w >= REVEALED);
+    let fits = rune::memo::layout_size(&key).is_none_or(|[w, _]| w >= REVEALED + TITLE_BESIDE);
     let revealed = revealed.filter(|_| fits).map(|r| motion::reveal(r.fill(fill).pin(None, Some(0.0), Some(0.0), Some(0.0))));
     row().key(key).center_y().grow(1.0).shrink().min_w(0.0).child(title).children(revealed)
 }

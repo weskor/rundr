@@ -108,10 +108,10 @@ fn main() -> Result<()> {
     back.replace(&mut parsed, None);
     println!("doc.set -> doc.get: version {version}");
     for s in &parsed.spaces {
-        println!("space {} {:?} folder={} machine={:?}", s.id, s.name, s.folder, s.machine);
+        println!("space {} {:?} folder={} machine={:?}", s.id, s.name(), s.folder, s.machine);
         for t in &s.tabs {
             let panes: Vec<_> = t.root.terminals().iter().map(|n| format!("{}={}", n.id, n.terminal().unwrap_or("?"))).collect();
-            println!("  tab {} {:?} panes: {}", t.id, t.name, panes.join(", "));
+            println!("  tab {} {:?} panes: {}", t.id, t.name(), panes.join(", "));
         }
     }
     if parsed.space("smoke").is_none_or(|s| s.tab("t1").is_none_or(|t| t.root.terminals().len() != 2)) {

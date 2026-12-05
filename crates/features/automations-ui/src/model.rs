@@ -63,6 +63,8 @@ pub struct Held {
     pub text: String,
     pub phase: rundr_automations::engine::HeldPhase,
     pub failure: Option<String>,
+    /// What is held, as a press on its buttons names it ([`rundr_automations::engine::stamp`]): the engine acts only if what is held then is what was drawn.
+    pub stamp: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -287,7 +289,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
             unavailable: shown_info.and_then(|i| i.unavailable.clone()),
             waiting: shown.iter().find_map(|(w, _)| engine.waiting_why(&w.key, &def.id).map(|why| Waiting { key: w.key.clone(), workspace: w.name.clone(), why })),
             asking: engine.asking().into_iter().find(|w| w.automation == def.id).map(|w| w.prompt.title),
-            held: held.iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace.clone(), workspace_name: h.workspace_name.clone(), terminal: h.terminal.clone(), count: h.items.len(), text: h.text.clone(), phase: h.phase, failure: h.failure.clone() }),
+            held: held.iter().find(|h| h.items.iter().any(|i| i.automation == def.id)).map(|h| Held { workspace: h.workspace.clone(), workspace_name: h.workspace_name.clone(), terminal: h.terminal.clone(), count: h.items.len(), text: h.text.clone(), phase: h.phase, failure: h.failure.clone(), stamp: rundr_automations::engine::stamp(&h.items) }),
             listens: listens_of(client, def, dot, &shown),
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
             customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),

@@ -294,7 +294,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     // Shown by itself under the switcher, whose lit chip is its title: the header keeps its lead and actions and drops the words.
     let alone = crate::narrow::one_pane(s, tab).is_some();
     let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
-    let (zoom_id, split_id, menu_id, close_id, press_id, drag_id, context_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let (zoom_id, split_id, menu_id, close_id, press_id, drag_id, context_id, hover_id, focus_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
     let mic = rundr_feature_dictation::mic(s, k, focused);
@@ -307,7 +307,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .child(action(s, k, &ic::SPLIT, "Split right", format!("split-{id}"), focused.then_some("pane.split:right"), move |s, tx| s.run("pane.split", json!({ "direction": "right", "pane": split_id }), tx)))
         .child(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx)));
     let close = action(s, k, &ic::XMARK_SMALL, "Close pane", format!("close-{id}"), focused.then_some("pane.close"), move |s, tx| s.run("pane.close", json!({ "pane": close_id }), tx));
-    let actions = pane::Actions { mic, revealed: Some(revealed), always: close, fill };
+    let actions = pane::Actions { mic, revealed: s.drag.lit.shows(&id).then_some(revealed), always: close, fill };
     let dragging = s.drag.state.dragging_pane() == Some(id.as_str());
     // Panes move by their header; the grip takes the icon's place on hover (and while it's being dragged), so it never covers the title.
     let movable = tab.zoomed.is_none();
@@ -322,6 +322,8 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), if alone { "" } else { &title }, focused, marked.into_iter().chain(ports).collect(), actions)
         // Named by the pane's title even where the switcher's lit chip is what draws it.
         .label(title.clone())
+        .on_hover_change(move |s: &mut Rundr, inside, _: &mut Tx| s.drag.lit.pointer(&hover_id, inside))
+        .on_focus_within_change(move |s: &mut Rundr, inside, _: &mut Tx| s.drag.lit.keys(&focus_id, inside))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
     // A live microphone is unmistakable: the rule under the header of the pane that is heard is `danger` while it records.
@@ -443,10 +445,12 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     let Some(held) = client.held_for(address) else { return queue };
     let (workspace, terminal) = (held.workspace.clone(), held.terminal.clone());
     let button = |label: &'static str| pane::held_action(k, id, label);
-    let (send, edit, discard) = ((workspace.clone(), terminal.clone()), (workspace.clone(), terminal.clone()), (workspace, terminal));
-    let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1));
-    let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, tx));
-    let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, tx));
+    // What the buttons act on is what this strip shows: each carries the stamp it was drawn with.
+    let shown = rundr_automations::engine::stamp(&held.items);
+    let (send, edit, discard) = ((workspace.clone(), terminal.clone(), shown.clone()), (workspace.clone(), terminal.clone(), shown.clone()), (workspace, terminal, shown));
+    let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2)));
+    let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx));
+    let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx));
     // What this window asked a moment ago and the engine has not answered: no buttons; one it would not take (or did not answer): why, and the buttons again (Send is "Try again").
     let calls = &s.autos.calls;
     let held_key = rundr_feature_automations_ui::calls::keys::held(&held.terminal);

@@ -6,80 +6,29 @@
 //! is exact, or has `*` for any run of characters. A test holds every scene (but `story`, which the stories draw) and every story to an area, so none is out of `look.sh`'s reach.
 
 pub use rundr_kernel::registry::Area;
+use rundr_kernel::areas::{area_of_scene, area_of_story};
 
-/// The areas that come before the features' (a scene belongs to the first area that names it: the narrow ones first).
-const FIRST: &[Area] = &[
-    #[cfg(feature = "dev")]
-    Area { name: "perf", about: "the stress scenes (`rundr --scene NAME --measure`, `scripts/perf.sh`): a diff of 10,000 lines, 5,000 files, 40 workspaces, a 200 by 60 terminal, 2,000 commands, 300 automations, 400 threads", paths: &["crates/rundr-perf/", "crates/rundr-service/examples/", "app/src/scenes/perf.rs", "crates/rundr-change/src/fixture_stress.rs", "scripts/perf"], scenes: &["perf-*"], stories: &[] },
-    Area { name: "terminal", about: "the terminal: paste and link confirmations, find, prompt marks", paths: &["crates/rundr-term/", "crates/features/terminal-safety/", "app/src/term", "app/src/paste.rs", "app/src/starts/", "crates/rundr-core/src/start"], scenes: &["term-*"], stories: &[] },
-    Area {
-        name: "dialogs",
-        about: "dialogs, sheets and menus: confirmations, sends, composers, worktree, open in, machines",
-        paths: &["crates/rundr-ui/src/dialog.rs", "crates/features/open-in/", "app/src/hosts/", "app/src/open_in", "app/src/requests/", "app/src/overlay/", "app/src/menus.rs", "app/src/machine_add"],
-        scenes: &["confirm", "add-machine", "machines", "openin-*", "send-refused-*", "change-compose", "change-send-review", "change-confirm", "change-ask", "change-instructions-dialog", "tell-*"],
-        stories: &["Menus and overlays"],
-    },
-];
-
-/// The areas that follow the features': the window's own tools and pages, then the catch-all `shell`.
-const LAST: &[Area] = &[
-    Area { name: "settings", about: "the Settings page", paths: &["crates/features/settings/", "app/src/settings_page/", "crates/rundr-settings/", "app/src/theme_picker.rs"], scenes: &["settings*"], stories: &[] },
-    Area { name: "automations", about: "the Automations page", paths: &["crates/features/automations-ui/", "app/src/automations", "app/src/scenes/automations.rs", "app/src/scenes/automations_pump.rs", "crates/rundr-automations/", "crates/rundr-service/"], scenes: &["automations*"], stories: &["Automations"] },
-    Area {
-        name: "shell",
-        about: "the window: titlebar, tabs, sidebar, panes, palette, toasts, empty states, agents",
-        paths: &["app/src/views/", "app/src/nav", "app/src/spaces.rs", "app/src/narrow", "app/src/drag", "app/src/toasts.rs", "app/src/boot/", "app/src/scenes/boot.rs", "app/src/activity.rs", "crates/rundr-ui/", "crates/rundr-core/", "docs/design-system.md"],
-        scenes: &["*"],
-        stories: &["Controls", "Status", "Pieces"],
-    },
-];
+/// The window's own area that only a developer build has (the other areas of the window are `rundr_kernel::areas`).
+#[cfg(feature = "dev")]
+const PERF: Area = Area { name: "perf", about: "the stress scenes (`rundr --scene NAME --measure`, `scripts/perf.sh`): a diff of 10,000 lines, 5,000 files, 40 workspaces, a 200 by 60 terminal, 2,000 commands, 300 automations, 400 threads", paths: &["crates/rundr-perf/", "crates/rundr-service/examples/", "app/src/scenes/perf.rs", "crates/rundr-change/src/fixture_stress.rs", "scripts/perf"], scenes: &["perf-*"], stories: &[] };
 
 pub fn register_first(r: &mut crate::hosts::Registry) {
-    for area in FIRST {
+    #[cfg(feature = "dev")]
+    r.area(PERF);
+    for area in rundr_kernel::areas::FIRST {
         r.area(*area);
     }
 }
 
 pub fn register_last(r: &mut crate::hosts::Registry) {
-    for area in LAST {
+    for area in rundr_kernel::areas::LAST {
         r.area(*area);
     }
 }
 
 /// The areas in the order they are tried: the window's first, the features', the window's last.
-fn areas() -> &'static [Area] {
+pub fn areas() -> &'static [Area] {
     crate::hosts::registry().areas()
-}
-
-/// Whether `name` matches `pattern`: exact, with `*` for any run of characters.
-fn glob(pattern: &str, name: &str) -> bool {
-    let mut parts = pattern.split('*');
-    let first = parts.next().unwrap_or("");
-    let Some(mut rest) = name.strip_prefix(first) else { return false };
-    let mut parts: Vec<&str> = parts.collect();
-    let Some(last) = parts.pop() else { return rest.is_empty() };
-    for part in parts {
-        match rest.find(part) {
-            Some(at) => rest = &rest[at + part.len()..],
-            None => return false,
-        }
-    }
-    rest.ends_with(last)
-}
-
-/// The area a scene belongs to: the first that names it.
-pub fn area_of_scene(scene: &str) -> Option<&'static str> {
-    areas().iter().find(|a| a.scenes.iter().any(|p| glob(p, scene))).map(|a| a.name)
-}
-
-/// The area a story belongs to: the one that names its group.
-pub fn area_of_story(group: &str) -> Option<&'static str> {
-    areas().iter().find(|a| a.stories.contains(&group)).map(|a| a.name)
-}
-
-/// What `--list-areas` prints: a line for each area, tab separated: its name, what it is, the path prefixes.
-pub fn list() -> String {
-    areas().iter().map(|a| format!("{}\t{}\t{}\n", a.name, a.about, a.paths.join(" "))).collect()
 }
 
 /// What `--list-area NAME` prints (`None` for a name that is not an area): `scene NAME` and `story NAME` lines. `--all` is every scene and story.
@@ -89,12 +38,12 @@ pub fn items(name: &str) -> Option<String> {
     }
     let mut out = String::new();
     for (scene, _) in super::table().iter().filter(|(s, _)| *s != "story") {
-        if name == "--all" || area_of_scene(scene) == Some(name) {
+        if name == "--all" || area_of_scene(areas(), scene) == Some(name) {
             out += &format!("scene {scene}\n");
         }
     }
     for story in crate::stories::all() {
-        if name == "--all" || area_of_story(story.group) == Some(name) {
+        if name == "--all" || area_of_story(areas(), story.group) == Some(name) {
             out += &format!("story {}\n", story.name);
         }
     }
@@ -108,26 +57,18 @@ mod tests {
     #[test]
     fn every_scene_and_every_story_is_in_an_area_and_every_pattern_names_something() {
         for (scene, _) in crate::scenes::table().iter().filter(|(s, _)| *s != "story") {
-            assert!(area_of_scene(scene).is_some(), "scene {scene} is in no area: add it to app/src/scenes/areas.rs");
+            assert!(area_of_scene(areas(), scene).is_some(), "scene {scene} is in no area: add it to app/src/scenes/areas.rs");
         }
         for story in crate::stories::all() {
-            assert!(area_of_story(story.group).is_some(), "story {} (group {}) is in no area", story.name, story.group);
+            assert!(area_of_story(areas(), story.group).is_some(), "story {} (group {}) is in no area", story.name, story.group);
         }
         for area in areas() {
             for pattern in area.scenes {
-                assert!(crate::scenes::table().iter().any(|(s, _)| glob(pattern, s)), "area {}: no scene matches {pattern}", area.name);
+                assert!(crate::scenes::table().iter().any(|(s, _)| rundr_kernel::areas::glob(pattern, s)), "area {}: no scene matches {pattern}", area.name);
             }
             for group in area.stories {
                 assert!(crate::stories::all().iter().any(|s| s.group == *group), "area {}: no story is in group {group}", area.name);
             }
         }
-    }
-
-    #[test]
-    fn a_pattern_is_exact_or_has_stars_for_runs() {
-        assert!(glob("term-*", "term-find") && !glob("term-*", "terminal"));
-        assert!(glob("*-read-diagram*", "change-read-diagram-wide") && glob("*-read-diagram*", "change-read-diagram"));
-        assert!(glob("settings", "settings") && !glob("settings", "settings-terminal"));
-        assert!(glob("*", "anything"));
     }
 }

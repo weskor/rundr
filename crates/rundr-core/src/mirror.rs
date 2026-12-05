@@ -133,7 +133,7 @@ impl Document {
         let map = |s: &str| qualify(s, machine);
         let spaces = self.spaces.iter().map(|s| Space {
             id: map(&s.id),
-            name: crate::titles::strip(&s.name),
+            name: s.name.clone(),
             folder: s.folder.clone(),
             machine: machine.map(str::to_owned),
             active: None,
@@ -143,7 +143,7 @@ impl Document {
                 .map(|t| {
                     let mut root = t.root.clone();
                     map_node(&mut root, &map);
-                    Tab { id: map(&t.id), name: crate::titles::strip(&t.name), root, focused: None, before: vec![], zoomed: None, settled: None }
+                    Tab { id: map(&t.id), name: t.name.clone(), root, focused: None, before: vec![], zoomed: None, settled: None }
                 })
                 .collect(),
         });
@@ -254,16 +254,42 @@ mod tests {
         assert_eq!(other.tab("t").unwrap().zoomed.as_deref(), Some("p"));
         assert_eq!(other.tab("t").unwrap().settled, Some(12));
     }
-    /// A space's and a tab's name come from a document another screen or machine wrote: the model keeps them safe to show (no control, no bidi override).
+    /// What a person named is theirs: reading the shared document never changes it. `flush_documents` writes when `capture` differs from the document it read, so a name the model held cleaned would be
+    /// written back to herdr-core, for every client, just because rundr opened. The names are drawn through `name()`.
     #[test]
-    fn names_from_a_layout_document_are_made_safe_where_they_enter() {
+    fn a_name_read_from_the_layout_document_is_the_name_written_back() {
+        let long = "n".repeat(300);
+        let names = [
+            "\u{1f469}\u{200d}\u{1f4bb} work",
+            "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+            "\u{627}\u{200f}\u{644}\u{627}",
+            "two  spaces",
+            "a\ttab\nand a newline",
+            long.as_str(),
+            "pay\u{202e}gnp\u{1b}.exe",
+            " \u{200d} ",
+        ];
+        for (i, name) in names.iter().enumerate() {
+            let mut doc = Document::capture(&model(), None);
+            doc.spaces[0].name = (*name).into();
+            doc.spaces[0].tabs[0].name = (*name).into();
+            for machine in [None, Some("vps")] {
+                let mut m = Model::default();
+                doc.replace(&mut m, machine);
+                assert_eq!(Document::capture(&m, machine), doc, "case {i} on {machine:?}: what the model holds is what a flush would write");
+            }
+        }
+        // Drawn, it is safe: no override or control, at most a row long, joiners and marks kept, nothing visible: empty.
         let mut doc = Document::capture(&model(), None);
         doc.spaces[0].name = "pay\u{202e}gnp\u{1b}\n.exe".into();
-        doc.spaces[0].tabs[0].name = "\0task\u{200b}\r\nname".into();
+        doc.spaces[0].tabs[0].name = "\u{1f469}\u{200d}\u{1f4bb}".into();
         let mut m = Model::default();
-        doc.replace(&mut m, Some("vps"));
-        assert_eq!(m.spaces[0].name, "paygnp .exe");
-        assert_eq!(m.spaces[0].tabs[0].name, "task name");
+        doc.replace(&mut m, None);
+        assert_eq!((m.spaces[0].name().as_str(), m.spaces[0].tabs[0].name().as_str()), ("paygnp .exe", "\u{1f469}\u{200d}\u{1f4bb}"));
+        doc.spaces[0].name = long.clone();
+        doc.replace(&mut m, None);
+        assert_eq!(m.spaces[0].name().chars().count(), crate::titles::ROW);
+        assert_eq!(Document::capture(&m, None).spaces[0].name, long);
     }
     #[test]
     fn remote_roundtrip_qualifies_only_identity_not_mod_props() {

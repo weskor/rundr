@@ -129,7 +129,7 @@ fn proposal<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> El {
         .key("board-proposal")
         .w_full()
         .gap(space::S4)
-        .child(text(format!("{}: no agent is offered it until you let it through.", who::proposed_words(s, task))).font(ty::BODY).color(c.text).wrap())
+        .child(text(format!("{}: no agent is offered it until you let it through.", who::proposed_words(s, task))).font(ty::BODY).color(c.text).wrap().help(who::proposed_help(task)))
         .child(step("board-approve", "Let it through", format!("rundr board tasks approve {id}")))
         .child(step("board-decline", "Or cancel it", format!("rundr board tasks cancel {id} \"no longer needed\"")))
 }

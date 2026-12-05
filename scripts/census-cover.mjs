@@ -1,13 +1,12 @@
 // census-cover.mjs: when a box covers a control (scripts/census.mjs: `covered-controls`, `covered-by-floating`). A press on a covered control lands on the cover; the rule decides what is
-// a cover and what is an edge that happens to touch. Boxes are [x, y, w, h] in points, as far as they show. The cover takes the control when it
-//   - takes the control's CENTRE point (the point a person aims at), or
-//   - takes a QUARTER or more of the control's box, or
-//   - for a SMALL control (32 pt or less across in both directions: a button, a chip, a handle), takes a THIRD or more of either side (a strip or a corner along a small button: a press
-//     along that side is lost).
-// A 6 pt resize edge along the end of a 300 pt by 28 pt header takes none of the three (a wide bar is not small); the same edge along the side of a 24 pt button takes all of that side, and
-// counts. Two boxes that overlap by under 1 pt in a direction only touch (layout rounding) and cover nothing.
-export const SMALL = 32;
-const EPS = 0.01;
+// a cover and what is an edge that happens to touch. Boxes are [x, y, w, h] in points, as far as they show. With fx and fy the shares of the control's width and height the cover overlaps, the cover takes the
+// control when
+//   - it holds the control's CENTRE point (the point a person aims at), or
+//   - fx x fy is a QUARTER or more (a quarter of the control's box), or
+//   - fx and fy are both a THIRD or more (a corner of a button, or a strip across a third of a row: a press in it is lost).
+// Whatever the control's size: no clause is for a small control only. A 6 pt edge along the top of a 28 pt header (fy 0.21) is not a cover; a 14 by 14 corner on a 33 by 24 button (0.42 and 0.58) is; a 10 pt
+// strip along a 28 pt row (fy 0.36) is. Two boxes that overlap by under 1 pt in a direction only touch (layout rounding) and cover nothing.
+const EPS = 1e-6;
 const TOUCH = 1;
 
 // The clause that says `cover` covers `control`, or null.
@@ -19,7 +18,8 @@ export function coverClause(control, cover) {
   if (iw < TOUCH || ih < TOUCH) return null;
   const [cx, cy] = [ax + aw / 2, ay + ah / 2];
   if (cx >= bx && cx <= bx + bw && cy >= by && cy <= by + bh) return "centre";
-  if (iw * ih >= (aw * ah) / 4 - EPS) return "quarter";
-  if (aw <= SMALL && ah <= SMALL && (iw >= aw / 3 - EPS || ih >= ah / 3 - EPS)) return "side";
+  const [fx, fy] = [iw / aw, ih / ah];
+  if (fx * fy >= 0.25 - EPS) return "quarter";
+  if (fx >= 1 / 3 - EPS && fy >= 1 / 3 - EPS) return "third";
   return null;
 }

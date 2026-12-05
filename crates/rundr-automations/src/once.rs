@@ -52,8 +52,8 @@ pub fn class(command: &Command) -> Class {
         Command::Create { .. } | Command::Duplicate { .. } | Command::Queue { .. } => Class::Makes,
         Command::RunNow { .. } | Command::DeliverNow { .. } | Command::Replay { .. } => Class::Types,
         Command::Held { action, .. } => match action {
-            HeldAction::Send | HeldAction::SendOne(_) | HeldAction::EditDone(_) => Class::Types,
-            HeldAction::Edit | HeldAction::EditCancel | HeldAction::Discard | HeldAction::DiscardAsked(_) | HeldAction::EditOne(_) | HeldAction::Remove(_) | HeldAction::Move(..) => Class::Repeat,
+            HeldAction::Send | HeldAction::SendAsked(_) | HeldAction::SendOne(_) | HeldAction::EditDone(_) => Class::Types,
+            HeldAction::Edit | HeldAction::EditAsked(_) | HeldAction::EditCancel | HeldAction::Discard | HeldAction::DiscardAsked(_) | HeldAction::EditOne(_) | HeldAction::Remove(_) | HeldAction::Move(..) => Class::Repeat,
         },
         Command::Update { .. }
         | Command::Delete { .. }

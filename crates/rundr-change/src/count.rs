@@ -163,4 +163,42 @@ mod tests {
         let none = StepCount::of(StepsDone { done: 0, total: 1, looks_left: 0 }, 1);
         assert_eq!((none.steps_words().as_str(), none.outdated_words(), none.outdated_tip()), ("1 step", None, None));
     }
+
+    /// What "done", "counted" and "outdated" mean did not change with the one count (81c95d9): before, the tab said `done/total` of `steps_done` (a step that counts and was reached by hand or whose hunks are marked), the
+    /// list's head counted the steps that are not `Check::Outdated`, and the outdated ones were counted by their check. Every combination of outdated steps and coverage gives the same three numbers now.
+    #[test]
+    fn done_counted_and_outdated_mean_what_the_per_step_checks_say() {
+        use crate::steps::{Check, check};
+        use rundr_explain::coverage::{Excluded, steps_done};
+        use rundr_explain::model::{CoverageFile, HunkCoverage};
+        let index = crate::fixture::index();
+        let walk = crate::fixture::walkthrough();
+        let marked = |ids: &[&String]| {
+            let mut cov = CoverageFile::default();
+            for id in ids {
+                cov.hunks.insert((*id).clone(), HunkCoverage { seen: vec![], marked: true, via: Default::default() });
+            }
+            cov
+        };
+        let all_ids: Vec<&String> = walk.steps.iter().map(|s| &s.hunk_id).collect();
+        let coverages = [("nothing read", marked(&[])), ("the first step's hunk marked", marked(&[&walk.steps[0].hunk_id])), ("every hunk marked", marked(&all_ids))];
+        for (read, cov) in &coverages {
+            for mask in 0..(1u32 << walk.steps.len()) {
+                let mut steps = walk.steps.clone();
+                for (n, step) in steps.iter_mut().enumerate().filter(|(n, _)| mask & (1 << n) != 0) {
+                    let mut excerpt = step.excerpt_at(0).unwrap().to_excerpt();
+                    excerpt.stale = true;
+                    step.set_excerpts(vec![excerpt]);
+                    let _ = n;
+                }
+                let checks: Vec<Check> = steps.iter().map(|s| check(s, &index, cov, &Excluded::new())).collect();
+                let want = (checks.iter().filter(|c| **c == Check::Done).count(), checks.iter().filter(|c| **c != Check::Outdated).count(), checks.iter().filter(|c| **c == Check::Outdated).count());
+                let c = StepCount::of(steps_done(&steps, &index, cov, &Excluded::new()), steps.len());
+                assert_eq!((c.done, c.counted, c.outdated), want, "{read}, outdated mask {mask:03b}");
+                assert_eq!(c.tab(), format!("{}/{} done", want.0, want.1), "{read}, outdated mask {mask:03b}");
+                assert_eq!(c.counted + c.outdated, steps.len(), "every listed step is counted or outdated");
+                assert!(c.done <= c.counted);
+            }
+        }
+    }
 }

@@ -58,8 +58,8 @@ impl AutosHost for Rundr {
         Rundr::auto_waiting_terminal(self, workspace)
     }
 
-    fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx) {
-        self.held_edit_open(workspace, address, tx);
+    fn held_edit(&mut self, workspace: &str, address: &str, asked: Option<&str>, tx: &mut Tx) {
+        self.held_edit_open(workspace, address, asked, tx);
     }
 
     fn why_open(&mut self, address: &str, tx: &mut Tx) {

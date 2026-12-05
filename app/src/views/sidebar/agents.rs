@@ -58,7 +58,7 @@ pub(super) fn section(cx: &Ctx) -> El {
 
 /// What the agent is doing: the terminal's own title first, a tab's name only when a person named the tab, the program last (`titles::agent_label`).
 pub(in crate::views) fn label_of(s: &Rundr, a: &Agent) -> String {
-    let tab = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| (t.name.clone(), rundr_core::model::Model::tab_name(sp, t))));
+    let tab = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| (t.name(), rundr_core::model::Model::tab_name(sp, t))));
     let (stored, shown) = tab.unwrap_or_default();
     let rec = s.live.get(&a.address);
     let program = rec.map(|r| &r["program"]);

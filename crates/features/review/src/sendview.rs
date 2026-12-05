@@ -71,7 +71,7 @@ fn preview<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending) -> Vec<El> {
         top = top.child(row().key("space").grow(1.0).a11y_hidden());
         if again {
             // Sent before and written to since, and included here: a new comment next to the first. Unchecking leaves it out; the count of the button follows.
-            top = top.child(rundr_ui::checkbox::checkbox(p, &format!("send-leave-{n}"), "Included: posts as a new comment", true).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, false)));
+            top = top.child(rundr_ui::checkbox::checkbox(p, &format!("send-leave-{n}"), "Included: posts as a new comment", true, false).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, false)));
         }
         // The comment as the forge draws it: Markdown (a code span is code, not backticks), with no link that could be pressed from here.
         let rendered = Markdown::new(item.body.clone()).style(MarkdownStyle::from_kit(nk).body_font(BODY).code_block_font(SMALL)).autolink(false).selectable(true).build(nk).key("body");
@@ -91,7 +91,7 @@ fn preview<H: ReviewHost>(s: &H, p: &'static Pal, send: &Sending) -> Vec<El> {
             );
             if u.why == Why::Edited {
                 // The "Include" row: a note that was sent and written to since goes again, as a new comment.
-                r = r.child(rundr_ui::checkbox::checkbox(p, &format!("send-again-{n}"), &format!("Include {} as a new comment", u.label), false).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, true)).self_start());
+                r = r.child(rundr_ui::checkbox::checkbox(p, &format!("send-again-{n}"), &format!("Include {} as a new comment", u.label), false, false).on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_send_again(&id, true)).self_start());
             }
             section = section.child(r);
         }

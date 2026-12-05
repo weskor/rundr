@@ -121,7 +121,9 @@ impl Engine {
                 let id_of = |engine: &Self, uid: &str| engine.hold_item(&workspace, &terminal, uid);
                 let event = match action {
                     super::HeldAction::Send => Some(held::Event::Send),
+                    super::HeldAction::SendAsked(asked) => self.held_is(&workspace, &terminal, &asked).then_some(held::Event::Send),
                     super::HeldAction::Edit => Some(held::Event::Edit { only: None }),
+                    super::HeldAction::EditAsked(asked) => self.held_is(&workspace, &terminal, &asked).then_some(held::Event::Edit { only: None }),
                     super::HeldAction::EditDone(text) => Some(held::Event::EditDone { text }),
                     super::HeldAction::EditCancel => Some(held::Event::EditCancel),
                     super::HeldAction::Discard => Some(held::Event::Discard),

@@ -400,11 +400,11 @@ mod tests {
             ("nothing changed", |_| {}, false),
             ("the row the keys are on", |s| s.palette.active = 1, false),
             ("the recent commands", |s| s.ui.recent = vec!["tab.new".into()], false),
-            ("a space renamed", |s| s.model.spaces[0].name = "renamed".into(), true),
+            ("a space renamed", |s| s.model.spaces[0].rename("renamed"), true),
             ("a tab added", |s| assert!(s.model.add_tab("sp1", rundr_core::model::Tab::new("tab9", "extra", "p9", "t9"))), true),
             ("a tab closed", |s| assert!(!s.model.remove_tab("tab9").0.is_empty()), true),
             ("an agent appears", |s| assert!(s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true)), true),
-            ("an agent's tab renamed", |s| s.model.spaces[0].tabs[0].name = "Renamed task".into(), true),
+            ("an agent's tab renamed", |s| s.model.spaces[0].tabs[0].rename("Renamed task"), true),
             ("an agent goes", |s| assert!(s.model.set_word("t2", None, None, true)), true),
             ("a second space", |s| s.model.add_space("sp2", "other", "/work/other", rundr_core::model::Tab::new("tab5", "main", "p5", "t5")), true),
         ];

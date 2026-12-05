@@ -355,13 +355,14 @@ fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     if h.phase == HeldPhase::Sending || s.autos().calls.is_pending(&calls::keys::held(&h.terminal)) {
         return words.child(line("Sending\u{2026}".to_owned(), "auto-held-sending", p.muted));
     }
-    let (send, edit, discard) = ((h.workspace.clone(), h.terminal.clone()), (h.workspace.clone(), h.terminal.clone()), (h.workspace.clone(), h.terminal.clone()));
+    // What the buttons act on is what is drawn: each carries the stamp this line was made with.
+    let (send, edit, discard) = ((h.workspace.clone(), h.terminal.clone(), h.stamp.clone()), (h.workspace.clone(), h.terminal.clone(), h.stamp.clone()), (h.workspace.clone(), h.terminal.clone(), h.stamp.clone()));
     let mut buttons = row().w_full().flex_wrap().gap(6.0);
-    buttons = buttons.child(pill(format!("auto-held-send-{}", r.id), "Send", "Sends it to the agent now (nothing is forced: a blocked agent refuses it)".to_owned()).on_press(move |s: &mut H| autos_held_send(s, &send.0, &send.1)));
+    buttons = buttons.child(pill(format!("auto-held-send-{}", r.id), "Send", "Sends it to the agent now (nothing is forced: a blocked agent refuses it)".to_owned()).on_press(move |s: &mut H| autos_held_send(s, &send.0, &send.1, Some(&send.2))));
     if h.phase != HeldPhase::Editing {
-        buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, tx)));
+        buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx)));
     }
-    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_discard_ask(s, &discard.0, &discard.1, tx)));
+    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx)));
     words.child(buttons)
 }
 

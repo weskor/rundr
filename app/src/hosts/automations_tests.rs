@@ -487,7 +487,7 @@ fn the_edit_dialog_sends_nothing_until_its_send_cancel_keeps_the_message_held_an
     assert_eq!(held.phase, rundr_automations::engine::HeldPhase::Waiting);
     // Edit again, change it, Send.
     let (key, _) = rundr_feature_automations_ui::autos_workspaces(&rt.state).into_iter().find(|(_, n)| n == "herdr-core").unwrap();
-    rt.update(move |s, tx| s.held_edit_open(&key, "t2", tx));
+    rt.update(move |s, tx| s.held_edit_open(&key, "t2", None, tx));
     frames(&mut rt, 3);
     let data = rt.state.delivery.held_edit.as_ref().expect("the dialog is open").data.clone();
     rt.update(|s, _| {
@@ -578,25 +578,54 @@ fn discarding_a_held_message_asks_from_the_row_the_strip_and_the_palette_and_onl
     }
 }
 
-/// The Discard confirm discards what the person was asked about: its yes carries what was held when it asked, and the engine drops a hold that is not that any more, saying why where the held message is shown.
+/// Send, Edit and Discard act on what the person was shown: a call that names it (`held`, the stamp the strip or the row was drawn with) is refused **to its caller**, in the engine's words, when what is held is
+/// not that, and nothing is sent, opened or dropped. A call the window's copy still agrees with is asked of the engine, whose refusal (it may know of a message the window does not) is the strip's words:
+/// the caller is told it was asked (`pending`), never that it was done.
+#[test]
+fn a_held_command_that_names_what_was_shown_is_refused_to_its_caller_when_what_is_held_changed() {
+    let (mut rt, _home) = window("automations-mark", (1280.0, 800.0));
+    let key = rundr_feature_automations_ui::autos_workspaces(&rt.state).into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
+    let stamp = rundr_feature_automations_ui::autos_held_stamp(&rt.state, &key, "t2").expect("held");
+    let sent_before = (rt.state.delivery.sent.last("sp2").map(String::from), rt.state.autos.scene_agents["t2"].submitted.len());
+    let call = |rt: &mut Runtime<Rundr>, name: &str, held: &str| {
+        let mut reply = Value::Null;
+        let mut args = json!({ "workspace": key, "terminal": "t2", "held": held });
+        if name == "automations.held_discard" {
+            args["confirmed"] = json!(true);
+        }
+        rt.update(|s, tx| reply = s.run_as(name, args, false, tx));
+        pump(rt);
+        reply
+    };
+    for name in ["automations.held_send", "automations.held_edit", "automations.held_discard"] {
+        for asked in [format!("{stamp}|another:1:5"), String::new(), "other:1:1".to_owned()] {
+            let reply = call(&mut rt, name, &asked);
+            assert!(reply["error"].as_str().is_some_and(|e| e.contains("changed since you were")), "{name} {asked:?}: the caller is told: {reply}");
+            assert!(reply.get("ok").is_none() && reply.get("pending").is_none(), "{name} {asked:?}: not told it was done: {reply}");
+            assert!(held_count(&rt.state) == 1 && rt.state.delivery.held_edit.is_none() && rt.state.delivery.opening_edit.is_none(), "{name} {asked:?}: nothing was dropped or opened");
+        }
+    }
+    assert_eq!((rt.state.delivery.sent.last("sp2").map(String::from), rt.state.autos.scene_agents["t2"].submitted.len()), sent_before, "nothing was sent");
+    // What is shown is what is acted on: asked, not yet done.
+    let reply = call(&mut rt, "automations.held_discard", &stamp);
+    assert_eq!(reply["pending"], json!(true), "{reply}");
+    assert_eq!(held_count(&rt.state), 0, "what was shown is dropped");
+}
+
+/// The engine may know of a message the window's copy has not got yet: its refusal comes back as the held strip's words, and nothing is dropped.
 #[test]
 fn the_discard_confirm_is_refused_by_the_engine_in_words_when_what_is_held_changed_since_it_asked() {
     let (mut rt, _home) = window("automations-mark", (1280.0, 800.0));
     let key = rundr_feature_automations_ui::autos_workspaces(&rt.state).into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
     let stamp = rundr_feature_automations_ui::autos_held_stamp(&rt.state, &key, "t2").expect("held");
-    let discard = |rt: &mut Runtime<Rundr>, held: String| {
-        rt.update(|s, tx| {
-            s.run_as("automations.held_discard", json!({ "workspace": key, "terminal": "t2", "held": held, "confirmed": true }), false, tx);
-        });
-        pump(rt);
-    };
-    for asked in [format!("{stamp}|another:1:5"), String::new(), "other:1:1".to_owned()] {
-        discard(&mut rt, asked.clone());
-        assert_eq!(held_count(&rt.state), 1, "{asked:?}: nothing was dropped");
-        let why = rt.state.autos.calls.failure(&rundr_feature_automations_ui::calls::keys::held("t2")).map(str::to_owned);
-        assert!(why.is_some_and(|e| e.contains("changed since you were asked")), "{asked:?}");
-    }
-    discard(&mut rt, stamp);
+    // The window's copy agrees with the stamp; the engine's does not (as when a message came in a moment ago): the stamp is wrong only for the engine.
+    rt.update(|s, _| rundr_feature_automations_ui::autos_held_discard_confirmed(s, &key, "t2", Some(&format!("{stamp}|another:1:5"))));
+    pump(&mut rt);
+    assert_eq!(held_count(&rt.state), 1, "nothing was dropped");
+    let why = rt.state.autos.calls.failure(&rundr_feature_automations_ui::calls::keys::held("t2")).map(str::to_owned);
+    assert!(why.is_some_and(|e| e.contains("changed since you were asked")));
+    rt.update(|s, _| rundr_feature_automations_ui::autos_held_discard_confirmed(s, &key, "t2", Some(&stamp)));
+    pump(&mut rt);
     assert_eq!(held_count(&rt.state), 0, "what was asked about is dropped");
 }
 
@@ -825,4 +854,25 @@ fn the_palette_lists_run_only_for_an_active_automation_and_a_run_by_hand_needs_t
     let mut tx = rune::Tx::default();
     s.run("automation.run", json!({ "id": both[1] }), &mut tx);
     assert!(s.autos.started.is_none(), "nothing was asked of the engine: there is no space in front");
+}
+
+/// A press aimed at a pane header's title goes to the header, never to a split, zoom or menu button nobody could see: rune gives a hidden hover-group member the presses of its rect, so a header at rest builds
+/// no such group; only a header the pointer is over or the keyboard is in has one, and only where its title slot keeps 72 pt of title beside it. A real pointer, arriving and pressing in one instant (a touch
+/// tap, a quick click), is the header's. The menu stays on the right-click and the keys.
+#[test]
+fn a_press_on_the_end_of_a_headers_title_never_lands_on_buttons_that_are_not_shown() {
+    for width in [860.0, 900.0, 1280.0] {
+        let (mut rt, _home) = window("automations-mark", (width, 800.0));
+        let slot = rect_of(&rt, "title-slot-p2");
+        assert!(!has(&rt, "reveal-p2"), "{width}: a header at rest builds none (slot {slot:?})");
+        let (x, y) = (slot[0] + slot[2] - 10.0, slot[1] + slot[3] / 2.0);
+        _ = (rt.pointer_move(x, y), rt.pointer_down(x, y), rt.pointer_up(x, y));
+        frames(&mut rt, 3);
+        let tab = rt.state.model.active_tab().expect("a tab");
+        assert_eq!((tab.root.panes().len(), tab.zoomed.clone()), (1, None), "{width}: nothing was split or zoomed");
+        assert!(!rt.elements().iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("popup-"))), "{width}: no menu opened");
+        // The pointer rests on the header: the buttons are built only where the slot keeps 72 pt of title beside them.
+        frames(&mut rt, 10);
+        assert_eq!(has(&rt, "reveal-p2"), slot[2] >= 144.0, "{width}: shown with the pointer on the header only where the slot is 144 pt or more (slot {slot:?})");
+    }
 }

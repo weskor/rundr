@@ -157,7 +157,7 @@ fn the_pages_own_handlers_return_at_once_too() {
     let ws = "local:/work/rundr";
     let began = Instant::now();
     autos_run_all(&mut s, false);
-    autos_held_send(&mut s, ws, "t1");
+    autos_held_send(&mut s, ws, "t1", None);
     autos_held_discard(&mut s, ws, "t2");
     autos_switch(&mut s, "a", ws, true);
     assert!(began.elapsed() < AT_ONCE, "four handlers took {:?}", began.elapsed());

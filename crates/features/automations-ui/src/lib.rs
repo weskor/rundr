@@ -103,8 +103,9 @@ pub trait AutosHost: SettingsHost + DialogHost + Commands {
     fn auto_waiting_terminal(&self, workspace: &str) -> Option<String>;
 
 
-    /// Opens the dialog that edits the messages held for the terminal at `address` of workspace `workspace` (the engine is told they are being edited).
-    fn held_edit(&mut self, workspace: &str, address: &str, tx: &mut Tx);
+    /// Opens the dialog that edits the messages held for the terminal at `address` of workspace `workspace` (the engine is told they are being edited), if they are what `asked` says (the stamp of what the person was
+    /// shown); none: what is held.
+    fn held_edit(&mut self, workspace: &str, address: &str, asked: Option<&str>, tx: &mut Tx);
 
     /// The "What rundr sees in this terminal" panel for the terminal at `address`.
     fn why_open(&mut self, address: &str, tx: &mut Tx);

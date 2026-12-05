@@ -20,12 +20,20 @@ pub const ROW: usize = 80;
 pub const NOTIFICATION: usize = 120;
 
 fn drops(c: char) -> bool {
-    // Bidi controls (the embeddings, overrides, isolates and the marks) reorder what is around them; the zero-widths and the soft hyphen are drawn as nothing.
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{00ad}')
+    // The embeddings, overrides and isolates reorder what is around them; the zero-width space, the word joiner, the byte order mark and the soft hyphen are drawn as nothing.
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200b}' | '\u{2060}' | '\u{feff}' | '\u{00ad}')
 }
 
-/// Text from a stranger (a terminal's title, a tab's or a space's name that a program or a person set) made safe to show: a control character, C0 or C1 (a NUL, an escape, a newline, a tab, the next-line,
-/// the line and paragraph separators) becomes a space, bidi controls and zero-width characters are dropped, runs of spaces become one, the ends are trimmed. Not cut: see [`safe`].
+/// Characters that join or point text and are drawn as nothing alone: the zero-width joiner and non-joiner (emoji sequences, Persian, Indic scripts) and the direction marks (right-to-left text). They are kept
+/// next to a visible character, and a text of only these is empty.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200c}'..='\u{200f}' | '\u{061c}')
+}
+
+/// Text made safe to show (a terminal's title, a tab's or a space's name): a control character, C0 or C1 (a NUL, an escape, a newline, a tab, the next-line, the line and paragraph separators) becomes a
+/// space, the bidi embeddings, overrides and isolates and the zero-width space, word joiner, byte order mark and soft hyphen are dropped, runs of spaces become one, the ends are trimmed. The joiners and the
+/// direction marks stay (emoji, Persian, Indic scripts and right-to-left text need them); a text with no visible character is empty. Not cut: see [`safe`]. A name a person gave is never stored in this form:
+/// it is made where it is drawn.
 pub fn strip(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len().min(4 * ROW));
     for c in raw.chars().filter(|c| !drops(*c)) {
@@ -36,6 +44,9 @@ pub fn strip(raw: &str) -> String {
         out.push(c);
     }
     out.truncate(out.trim_end().len());
+    if out.chars().all(|c| c == ' ' || invisible(c)) {
+        out.clear();
+    }
     out
 }
 
@@ -114,7 +125,7 @@ pub fn terminal_label(model: &crate::model::Model, rec: Option<&serde_json::Valu
     let (space, tab) = (model.space_of(&pane)?, model.tab_of(&pane)?);
     let program = rec.map(|r| &r["program"]);
     let title = rec.and_then(|r| r["title"].as_str()).map(shown_title).unwrap_or_default();
-    Some(agent_label(&tab.name, &crate::model::Model::tab_name(space, tab), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap))
+    Some(agent_label(&tab.name(), &crate::model::Model::tab_name(space, tab), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap))
 }
 
 /// A tab's name where the tab strip draws it: an automatic `tbN` id name reads as
@@ -176,7 +187,13 @@ mod tests {
             // The right-to-left override that makes "gnp.exe" read "exe.png", and the isolates.
             ("invoice\u{202e}gnp.exe", ROW, "invoicegnp.exe"),
             ("a\u{2066}b\u{2067}c\u{2068}d\u{2069}e\u{202a}f\u{202b}g\u{202c}h\u{202d}i", ROW, "abcdefghi"),
-            ("zero\u{200b}width\u{200d}\u{feff}\u{2060}chars", ROW, "zerowidthchars"),
+            ("zero\u{200b}width\u{feff}\u{2060}soft\u{ad}chars", ROW, "zerowidthsoftchars"),
+            // What right-to-left text and emoji need stays: the joiner in a woman technologist, the non-joiner in Persian, the marks.
+            ("\u{1f469}\u{200d}\u{1f4bb}", ROW, "\u{1f469}\u{200d}\u{1f4bb}"),
+            ("\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}", ROW, "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}"),
+            ("\u{627}\u{200f}\u{644}\u{200e}x\u{61c}", ROW, "\u{627}\u{200f}\u{644}\u{200e}x\u{61c}"),
+            ("\u{200d}\u{200c}\u{200f}", ROW, ""),
+            (" \u{200d} \u{200e}", ROW, ""),
             ("  many   spaces \t\n here  ", ROW, "many spaces here"),
             ("\0\u{1}\u{2}\n\r\t\u{202e}", ROW, ""),
             ("\u{200b}\u{200b}", ROW, ""),

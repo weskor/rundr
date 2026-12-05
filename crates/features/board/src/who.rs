@@ -6,7 +6,7 @@
 use rundr_board::plain::plain;
 use rundr_board::{Actor, ActorKind, TaskRow};
 
-use crate::BoardHost;
+use crate::{BoardHost, Seat};
 
 /// How long what an agent is doing may be in its name.
 const LABEL_CAP: usize = 28;
@@ -46,10 +46,18 @@ pub fn apart(a: &Actor) -> String {
     }
 }
 
-/// What the agent in the actor's terminal is doing, cut short, where the terminal is in a space of this window.
+/// What the agent in the actor's terminal is doing, cut short: only when that terminal is live here and runs the actor's program. An address is reused after the core restarts, so what is at it now may be
+/// another program, or another agent's; then the actor is told by its program and the number its id carries.
 fn label_of(s: &dyn BoardHost, a: &Actor) -> Option<String> {
     let seat = s.terminal_seat(a.terminal.as_deref()?)?;
-    Some(rundr_core::titles::safe(&seat.label, LABEL_CAP))
+    label_in(&seat, a)
+}
+
+/// [`label_of`] for the seat of the actor's terminal.
+fn label_in(seat: &Seat, a: &Actor) -> Option<String> {
+    let profile = a.profile().unwrap_or(&a.name);
+    let runs = seat.program.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&agent_name(profile)));
+    runs.then(|| rundr_core::titles::safe(&seat.label, LABEL_CAP))
 }
 
 /// The actor as the window names it: [`words`] with what its terminal is doing.
@@ -61,6 +69,14 @@ pub fn of(s: &dyn BoardHost, a: &Actor) -> String {
 fn pair(a: &Actor, a_label: Option<&str>, b: &Actor, b_label: Option<&str>) -> (String, String) {
     let (x, y) = (words(a, a_label), words(b, b_label));
     if x == y && a.id != b.id { (apart(a), apart(b)) } else { (x, y) }
+}
+
+/// The ids behind [`proposed_words`] for a tooltip: the words name an agent by its program and what it does, the ids are who it was.
+pub fn proposed_help(task: &TaskRow) -> String {
+    match &task.text_by {
+        Some(author) => format!("Proposed by {}, text by {}", task.owner.id, author.id),
+        None => format!("Proposed by {}", task.owner.id),
+    }
 }
 
 /// `Proposed by claude-t1`, or `Proposed by claude-t2, text by claude-t1` when the task was made of a message another actor wrote: whose act and whose text the person lets through.
@@ -107,6 +123,19 @@ mod tests {
         let (c, d) = (Actor::agent("ann", "claude", None), Actor::agent("bob", "claude", None));
         let said = proposed_with(&proposed(c, Some(d)), None, None);
         assert_eq!(said, "Proposed by Claude Code (ann), text by Claude Code (bob)");
+    }
+
+    /// An address is reused after a core restart: the terminal at an actor's address may run another program, or none, and its title is then not the actor's.
+    #[test]
+    fn a_terminal_that_does_not_run_the_actors_program_never_lends_its_title() {
+        let actor = agent("claude-t3", "t3");
+        let seat = |program: Option<&str>| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: program.map(str::to_owned) };
+        assert_eq!(label_in(&seat(Some("Claude Code")), &actor).as_deref(), Some("Reading my bank statements"));
+        for other in [Some("Codex"), Some("zsh"), None] {
+            let label = label_in(&seat(other), &actor);
+            assert_eq!(label, None, "{other:?}");
+            assert_eq!(words(&actor, label.as_deref()), "Claude Code (t3)");
+        }
     }
 
     #[test]

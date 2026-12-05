@@ -43,7 +43,8 @@ pub fn found(document: &Document, records: &Records, probes: &Probes, home: &str
         let folder = folder_of(space, records);
         let info = cache.entry(folder.clone()).or_insert_with(|| (probes.folder)(&folder)).clone();
         let directory = if info.top.is_empty() { folder.clone() } else { info.top.clone() };
-        let name = if space.name.is_empty() { folder_name(&directory, home) } else { space.name.clone() };
+        let shown = space.name();
+        let name = if shown.is_empty() { folder_name(&directory, home) } else { shown };
         let terminals: Vec<String> = space.tabs.iter().flat_map(|t| t.root.terminals()).filter_map(|n| n.terminal().map(str::to_owned)).collect();
         let ws = Workspace { key: Workspace::key_of(None, &directory), name, directory, repo: info.repo.clone(), branch: info.branch.clone().unwrap_or_default(), machine: None, front: false };
         // Two spaces on one folder are one workspace: the first stands for both, and it has the terminals of both.
