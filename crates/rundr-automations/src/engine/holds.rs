@@ -118,7 +118,12 @@ impl Engine {
         self.held().into_iter().filter(|v| v.workspace == workspace).collect()
     }
 
-    /// The messages held for one terminal, if any.
+    /// The messages held for `terminal` in `workspace`: the pair together, as a terminal may be held in more than one workspace's layer.
+    pub fn held_of(&self, workspace: &str, terminal: &str) -> Option<HeldView> {
+        self.held().into_iter().find(|v| v.workspace == workspace && v.terminal == terminal)
+    }
+
+    /// The messages held for one terminal, if any (the first, in any workspace: the terminal that has the keyboard has one).
     pub fn held_for(&self, terminal: &str) -> Option<HeldView> {
         self.held().into_iter().find(|v| v.terminal == terminal)
     }

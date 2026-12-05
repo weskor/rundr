@@ -298,21 +298,16 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
     let mic = rundr_feature_dictation::mic(s, k, focused);
-    // What the pointer reveals (zoom, split, the menu) takes no room at rest: it is laid over the title's end, on the pane's own ground, and fades in with the hover; the title has the width.
+    let has_mic = mic.is_some();
+    // What the pointer reveals (zoom, split, the menu) is laid by `pane::header`: over the title's end where nothing pressable is, in its own room where a mark or the mic is.
     let revealed = row()
         .key(format!("reveal-{id}"))
         .center_y()
-        .fill(fill)
-        .pin(None, Some(0.0), Some(space::HIT), Some(0.0))
         .child(action(s, k, zoom_icon, zoom_label, format!("zoom-{id}"), focused.then_some("pane.zoom"), move |s, tx| s.run("pane.zoom", json!({ "pane": zoom_id }), tx)))
         .child(action(s, k, &ic::SPLIT, "Split right", format!("split-{id}"), focused.then_some("pane.split:right"), move |s, tx| s.run("pane.split", json!({ "direction": "right", "pane": split_id }), tx)))
         .child(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx)));
-    let actions = row().key(format!("actions-{id}"))
-        .gap(0.0)
-        .center_y()
-        .children(mic)
-        .child(motion::reveal(revealed))
-        .child(action(s, k, &ic::XMARK_SMALL, "Close pane", format!("close-{id}"), focused.then_some("pane.close"), move |s, tx| s.run("pane.close", json!({ "pane": close_id }), tx)));
+    let close = action(s, k, &ic::XMARK_SMALL, "Close pane", format!("close-{id}"), focused.then_some("pane.close"), move |s, tx| s.run("pane.close", json!({ "pane": close_id }), tx));
+    let actions = pane::Actions { mic, revealed: Some(revealed), always: close, fill };
     let dragging = s.drag.state.dragging_pane() == Some(id.as_str());
     // Panes move by their header; the grip takes the icon's place on hover (and while it's being dragged), so it never covers the title.
     let movable = tab.zoomed.is_none();
@@ -323,7 +318,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         None => el().size(space::ICON, space::ICON),
     };
     let marked = shown_address(s, n, content).and_then(|address| held_strip(s, k, &id, address).or_else(|| s.sends.waiting_ticket(address).map(|_| waiting_strip(k, &id, address))).or_else(|| s.sends.marked(address).then(|| pane::sent(k, &id, "Sent"))));
-    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address, rune::memo::layout_size(&format!("header-{id}")).zip(rune::memo::layout_size(&format!("actions-{id}"))).map(|(h, a)| pane::chip_room(h[0], a[0]))));
+    let ports = shown_address(s, n, content).and_then(|address| rundr_feature_ports::chip(s, k, &id, address, rune::memo::layout_size(&format!("header-{id}")).zip(rune::memo::layout_size(&format!("close-{id}"))).map(|(h, c)| pane::chip_room(h[0], c[0] + pane::REVEALED + if has_mic { rune::memo::layout_size("dictate").map_or(0.0, |m| m[0]) } else { 0.0 }))));
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), if alone { "" } else { &title }, focused, marked.into_iter().chain(ports).collect(), actions)
         // Named by the pane's title even where the switcher's lit chip is what draws it.
         .label(title.clone())

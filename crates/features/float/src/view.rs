@@ -94,7 +94,7 @@ pub fn card_at<H: FloatHost>(k: &Kit, rect: Rect, id: &str, face: Face, body: El
     let word = face.word;
     let lead = face.icon;
     let state = dot_of(k, word).map(|dot| row().gap(space::S3).center_y().child(dot).child(text(words(word.unwrap_or("idle")).to_owned()).font(ty::UI).color(c.text_faint)));
-    let header = pane::header(k, "float", lead, &face.title, keys, state.into_iter().collect(), actions).on_press_tx(|h: &mut H, tx: &mut Tx| h.float_pressed(tx));
+    let header = pane::header(k, "float", lead, &face.title, keys, state.into_iter().collect(), pane::Actions { mic: None, revealed: None, always: actions, fill: rune::Color::TRANSPARENT }).on_press_tx(|h: &mut H, tx: &mut Tx| h.float_pressed(tx));
     let header = grip::<H>(header, Grip::Move, Cursor::Grab);
     let card = col().radius(radius::CARD).fill(p.bg_base).key("float-card").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     // It sits on the cards of the window, and on the same dark ground as they: `floating`'s own ring is too faint to part it from them, so the 20 % rim (`border_strong`) goes round it; held in the hand it rises to `overlay`.
@@ -113,7 +113,8 @@ pub fn card_at<H: FloatHost>(k: &Kit, rect: Rect, id: &str, face: Face, body: El
         .children(ring)
         .child(edge("float-edge-l", 0.0, CORNER, EDGE, h - 2.0 * CORNER, Grip::Size { x: n, y: None }, Cursor::ResizeColumn))
         .child(edge("float-edge-r", w - EDGE, CORNER, EDGE, h - 2.0 * CORNER, Grip::Size { x: f, y: None }, Cursor::ResizeColumn))
-        .child(edge("float-edge-t", CORNER, 0.0, w - 2.0 * CORNER, EDGE, Grip::Size { x: None, y: n }, Cursor::ResizeRow))
+        // The top edge stops short of the header's buttons (the padding and three 24 pt buttons): it would lie over their top 6 pt.
+        .child(edge("float-edge-t", CORNER, 0.0, w - 2.0 * CORNER - space::S4 - 3.0 * space::HIT, EDGE, Grip::Size { x: None, y: n }, Cursor::ResizeRow))
         .child(edge("float-edge-b", CORNER, h - EDGE, w - 2.0 * CORNER, EDGE, Grip::Size { x: None, y: f }, Cursor::ResizeRow))
         .child(edge("float-corner-tl", 0.0, 0.0, CORNER, CORNER, Grip::Size { x: n, y: n }, Cursor::ResizeNwse))
         .child(edge("float-corner-tr", w - CORNER, 0.0, CORNER, CORNER, Grip::Size { x: f, y: n }, Cursor::ResizeNesw))

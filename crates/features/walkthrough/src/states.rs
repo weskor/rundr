@@ -8,7 +8,7 @@
 use crate::prelude::*;
 use rundr_ui::tokens::ty;
 use rundr_change::generate::machine::{Event, State};
-use rundr_change::generate::{phase_label, product_words};
+use rundr_change::generate::{fix_command, phase_label, product_words};
 use rundr_explain::generator::llm::Reason;
 use rundr_ui::tokens::border::line_end;
 use rundr_change::plan::Card;
@@ -167,7 +167,7 @@ pub fn none<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str) -> El {
     centred(p, "walk-none", 282.0, c)
 }
 
-/// No model can be used before a run: who was tried and why, in a sentence, "Choose model…" as the one filled button and "Read the diff" beside it, the library's whole words behind "Show details".
+/// No model can be used before a run: who was tried and why, in a sentence, "Choose model…" as the one filled button and "Read the diff" beside it, the library's whole words, as they are, behind "Show details".
 fn plan_failed<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
     no_model(s, p, error)
 }
@@ -184,21 +184,13 @@ fn no_model_sentence(error: &ModelCliError) -> &'static str {
     }
 }
 
-/// The command that fixes a failure, from its fix's words (the first `run \`…\``): shown as a command block.
-fn fix_command(error: &ModelCliError) -> Option<String> {
-    let fix = error.fix_text();
-    let at = fix.to_ascii_lowercase().find("run `")? + "run `".len();
-    let len = fix[at..].find('`')?;
-    Some(fix[at..at + len].to_owned())
-}
-
 /// No model can write the walkthrough (before a run, or after one): what is wrong in a sentence, the command that signs in, "Choose model…" as the one filled button and "Read the diff" as the way out; the library's whole words, with the
 /// path and the options it names, behind Details.
 fn no_model<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
     let whole = error.explain();
     let toggle = |b: El| b.on_press_tx(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
     let read = |s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx);
-    let mut failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "No model can write the walkthrough", no_model_sentence(error)).details_behind(&product_words(&whole), s.walk().details, toggle);
+    let mut failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "No model can write the walkthrough", no_model_sentence(error)).details_behind(&whole, s.walk().details, toggle);
     if let Some(command) = fix_command(error) {
         failed = failed.command(&command);
     }
@@ -296,7 +288,7 @@ pub fn failed<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
         State::Failed(error) => {
             let whole = error.explain();
             rundr_ui::problem::Failed::<H>::new("walk-failed", "The walkthrough could not be made", &told(&whole))
-                .details_behind(&product_words(&whole), open, toggle)
+                .details_behind(&whole, open, toggle)
                 .fix(TRY_AGAIN, "Try again", again)
                 .quiet(CHOOSE_MODEL, "Choose model\u{2026}", choose)
         }

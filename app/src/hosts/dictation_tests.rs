@@ -116,3 +116,39 @@ fn words_go_into_the_text_field_that_has_the_keyboard_with_a_space_from_what_is_
     assert!(crate::terms::typed().is_empty(), "not into the terminal behind it");
     assert_eq!(*s.toolbox.dictation.phase(), Phase::Idle);
 }
+
+/// A press lands on the control it is on, whatever else the header reveals or a tab draws over it: Stop while recording stops it, the port chip opens the port, a busy tab's close closes the tab.
+#[test]
+fn a_press_on_stop_the_port_chip_or_a_busy_tabs_close_reaches_that_control() {
+    // The pointer comes onto the control (the header's hover fade runs), then presses it: the element whose path ends with `end`.
+    let tap = |rt: &mut rune::Runtime<Rundr>, end: &str| {
+        let at = rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(end)).unwrap_or_else(|| panic!("no {end}")).rect;
+        let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+        let frames = |rt: &mut rune::Runtime<Rundr>, n| (0..n).for_each(|_| _ = rt.frame(1.0 / 60.0));
+        rt.pointer_move(x, y);
+        frames(rt, 20);
+        _ = (rt.pointer_down(x, y), rt.pointer_up(x, y));
+        frames(rt, 4);
+    };
+    let window = |scene| crate::drag::pointer_tests::window(scene, (1280.0, 800.0));
+    let mut rt = window("tools-dictation-listening");
+    tap(&mut rt, "/dictate-mic");
+    assert!(!rt.state.toolbox.dictation.is_recording(), "Stop stopped the recording (the header's menu and split did not take the press)");
+    let mut rt = window("ports-one");
+    crate::hosts::overview::OPENED.with(|o| o.borrow_mut().clear());
+    tap(&mut rt, "/ports-p2");
+    assert_eq!(crate::hosts::overview::OPENED.with(|o| o.borrow().len()), 1, "the chip opened the port in the browser");
+    let mut rt = window("tabs-many");
+    tap(&mut rt, "/t-tab3/pill/status/close/#0");
+    assert!(rt.state.model.tabs().all(|t| t.id != "tab3"), "the busy tab's close closed the tab (the state mark over it took no press)");
+}
+
+/// What the pane header reveals is reachable by the keyboard and named for a screen reader at rest, while it is drawn at opacity 0.
+#[test]
+fn the_headers_hover_actions_are_focusable_and_named_at_rest() {
+    let rt = crate::drag::pointer_tests::window("pane", (1280.0, 800.0));
+    for (key, name) in [("zoom-p1", "Zoom pane"), ("split-p1", "Split right"), ("menu-p1", "Pane menu")] {
+        let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}"));
+        assert!(e.focusable && !e.inert && e.opacity == 0.0 && e.label.as_deref() == Some(name), "{key}: {:?} {}", e.label, e.opacity);
+    }
+}

@@ -49,7 +49,7 @@ pub fn shape_listing(list: &Value) -> HashMap<String, Value> {
         let Some(mut obj) = t.as_object().cloned() else { continue };
         shape_record(&mut obj);
         // As the panes show it: a spinning title would change every listing.
-        if let Some(title) = obj.get("title").and_then(Value::as_str).map(|t| titles::shown_title(t).to_owned()) {
+        if let Some(title) = obj.get("title").and_then(Value::as_str).map(|t| titles::shown_title(&titles::strip(t)).to_owned()) {
             obj.insert("title".into(), title.into());
         }
         if let Some(a) = obj.get("address").and_then(Value::as_str) {

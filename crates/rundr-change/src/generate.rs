@@ -216,6 +216,30 @@ pub fn product_words(text: &str) -> String {
     out
 }
 
+/// Whether `provider` is a plain provider name (letters, digits, `.`, `_` and `-`, not starting with a symbol, at most 64): the only kind that is put in a command a person copies.
+fn plain_provider(provider: &str) -> bool {
+    provider.len() <= 64 && provider.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && provider.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The command that fixes a model's failure, built here from what rundr knows (the CLI, the reason, the provider's name if it is a plain one), never cut out of the library's sentence. `None` where rundr has no
+/// command that fixes it: a missing program (installing is the person's own way), a failure that is not one of these, and a failure with a fix of its own, which says what to do in the person's own configuration
+/// and is not a command.
+pub fn fix_command(error: &ModelCliError) -> Option<String> {
+    if error.fix.is_some() {
+        return None;
+    }
+    match (error.cli, error.reason) {
+        (Cli::Omp, Reason::NotSubscription) => Some(match error.provider.as_deref().filter(|p| plain_provider(p)) {
+            Some(provider) => format!("omp login {provider}"),
+            None => "omp login".to_owned(),
+        }),
+        (Cli::Claude, Reason::NotSubscription) => Some("claude login".to_owned()),
+        (Cli::Omp, Reason::NoToolsFlag | Reason::ToolsNotOff) => Some("omp update".to_owned()),
+        (Cli::Claude, Reason::NoToolsFlag | Reason::ToolsNotOff) => Some("claude update".to_owned()),
+        _ => None,
+    }
+}
+
 /// Who ran, for the outcome's toast: the CLI and the model that answered (`omp (anthropic/claude-opus-5-5)`, `claude (claude-opus-4-5)`), or just
 /// the CLI where it named no model.
 pub fn ran_with(outcome: &Outcome) -> String {
@@ -256,5 +280,44 @@ mod product_words_tests {
         assert_eq!(product_words("omp \u{b7} anthropic/claude-sonnet-5-5"), "omp \u{b7} anthropic/claude-sonnet-5-5");
         assert_eq!(product_words("run `claude login` and (claude)."), "run `claude login` and (Claude Code).");
         assert_eq!(product_words("a claude, a claudex"), "a Claude Code, a claudex");
+    }
+}
+
+#[cfg(test)]
+mod fix_command_tests {
+    use super::fix_command;
+    use rundr_explain::generator::llm::{ModelCliError, Reason};
+    use rundr_explain::model::Cli;
+
+    /// The command a failure offers to copy is rundr's own, from the CLI, the reason and a plain provider name: none where rundr has none, and never a stranger's text.
+    #[test]
+    fn a_failure_offers_only_a_command_rundr_built_and_that_fixes_it() {
+        let e = |cli, reason, provider: Option<&str>| ModelCliError::of(cli, reason, "x").tried(provider, None);
+        let table = [
+            (e(Cli::Omp, Reason::NotSubscription, Some("anthropic")), Some("omp login anthropic")),
+            (e(Cli::Omp, Reason::NotSubscription, Some("openai-codex")), Some("omp login openai-codex")),
+            (e(Cli::Omp, Reason::NotSubscription, None), Some("omp login")),
+            // A provider that is not a plain name is not put in a command.
+            (e(Cli::Omp, Reason::NotSubscription, Some("a b; rm -rf ~")), Some("omp login")),
+            (e(Cli::Omp, Reason::NotSubscription, Some("$(id)")), Some("omp login")),
+            (e(Cli::Omp, Reason::NotSubscription, Some("-x")), Some("omp login")),
+            (e(Cli::Omp, Reason::NotSubscription, Some("")), Some("omp login")),
+            (e(Cli::Claude, Reason::NotSubscription, Some("Anthropic")), Some("claude login")),
+            (e(Cli::Omp, Reason::ToolsNotOff, None), Some("omp update")),
+            (e(Cli::Claude, Reason::NoToolsFlag, None), Some("claude update")),
+            // Where rundr has no command that fixes it: nothing is offered.
+            (e(Cli::Omp, Reason::NotFound, None), None),
+            (e(Cli::Claude, Reason::NotFound, None), None),
+            (e(Cli::Omp, Reason::Timeout, None), None),
+            (e(Cli::Claude, Reason::Exit, None), None),
+            (e(Cli::Omp, Reason::NoModel, None), None),
+            (e(Cli::Omp, Reason::ProbeUnavailable, None), None),
+            (e(Cli::None, Reason::NotSubscription, None), None),
+            // A fix of its own (a custom provider, a broker): a sentence about the person's configuration, not a command.
+            (e(Cli::Omp, Reason::NotSubscription, Some("anthropic")).with_fix("Sign in to the broker first, then run `omp login anthropic`."), None),
+        ];
+        for (error, want) in table {
+            assert_eq!(fix_command(&error).as_deref(), want, "{error:?}");
+        }
     }
 }

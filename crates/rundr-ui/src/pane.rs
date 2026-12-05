@@ -15,8 +15,8 @@ use rune_kit::Kit;
 
 /// A pane header's height: the 24 pt step (`space::H_SMALL`).
 pub const HEADER: f32 = space::H_SMALL;
-/// What the pointer reveals in a header (zoom, split, the menu: three 24 pt buttons, `main_area::header`) is laid over the end of the title and takes the press before what is under it: a strip with buttons of
-/// its own keeps this much clear at its end, so that none of its buttons lies under them.
+/// What the pointer reveals in a header (zoom, split, the menu: three 24 pt buttons, `main_area::header`) is [`Actions::Revealing`]: laid over the end of the title where nothing pressable is, in flow (this wide)
+/// where the header has a mark or the mic, so that no control of the header is ever under another. A chip is a mark: [`chip_room`]'s `actions` counts it whole.
 pub const REVEALED: f32 = 3.0 * space::HIT;
 /// The least width the title keeps in a header that also has a chip: under it the chip gives way (a title shorter than this is cut with its fade, as it is without a chip).
 pub const TITLE_MIN: f32 = 64.0;
@@ -26,8 +26,29 @@ pub fn chip_room(width: f32, actions: f32) -> f32 {
     width - 2.0 * space::S4 - space::ICON - TITLE_MIN - actions - 3.0 * space::S3
 }
 
+/// What a header has at its end: the dictation's `mic` if there is one, `revealed` (zoom, split, the menu: they fade in with the hover) if the header has them, and `always` (the close button; the floating card's
+/// three), which is always there. `fill` is the card's own.
+pub struct Actions {
+    pub mic: Option<El>,
+    pub revealed: Option<El>,
+    pub always: El,
+    pub fill: Color,
+}
+
+impl Actions {
+    /// The row keyed `actions-<id>`. The revealed buttons are laid over the title's end, on `fill`, only where nothing pressable could lie under them; with a `crowded` header (a mark in it or the mic) they
+    /// have their own room in the row, so a press always reaches the control it is on.
+    fn row(self, id: &str, crowded: bool) -> El {
+        let Actions { mic, revealed, always, fill } = self;
+        let revealed = revealed.map(|r| motion::reveal(if crowded { r.w(REVEALED) } else { r.fill(fill).pin(None, Some(0.0), Some(space::HIT), Some(0.0)) }));
+        row().key(format!("actions-{id}")).gap(0.0).center_y().children(mic).children(revealed).child(always)
+    }
+}
+
 /// The header: `lead` (the program's mark, 16 pt), the title, `marks` (the strip of a message an automation holds for this agent, [`held`], if there is one, and the chip of the ports its terminal listens on), and `actions` at the end. `id` is the pane's.
-pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Vec<El>, actions: El) -> El {
+pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Vec<El>, actions: Actions) -> El {
+    let crowded = !marks.is_empty() || actions.mic.is_some();
+    let actions = actions.row(id, crowded);
     let c = &k.c;
     // An unfocused title is `faint` on dark and `muted` on light, where `faint` is under 4.5:1 on the card.
     let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else if k.dark { (ty::UI, c.text_faint) } else { (ty::UI, c.text_muted) };
@@ -49,8 +70,7 @@ pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     let c = &k.c;
     let dot = agent_mark(k, &format!("header-dot-{id}"), AgentState::NeedsYou, MarkSize::Dot).a11y_hidden();
     let words = text(words.to_owned()).key(format!("header-auto-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
-    let room = (!actions.is_empty()).then(|| el().w(REVEALED).h(1.0).inert());
-    row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions).children(room)
+    row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
 }
 
 /// The strip of the person's own queue for the agent ("queued for Claude Code, waiting for it to finish"): the count of what is queued in a small badge (a ring is Idle's, in the sidebar), the words, and
@@ -59,8 +79,7 @@ pub fn queued(k: &Kit, id: &str, count: Option<usize>, words: &str, actions: Vec
     let c = &k.c;
     let badge = count.map(|n| row().key(format!("header-queue-count-{id}")).h(space::ICON).min_w(space::ICON).px(space::S2).center().radius(radius::MARK).edge(crate::tokens::colors(k.dark).border).a11y_hidden().child(text(n.to_string()).font(ty::COUNT).color(c.text_muted).single_line()));
     let words = text(words.to_owned()).key(format!("header-queue-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
-    let room = (!actions.is_empty()).then(|| el().w(REVEALED).h(1.0).inert());
-    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).children(badge).child(words).children(actions).children(room)
+    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).children(badge).child(words).children(actions)
 }
 
 /// The queue strip's "Show": a ghost button, an edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`); the caller gives it its press.

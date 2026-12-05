@@ -244,9 +244,9 @@ impl Snapshot {
             let tabs: Vec<Tab> = sp
                 .tabs
                 .iter()
-                .map(|t| Tab { id: t.id.clone(), name: t.name.clone(), root: t.root.clone(), focused: t.focused.clone(), before: Vec::new(), zoomed: t.zoomed.clone(), settled: None })
+                .map(|t| Tab { id: t.id.clone(), name: crate::titles::safe(&t.name, crate::titles::ROW), root: t.root.clone(), focused: t.focused.clone(), before: Vec::new(), zoomed: t.zoomed.clone(), settled: None })
                 .collect();
-            model.spaces.push(Space { id: sp.id.clone(), name: sp.name.clone(), folder: sp.folder.clone(), machine: None, tabs, active: sp.active.clone() });
+            model.spaces.push(Space { id: sp.id.clone(), name: crate::titles::safe(&sp.name, crate::titles::ROW), folder: sp.folder.clone(), machine: None, tabs, active: sp.active.clone() });
         }
         model.active = self.active.clone().filter(|a| model.spaces.iter().any(|sp| &sp.id == a)).or_else(|| model.spaces.first().map(|sp| sp.id.clone()));
         let mut live = HashMap::new();

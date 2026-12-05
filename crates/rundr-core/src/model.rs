@@ -107,7 +107,7 @@ impl Tab {
     pub fn with_pane(id: &str, name: &str, pane: Node) -> Tab {
         Tab {
             id: id.to_owned(),
-            name: name.to_owned(),
+            name: crate::titles::safe(name, crate::titles::ROW),
             focused: Some(pane.id.clone()),
             before: Vec::new(),
             root: Node::container(id, Axis::Row, vec![pane]),
@@ -248,7 +248,7 @@ impl Model {
 
     pub fn add_space(&mut self, id: &str, name: &str, folder: &str, ctx: Tab) {
         let active = Some(ctx.id.clone());
-        self.spaces.push(Space { id: id.to_owned(), name: name.to_owned(), folder: folder.to_owned(), machine: None, tabs: vec![ctx], active });
+        self.spaces.push(Space { id: id.to_owned(), name: crate::titles::safe(name, crate::titles::ROW), folder: folder.to_owned(), machine: None, tabs: vec![ctx], active });
         self.recent.retain(|r| r.name != name);
         self.active = Some(id.to_owned());
     }

@@ -206,6 +206,22 @@ fn a_cancel_after_the_end_stops_nothing_and_one_before_it_stops_the_model_once()
     assert!(matches!(s, State::Idle));
 }
 
+/// Loss: Stop on a Regenerate keeps the walkthrough that was there. The only thing that puts a walkthrough in the view is an end that wrote one (`Install`, or `Adopt` of a file that is there); a stopped
+/// run says it was stopped and leaves no state that replaces, summarises or fails the one the person has (the library's own cancel writes nothing: `cli.rs`, "leaves the existing walkthrough").
+#[test]
+fn a_regenerate_that_is_stopped_keeps_the_walkthrough_that_was_there() {
+    let mut s: S = State::Idle;
+    start(&mut s, true);
+    assert!(matches!(step(&mut s, Event::Cancel).as_slice(), [Effect::Stop]));
+    let effects = step(&mut s, Event::Ended(Ending::Cancelled));
+    assert!(matches!(effects.as_slice(), [Effect::SayCancelled]), "only the words that it was stopped: {effects:?}");
+    assert!(matches!(s, State::Idle), "nothing is kept in a state that stands in for the walkthrough");
+    // The same run, stopped, whose answer arrives as a failure of the model's: still nothing installed.
+    start(&mut s, true);
+    step(&mut s, Event::Cancel);
+    assert!(!step(&mut s, Event::Ended(Ending::Model(error()))).iter().any(|e| matches!(e, Effect::Install | Effect::Adopt)));
+}
+
 #[test]
 fn a_worker_that_arrives_for_a_run_nobody_wants_is_handed_back_to_be_dropped() {
     let mut s: S = State::Idle;

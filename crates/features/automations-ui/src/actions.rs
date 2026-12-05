@@ -661,7 +661,7 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
 pub fn autos_held_target(s: &dyn AutosHost, name: &str, workspace: Option<&str>, terminal: Option<&str>, focused: Option<&str>) -> Result<Option<(String, String)>, String> {
     let held_for = |terminal: &str| s.engine().and_then(|client| client.held_for(terminal));
     match (workspace, terminal) {
-        (Some(workspace), Some(terminal)) => match held_for(terminal).filter(|h| h.workspace == workspace) {
+        (Some(workspace), Some(terminal)) => match s.engine().and_then(|client| client.held_of(workspace, terminal)) {
             Some(h) => Ok(Some((h.workspace, h.terminal))),
             None => Err(format!("{name}: nothing is held for {terminal} in {workspace}; it may have been sent, edited or discarded already")),
         },
@@ -683,6 +683,25 @@ pub fn autos_held_edit(s: &mut dyn AutosHost, workspace: &str, terminal: &str, t
 /// The person pressed "Discard" on a message held for a terminal: the window asks first (`automations.held_discard` opens its confirm, and does this once it is said yes).
 pub fn autos_held_discard_ask(s: &mut dyn AutosHost, workspace: &str, terminal: &str, tx: &mut Tx) {
     s.run("automations.held_discard", serde_json::json!({ "workspace": workspace, "terminal": terminal }), tx);
+}
+
+/// What is held for `terminal` in `workspace` as the confirm of a discard names it: each message by its automation, its time and its length. The engine discards everything held for the terminal as one, so a message
+/// that arrives between the question and the answer changes this.
+pub fn autos_held_stamp(s: &dyn AutosHost, workspace: &str, terminal: &str) -> Option<String> {
+    let held = s.engine()?.held_of(workspace, terminal)?;
+    Some(held.items.iter().map(|i| format!("{}:{}:{}", i.automation, i.at, i.text.len())).collect::<Vec<_>>().join("|"))
+}
+
+/// The yes of the Discard confirm: what is held for the terminal is dropped only if it is what was held when the person was asked (`asked`, the confirm's stamp); otherwise nothing is dropped and the words say
+/// why. No stamp: the call said `confirmed` itself (a script or a key binding that means it).
+pub fn autos_held_discard_confirmed(s: &mut dyn AutosHost, workspace: &str, terminal: &str, asked: Option<&str>) -> Result<(), String> {
+    if let Some(asked) = asked
+        && autos_held_stamp(s, workspace, terminal).as_deref() != Some(asked)
+    {
+        return Err("What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.".to_owned());
+    }
+    autos_held_discard(s, workspace, terminal);
+    Ok(())
 }
 
 /// "Discard" on a message held for a terminal: it is dropped, and the history says so.

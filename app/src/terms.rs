@@ -237,7 +237,7 @@ impl Rundr {
                     core.resize(a.channel, now.0, now.1);
                 }
                 if let Some(t) = a.terminal.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()) {
-                    slot.title = crate::titles::shown_title(t).to_owned();
+                    slot.title = crate::titles::safe(crate::titles::shown_title(t), crate::titles::ROW);
                 }
                 let (host, stream_key) = (self.host.clone(), key.to_owned());
                 let rx = a.stream;
@@ -315,7 +315,7 @@ impl Rundr {
         }
         if let Some(title) = slot.term.take_title() {
             let title = if title.is_empty() { slot.address.clone() } else { title };
-            slot.title = crate::titles::shown_title(&title).to_owned();
+            slot.title = crate::titles::safe(crate::titles::shown_title(&title), crate::titles::ROW);
         }
         if ended {
             self.terminal_ended(key, tx);

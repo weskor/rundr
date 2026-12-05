@@ -104,21 +104,23 @@ sort -u "$items" -o "$items"
 
 render_one() {
   # $1 kind, $2 name, $3 theme; env: bin out
-  local kind=$1 name=$2 t=$3 home flag
+  local kind=$1 name=$2 t=$3 home flag size=1280x800 suffix=
+  # `t` of `dark860` is the narrow tree (860 pt wide, 700 high), which only the covered-controls count reads.
+  case "$t" in *860) size=860x700 suffix=@860 t=${t%860} ;; esac
   home=$(mktemp -d /var/tmp/rundr-census-home.XXXXXX) || return 1
   case "$kind" in story) flag=--story ;; *) flag=--scene ;; esac
-  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size 1280x800 --at 2 --tree "$out/trees/$kind@${name//[\/ ]/_}@$t.json" >/dev/null 2>&1 || echo "FAILED $kind $name $t"
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@${name//[\/ ]/_}@$t$suffix.json" >/dev/null 2>&1 || echo "FAILED $kind $name $t"
   rm -rf "$home"
 }
 export -f render_one
 export bin out
 mkdir -p "$out/trees"
 start=$(date +%s)
-failures=$(while read -r kind name; do for t in dark light; do printf '%s %s %s\n' "$kind" "$name" "$t"; done; done <"$items" | xargs -P "$jobs" -L 1 bash -c 'render_one "$@"' _)
+failures=$(while read -r kind name; do for t in dark light dark860; do printf '%s %s %s\n' "$kind" "$name" "$t"; done; done <"$items" | xargs -P "$jobs" -L 1 bash -c 'render_one "$@"' _)
 made=$(ls "$out/trees" | wc -l)
 echo "census: $made trees in $(($(date +%s) - start)) s" >&2
 [ -z "$failures" ] || { printf '%s\n' "$failures" >&2; echo "census: some trees failed" >&2; exit 2; }
-want=$(($(wc -l <"$items") * 2))
+want=$(($(wc -l <"$items") * 3))
 [ "$made" -eq "$want" ] || { echo "census: $made trees were written, $want were asked for: a render that writes no tree is a loss, not a smaller number" >&2; exit 2; }
 
 rc=0

@@ -27,7 +27,7 @@ rundr is checked the way OpenCode (Rune) is: by running the app headless and loo
 scripts/look.sh --changed          # the areas of `git diff --name-only`, rendered dark and light at 1280x800
 scripts/look.sh settings           # one area: shell, changes, walkthrough, diagrams, files, settings, automations, dialogs, tools, terminal (scripts/look.sh --areas)
 scripts/look.sh --all --size 1000x640 --theme light
-scripts/census.sh shell            # what the element trees of an area say: text under 4.5:1, type styles, small hit boxes, unnamed controls, warnings; ratchets that only fall (seconds)
+scripts/census.sh shell            # what the element trees of an area say: text under 4.5:1, type styles, small hit boxes, unnamed controls, controls covered by another, warnings; ratchets that only fall (seconds)
 scripts/census.sh --changed        # the areas the diff touches (what the gate and `scripts/test.sh changed` run)
 scripts/test.sh census             # every scene and story, a number that could be lowered failing too (a minute and a half): the integrator's, before a merge
 scripts/test.sh perf               # the frame, startup and engine budgets (release build, about two minutes): before a push that touches a view, a list or the start

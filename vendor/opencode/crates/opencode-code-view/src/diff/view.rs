@@ -739,6 +739,8 @@ fn cursor_mark(p: &Pal) -> El {
         .w_full()
         .h_full()
         .fill(p.hover)
+        // rundr's patch: the cursor's wash is drawn over the line's own buttons (the gutter's "+"): it takes no press.
+        .inert()
         .a11y_hidden()
         .child(el().key("cursor-bar").absolute(0.0, 0.0).w(crate::BAR_W).h_full().fill(p.accent))
 }

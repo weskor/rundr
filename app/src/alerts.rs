@@ -191,7 +191,7 @@ impl Rundr {
         let rec = self.live.get(addr);
         let app = self.model.agents.get(addr).and_then(|a| a.app.clone());
         let name = rec
-            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+            .and_then(|r| r.get("name").and_then(Value::as_str).map(|n| titles::safe(n, titles::ROW)).filter(|s| !s.is_empty()))
             .or_else(|| app.as_deref().map(titles::agent_name))
             .unwrap_or_else(|| "An agent".into());
         // A sub-agent lives where its top agent does.
@@ -200,14 +200,15 @@ impl Rundr {
             let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
             let program = rec.map(|r| &r["program"]);
             let title = rec.and_then(|r| r["title"].as_str()).map(titles::shown_title).unwrap_or_default();
-            let what = titles::agent_label(&c.name, &Model::tab_name(p, c), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title);
-            // What it is doing, then the space, which never breaks at its hyphen (a non-breaking one).
-            Some(format!("{what} \u{b7} {}", self.model.space_name(p, &self.home()).replace('-', "\u{2011}")))
+            let what = |cap| titles::agent_label(&c.name, &Model::tab_name(p, c), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap);
+            // What it is doing, then the space, which never breaks at its hyphen (a non-breaking one). A toast's row and a notification's body have their own lengths of a stranger's title.
+            let space = self.model.space_name(p, &self.home()).replace('-', "\u{2011}");
+            Some((format!("{} \u{b7} {space}", what(titles::ROW)), format!("{} \u{b7} {space}", what(titles::NOTIFICATION))))
         });
         let (title, _) = words(alert, &name);
-        let body = place.unwrap_or_default();
+        let (body, notification) = place.unwrap_or_default();
         if self.settings.notifications && choice.notify {
-            notify(&format!("agent-{addr}"), &title, &body, addr);
+            notify(&format!("agent-{addr}"), &title, &notification, addr);
         }
         self.toast_agent(title, body, addr.to_owned(), if alert == Alert::Blocked { AgentState::NeedsYou } else { AgentState::Done });
     }

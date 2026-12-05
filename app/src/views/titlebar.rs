@@ -122,7 +122,7 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
         let e = if selected { e.box_shadow(ring) } else { e };
         // Over the kit's placeholder in the end slot, which gives its place to the close button under the pointer (the slot's hover group).
         let e = match mark {
-            Some((words, dot)) => e.description(words).child(el().key("tab-state").w(TAB_SLOT).pin(None, Some(0.0), Some(TAB_SLOT_END), Some(0.0)).center().a11y_hidden().group_opacity(1.0, 0.0).child(dot)),
+            Some((words, dot)) => e.description(words).child(el().key("tab-state").w(TAB_SLOT).pin(None, Some(0.0), Some(TAB_SLOT_END), Some(0.0)).center().inert().a11y_hidden().group_opacity(1.0, 0.0).child(dot)),
             None => e,
         };
         let e = crate::drag::tab(e, &id, lifted);

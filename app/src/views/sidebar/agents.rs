@@ -63,7 +63,7 @@ pub(in crate::views) fn label_of(s: &Rundr, a: &Agent) -> String {
     let rec = s.live.get(&a.address);
     let program = rec.map(|r| &r["program"]);
     let title = rec.and_then(|r| r["title"].as_str()).map(crate::titles::shown_title).unwrap_or_default();
-    crate::titles::agent_label(&stored, &shown, program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title)
+    crate::titles::agent_label(&stored, &shown, program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, crate::titles::ROW)
 }
 
 /// A group's head: its name in the one muted ink, how many (always in the priority list, else only folded), folding it; folded, the dot of its most urgent member.

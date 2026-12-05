@@ -551,6 +551,26 @@ fn discarding_a_held_message_asks_from_the_row_the_strip_and_the_palette_and_onl
     }
 }
 
+/// The Discard confirm discards what the person was asked about: its yes carries what was held when it asked, and a hold that is not that any more is not dropped, in words.
+#[test]
+fn the_discard_confirm_refuses_in_words_when_what_is_held_changed_since_it_asked() {
+    let (mut rt, _home) = window("automations-mark", (1280.0, 800.0));
+    let key = rundr_feature_automations_ui::autos_workspaces(&rt.state).into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
+    let stamp = rundr_feature_automations_ui::autos_held_stamp(&rt.state, &key, "t2").expect("held");
+    let discard = |rt: &mut Runtime<Rundr>, held: String| {
+        let mut reply = Value::Null;
+        rt.update(|s, tx| reply = s.run_as("automations.held_discard", json!({ "workspace": key, "terminal": "t2", "held": held, "confirmed": true }), false, tx));
+        pump(rt);
+        reply
+    };
+    for asked in [format!("{stamp}|another:1:5"), String::new(), "other:1:1".to_owned()] {
+        assert!(discard(&mut rt, asked.clone())["error"].as_str().is_some_and(|e| e.contains("changed since you were asked")), "{asked:?}");
+        assert_eq!(held_count(&rt.state), 1, "{asked:?}: nothing was dropped");
+    }
+    discard(&mut rt, stamp);
+    assert_eq!(held_count(&rt.state), 0, "what was asked about is dropped");
+}
+
 /// A command that names a terminal (the row's and the strip's presses do; so can a script or the command socket) acts only where a message is held for exactly that terminal in exactly that workspace:
 /// it is checked first, and refused in words, with nothing asked, opened or sent.
 #[test]

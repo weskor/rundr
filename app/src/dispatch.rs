@@ -1108,8 +1108,8 @@ impl Rundr {
                 match name {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, tx),
-                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard(self, &workspace, &terminal),
-                    _ => self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "confirmed": true })),
+                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, arg(a, "held")).unwrap_or_else(|why| self.fail(why)),
+                    _ => self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": rundr_feature_automations_ui::autos_held_stamp(self, &workspace, &terminal), "confirmed": true })),
                 }
                 return;
             }
@@ -1259,7 +1259,7 @@ mod tests {
     #[test]
     fn a_name_the_table_does_not_list_is_refused_before_dispatch() {
         let (mut s, _home) = state("unknown");
-        let answer = s.run_as("space.explode", json!({}), false, &mut Tx::default());
+        let answer = s.run_as("space.explode", json!({}), false, &mut Tx::default()); // undeclared on purpose: the refusal of an unknown name is the test
         assert!(answer["error"].as_str().unwrap().contains("unknown command"));
         let typo = s.run_as("tab.new", json!({ "nam": "x" }), false, &mut Tx::default()); // undeclared on purpose: the refusal is the test
         assert!(typo["error"].as_str().unwrap().contains("unknown argument(s): nam"));

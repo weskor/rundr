@@ -14,6 +14,43 @@ pub fn shown_title(title: &str) -> &str {
     if rest.is_empty() || !title[..led].chars().any(spinner) || !title[..led].ends_with(char::is_whitespace) { title } else { rest }
 }
 
+/// How long a title is in a row, a toast, a header and a name: 80 characters, the last an ellipsis when it was cut.
+pub const ROW: usize = 80;
+/// How long it is in the body of an operating system notification.
+pub const NOTIFICATION: usize = 120;
+
+fn drops(c: char) -> bool {
+    // Bidi controls (the embeddings, overrides, isolates and the marks) reorder what is around them; the zero-widths and the soft hyphen are drawn as nothing.
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{00ad}')
+}
+
+/// Text from a stranger (a terminal's title, a tab's or a space's name that a program or a person set) made safe to show: a control character, C0 or C1 (a NUL, an escape, a newline, a tab, the next-line,
+/// the line and paragraph separators) becomes a space, bidi controls and zero-width characters are dropped, runs of spaces become one, the ends are trimmed. Not cut: see [`safe`].
+pub fn strip(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(4 * ROW));
+    for c in raw.chars().filter(|c| !drops(*c)) {
+        let c = if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c };
+        if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
+            continue;
+        }
+        out.push(c);
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// [`strip`] and at most `cap` characters (`ROW`, `NOTIFICATION`), the last one an ellipsis when it was cut. Empty when nothing is left: the caller falls back to the next name in its order.
+pub fn safe(raw: &str, cap: usize) -> String {
+    let s = strip(raw);
+    if s.chars().count() <= cap {
+        return s;
+    }
+    let mut cut: String = s.chars().take(cap.saturating_sub(1)).collect();
+    cut.truncate(cut.trim_end().len());
+    cut.push('\u{2026}');
+    cut
+}
+
 /// A title without the symbols and spaces in front of it.
 pub fn clean(s: &str) -> &str {
     s.trim_start_matches(|c: char| !c.is_alphanumeric()).trim()
@@ -28,43 +65,43 @@ fn is_path(s: &str) -> bool {
 /// is just the program's name and the terminal's own title says more (a task, not a
 /// folder, a `user@host` or the program again).
 pub fn tab_title(tab_name: &str, program_name: Option<&str>, program_key: Option<&str>, live_title: &str) -> String {
-    let live = clean(live_title);
+    let stripped = strip(live_title);
+    let live = clean(&stripped);
     // The path test reads the title as the terminal wrote it: cleaning would strip the `~`.
     let telling = !live.is_empty()
         && Some(live) != program_name
-        && !is_path(live_title.trim())
+        && !is_path(stripped.trim())
         && !live.contains('@')
         && Some(live.to_lowercase().as_str()) != program_key;
-    if Some(tab_name) == program_name && telling { live.to_owned() } else { tab_name.to_owned() }
+    if Some(tab_name) == program_name && telling { safe(live, ROW) } else { tab_name.to_owned() }
 }
 
 /// What an agent is doing, as a row of the sidebar or the palette names it: the terminal's own title when it tells something (a task, not a folder, a `user@host` or the program again),
 /// else the tab's name when a person gave the tab one (`tab_name` is the stored name: empty, a `tbN` id name or a bare number is the app's own), else the program, else the tab's
 /// shown name.
-pub fn agent_label(tab_name: &str, shown_tab_name: &str, program_name: Option<&str>, program_key: Option<&str>, live_title: &str) -> String {
-    let live = clean(live_title);
+pub fn agent_label(tab_name: &str, shown_tab_name: &str, program_name: Option<&str>, program_key: Option<&str>, live_title: &str, cap: usize) -> String {
+    let stripped = strip(live_title);
+    let live = clean(&stripped);
+    let tab_name = strip(tab_name);
     // A shell's own name says nothing of what the agent is doing.
     let telling = !live.is_empty()
         && Some(live) != program_name
-        && !is_path(live_title.trim())
+        && !is_path(stripped.trim())
         && !live.contains('@')
         && Some(live.to_lowercase().as_str()) != program_key
         && !matches!(live, "zsh" | "bash" | "fish" | "sh" | "nu" | "pwsh");
     let own = tab_name.is_empty() || tab_name.bytes().all(|b| b.is_ascii_digit()) || tab_name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    if telling {
-        live.to_owned()
-    } else if !own && Some(tab_name) != program_name {
-        tab_name.to_owned()
-    } else {
-        program_name.filter(|p| !p.is_empty()).map_or_else(|| shown_tab_name.to_owned(), str::to_owned)
-    }
+    // The first name of the order that says something once it is safe to show.
+    let named = (!own && Some(tab_name.as_str()) != program_name).then_some(tab_name.as_str());
+    let candidates = [telling.then_some(live), named, program_name.filter(|p| !p.is_empty()), Some(shown_tab_name)];
+    candidates.into_iter().flatten().map(|c| safe(c, cap)).find(|c| !c.is_empty()).unwrap_or_default()
 }
 
 /// A tab's name where the tab strip draws it: an automatic `tbN` id name reads as
 /// the program in it.
 pub fn tab_label(name: &str, program_name: Option<&str>) -> String {
     let auto = name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    if auto { program_name.unwrap_or("Terminal").to_owned() } else { name.to_owned() }
+    if auto { program_name.unwrap_or("Terminal").to_owned() } else { safe(name, ROW) }
 }
 
 /// How people call an agent, from its 7501 `app`.
@@ -84,13 +121,13 @@ pub fn agent_name(app: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::agent_label;
+    use super::{NOTIFICATION, ROW, agent_label, safe, tab_label, tab_title};
 
     const CLAUDE: (Option<&str>, Option<&str>) = (Some("Claude Code"), Some("claude"));
 
     #[test]
     fn an_agent_is_named_by_what_it_does_then_by_a_tab_a_person_named_then_by_its_program() {
-        let label = |tab: &str, title: &str| agent_label(tab, if tab.is_empty() { "1" } else { tab }, CLAUDE.0, CLAUDE.1, title);
+        let label = |tab: &str, title: &str| agent_label(tab, if tab.is_empty() { "1" } else { tab }, CLAUDE.0, CLAUDE.1, title, ROW);
         // The terminal's own title wins over a name on the tab.
         assert_eq!(label("main", "Add the activity rows"), "Add the activity rows");
         // A title that says nothing (the program again, a folder, user@host) leaves the tab a person named.
@@ -104,5 +141,54 @@ mod tests {
         assert_eq!(label("tb7", ""), "Claude Code");
         // A tab named after the program is the program.
         assert_eq!(label("Claude Code", "claude"), "Claude Code");
+    }
+
+    /// A title is text from a stranger: what is shown of it has no control, no bidi override, no zero-width character, one space at a time, and a length.
+    #[test]
+    fn a_hostile_title_is_made_safe_to_show() {
+        let long = "x".repeat(10_000);
+        let table: &[(&str, usize, &str)] = &[
+            ("fix the build", ROW, "fix the build"),
+            ("nul\0inside", ROW, "nul inside"),
+            ("line one\nline two\r\nthree", ROW, "line one line two three"),
+            ("tab\there\u{85}next\u{2028}after\u{9b}csi", ROW, "tab here next after csi"),
+            ("\u{1b}[31mred\u{1b}[0m", ROW, "[31mred [0m"),
+            // The right-to-left override that makes "gnp.exe" read "exe.png", and the isolates.
+            ("invoice\u{202e}gnp.exe", ROW, "invoicegnp.exe"),
+            ("a\u{2066}b\u{2067}c\u{2068}d\u{2069}e\u{202a}f\u{202b}g\u{202c}h\u{202d}i", ROW, "abcdefghi"),
+            ("zero\u{200b}width\u{200d}\u{feff}\u{2060}chars", ROW, "zerowidthchars"),
+            ("  many   spaces \t\n here  ", ROW, "many spaces here"),
+            ("\0\u{1}\u{2}\n\r\t\u{202e}", ROW, ""),
+            ("\u{200b}\u{200b}", ROW, ""),
+        ];
+        for (raw, cap, want) in table {
+            assert_eq!(safe(raw, *cap), *want, "{raw:?}");
+        }
+        // 10,000 characters: 80 for a row (79 and the ellipsis), 120 for a notification, counted in characters, not bytes.
+        let row = safe(&long, ROW);
+        assert_eq!((row.chars().count(), row.ends_with('\u{2026}')), (ROW, true));
+        assert_eq!(safe(&long, NOTIFICATION).chars().count(), NOTIFICATION);
+        assert_eq!(safe(&"\u{e9}".repeat(200), ROW).chars().count(), ROW);
+        assert_eq!(safe(&"x".repeat(ROW), ROW), "x".repeat(ROW));
+    }
+
+    /// Every reader goes through it: a title or a name that is only controls says nothing and the next name in the order is shown.
+    #[test]
+    fn a_title_that_is_only_controls_falls_back_to_the_next_name() {
+        let hostile = "\u{1b}\0\n\u{202e}\u{200b}";
+        assert_eq!(agent_label("", "1", CLAUDE.0, CLAUDE.1, hostile, ROW), "Claude Code");
+        assert_eq!(agent_label("billing", "billing", CLAUDE.0, CLAUDE.1, hostile, ROW), "billing");
+        // A tab named by a stranger in controls only is the app's own name, then the program.
+        assert_eq!(agent_label("\n\u{202e}", "\n", CLAUDE.0, CLAUDE.1, "zsh", ROW), "Claude Code");
+        assert_eq!(agent_label("", "", None, None, hostile, ROW), "");
+        // A telling title is shown cut: an agent's row and a notification have their own lengths.
+        let long = format!("{}\u{202e}", "word ".repeat(100));
+        assert_eq!(agent_label("", "1", CLAUDE.0, CLAUDE.1, &long, ROW).chars().count(), ROW);
+        assert_eq!(agent_label("", "1", CLAUDE.0, CLAUDE.1, &long, NOTIFICATION).chars().count(), NOTIFICATION);
+        // A tab shows its terminal's title the same way, and its own name.
+        assert_eq!(tab_title("Claude Code", CLAUDE.0, CLAUDE.1, "Fix\nthe\u{202e} login"), "Fix the login");
+        assert_eq!(tab_title("Claude Code", CLAUDE.0, CLAUDE.1, "\u{1b}\u{202e}"), "Claude Code");
+        assert_eq!(tab_label("re\u{202e}view\n", Some("zsh")), "review");
+        assert_eq!(tab_label("tb3", Some("zsh")), "zsh");
     }
 }
