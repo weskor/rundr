@@ -88,6 +88,8 @@ pub enum Reply {
     Done,
     /// The definition a create, an update or a duplicate made.
     Created { definition: Box<Definition> },
+    /// What the board answered to a write that made something (a post, a reply, a task): the done list keeps it so a retry is answered with it ([`crate::ipc::Ask::Board`]).
+    Board { answer: Box<rundr_board::Reply> },
 }
 
 impl Engine {

@@ -14,8 +14,11 @@
 //! * The words it prints are the log a person reads with `hc attach rundr-automations`: one line per event, run, refusal, with the time, plain text ([`log`]).
 //!
 //! The window's settings and the programs rundr knows come in through [`Config`]; this crate has no window and no settings crate.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
+mod board;
+pub mod board_cli;
+pub mod process;
 pub mod ensure;
 pub mod exec;
 mod layout;

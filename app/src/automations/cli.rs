@@ -6,19 +6,12 @@
 //! * `engine status` says whether it runs (exit 0) or not (exit 1); `engine stop` and `engine restart` ask the running one to end (a restart then starts one as `--ensure` does).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::AtomicBool;
 
-use rundr_automations::engine::live::{self, EngineState};
 use rundr_automations::lease;
-use rundr_automations::store::Store;
 use rundr_core::hc::Core;
-use rundr_service::ensure::{self, Ensured};
-use rundr_service::{Config, Outcome, Programs, RealCore, Stdout, Timing, notify};
-
-/// How long `engine stop` waits for the engine to end, and `engine restart` for the run in flight to finish before the new one starts.
-const STOP_WAIT: Duration = Duration::from_secs(15);
-const HANDOVER_WAIT: Duration = Duration::from_secs(140);
+use rundr_service::ensure::Ensured;
+use rundr_service::{Config, Outcome, Programs, RealCore, Stdout, Timing, notify, process};
 
 /// The process exit code of a `serve` that found another engine running.
 const TAKEN: i32 = 3;
@@ -27,7 +20,7 @@ const TAKEN: i32 = 3;
 pub fn main(rest: &[String]) -> Option<i32> {
     match rest.first().map(String::as_str) {
         Some("serve") => Some(serve(&rest[1..])),
-        Some("engine") => Some(engine(&rest[1..])),
+        Some("engine") => Some(process::cli::engine(&rest[1..], &rundr_settings::home_dir(), &this_build())),
         _ => None,
     }
 }
@@ -60,35 +53,16 @@ impl notify::Notifier for Notifications {
     }
 }
 
-/// What ends the engine: `hc kill` and `hc server stop` send SIGHUP, a person's Ctrl-C SIGINT, a service manager SIGTERM.
-static STOP: std::sync::OnceLock<Arc<AtomicBool>> = std::sync::OnceLock::new();
-
-extern "C" fn on_signal(_: libc::c_int) {
-    if let Some(stop) = STOP.get() {
-        stop.store(true, Ordering::SeqCst);
-    }
-}
-
-fn install_signals(stop: Arc<AtomicBool>) {
-    let _ = STOP.set(stop);
-    for signal in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
-        // SAFETY: the handler only stores into an atomic.
-        unsafe {
-            libc::signal(signal, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
-        }
-    }
-}
-
 fn serve(args: &[String]) -> i32 {
     if let Some(bad) = args.iter().find(|a| a.as_str() != "--ensure") {
         eprintln!("rundr automation serve: unknown option {bad:?} (usage: rundr automation serve [--ensure])");
         return 2;
     }
     if args.iter().any(|a| a == "--ensure") {
-        return ensure_one();
+        return process::cli::ensure_one(&rundr_settings::home_dir(), &this_build());
     }
     let stop = Arc::new(AtomicBool::new(false));
-    install_signals(stop.clone());
+    process::cli::install_signals(stop.clone());
     let zone = rundr_automations::time::system_zone();
     let now: rundr_service::Clock = Arc::new(rundr_service::system_now);
     let config = Config {
@@ -117,95 +91,12 @@ fn serve(args: &[String]) -> i32 {
     }
 }
 
-/// Makes sure an engine of this build runs, over a core that is already there.
-fn ensure_one() -> i32 {
-    match ensure_now() {
-        Ok(Ensured::Found { pid, since, version }) => {
-            println!("the automation engine runs: pid {pid}, since {}, {}", rundr_automations::model::iso(since), version.words());
-            0
-        }
-        Ok(Ensured::Started { address }) => {
-            println!("the automation engine was started in {address}");
-            0
-        }
-        Ok(Ensured::Replaced { address, old }) => {
-            println!("the automation engine of {} handed over; the new one runs in {address}", old.words());
-            0
-        }
-        Err(why) => {
-            eprintln!("{why}");
-            1
-        }
-    }
-}
-
-/// `ensure` over the real core: never starts one.
-pub fn ensure_now() -> Result<Ensured, String> {
-    if rundr_core::core_bin::listening() == Some(false) {
-        return Err("herdr-core is not running: the automation engine lives in it, and rundr does not start one for it (start herdr, or `hc server start`)".to_owned());
-    }
-    let core = Core::connect().map_err(|e| format!("cannot reach herdr-core: {e:#}"))?;
-    ensure_over(&core)
-}
-
 /// `ensure` over a core already connected (the window's worker has one).
 pub fn ensure_over(core: &Core) -> Result<Ensured, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("cannot tell which program this is: {e}"))?;
-    ensure::ensure(core, &rundr_settings::home_dir(), &exe, &this_build())
+    process::cli::ensure_over(core, &rundr_settings::home_dir(), &this_build())
 }
 
-/// Whether an engine runs, and the sentence that says so: what `engine status` prints and what `why` says first.
+/// Whether an engine runs, and the sentence that says so: what `why` says first.
 pub fn status_words() -> (bool, String) {
-    let now = rundr_service::system_now();
-    match live::state_of(Store::at_home(&rundr_settings::home_dir()).root(), now, &this_build(), &lease::pid_alive) {
-        EngineState::Running { pid, since, version, core, draining, older, .. } => {
-            let core = match core {
-                Some(live::CoreFact::Connected { version, .. }) => format!("on herdr-core {version}"),
-                Some(live::CoreFact::Waiting { why, .. }) => format!("waiting for herdr-core ({why})"),
-                None => "no word of its core yet".to_owned(),
-            };
-            (true, format!("running: pid {pid}, since {}, {}, {core}{}{}", rundr_automations::model::iso(since), version.words(), if draining { ", handing over" } else { "" }, if older { " (older than this build)" } else { "" }))
-        }
-        EngineState::NotRunning(why) => (false, format!("not running: {}", why.words())),
-    }
-}
-
-fn engine(args: &[String]) -> i32 {
-    let home = rundr_settings::home_dir();
-    match args.first().map(String::as_str) {
-        Some("status") => {
-            let (running, words) = status_words();
-            println!("{words}");
-            if running { 0 } else { 1 }
-        }
-        Some("stop") => match ensure::stop(&home, false, STOP_WAIT) {
-            Ok(true) => {
-                println!("the automation engine is stopped");
-                0
-            }
-            Ok(false) => {
-                eprintln!("the automation engine did not stop in time");
-                1
-            }
-            Err(why) => {
-                eprintln!("{why}");
-                1
-            }
-        },
-        Some("restart") => match ensure::stop(&home, true, HANDOVER_WAIT) {
-            Ok(true) => ensure_one(),
-            Ok(false) => {
-                eprintln!("the automation engine did not stop in time");
-                1
-            }
-            Err(why) => {
-                eprintln!("{why}");
-                1
-            }
-        },
-        _ => {
-            eprintln!("usage: rundr automation engine status | stop | restart");
-            2
-        }
-    }
+    process::cli::status_words(&rundr_settings::home_dir(), &this_build())
 }

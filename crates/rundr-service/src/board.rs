@@ -1,0 +1,636 @@
+//! The engine's board: the one owner of the log and the snapshot under `<engine dir>/board/` (`docs/board.md`, "The engine keeps the board"). A command of the command line arrives as [`Ask::Board`];
+//! for each, `Board::plan`, then the append to the log, then the fold of what is on disk, then the answer, then the snapshot: the fold is never ahead of the log, and a failed append answers an
+//! error and changes nothing.
+//!
+//! **Leases follow the agent**: while the holder's terminal is `working` the engine extends the claim's lease (no token: it is the engine, [`Command::Extend`]), at most once a minute for a task; when
+//! that terminal is gone from the core it ends the claim at once ([`Command::End`]). An agent that is idle, done or blocked extends nothing, and the lease runs out as it does in the reference.
+//! A claim that stalls (the lease ran out, or its terminal is gone) is said once, in the task's thread and as one notification.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use rundr_automations::engine::Reply as Done;
+use rundr_automations::ipc::{self, Answer};
+use rundr_automations::model::Ms;
+use rundr_automations::once::{Class, Table, Verdict};
+use rundr_board::store::Log;
+use rundr_board::{Actor, ActorKind, Board, Command, Event, Held, Refusal, Reply, snapshot_file};
+
+use crate::notify::Kind;
+use crate::reach::Records;
+use crate::run::Host;
+
+/// While the holder is working, the lease is extended when less than this is left (and at most once a minute for a task).
+const EXTEND_WITHIN: Ms = 10 * 60_000;
+const EXTEND_EVERY: Ms = 60_000;
+/// A holder's claim is extended for its working terminal only while the holder itself writes (a reply, a renew, the claim): after this long without a write of its own the engine stops extending, and the
+/// lease runs out as usual. A hung agent that the core still shows as working does not keep a task for ever.
+pub(crate) const HOLDER_SILENCE: Ms = 4 * 60 * 60_000;
+/// The words of a claim the engine ends at once.
+const GONE: &str = "its terminal is gone";
+const AGENT_GONE: &str = "its agent is gone";
+/// When the board's log is held by another process, how often the engine tries again.
+pub(crate) const REOPEN_EVERY: Ms = 5_000;
+/// After a failed write of expiries: the first wait, doubling to the longest.
+const BACKOFF_FIRST: Ms = 5_000;
+const BACKOFF_LONGEST: Ms = 60_000;
+/// The most request → token pairs kept for retries.
+const TOKENS_KEPT: usize = 1024;
+
+/// A write that failed, and when the engine tries again.
+struct Failing {
+    retry_at: Ms,
+    step: Ms,
+}
+
+/// What the engine keeps of the board.
+pub(crate) struct Keeper {
+    dir: PathBuf,
+    log: Log,
+    board: Board,
+    /// The token each claim request was answered with, for a retry of the same request within this engine's life (a lost answer). Fresh random bits for each claim, never derived from what a caller chose, never written.
+    tokens: BTreeMap<String, String>,
+    /// The requests done (`board/requests-done.json`): a post, a reply or a create asked again lands once.
+    done: Table,
+    /// When the engine last extended a claim, by task and epoch.
+    extended: BTreeMap<(String, u64), Ms>,
+    /// When the engine looks at the claims again: the earliest lease end or extension.
+    wake: Option<Ms>,
+    /// The claims or the terminals changed since the engine looked.
+    pub(crate) follow: bool,
+    /// When the engine last began to watch: its start, a wake from sleep, the link to herdr-core coming back. A lease that ended before this ended in time the engine did not see.
+    resumed: Ms,
+    /// The terminals of this machine the engine has itself seen live: a claim whose terminal it never saw is left to its lease.
+    seen: BTreeSet<String>,
+    /// The last write of the holder of each task's claim: its actor id and when.
+    holder: BTreeMap<String, (String, Ms)>,
+    /// The log position the snapshot file was written at.
+    snapped: Option<String>,
+    /// A write of expiries or extensions that failed.
+    failing: Option<Failing>,
+    /// What was said of a problem, by kind: said again only when it changes.
+    told: BTreeMap<&'static str, String>,
+}
+
+/// A claim that stalled, said before it is folded (the holder is gone after).
+struct Stall {
+    id: String,
+    who: String,
+    lease: Ms,
+    reason: Option<String>,
+    /// The lease ended before the engine began to watch.
+    unwatched: bool,
+}
+
+/// What the core says is in a terminal now.
+enum Here {
+    /// An agent of this app.
+    Agent(String),
+    /// A program that is not an agent (a person's shell).
+    Person,
+    /// The core has no record of it.
+    Unknown,
+}
+
+fn here(records: &Records, terminal: &str) -> Here {
+    match records.live.get(terminal) {
+        None => Here::Unknown,
+        Some(r) if r["program"]["agent"] == true => {
+            let app = r["program"]["key"].as_str().or_else(|| r.pointer("/report/app").and_then(|a| a.as_str())).map(clean).filter(|a| !a.is_empty()).unwrap_or_else(|| "agent".to_owned());
+            Here::Agent(app)
+        }
+        Some(_) => Here::Person,
+    }
+}
+
+/// What the engine does for a claim at a look.
+enum Look {
+    /// Leave it to its lease.
+    Leave,
+    End(&'static str),
+    /// The holder's terminal is working and its agent is the claim's.
+    Working,
+}
+
+/// Whether the agent in the terminal now is the one the claim was made by. A profile of the form `<app>-<terminal>` is the engine's own, from the core's record; any other was named by the caller (`--as`) and follows the terminal only.
+fn same_agent(by: &Actor, terminal: &str, now: &Here) -> bool {
+    let Some(profile) = by.profile() else { return false };
+    if !profile.ends_with(&format!("-{terminal}")) {
+        return true;
+    }
+    match now {
+        Here::Agent(app) => profile == format!("{app}-{terminal}") || profile == format!("agent-{terminal}"),
+        Here::Person => false,
+        Here::Unknown => true,
+    }
+}
+
+fn look(k: &Keeper, records: &Records, h: &Held, now: Ms) -> Look {
+    let Some(terminal) = h.by.terminal.as_deref() else { return Look::Leave };
+    if !k.seen.contains(terminal) {
+        return Look::Leave;
+    }
+    let Some(record) = records.live.get(terminal).filter(|r| r["state"].as_str().is_none_or(|s| s == "live")) else { return Look::End(GONE) };
+    if !same_agent(&h.by, terminal, &here(records, terminal)) {
+        return Look::End(AGENT_GONE);
+    }
+    let silent = k.holder.get(&h.id).filter(|(who, _)| *who == h.by.id).map_or(h.since, |(_, at)| *at);
+    if record["status"] == "working" && now - silent < HOLDER_SILENCE { Look::Working } else { Look::Leave }
+}
+
+impl Keeper {
+    pub(crate) fn open(engine_dir: &std::path::Path, now: Ms) -> Result<Keeper, String> {
+        let dir = engine_dir.join("board");
+        let log = Log::open(&dir).map_err(|e| e.to_string())?;
+        let events = log.read().map_err(|e| e.to_string())?;
+        let mut k = Keeper {
+            done: Table::read(&dir),
+            dir,
+            log,
+            board: Board::new(),
+            tokens: BTreeMap::new(),
+            extended: BTreeMap::new(),
+            wake: None,
+            follow: true,
+            resumed: now,
+            seen: BTreeSet::new(),
+            holder: BTreeMap::new(),
+            snapped: None,
+            failing: None,
+            told: BTreeMap::new(),
+        };
+        k.note_writes(&events);
+        k.board = Board::replay(events);
+        Ok(k)
+    }
+
+    pub(crate) fn notes(&self) -> &[String] {
+        self.log.notes()
+    }
+
+    /// The token of a claim made for `request`: the one the request was answered with before, else fresh bits from the system.
+    fn token(&mut self, request: Option<&str>) -> Result<String, String> {
+        if let Some(t) = request.and_then(|r| self.tokens.get(r)) {
+            return Ok(t.clone());
+        }
+        let mut token = ipc::new_token().map_err(|e| format!("no random bits from the system: {e}"))?;
+        token.truncate(32);
+        if let Some(r) = request {
+            if self.tokens.len() >= TOKENS_KEPT {
+                self.tokens.clear();
+            }
+            self.tokens.insert(r.to_owned(), token.clone());
+        }
+        Ok(token)
+    }
+
+    fn stalls(&self, events: &[Event]) -> Vec<Stall> {
+        let held = self.board.held();
+        events
+            .iter()
+            .filter_map(|e| {
+                let Event::TaskExpired { id, epoch, reason, .. } = e else { return None };
+                let h = held.iter().find(|h| &h.id == id && h.epoch == *epoch)?;
+                Some(Stall { id: id.clone(), who: h.by.profile().map_or_else(|| h.by.name.clone(), str::to_owned), lease: (h.until - h.since).max(0), reason: reason.clone(), unwatched: h.until <= self.resumed })
+            })
+            .collect()
+    }
+
+    /// What the holders wrote, for the engine's cap on extending ([`HOLDER_SILENCE`]).
+    fn note_writes(&mut self, events: &[Event]) {
+        for e in events {
+            match e {
+                Event::TaskClaimed { at, id, by, .. } => {
+                    self.holder.insert(id.clone(), (by.id.clone(), *at));
+                }
+                Event::TaskRenewed { at, id, by, .. } if by.kind != ActorKind::Engine => {
+                    self.holder.insert(id.clone(), (by.id.clone(), *at));
+                }
+                Event::Message { at, thread: Some(t), by, .. } if by.kind != ActorKind::Engine => {
+                    if let Some(w) = self.holder.get_mut(t).filter(|w| w.0 == by.id) {
+                        w.1 = *at;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Appends, then folds exactly the events written: this process is the log's one writer, so there is nothing else on disk, and no read of the file is needed (or can fail) after the events are in it.
+    fn write(&mut self, events: &[Event]) -> Result<(), String> {
+        self.log.append(events).map_err(|e| format!("the board's log could not be written, so nothing was done: {e}"))?;
+        self.board.fold(events);
+        self.note_writes(events);
+        self.follow = true;
+        Ok(())
+    }
+
+    /// Whether `text` is news for a kind of problem: said once until it changes, and again after the problem has been gone.
+    fn news(&mut self, kind: &'static str, text: &str) -> bool {
+        if self.told.get(kind).is_some_and(|t| t == text) {
+            return false;
+        }
+        self.told.insert(kind, text.to_owned());
+        true
+    }
+}
+
+fn span(ms: Ms) -> String {
+    let minutes = (ms + 30_000) / 60_000;
+    match minutes {
+        0 => format!("{} seconds", ms / 1000),
+        1 => "1 minute".to_owned(),
+        n => format!("{n} minutes"),
+    }
+}
+
+/// Characters a profile may have: it is part of an actor id and of a file name.
+pub(crate) fn clean(word: &str) -> String {
+    word.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect::<String>().to_lowercase()
+}
+
+fn class(command: &Command) -> Class {
+    match command {
+        Command::Post { .. } | Command::Reply { .. } | Command::TaskCreate { .. } | Command::TaskOf { .. } => Class::Makes,
+        _ => Class::Repeat,
+    }
+}
+
+impl Host {
+    /// Says what the log's open dropped, or why there is no board.
+    pub(crate) fn board_started(&self) {
+        match &self.board {
+            Ok(k) => {
+                for note in k.notes() {
+                    self.said("board", note);
+                }
+                self.said("board", &format!("{} events in {}", k.board.cursor(), k.dir.display()));
+            }
+            Err(why) => self.said("error", &format!("the board is not kept: {why}; the engine tries again every {} seconds", REOPEN_EVERY / 1000)),
+        }
+    }
+
+    /// The claims or the terminals changed: the next turn looks at them. Which terminals of this machine have been live is learned here, at every change.
+    pub(crate) fn board_changed(&mut self) {
+        if let Ok(k) = &mut self.board {
+            k.follow = true;
+            for (address, record) in &self.records.live {
+                if !address.contains('/') && record["state"].as_str().is_none_or(|s| s == "live") && !k.seen.contains(address) {
+                    k.seen.insert(address.clone());
+                }
+            }
+        }
+    }
+
+    /// The engine began to watch again (the machine woke, the link to herdr-core came back): a lease that ended before now ended in time it did not see, and is looked at only after the working holders' claims are extended.
+    pub(crate) fn board_resumed(&mut self, now: Ms) {
+        if let Ok(k) = &mut self.board {
+            k.resumed = now;
+            k.follow = true;
+        }
+    }
+
+    /// When the board wants the engine awake: a lease's end, the next time a working holder's claim is extended, a failed write's retry, or the board's log being tried again.
+    pub(crate) fn board_wake(&self) -> Option<Ms> {
+        match &self.board {
+            Ok(k) => k.wake,
+            Err(_) => Some(self.board_retry),
+        }
+    }
+
+    /// The actor a caller is, from its word and the core's record of its terminal: with `--as me` the person, anywhere; with another profile that profile of the person; else in a herdr terminal the agent
+    /// there (`<app>-<terminal>`), or the person when the program there is not an agent (their own shell).
+    fn board_actor(&self, login: &str, profile: Option<&str>, terminal: Option<&str>) -> Result<Actor, Refusal> {
+        let login = clean(login);
+        if login.is_empty() {
+            return Err(Refusal::new("invalid_request", "The engine was not told who is calling: no login."));
+        }
+        let terminal = terminal.map(clean).filter(|t| !t.is_empty());
+        if let Some(p) = profile {
+            let p = clean(p);
+            return match p.as_str() {
+                "" => Err(Refusal::new("invalid_request", "A profile is letters, digits, - _ and . only.")),
+                "me" => Ok(Actor::person(&login)),
+                _ => Ok(Actor::agent(&login, &p, terminal)),
+            };
+        }
+        let Some(t) = terminal else { return Ok(Actor::person(&login)) };
+        Ok(match here(&self.records, &t) {
+            Here::Person => Actor::person(&login),
+            Here::Agent(app) => Actor::agent(&login, &format!("{app}-{t}"), Some(t)),
+            Here::Unknown => Actor::agent(&login, &format!("agent-{t}"), Some(t)),
+        })
+    }
+
+    /// One board command from the socket.
+    pub(crate) fn board_ask(&mut self, command: Command, login: &str, profile: Option<&str>, terminal: Option<&str>, request: Option<&str>, now: Ms) -> Answer {
+        // The engine looks at the claims before it plans anything: a lapsed lease of a working holder is extended before a caller's claim can take it.
+        if self.core.is_some() && self.board_due(now) {
+            self.board_follow(now);
+        }
+        let by = match self.board_actor(login, profile, terminal) {
+            Ok(by) => by,
+            Err(r) => return board_answer(Err(r), None),
+        };
+        let Ok(k) = &mut self.board else { return Answer::failed(0, format!("the board is not available: {}", self.board.as_ref().err().map_or("", String::as_str))) };
+        let request = request.filter(|r| !r.is_empty());
+        let class = class(&command);
+        if let Some(id) = request {
+            k.done.prune(now);
+            match k.done.check(id, class) {
+                Verdict::Replay(Done::Board { answer }) => return board_answer(Ok(*answer), Some(&by)),
+                Verdict::Replay(_) => {}
+                Verdict::Refuse(why) => return Answer::failed(0, why),
+                Verdict::Run => {}
+            }
+            if class == Class::Makes {
+                k.done.begin(id, now);
+                if let Err(e) = k.done.write(&k.dir) {
+                    return Answer::failed(0, format!("the request could not be written down, so nothing was done: {e}"));
+                }
+            }
+        }
+        let command = match self.fill(command, request) {
+            Ok(c) => c,
+            Err(why) => return Answer::failed(0, why),
+        };
+        let renewing = matches!(command, Command::Renew { .. });
+        let result = self.board_commit(&command, &by, now, true);
+        let answer = match result {
+            Ok(reply) => {
+                if let (Reply::Claim { task, .. }, false) = (&reply, renewing) {
+                    self.board_labels(&task.id, &by, now);
+                }
+                if let (Some(id), Ok(k)) = (request, &mut self.board) {
+                    // A claim's answer holds its token: the done list never keeps one (a retry of a claim is answered by the board, with the token the request was answered with).
+                    if matches!(reply, Reply::Claim { .. }) {
+                        k.done.forget(id);
+                    } else {
+                        k.done.finish(id, &Done::Board { answer: Box::new(reply.clone()) }, now);
+                    }
+                    let _ = k.done.write(&k.dir);
+                }
+                Ok(reply)
+            }
+            Err(Failed::Refused(r)) => {
+                self.board_forget(request);
+                Err(r)
+            }
+            Err(Failed::Io(why)) => {
+                self.board_forget(request);
+                return Answer::failed(0, why);
+            }
+        };
+        board_answer(answer, Some(&by))
+    }
+
+    /// A request that did nothing is not remembered, and nor is the token it would have had.
+    fn board_forget(&mut self, request: Option<&str>) {
+        if let (Some(id), Ok(k)) = (request, &mut self.board) {
+            k.done.forget(id);
+            k.tokens.remove(id);
+            let _ = k.done.write(&k.dir);
+        }
+    }
+
+    /// A claim's token is the engine's to make, whatever the caller sent.
+    fn fill(&mut self, mut command: Command, request: Option<&str>) -> Result<Command, String> {
+        let Ok(k) = &mut self.board else { return Ok(command) };
+        if let Command::Claim { token, .. } | Command::ClaimReady { token, .. } = &mut command {
+            *token = k.token(request)?;
+        }
+        Ok(command)
+    }
+
+    /// `plan`, `append`, `fold`, the stall said, the snapshot.
+    fn board_commit(&mut self, command: &Command, by: &Actor, now: Ms, announce: bool) -> Result<Reply, Failed> {
+        let Ok(k) = &mut self.board else { return Err(Failed::Io("the board is not available".to_owned())) };
+        let (reply, events) = k.board.plan(command.clone(), by, now).map_err(Failed::Refused)?;
+        self.board_write(events, now, announce).map_err(Failed::Io)?;
+        Ok(reply)
+    }
+
+    fn board_write(&mut self, events: Vec<Event>, now: Ms, announce: bool) -> Result<(), String> {
+        let Ok(k) = &mut self.board else { return Err("the board is not available".to_owned()) };
+        let stalls = k.stalls(&events);
+        k.write(&events)?;
+        self.board_snapshot(now);
+        if announce {
+            for stall in stalls {
+                self.stalled(stall, now);
+            }
+        }
+        Ok(())
+    }
+
+    /// The snapshot file, written when the board moved since the last one (and stamped then).
+    fn board_snapshot(&mut self, now: Ms) {
+        let Ok(k) = &mut self.board else { return };
+        let cursor = k.board.cursor();
+        if k.snapped.as_deref() == Some(cursor.as_str()) {
+            return;
+        }
+        match snapshot_file::write(&k.dir, &k.board.snapshot(now)) {
+            Ok(()) => {
+                k.snapped = Some(cursor);
+                k.told.remove("snapshot");
+            }
+            Err(e) => {
+                let text = format!("cannot write the board's snapshot: {e}");
+                if k.news("snapshot", &text) {
+                    self.said("error", &text);
+                }
+            }
+        }
+    }
+
+    /// A claim stalled: one reply in the task's thread as the engine, and one notification.
+    fn stalled(&mut self, stall: Stall, now: Ms) {
+        let text = match &stall.reason {
+            None if stall.unwatched => format!("{}'s lease ended while rundr was not watching (the machine was asleep, rundr was stopped or herdr-core was out of reach), and its agent was not working when rundr looked", stall.who),
+            None => format!("{}'s lease ran out after {} without activity", stall.who, span(stall.lease)),
+            Some(why) => format!("{}'s {}", stall.who, why.strip_prefix("its ").unwrap_or(why)),
+        };
+        let reply = Command::Reply { id: stall.id.clone(), text: text.clone(), client_id: None };
+        match self.board_commit(&reply, &Actor::engine(), now, false) {
+            Ok(_) => {}
+            Err(Failed::Refused(r)) => self.said("error", &format!("the board's task {} stalled but the engine could not say so in its thread: {}", stall.id, r.words)),
+            Err(Failed::Io(why)) => self.said("error", &why),
+        }
+        self.said("board", &format!("task {}: {text}", stall.id));
+        self.notify(Kind::Notice, &format!("board-{}", stall.id), "A task on the board stalled", &format!("Task #{}: {text}", stall.id));
+    }
+
+    /// The folder and branch of the holder's terminal, on the task, under the labels only the engine writes: only for a terminal of this machine (the layout the engine reads is this machine's).
+    fn board_labels(&mut self, task: &str, by: &Actor, now: Ms) {
+        let Some(terminal) = by.terminal.as_deref().filter(|t| !t.contains('/') && self.records.live.contains_key(*t)) else { return };
+        let mut set = BTreeMap::new();
+        match self.found.iter().find(|f| f.space.terminals.iter().any(|t| t == terminal)) {
+            Some(f) => {
+                set.insert("rundr.folder".to_owned(), f.ws.directory.clone());
+                if !f.ws.branch.is_empty() {
+                    set.insert("rundr.branch".to_owned(), f.ws.branch.clone());
+                }
+            }
+            None => {
+                if let Some(cwd) = self.records.live.get(terminal).and_then(|r| r.pointer("/foreground/cwd").or_else(|| r.get("cwd"))).and_then(|c| c.as_str()).filter(|c| !c.is_empty()) {
+                    set.insert("rundr.folder".to_owned(), cwd.to_owned());
+                }
+            }
+        }
+        if set.is_empty() {
+            return;
+        }
+        let label = Command::Label { id: task.to_owned(), set, remove: vec![], expect: BTreeMap::new() };
+        match self.board_commit(&label, &Actor::engine(), now, false) {
+            Ok(_) => {}
+            Err(Failed::Refused(r)) => self.said("error", &format!("the board's task {task}: the folder could not be written: {}", r.words)),
+            Err(Failed::Io(why)) => self.said("error", &why),
+        }
+    }
+
+    /// A thread, for `rundr board read <id>`.
+    pub(crate) fn board_read(&self, id: &str) -> Answer {
+        let Ok(k) = &self.board else { return Answer::failed(0, "the board is not available") };
+        match k.board.thread(id) {
+            Some(t) => {
+                let mut a = Answer::done(0);
+                a.thread = Some(t);
+                a
+            }
+            None => board_answer(Err(Refusal::new("message_not_found", format!("There is no message {id:?} on this board: read the channel to find its id."))), None),
+        }
+    }
+
+    /// The board's log was held by another process (a handover not finished, an engine that lost its lease): tries again.
+    fn board_reopen(&mut self, now: Ms) {
+        self.board_retry = now + REOPEN_EVERY;
+        match Keeper::open(&self.dir, now) {
+            Ok(k) => {
+                self.board = Ok(k);
+                self.board_changed();
+                self.said("board", "the board is kept again");
+                self.board_started();
+            }
+            Err(why) => {
+                // Said once, until it is another reason.
+                if self.board.as_ref().err() != Some(&why) {
+                    self.said("error", &format!("the board is not kept: {why}; the engine tries again every {} seconds", REOPEN_EVERY / 1000));
+                }
+                self.board = Err(why);
+            }
+        }
+    }
+
+    /// A write of the engine's own failed: the next try is later (5 s, doubling to a minute), and the error is said once until it changes.
+    fn board_failed(&mut self, now: Ms, why: &str) {
+        let Ok(k) = &mut self.board else { return };
+        let step = k.failing.as_ref().map_or(BACKOFF_FIRST, |f| (f.step * 2).min(BACKOFF_LONGEST));
+        k.failing = Some(Failing { retry_at: now + step, step });
+        if k.news("write", why) {
+            self.said("error", why);
+        }
+    }
+
+    /// What is due. First the claims of working holders are extended (the lapsed ones too: time the engine did not watch ends no lease) and the claims of gone terminals and agents ended, and only then the leases
+    /// that ran out are expired. With no view of herdr-core it ends and expires nothing.
+    pub(crate) fn board_follow(&mut self, now: Ms) {
+        if self.board.is_err() {
+            self.board_reopen(now);
+            return;
+        }
+        let connected = self.core.is_some();
+        let Ok(k) = &mut self.board else { return };
+        k.follow = false;
+        if !connected {
+            k.wake = None;
+            return;
+        }
+        if let Some(f) = &k.failing
+            && now < f.retry_at
+        {
+            k.wake = Some(f.retry_at);
+            return;
+        }
+        let mut writes: Vec<Command> = Vec::new();
+        for h in k.board.held() {
+            match look(k, &self.records, &h, now) {
+                Look::End(reason) => writes.push(Command::End { id: h.id, epoch: h.epoch, reason: reason.to_owned() }),
+                Look::Working if extend_at(k, &h) <= now => {
+                    k.extended.insert((h.id.clone(), h.epoch), now);
+                    writes.push(Command::Extend { id: h.id, epoch: h.epoch, lease_ms: None });
+                }
+                Look::Working | Look::Leave => {}
+            }
+        }
+        let mut failed = None;
+        for command in writes {
+            match self.board_commit(&command, &Actor::engine(), now, true) {
+                Ok(_) | Err(Failed::Refused(_)) => {}
+                Err(Failed::Io(why)) => {
+                    failed = Some(why);
+                    break;
+                }
+            }
+        }
+        if failed.is_none() {
+            let Ok(k) = &mut self.board else { return };
+            let lapsed = k.board.due(now);
+            if !lapsed.is_empty()
+                && let Err(why) = self.board_write(lapsed, now, true)
+            {
+                failed = Some(why);
+            }
+        }
+        if let Some(why) = failed {
+            self.board_failed(now, &why);
+        } else if let Ok(k) = &mut self.board {
+            k.failing = None;
+            k.told.remove("write");
+        }
+        let Ok(k) = &mut self.board else { return };
+        k.wake = match &k.failing {
+            Some(f) => Some(f.retry_at),
+            None => {
+                let mut wake = k.board.next_due();
+                for h in k.board.held() {
+                    if matches!(look(k, &self.records, &h, now), Look::Working) {
+                        let at = extend_at(k, &h);
+                        wake = Some(wake.map_or(at, |w| w.min(at)));
+                    }
+                }
+                wake
+            }
+        };
+        let held = k.board.held();
+        k.extended.retain(|(id, epoch), _| held.iter().any(|h| &h.id == id && h.epoch == *epoch));
+        self.board_snapshot(now);
+    }
+
+    /// Whether the board has something to look at.
+    pub(crate) fn board_due(&self, now: Ms) -> bool {
+        match &self.board {
+            Ok(k) => k.follow || k.wake.is_some_and(|w| w <= now),
+            Err(_) => self.board_retry <= now,
+        }
+    }
+}
+
+/// When a working holder's claim is extended next: once less than [`EXTEND_WITHIN`] is left (a lapsed lease is that too), and a minute after the last time.
+fn extend_at(k: &Keeper, h: &Held) -> Ms {
+    let soon = h.until - EXTEND_WITHIN;
+    k.extended.get(&(h.id.clone(), h.epoch)).map_or(soon, |last| (last + EXTEND_EVERY).max(soon))
+}
+
+enum Failed {
+    Refused(Refusal),
+    Io(String),
+}
+
+/// The answer to a board command: the reply or the refusal, and the actor the engine took the caller to be (the command line keeps a claim under it).
+fn board_answer(result: Result<Reply, Refusal>, by: Option<&Actor>) -> Answer {
+    let mut a = Answer::done(0);
+    a.board = Some(result);
+    a.actor = by.map(|b| b.id.clone());
+    a
+}

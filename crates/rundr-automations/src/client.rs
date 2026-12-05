@@ -562,7 +562,7 @@ impl Client {
     fn created(&mut self, command: Command, now: Ms) -> Result<Created, String> {
         match self.run(command, now)? {
             Reply::Created { definition } => Ok(Created { definition: *definition, outputs: Vec::new() }),
-            Reply::Done => Err("the engine did not say what it made".to_owned()),
+            Reply::Done | Reply::Board { .. } => Err("the engine did not say what it made".to_owned()),
         }
     }
 

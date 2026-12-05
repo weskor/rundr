@@ -180,6 +180,10 @@ fn main() {
             let mut io = rundr_automations::cli::Io::from_process();
             std::process::exit(rundr_automations::cli::run(&family, &rest, &mut io));
         }
+        Some("board") => {
+            let rest: Vec<String> = args.collect();
+            std::process::exit(rundr_service::board_cli::run(&rest, &mut rundr_automations::cli::Io::from_process()));
+        }
         _ => {}
     }
     // `--list-stories` lists the story playground's components and leaves; `--story NAME` is `--scene story` for that story (`stories`).

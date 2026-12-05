@@ -121,6 +121,18 @@ pub(crate) fn token_hash(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A live claim, as the engine that follows the holder's terminal reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub id: Id,
+    pub epoch: u64,
+    pub by: Actor,
+    /// When the lease ends.
+    pub until: Ms,
+    /// When the claim, or its last renewal, was written.
+    pub since: Ms,
+}
+
 /// Everything the log says. Equal boards are what a replay of equal logs makes; the table test holds a live board to its replay.
 #[derive(Debug, Default, PartialEq)]
 pub struct Board {
@@ -268,6 +280,17 @@ impl Board {
             .iter()
             .take_while(|(_, id)| self.tasks[id].state.lapsed(now))
             .map(|(_, id)| Event::TaskExpired { at: now, id: show(*id), epoch: self.tasks[id].epoch, reason: None })
+            .collect()
+    }
+
+    /// Every live claim (a lapsed one that nothing has written an expiry for included), by lease end.
+    pub fn held(&self) -> Vec<Held> {
+        self.leases
+            .iter()
+            .filter_map(|(until, id)| {
+                let t = self.tasks.get(id)?;
+                Some(Held { id: show(*id), epoch: t.epoch, by: t.state.claim()?.by.clone(), until: *until, since: t.changed_at })
+            })
             .collect()
     }
 

@@ -63,6 +63,21 @@ pub enum Ask {
     Watch { keys: Vec<String>, refresh: bool },
     /// A session for a window: the engine makes a token and writes it to a file only the user can read; the answer says where (`Answer::session`).
     Session,
+    /// A command of the board ([`rundr_board`]): the engine owns the board and the command line is who gives its commands (agents included), so no session is needed. `login`, `profile` and `terminal` are the
+    /// caller's word for who it is (`rundr_board::Actor`): the engine decides the actor from them and from the core's record of the terminal. A claim's token is made by the engine; the caller's own is ignored.
+    Board {
+        command: Box<rundr_board::Command>,
+        login: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<String>,
+        /// The request id ([`crate::once`]): a post, a reply or a create asked again with it lands once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<String>,
+    },
+    /// A thread of the board, for `rundr board read <id>`.
+    BoardRead { task: String },
     /// Stop. `handover`: finish the run in flight, take no new one, release the lease and exit (a newer build is taking over); else the same, now.
     Stop { handover: bool },
 }
@@ -97,15 +112,24 @@ pub struct Answer {
     /// Where the token of a new session is ([`Ask::Session`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What the board answered to [`Ask::Board`]: the reply, or the refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Result<rundr_board::Reply, rundr_board::Refusal>>,
+    /// The thread [`Ask::BoardRead`] asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<rundr_board::Thread>,
+    /// Who the engine took the caller of [`Ask::Board`] to be: its actor id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
 }
 
 impl Answer {
     pub fn done(id: u64) -> Answer {
-        Answer { id, ok: true, error: None, reply: None, status: None, session: None }
+        Answer { id, ok: true, error: None, reply: None, status: None, session: None, board: None, thread: None, actor: None }
     }
 
     pub fn failed(id: u64, error: impl Into<String>) -> Answer {
-        Answer { id, ok: false, error: Some(error.into()), reply: None, status: None, session: None }
+        Answer { id, ok: false, error: Some(error.into()), reply: None, status: None, session: None, board: None, thread: None, actor: None }
     }
 }
 

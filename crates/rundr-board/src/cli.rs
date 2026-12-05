@@ -40,6 +40,7 @@ pub enum Verb {
     Create { channel: String, text: String, labels: BTreeMap<String, String>, needs: Vec<String>, assign: Option<String>, key: Option<String> },
     CreateOf { id: String, needs: Vec<String>, assign: Option<String> },
     Claim { id: String, lease_ms: Option<Ms> },
+    /// An empty `channel` is the workspace of the folder the command runs in: the transport says which.
     ClaimReady { channel: String, labels: BTreeMap<String, String>, from: Vec<String>, wait_ms: Option<Ms>, lease_ms: Option<Ms> },
     Renew { id: String, lease_ms: Option<Ms> },
     Release { id: String },
@@ -286,8 +287,8 @@ fn task_verb(a: &Args, rest: &[&str]) -> Result<Invocation, Usage> {
         }
         "claim" if a.ready => {
             takes(a, "tasks claim --ready", &["--ready", "--label", "--from", "--wait", "--lease"])?;
-            words("tasks claim --ready", args, 1, 1, "a channel")?;
-            Verb::ClaimReady { channel: text(0), labels: a.labels.clone(), from: a.from.clone(), wait_ms: a.wait, lease_ms: a.lease }
+            words("tasks claim --ready", args, 0, 1, "a channel, or none for the workspace of the current folder")?;
+            Verb::ClaimReady { channel: args.first().map(|c| (*c).to_owned()).unwrap_or_default(), labels: a.labels.clone(), from: a.from.clone(), wait_ms: a.wait, lease_ms: a.lease }
         }
         "claim" => {
             takes(a, &what, &["--lease"])?;

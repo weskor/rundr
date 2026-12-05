@@ -18,7 +18,7 @@ pub mod snapshot_file;
 pub mod store;
 
 pub use actor::{Actor, ActorKind, ENGINE_ID};
-pub use board::Board;
+pub use board::{Board, Held};
 pub use command::{CODES, Claim, Command, Hold, Message, Outcome, Refusal, Reply, Snapshot, TaskRow, Thread};
 pub use event::{Client, Event, Id, MESSAGE_VERSION, Ms};
 pub use machine::TaskState;

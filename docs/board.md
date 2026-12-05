@@ -1,8 +1,7 @@
 # The board
 
 A queue of tasks the person hands to agents. Its model and its words follow [Vercel Board](https://github.com/vercel/board)'s spec (Apache-2.0: `tasks`, the claim, the dependencies, the holds), on rundr's own
-transport: no HTTP, no tokens, no grants, no sync, no watchers, no schemas. This page is the core, `crates/rundr-board`: pure, with no clock, no random source and no socket. The engine wiring and the
-page in the window build on its exports.
+transport: no HTTP, no tokens, no grants, no sync, no watchers, no schemas. This page is the core, `crates/rundr-board`: pure, with no clock, no random source and no socket. The engine owns it and `rundr board` talks to the engine (below); the page in the window builds on its files.
 
 ## The model, on one page
 
@@ -46,6 +45,51 @@ page in the window build on its exports.
 `places_file` writes `places.json` beside it the same way: where each claimed task works (`Place`: folder, branch, base, files and lines changed, `Overlap`s with other tasks); the types and the file only.
 All the files are 0600, written under a temporary name of their own, and the folder is synced after a create or a rename.
 
+## The engine keeps the board
+
+`rundr-service` (`board.rs`) is the board's one owner: its folder is `<engine dir>/board/` (`board.jsonl`, `snapshot.json`, `requests-done.json`), the log is replayed at start (what `Log::open` dropped goes to the engine's log) and
+`Log::open`'s lock is the one writer. A command is `Ask::Board { command, login, profile, terminal, request }` on the engine's socket (`rundr-automations`' `ipc`); every board command may come from the command line, and
+none needs a window's session. For each: `Board::plan`, then `Log::append`, then `fold` of what is on disk, then the answer (`Answer::board`: the `Reply` or the `Refusal`), then the snapshot. A failed append answers an error and
+changes nothing. A post, a reply or a create asked again with its request id lands once (the done list, `rundr_automations::once`, in `board/`); an answer that holds a claim's token is never kept in it.
+
+**Who is calling** is the caller's word, as a profile is in the reference (every local process is the same user): `--as me` is the person, anywhere; `--as <profile>` or `RUNDR_BOARD_PROFILE` makes that profile of the person;
+else, inside a herdr terminal (`HC_TERMINAL_ID`), the core's record of that terminal decides: an agent is `<app>-<terminal>` (`claude-t3`; `agent-t3` when the core has no record yet), with `terminal` on the actor, so two
+agents of one program are two actors; a program that is not an agent (the person's own shell) is the person; outside a terminal, the person.
+
+**Claims on disk.** The engine makes a claim's token (128 random bits from the system, fresh for each claim, never derived from anything a caller sent) and answers it once, with the actor it took the caller to be. It keeps
+an in-memory map from request id to token for this life of the engine only, so that a claim asked again with the same request id (the answer was lost) is answered with the same claim. The command line keeps
+`{ epoch, token, actor, terminal }` in `<rundr home>/board/claims/<task>.<actor>.json`, one file per task and actor (a claim belongs to an actor, not to a terminal: whatever runs next in the terminal does not find it),
+mode 0600 in a folder of 0700 that must not be a link, and sends it with `renew`, `release`, `complete`, `fail` and `block`. The board's fence needs the token **and** the actor that made the claim. With no file the command
+answers `claim_not_held` without asking the engine (a `block` with none is the owner's block of an unclaimed task); `claim_lost` forgets the file, but only when the engine says the caller is the file's actor. When the file
+cannot be written the command releases the claim at once with the token it still holds, then says so. The token is printed nowhere (`--json` included) and written to no log.
+
+**A claim is asked for once.** A claim attempt has one request id. When the answer is lost (the read timeout is 10 s, a broken socket) the command asks again, on a new connection and with the same id, for 90 seconds in all;
+the engine answers the same claim. When it gives up it says that the claim may have landed with nobody holding its token, and what settles that (the lease, or the owner's `tasks cancel`). A claim is never taken twice for it.
+
+**What identity and tokens are.** Between processes of one user they are advisory. Any process of that user can read `<rundr home>/board/claims/*.json`, send `--as claude-t3` with `HC_TERMINAL_ID=t3`, unset `HC_TERMINAL_ID`
+to be the person, or append to `board.jsonl` (0600, the same user's) directly. The token is a fence against a stale or replaced holder settling a task by accident, not a wall against a process that means to.
+
+**Leases follow the agent.** The engine hears each terminal's state from herdr-core. At each look, for a claim whose terminal it has itself seen live on this machine, it compares the claim's actor with who is in the terminal now
+(as it derives a caller's profile): another agent, or none (a shell), ends the claim at once (`End`, "its agent is gone"); a terminal gone from the core ends it ("its terminal is gone"). The same agent `working`: it gives
+`Extend` as `rundr:engine` once less than 10 minutes of the lease is left, at most once a minute for a task, but not for ever: after 4 hours without a write of the holder's own (a reply, a renew; `HOLDER_SILENCE` in
+`board.rs`) it stops extending and the lease runs out as usual. A claim whose terminal the engine never saw (another machine's, or one that was gone before the engine started) is left to its lease. At a claim it writes
+`rundr.folder` and `rundr.branch` (the workspace of the holder's terminal), for a terminal of this machine only. An agent that is idle, done or blocked extends nothing: the lease runs out as in the reference. The engine's timer
+wakes for `Board::next_due()` and the next extension, never by polling.
+
+**The board never ends a lease for time the engine did not watch.** A lease runs out only by time during which the engine was running, awake and connected to herdr-core. At each look the claims of working holders are
+extended first (a lease that lapsed with no expiry written is extended too: the engine's `Extend` accepts it) and only then is anything due looked at; with no view of the core (before it connects, while the link is down) the
+engine ends and expires nothing, and it looks at the claims before it plans any command that arrives. After a start, a wake from sleep (`Msg::Woke`) or a link that came back it looks again at once. A lease that ended before the
+engine began to watch is said so ("…'s lease ended while rundr was not watching … and its agent was not working when rundr looked"), and "ran out after N minutes without activity" only when that is what the engine saw. One
+limit: a caller's own claim command can still take a lapsed task while the engine has no view of the core, as the board's rule is that a lapsed lease is claimable.
+
+**One writer, kept.** The log's lock is held for the engine's life. When it is held by another process at start (a handover not finished) the engine keeps running, says so once, and tries again every 5 seconds until it has the
+board; on a handover (or a lost lease) the old engine closes the log before it releases the lease. After an append the engine folds exactly the events it wrote, with no read of the log. The snapshot is written when the log
+moved, not on every push from the core. A write of the engine's own that fails (disk full) is tried again after 5 seconds, doubling to a minute, and said once until the error changes.
+
+**A stalled task is said once.** When a claim's lease runs out or its agent or terminal is gone, the engine posts one reply in the task's thread as `rundr:engine` ("claude-t3's lease ran out after 15 minutes without activity",
+"claude-t3's terminal is gone", "claude-t3's agent is gone") and one notification of the `Notice` kind (the Settings switch "Automation notice"). A rate-limited screen is not told apart from an idle agent yet: the screen guard
+has no such pattern.
+
 ## The CLI
 
 `rundr board`, with their verbs (`cli::parse`, `cli::render`; pure, the transport runs them):
@@ -63,9 +107,13 @@ tasks assign <id> <profile|actor id>|--pool    tasks needs <id> <id>…|--none  
 
 `--as <profile>` and `--json` go with every verb; each verb takes exactly its words (a text with spaces is one quoted word: extra words are usage, not a shorter text) and only its own flags. A word after
 `tasks` that is no command is a channel by the grammar's rule (a path of words without spaces; a trailing slash for everything under it), unless it is five letters or more and one letter from a command
-(`tasks claimm`): that is usage, and `tasks claimm` with a trailing slash lists the channel. Exit codes: 0, 1 for a refusal or nothing ready, 2 for usage. A refusal prints three parts: what failed, why, and the command that is the way out.
+(`tasks claimm`): that is usage, and `tasks claimm` with a trailing slash lists the channel. `tasks` and `read <channel>` read the snapshot file and need no engine; `read <id>` and every write ask the running engine and fail with "the automation engine is not running" (exit 1) without one. `tasks claim --ready
+--wait 10m` asks again every second until one is ready or the time is up (exit 1, `reason: "timeout"` in `--json`). A channel left out of `tasks` or `claim --ready` is the workspace of the current folder, by the name the Automations page shows (spaces made `-`), and the command says which on stderr (`channel: …`); tasks for it are created in that channel. Without an engine `tasks` and `read <channel>` say on stderr that it is not running and as of when the snapshot is. An older engine that does not know the board is told apart (`rundr automation engine restart`). Exit codes: 0, 1 for a refusal or nothing ready, 2 for usage.
+`skills/board/SKILL.md` is the agent's side. A refusal prints three parts: what failed, why, and the command that is the way out.
 
 ## Out of this slice
+
+Board events as automation triggers, the page in the window, diff sizes and overlap between worktrees (`places_file` has only the types).
 
 Batch plans, edits, deletes, reactions, mentions, attachments, schedules, search, and channels as a tree with grants. `channel` stays an opaque path string on every root and `version` is kept on messages, so
 they can come later. Also out: `tasks run`, `--claim` on create, `--wait` (a transport's loop), and paging of lists.

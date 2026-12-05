@@ -602,6 +602,37 @@ fn only_the_engine_extends_or_ends_a_claim_without_its_token(w: &mut World) {
     w.ok(extend(c2.epoch), &e);
 }
 
+fn a_claim_is_settled_by_the_actor_that_made_it_and_the_engine_extends_a_lapsed_one_nobody_took(w: &mut World) {
+    let (o, a, e) = (julian(), claude(), Actor::engine());
+    let id = w.make(&o, "worked");
+    let c = w.claim(&a, &id);
+    // another agent that has the token (it read the claims file) is not the holder
+    let other = Actor::agent("julian", "codex", Some("term-1".into()));
+    assert_eq!(w.complete(&other, &id, &c).unwrap_err().code, "claim_lost");
+    for command in [
+        Command::Renew { id: id.clone(), epoch: c.epoch, token: c.token.clone(), lease_ms: None },
+        Command::Release { id: id.clone(), epoch: c.epoch, token: c.token.clone() },
+        Command::Fail { id: id.clone(), epoch: c.epoch, token: c.token.clone(), reason: "x".into() },
+        Command::Block { id: id.clone(), reason: "x".into(), kind: None, epoch: Some(c.epoch), token: Some(c.token.clone()) },
+    ] {
+        assert_eq!(w.no(command, &other), "claim_lost");
+    }
+    assert_eq!(w.state(&id), TaskState::Claimed);
+    // the lease lapsed while the engine did not watch, nothing has written the expiry: the engine extends the claim, as it does a live one
+    w.now = c.until + 3 * MIN;
+    let before = w.log.len();
+    assert!(matches!(w.ok(Command::Extend { id: id.clone(), epoch: c.epoch, lease_ms: None }, &e), Reply::Task { outcome: Outcome::Extended, .. }));
+    assert!(w.log[before..].iter().all(|ev| matches!(ev, Event::TaskRenewed { .. })), "no expiry is written: {:?}", &w.log[before..]);
+    assert_eq!(w.state(&id), TaskState::Claimed);
+    w.complete(&a, &id, &c).unwrap();
+    // once another agent took the lapsed task, the old epoch is gone
+    let again = w.make(&o, "second");
+    let c2 = w.claim(&a, &again);
+    w.now = c2.until + MIN;
+    w.claim(&fixer(), &again);
+    assert_eq!(w.no(Command::Extend { id: again.clone(), epoch: c2.epoch, lease_ms: None }, &e), "claim_lost");
+}
+
 fn a_person_acts_for_what_the_engine_made(w: &mut World) {
     let (e, o, a) = (Actor::engine(), julian(), claude());
     let id = w.make(&e, "made by an automation");
@@ -704,6 +735,7 @@ fn the_tasks_table() {
         ("expiry is written by the write that sees it", every_write_that_sees_a_lapsed_claim_writes_the_expiry_first),
         ("claim --ready takes a lapsed task", claim_ready_takes_a_lapsed_task),
         ("the engine's extend and end", only_the_engine_extends_or_ends_a_claim_without_its_token),
+        ("a claim belongs to its actor; extending a lapsed claim", a_claim_is_settled_by_the_actor_that_made_it_and_the_engine_extends_a_lapsed_one_nobody_took),
         ("a person and the engine's tasks", a_person_acts_for_what_the_engine_made),
         ("labels under rundr.", labels_under_rundr_are_the_engines),
         ("a retried create", a_retried_create_answers_what_landed_whatever_the_board_is_now),

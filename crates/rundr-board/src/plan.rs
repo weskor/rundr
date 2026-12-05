@@ -241,10 +241,10 @@ impl Board {
         }
     }
 
-    /// The claim is live, is the epoch's, and is the token's.
-    fn fenced(l: &Look<'_>, id: u64, epoch: u64, token: &str) -> Result<(), Refusal> {
+    /// The claim is live, is the epoch's, is the token's, and is `by`'s: the token is a fence against a stale or replaced holder, and the actor that made the claim is the one that settles it.
+    fn fenced(l: &Look<'_>, id: u64, epoch: u64, token: &str, by: &Actor) -> Result<(), Refusal> {
         let c = Self::fenced_epoch(l, id, epoch)?;
-        if c.hash == token_hash(token) { Ok(()) } else { Err(claim_lost(id)) }
+        if c.hash == token_hash(token) && c.by.id == by.id { Ok(()) } else { Err(claim_lost(id)) }
     }
 
     fn owner_only(l: &Look<'_>, id: u64, by: &Actor) -> Result<(), Refusal> {
@@ -461,13 +461,13 @@ impl Board {
             Command::Renew { id, epoch, token, lease_ms } => {
                 let lease = lease(*lease_ms)?;
                 let (key, l) = self.look(id, now)?;
-                Self::fenced(&l, key, *epoch, token)?;
+                Self::fenced(&l, key, *epoch, token, by)?;
                 let e = Event::TaskRenewed { at: now, id: show(key), epoch: *epoch, until: now + lease, by: by.clone() };
                 Ok(Plan { events: vec![e], answer: Answer::Claim { id: key, token: token.clone() } })
             }
             Command::Release { id, epoch, token } => {
                 let (key, l) = self.look(id, now)?;
-                Self::fenced(&l, key, *epoch, token)?;
+                Self::fenced(&l, key, *epoch, token, by)?;
                 Ok(Plan { events: vec![Event::TaskReleased { at: now, id: show(key), epoch: *epoch, by: by.clone() }], answer: Answer::Task(key, Outcome::Released) })
             }
             Command::Complete { id, epoch, token, result } => {
@@ -475,14 +475,14 @@ impl Board {
                     note("result", r)?;
                 }
                 let (key, l) = self.look(id, now)?;
-                Self::fenced(&l, key, *epoch, token)?;
+                Self::fenced(&l, key, *epoch, token, by)?;
                 let e = Event::TaskCompleted { at: now, id: show(key), epoch: *epoch, result: result.clone().filter(|r| !r.trim().is_empty()), by: by.clone() };
                 Ok(Plan { events: vec![e], answer: Answer::Task(key, Outcome::Completed) })
             }
             Command::Fail { id, epoch, token, reason } => {
                 note("reason", reason)?;
                 let (key, l) = self.look(id, now)?;
-                Self::fenced(&l, key, *epoch, token)?;
+                Self::fenced(&l, key, *epoch, token, by)?;
                 let e = Event::TaskFailed { at: now, id: show(key), epoch: *epoch, reason: reason.clone(), by: by.clone() };
                 Ok(Plan { events: vec![e], answer: Answer::Task(key, Outcome::Failed) })
             }
@@ -494,7 +494,7 @@ impl Board {
                 let (key, l) = self.look(id, now)?;
                 let held = match (epoch, token) {
                     (Some(e), Some(t)) => {
-                        Self::fenced(&l, key, *e, t)?;
+                        Self::fenced(&l, key, *e, t, by)?;
                         true
                     }
                     (None, None) => false,
@@ -578,7 +578,13 @@ impl Board {
                 engine_only(by)?;
                 let lease = lease(*lease_ms)?;
                 let (key, l) = self.look(id, now)?;
-                Self::fenced_epoch(&l, key, *epoch)?;
+                // The engine watched the holder's terminal work through time it did not watch itself: a lease that lapsed with no `task.expired` written yet is still the epoch's, and is extended.
+                match (l.claim, self.tasks.get(&key)) {
+                    (None, Some(t)) if t.epoch == *epoch && t.state.lapsed(now) => {}
+                    _ => {
+                        Self::fenced_epoch(&l, key, *epoch)?;
+                    }
+                }
                 let e = Event::TaskRenewed { at: now, id: show(key), epoch: *epoch, until: now + lease, by: by.clone() };
                 Ok(Plan { events: vec![e], answer: Answer::Task(key, Outcome::Extended) })
             }

@@ -8,9 +8,9 @@ opencode-code-view | vendor | OpenCode's diff and code viewer
 rundr-term | domain | terminal grid and renderer
 rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
 rundr-explain | domain | walkthrough model, generator, store, coverage
-rundr-power | domain | the machine's wake from the system (IOKit on macOS, by hand): no dependencies, the one crate with `unsafe` for it
+rundr-power | domain | the machine's wake from the system (IOKit on macOS, by hand): no dependencies; `unsafe` for the system's calls
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners
-rundr-service | service | the automation engine as its own process (`rundr automation serve`): the headless host (core link, workspaces, the forge and git polls, delivery through the core, the command socket, the log) over the engine and the domain crates; no window
+rundr-service | service | the automation engine as its own process (`rundr automation serve`): the headless host (core link, workspaces, the forge and git polls, delivery through the core, the command socket, the log) over the engine and the domain crates; no window; one `unsafe` call, the signal handler's registration (`process/cli.rs`)
 rundr-kernel | kernel | what a feature may count on from the window with no UI: command descriptors, the registry a feature lists itself in, the host traits every feature host extends (no dependencies)
 rundr-perf | kernel | what a frame costs and how long the window takes to be there: the headless measurement (`--measure`, `--measure-startup`) and the ring of frame times the developer overlay draws; no window state
 rundr-ui | ui | what every feature draws with: theme tokens, scroller, progress row, small widgets, buttons, the dialog presets, the fuzzy match

@@ -31,7 +31,7 @@ fn create(a: &Workspace, name: &str) -> Command {
 fn made(reply: Reply) -> String {
     match reply {
         Reply::Created { definition } => definition.id,
-        Reply::Done => panic!("the engine said what it made"),
+        Reply::Done | Reply::Board { .. } => panic!("the engine said what it made"),
     }
 }
 

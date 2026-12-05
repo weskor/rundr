@@ -2,6 +2,7 @@
 //! the engine hands the core, what it writes to the store and what it tells the person.
 
 mod common;
+mod board;
 mod by_hand;
 mod catch_up;
 mod closed_window;
