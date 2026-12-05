@@ -175,9 +175,9 @@ fn state_of(def: &Definition, flagged: bool, infos: &[(&Workspace, &Info)], seen
         return (Dot::Paused, "Paused".to_owned(), None);
     }
     let own: Vec<&Info> = infos.iter().filter(|(w, _)| seen_from.is_none_or(|k| w.key == k)).map(|(_, i)| *i).collect();
-    if let Some(i) = own.iter().find(|i| i.unavailable.as_deref() == Some("switched off for this workspace")) && seen_from.is_some() {
+    if let Some(i) = own.iter().find(|i| i.unavailable.as_deref() == Some("switched off for this space")) && seen_from.is_some() {
         let _ = i;
-        return (Dot::Off, "Off for this workspace".to_owned(), None);
+        return (Dot::Off, "Off for this space".to_owned(), None);
     }
     if let Some(info) = own.iter().find(|i| i.status == Status::Paused) {
         return match reason_of(info) {
@@ -263,7 +263,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
         let newest = shown.iter().filter(|(_, i)| i.last_run_at.is_some()).max_by_key(|(_, i)| parse_iso(i.last_run_at.as_deref()));
         let trigger_words = words::trigger(&def.trigger, tz);
         let ws_name = workspaces.iter().find(|w| def.directory.as_deref().is_some_and(|d| same_folder(d, &w.directory))).map_or_else(|| def.directory.as_deref().map(folder_name).unwrap_or_default(), |w| w.name.clone());
-        let place = if def.scope == Scope::All { "in each workspace".to_owned() } else { format!("in {ws_name}") };
+        let place = if def.scope == Scope::All { "in each space".to_owned() } else { format!("in {ws_name}") };
         let row = Row {
             id: def.id.clone(),
             name: def.name.clone(),
@@ -319,7 +319,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
     }
     for (dir, rows) in folders {
         let title = match workspaces.iter().find(|w| same_folder(&w.directory, &dir)) {
-            Some(w) if seen_from.is_some() => format!("This workspace \u{b7} {}", w.name),
+            Some(w) if seen_from.is_some() => format!("This space \u{b7} {}", w.name),
             Some(w) => w.name.clone(),
             None => format!("{} (not open)", folder_name(&dir)),
         };

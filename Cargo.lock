@@ -3278,6 +3278,7 @@ dependencies = [
  "rundr-board",
  "rundr-explain",
  "rundr-testkit",
+ "rundr-when",
  "schemars",
  "serde",
  "serde_json",
@@ -3290,6 +3291,7 @@ name = "rundr-board"
 version = "0.0.0"
 dependencies = [
  "rundr-testkit",
+ "rundr-when",
  "serde",
  "serde_json",
  "sha2",
@@ -3365,6 +3367,7 @@ dependencies = [
  "opencode-ui",
  "rundr-automations",
  "rundr-board",
+ "rundr-core",
  "rundr-kernel",
  "rundr-testkit",
  "rundr-ui",
@@ -3622,8 +3625,8 @@ dependencies = [
 name = "rundr-kernel"
 version = "0.0.0"
 dependencies = [
- "jiff",
  "rundr-core",
+ "rundr-when",
  "serde_json",
 ]
 
@@ -3656,6 +3659,7 @@ dependencies = [
  "rundr-power",
  "rundr-term",
  "rundr-testkit",
+ "rundr-when",
  "serde",
  "serde_json",
  "tempfile",
@@ -3737,6 +3741,13 @@ dependencies = [
  "rune-theme-opencode",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "rundr-when"
+version = "0.0.0"
+dependencies = [
+ "jiff",
 ]
 
 [[package]]

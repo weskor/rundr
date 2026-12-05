@@ -45,10 +45,10 @@ pub const H_LAUNCHER: f32 = 41.0;
 pub const W_EMPTY: f32 = 560.0;
 /// A launcher's horizontal padding.
 pub const PX_LAUNCHER: f32 = 14.0;
-/// The column a launcher's title has, so the details after the titles start at one place ("Open changes" is the widest).
 /// The dot of a live microphone, before "Recording…" in a pane's header.
 pub const REC_DOT: f32 = 7.0;
-pub const W_LAUNCHER_TITLE: f32 = 120.0;
+/// The column a launcher's title has, so the details after the titles start at one place ("Add the shipped ones" is the widest); a longer title fades at its end and is never drawn over the detail.
+pub const W_LAUNCHER_TITLE: f32 = 144.0;
 /// The empty pane: its mark's size, its sentence's widest, and how far under the middle it sits (`features/panels/src/view/pane.rs:226-233`: pb 192, so it sits high).
 pub const MARK: f32 = 56.0;
 /// The mark of a failed or waiting state (`problem`): a 24 pt ring or busy ring over its title.

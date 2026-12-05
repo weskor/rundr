@@ -21,12 +21,12 @@ impl Engine {
         if let Some(a) = &def.approval {
             return Err(a.words());
         }
-        let slot = self.slots.get(workspace).ok_or_else(|| "That workspace is not open".to_owned())?;
+        let slot = self.slots.get(workspace).ok_or_else(|| "That space is not open".to_owned())?;
         if !Self::applies(&def, &slot.ws) {
-            return Err("This automation does not apply to that workspace".to_owned());
+            return Err("This automation does not apply to that space".to_owned());
         }
         if self.effective(&def, workspace).off {
-            return Err("It is switched off for this workspace".to_owned());
+            return Err("It is switched off for this space".to_owned());
         }
         if let Some(why) = Self::unavailable(&def, &slot.ws) {
             return Err(why);

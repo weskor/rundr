@@ -1,4 +1,4 @@
-//! The page's questions, in OpenCode's dialog presets (`change::dialog`): "Delete automation" (OpenCode's words), discarding a changed form, "Run now" (the sample event and the workspace,
+//! The page's questions, in OpenCode's dialog presets (`change::dialog`): "Delete automation?", discarding a changed form, "Run now" (the sample event and the workspace,
 //! and the plain statement that this really types), a run's whole last output, and forgetting a workspace's overrides and state. A confirmation opens on its Cancel, so Enter keeps things as they are.
 
 use opencode_ui::dialog::DialogSize;
@@ -68,8 +68,8 @@ fn discard<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2]) -> Vec<El> {
 
 fn delete<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str) -> Vec<El> {
     let name = autos_engine(s).and_then(|e| e.definitions().iter().find(|d| d.id == id).map(|d| d.name.clone())).unwrap_or_default();
-    let spec = Spec::new("automations-delete", "Delete automation", DialogSize::Normal, dismiss::<H>)
-        .body(plain(p, "delete-detail", &format!("Delete \u{201c}{name}\u{201d}? It will not fire again. Its history in every workspace goes with it.")))
+    let spec = Spec::new("automations-delete", "Delete automation?", DialogSize::Normal, dismiss::<H>)
+        .body(plain(p, "delete-detail", &format!("Deletes \u{201c}{name}\u{201d} and its history in every space.")))
         .own_keys()
         .destroys(("delete-cancel", "delete-ok"), "Cancel", "Delete", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmDelete, tx));
     dialog::layer(s, p, win, spec)
@@ -77,14 +77,14 @@ fn delete<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str) -> Vec<
 
 fn forget<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], workspace: &str) -> Vec<El> {
     let (own, overrides) = autos_engine(s).map_or((0, 0), |e| e.forgettable(workspace));
-    let name = autos_workspaces(s).into_iter().find(|(k, _)| k == workspace).map_or_else(|| "this workspace".to_owned(), |(_, n)| n);
+    let name = autos_workspaces(s).into_iter().find(|(k, _)| k == workspace).map_or_else(|| "this space".to_owned(), |(_, n)| n);
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let words = format!(
         "Delete everything rundr keeps of the automations of {name}: {}, {}, what each remembers and its history. The global automations stay.",
         plural(own, "automation that belongs only to it", "automations that belong only to it"),
         plural(overrides, "override of a global one", "overrides of global ones")
     );
-    let spec = Spec::new("automations-forget", "Forget this workspace\u{2019}s automations", DialogSize::Normal, dismiss::<H>)
+    let spec = Spec::new("automations-forget", "Forget this space\u{2019}s automations", DialogSize::Normal, dismiss::<H>)
         .body(plain(p, "forget-detail", &words))
         .own_keys()
         .destroys(("forget-cancel", "forget-ok"), "Cancel", "Delete its automation data", |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ConfirmForget, tx));
@@ -95,8 +95,7 @@ fn output<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str) -> Vec<
     let text_ = autos_selected_row(s).filter(|r| r.id == id).or_else(|| autos_groups(s).iter().flat_map(|g| g.rows.iter()).find(|r| r.id == id).cloned()).and_then(|r| r.last_output).unwrap_or_else(|| "Nothing yet: it has not run.".to_owned());
     let spec = Spec::new("automations-output", "Last output", DialogSize::Large, dismiss::<H>)
         .body(col().key("output-body").w_full().child(code_card(s, p, &format!("{id}/dialog-output"), &text_, CODE)))
-        .own_keys()
-        .button(focusable(p, cancel_tx::<H>(p, "output-close", "Close")).autofocus());
+        .own_keys();
     dialog::layer(s, p, win, spec)
 }
 
@@ -112,7 +111,7 @@ fn run<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str, sample: us
     }
     let workspaces = autos_workspaces(s);
     if workspaces.len() > 1 && row_.as_ref().is_some_and(|r| r.is_global()) {
-        let mut list = col().key("run-workspaces").w_full().gap(2.0).child(text("In this workspace").font(ty::COUNT).color(p.faint));
+        let mut list = col().key("run-workspaces").w_full().gap(2.0).child(text("In which space").font(ty::COUNT).color(p.faint));
         for (key, name) in workspaces {
             let on = workspace == Some(key.as_str());
             let k2 = key.clone();
@@ -131,7 +130,7 @@ fn run<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2], id: &str, sample: us
 /// The words of the source an event comes from, for a group's heading.
 fn server_words(server: &str) -> String {
     match server {
-        "forge" => "Merge request".to_owned(),
+        "forge" => "Request".to_owned(),
         "agent" => "Agent".to_owned(),
         "git" => "Git".to_owned(),
         other => other.to_owned(),

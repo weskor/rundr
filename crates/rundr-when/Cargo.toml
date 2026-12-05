@@ -1,0 +1,15 @@
+[package]
+name = "rundr-when"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The one way a time is written (`when`): "3 min ago", "in 23 h", "12 min left", the full date and time of a tooltip in the person's zone. Pure, so the engine and the board's command line
+# write their times with it, and `rundr_kernel::when` re-exports it for the layers above (layer `domain` in docs/architecture.md).
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

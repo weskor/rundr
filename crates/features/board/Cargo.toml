@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rundr-automations.workspace = true
 rundr-board.workspace = true
+rundr-core.workspace = true
 rundr-kernel.workspace = true
 rundr-ui.workspace = true
 rune.workspace = true

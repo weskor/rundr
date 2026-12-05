@@ -1,6 +1,6 @@
 // arch: the crate graph keeps its layers (after OpenCode (Rune)'s scripts/arch-check.sh; docs/architecture.md, "Crate map").
 //
-//   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, domain, engine, service, kernel, ui, settings, model, feature, app, testkit) and
+//   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, base, domain, engine, service, kernel, ui, settings, model, feature, app, testkit) and
 //              depends, in its normal and build dependencies (from `cargo metadata`), only on crates of a strictly lower layer; there is no cycle
 //   features   zero feature -> feature dependencies, of any kind and resolved transitively (decouple through the Host traits of `rundr-kernel`, never by a dependency)
 //   app        no crate other than `rundr` depends on `rundr`, and a feature never does, whatever the kind of dependency
@@ -31,7 +31,7 @@ import { Report, countLines, dropTests, exists, files, isTestPath, ratchet, read
 const report = new Report("arch");
 const LAYERS_FILE = "scripts/guardrails/arch-layers.txt";
 const EXCEPTIONS = "scripts/guardrails/arch-exceptions.txt";
-const ORDER = ["vendor", "domain", "engine", "service", "kernel", "ui", "settings", "model", "feature", "app"];
+const ORDER = ["vendor", "base", "domain", "engine", "service", "kernel", "ui", "settings", "model", "feature", "app"];
 const FORBID = new Set(["kernel", "ui", "settings", "model", "feature"]);
 
 // ---- the workspace -----------------------------------------------------------------------------------------------------------------------

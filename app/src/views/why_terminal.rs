@@ -5,7 +5,7 @@
 use rundr_automations::why::Diagnosis;
 use rundr_ui::tokens::ty;
 
-use rundr_ui::dialog::{self, Spec, cancel, primary};
+use rundr_ui::dialog::{self, Spec, primary};
 use crate::views::dialogs::window;
 use rundr_ui::dialog::focusable;
 use crate::state::Rundr;
@@ -56,7 +56,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         Panel::Reading { .. } => col().key("why-body").w_full().child(text("Looking at the terminal\u{2026}".to_owned()).key("why-looking").font(ty::BODY).color(p.muted).w_full()),
         Panel::Shown(d) => answer(p, d),
     };
-    let mut spec = Spec::new("why-terminal", "What rundr sees in this terminal".to_owned(), DialogSize::Large, Rundr::why_close).body(body).own_keys().button(focusable(p, cancel(p, "why-close", "Close", Rundr::why_close)).autofocus());
+    let mut spec = Spec::new("why-terminal", "What rundr sees in this terminal".to_owned(), DialogSize::Large, Rundr::why_close).body(body).own_keys();
     if s.why.diagnosis().is_some() {
         spec = spec.button(focusable(p, primary(p, "why-copy", "Copy details", |s: &mut Rundr, tx: &mut Tx| s.why_copy(tx))));
     }

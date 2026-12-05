@@ -106,15 +106,15 @@ fn heading<H: BoardHost>(s: &H, p: &Pal, group: Group, count: usize, failed: usi
         .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
 }
 
-/// The dot at a row's start: what the task is, in the colours of the Automations list (green for working, the warning ink for what needs the person, rings for what has not started or is over). A
-/// claim nobody looks after (the engine is not running) is not the working green.
+/// The dot at a row's start: what the task is, in the sidebar's inks (`icon` for working, as the Working grid, the warning ink for what needs the person, rings for what has not started or is over). A
+/// claim nobody looks after (the engine is not running) is not the working ink.
 fn mark(p: &Pal, task: &TaskRow, watching: bool) -> El {
     let dot = el().key("board-dot").size(8.0, 8.0).radius(radius::round(8.0)).a11y_hidden();
     if task.proposed {
         return dot.fill(p.warning);
     }
     match task.state {
-        TaskState::Claimed if watching => dot.fill(p.success),
+        TaskState::Claimed if watching => dot.fill(p.icon),
         TaskState::Claimed => dot.fill(p.icon_faint),
         TaskState::Blocked => dot.fill(p.warning),
         TaskState::Ready => dot.ring(p.muted),
@@ -180,7 +180,7 @@ pub fn chip(p: &Pal, words: &str) -> El {
 
 /// A name of the board's (a profile, a branch) in one line at most [`NAME_MAX_W`] wide, the whole of it in its help.
 pub fn name(words: &str, font: rune::TextStyle, ink: Color) -> El {
-    text(words.to_owned()).font(font).color(ink).truncate_fade().max_w(NAME_MAX_W).shrink().min_w(0.0).help(words.to_owned())
+    text(words.to_owned()).font(font).color(ink).single_line().truncate_fade().max_w(NAME_MAX_W).shrink().min_w(0.0).help(words.to_owned())
 }
 
 /// The place of a claimed task: what `places.json` says of its worktree.
@@ -241,7 +241,7 @@ fn holder_line<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
     if let Some(mark) = s.program_mark(profile, 14.0, p.icon_muted) {
         line = line.child(mark);
     }
-    line = line.child(name(&plain(profile), ty::UI_SMALL, p.text));
+    line = line.child(name(&agent_name(profile), ty::UI_SMALL, p.text));
     match terminal_of(task) {
         Some(address) => match s.terminal_space(address) {
             Some(space) => line.child(text(format!("\u{b7} {}", plain(&space))).font(ty::UI_SMALL).color(dim).truncate_fade().shrink().min_w(0.0)),
@@ -269,7 +269,7 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
         TaskState::Waiting => plain_line(waits_words(&task.waiting_on, tasks(s)), dim),
         TaskState::Ready => plain_line(
             match &task.assigned {
-                Some(a) => format!("For {}", plain(a.profile().unwrap_or(&a.name))),
+                Some(a) => format!("For {}", agent_name(a.profile().unwrap_or(&a.name))),
                 None => "Ready for agents told to take your tasks".to_owned(),
             },
             dim,
@@ -281,9 +281,14 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
     }
 }
 
+/// An agent's profile as a person says it: "Claude Code" for `claude` (or `claude-t1`), the profile as written for a program rundr does not know.
+pub fn agent_name(profile: &str) -> String {
+    rundr_core::programs::name_of(profile).unwrap_or_else(|| plain(profile).into_owned())
+}
+
 /// `Proposed by claude-t1`, or `Proposed by claude-t2, text by claude-t1` when the task was made of a message another actor wrote: whose act and whose text the person lets through.
 pub fn proposed_words(task: &TaskRow) -> String {
-    let who = |a: &rundr_board::Actor| plain(a.profile().unwrap_or(&a.name)).into_owned();
+    let who = |a: &rundr_board::Actor| agent_name(a.profile().unwrap_or(&a.name));
     match &task.text_by {
         Some(author) => format!("Proposed by {}, text by {}", who(&task.owner), who(author)),
         None => format!("Proposed by {}", who(&task.owner)),

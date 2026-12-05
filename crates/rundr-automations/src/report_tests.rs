@@ -1,7 +1,7 @@
 //! What the core's record says about whether an agent is at rest: the positive rule (`idle` and `done`, nothing else), and every other word as a reason in words.
 
 use crate::gate::{Ask, Cause};
-use crate::report::{Rest, Report, age, judge};
+use crate::report::{Rest, Report, judge};
 
 fn report(word: Option<&str>, kind: Option<&str>) -> Report {
     Report { name: "Claude Code".into(), word: word.map(str::to_owned), kind: kind.map(str::to_owned) }
@@ -38,11 +38,4 @@ fn every_word_that_is_not_rest_is_a_reason_in_words_and_of_a_kind() {
         let got = judge(&report(word, kind)).expect_err(&format!("{word:?} is not at rest"));
         assert_eq!((got.cause, got.words.as_str()), (cause, why), "{word:?} {kind:?}");
     }
-}
-
-#[test]
-fn ages_read_in_the_unit_that_fits() {
-    assert_eq!(age(12_000), "12 s");
-    assert_eq!(age(5 * 60_000), "5 min");
-    assert_eq!(age(3 * 3_600_000), "3 h");
 }

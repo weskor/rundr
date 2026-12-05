@@ -98,7 +98,7 @@ impl Rundr {
 
     /// A fresh agent in a scene: a new tab of the space (named after the automation, not selected) over a terminal that is a name only.
     fn local_spawn(&mut self, workspace: &str, name: &str, program: &str) -> Result<Spawned, String> {
-        let space = self.auto_space(workspace).ok_or("the workspace went away")?;
+        let space = self.auto_space(workspace).ok_or("the space went away")?;
         crate::programs::run_argv(program).ok_or_else(|| format!("{program:?} is not an agent rundr knows how to start"))?;
         let on = self.machine_of(&space);
         let (ctx, pane) = (self.model.fresh_id_on("tb", on.as_deref()), self.model.fresh_id_on("p", on.as_deref()));

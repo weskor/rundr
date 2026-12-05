@@ -133,7 +133,7 @@ impl Engine {
                 self.save_file().map_err(|e| e.0)?;
             }
             Some(ws) => {
-                let rt = self.runtime_mut(ws, id).ok_or_else(|| format!("Automation not found in this workspace: {id}"))?;
+                let rt = self.runtime_mut(ws, id).ok_or_else(|| format!("Automation not found in this space: {id}"))?;
                 if rt.status != Status::Active {
                     return Ok(out);
                 }
@@ -187,7 +187,7 @@ impl Engine {
                 // A definition-level resume is every workspace's: what paused one of them for a reason stays.
             }
             Some(ws) => {
-                let rt = self.runtime_mut(ws, id).ok_or_else(|| format!("Automation not found in this workspace: {id}"))?;
+                let rt = self.runtime_mut(ws, id).ok_or_else(|| format!("Automation not found in this space: {id}"))?;
                 if rt.status == Status::Paused {
                     rt.status = Status::Active;
                     rt.paused = None;
@@ -245,7 +245,7 @@ impl Engine {
             return Err(format!("an override keeps the kind of the action: a {} stays a {}", def.action.kind(), def.action.kind()));
         }
         if matches!(ov.action, Some(Action::Shell { .. })) {
-            return Err("a shell command is not overridden per workspace".into());
+            return Err("a shell command is not overridden per space".into());
         }
         if let Some(a) = &ov.action {
             let request = Request { name: def.name.clone(), trigger: def.trigger.clone(), action: a.clone(), expires: None, directory: None, session_id: None, scope: None, mode: None, catch_up: None, max_runs: None, wait_turn: None, tell_parent: None };

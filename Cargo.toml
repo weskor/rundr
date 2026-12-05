@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-board", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/board", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-board", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/board", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -15,6 +15,7 @@ rundr-power = { path = "crates/rundr-power" }
 rundr-automations = { path = "crates/rundr-automations" }
 rundr-service = { path = "crates/rundr-service" }
 rundr-kernel = { path = "crates/rundr-kernel" }
+rundr-when = { path = "crates/rundr-when" }
 rundr-perf = { path = "crates/rundr-perf" }
 rundr-ui = { path = "crates/rundr-ui" }
 rundr-settings = { path = "crates/rundr-settings" }

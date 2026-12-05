@@ -105,7 +105,7 @@ fn a_task_goes_from_create_through_claim_and_reply_to_complete_and_the_token_is_
     let id = made(&lab, "fix the flaky test");
     let claim = board(&lab, Some("t1"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"]);
     assert_eq!(claim.code, 0, "{}", claim.err);
-    assert!(claim.out.starts_with(&format!("#{id}  yours for 15m")), "{}", claim.out);
+    assert!(claim.out.starts_with(&format!("#{id}  yours for 15 min")), "{}", claim.out);
     assert_eq!(board(&lab, Some("t1"), &["reply", &id, "found it: a race in setup"]).code, 0);
     let read = thread(&lab, &id);
     assert_eq!(read["replies"][0]["by"]["id"], "local:user:wes+claude-t1", "an agent is its app and its terminal");
@@ -175,7 +175,7 @@ fn an_idle_agents_lease_lapses_said_once_and_the_task_is_ready_again() {
     let read = thread(&lab, &id);
     let said: Vec<&Value> = read["replies"].as_array().unwrap().iter().filter(|r| r["by"]["id"] == "rundr:engine").collect();
     assert_eq!(said.len(), 1, "{read}");
-    assert_eq!(said[0]["text"], "claude-t1's lease ran out after 15 minutes without activity");
+    assert_eq!(said[0]["text"], "claude-t1's lease ran out after 15 min without activity");
     assert_eq!(lab.posted.0.lock().unwrap().iter().filter(|(k, ..)| *k == rundr_service::Kind::Notice).count(), 1);
     lab.step(60 * 60_000);
     assert_eq!(thread(&lab, &id)["replies"].as_array().unwrap().len(), 1, "said once");
@@ -565,7 +565,7 @@ fn a_holder_that_is_working_but_writes_nothing_stops_being_extended_and_the_stal
         lab.step(6 * 60_000);
     }
     assert_eq!(state(&lab, &id), "ready");
-    assert_eq!(thread(&lab, &id)["replies"][0]["text"], "claude-t1 was working but wrote nothing for 10 minutes: rundr stopped extending its lease");
+    assert_eq!(thread(&lab, &id)["replies"][0]["text"], "claude-t1 was working but wrote nothing for 10 min: rundr stopped extending its lease");
 }
 
 #[test]

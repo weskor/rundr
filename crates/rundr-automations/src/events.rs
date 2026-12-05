@@ -26,17 +26,17 @@ pub struct EventType {
 }
 
 pub const CATALOGUE: &[EventType] = &[
-    EventType { server: "forge", name: "checks.failed", description: "Checks of the workspace's merge request started failing (the jobs that were not failing before).", args: &[] },
+    EventType { server: "forge", name: "checks.failed", description: "Checks of the space's request started failing (the jobs that were not failing before).", args: &[] },
     EventType { server: "forge", name: "checks.passed", description: "Every check passed: none failing, none running, at least one passed.", args: &[] },
     EventType { server: "forge", name: "checks.finished", description: "The checks that were still running when one failed have all finished, after a failure that was told.", args: &[] },
     EventType { server: "forge", name: "comment.created", description: "Someone else commented on the request (the account's own comments are left out).", args: &[] },
     EventType { server: "forge", name: "review.changed", description: "Someone else reviewed: approved, asked for changes, or reviewed without either.", args: &[("state", "approved, changes_requested or commented: only reviews in this state", false)] },
     EventType { server: "forge", name: "conflicts", description: "The branch started to conflict with its target.", args: &[] },
     EventType { server: "forge", name: "request.ended", description: "The request was merged or closed.", args: &[] },
-    EventType { server: "agent", name: "stopped", description: "An agent of the workspace stopped working (working to waiting, done or blocked).", args: &[] },
-    EventType { server: "agent", name: "needs_input", description: "An agent of the workspace is blocked and needs the person.", args: &[] },
-    EventType { server: "agent", name: "idle", description: "An agent of the workspace has been idle for N minutes.", args: &[("minutes", "how many minutes of idleness", true)] },
-    EventType { server: "git", name: "target.moved", description: "New commits on the branch the workspace's branch merges into (the request's target, else the default branch).", args: &[] },
+    EventType { server: "agent", name: "stopped", description: "An agent of the space stopped working (working to waiting, done or blocked).", args: &[] },
+    EventType { server: "agent", name: "needs_input", description: "An agent of the space is blocked and needs the person.", args: &[] },
+    EventType { server: "agent", name: "idle", description: "An agent of the space has been idle for N minutes.", args: &[("minutes", "how many minutes of idleness", true)] },
+    EventType { server: "git", name: "target.moved", description: "New commits on the branch the space's branch merges into (the request's target, else the default branch).", args: &[] },
     EventType { server: "git", name: "behind", description: "The branch fell behind its target by N commits (told once, when it crosses N).", args: &[("by", "how many commits behind", true)] },
     EventType { server: "git", name: "tree.dirty", description: "The working tree has uncommitted changes (tracked files; untracked files do not count, as in the sidebar).", args: &[] },
     EventType { server: "git", name: "tree.clean", description: "The working tree became clean.", args: &[] },
@@ -48,7 +48,7 @@ pub fn payload_schema(server: &str, name: &str) -> Value {
     let mut fields = match (server, name) {
         ("forge", _) => request,
         ("agent", _) => json!({ "address": "the agent terminal's address", "name": "the agent's program", "status": "idle, done or blocked" }),
-        _ => json!({ "target": "the target branch, `origin/main`", "head": "the workspace's head commit" }),
+        _ => json!({ "target": "the target branch, `origin/main`", "head": "the space's head commit" }),
     };
     let extra: &[(&str, &str)] = match (server, name) {
         ("forge", "checks.failed") => &[("jobs", "[{ name, stage, url? }]"), ("job", "the first failing job's name"), ("stage", "its stage (GitLab) or workflow (GitHub)"), ("count", "integer")],

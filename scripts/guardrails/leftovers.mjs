@@ -16,7 +16,7 @@ import { Report, args, dropTests, files, isTestPath, lineIndex, lineText, ratche
 
 const ROOTS = ["app/src/", "crates/"];
 // The one place a time is written: the pure words (the kernel's) and the element that draws them (the ui's).
-const WHEN = new Set(["crates/rundr-ui/src/when.rs", "crates/rundr-kernel/src/when.rs"]);
+const WHEN = new Set(["crates/rundr-ui/src/when.rs", "crates/rundr-when/src/lib.rs"]);
 const SKIP = (file) => file.startsWith("vendor/") || file.startsWith("crates/rundr-ui/src/tokens/") || file === "crates/rundr-ui/src/stories.rs" || file.includes("/scenes") || file.includes("/stories") || file.includes("/examples/");
 
 const HUE = String.raw`[\w.]*\b(?:success|warning|danger|info|accent|interactive|text_accent)(?:\.fg)?(?![\w])`;

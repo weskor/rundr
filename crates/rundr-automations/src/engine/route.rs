@@ -269,7 +269,7 @@ impl Engine {
                 if let Some(rt) = self.runtime_mut(ws, &def.id) {
                     rt.status = Status::Done;
                     rt.last_outcome = Some(Outcome::Skipped);
-                    rt.last_output = Some("skipped: its time had passed before this workspace had it".to_owned());
+                    rt.last_output = Some("skipped: its time had passed before this space had it".to_owned());
                 }
                 self.save_state(ws);
                 return;

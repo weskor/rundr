@@ -152,7 +152,7 @@ fn a_question_is_shown_while_the_run_waits_answered_once_and_the_first_answer_wi
     let waiting = h.engine.asking();
     assert_eq!((waiting.len(), waiting[0].id.as_str(), waiting[0].automation.as_str()), (1, "q1", id.as_str()));
     let note = h.engine.live().workspaces[&a.key].notes[&id].clone();
-    assert!(note.contains("waiting for your answer: Which range?"), "{note}");
+    assert!(note.contains("Waiting for your answer: Which range?"), "{note}");
     let answer = |value: Value| Command::Answer { prompt: "q1".into(), value: Some(value) };
     assert!(h.engine.command(By::Window, answer(json!("fortnight")), h.now).is_err(), "a window cannot make the script believe in a choice that was not offered");
     assert_eq!(h.engine.asking().len(), 1, "and the question stays");

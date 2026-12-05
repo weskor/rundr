@@ -82,11 +82,12 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
         head = head.child(row().key(format!("{key}-{i}-warned")).gap(4.0).center_y().help("The agent was no longer at rest when the text went in (the core cannot send only to an agent that is done). It was not sent again").child(dot(p, super::model::Dot::Waiting)).child(text("sent into a changed state").font(META).color(p.muted)));
     }
     head = head.child(text(line.event.clone()).font(META).color(p.faint).truncate_fade().dir(Direction::Auto));
+    // The tab a message went to is a machine id; a person is told only that it went to the agent's tab.
     let to = match &line.to {
-        Some(t) => format!("{} \u{2192} {t}", line.output),
+        Some(_) => format!("{} \u{b7} in the agent's tab", line.output),
         None => line.output.clone(),
     };
-    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { parts::danger(p) } else { p.muted }).w_full().truncate());
+    let mut body = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(text(to.lines().next().unwrap_or("").to_owned()).font(BODY).color(if failed { parts::danger(p) } else { p.muted }).w_full().wrap());
     if open {
         if let Some(sent) = &line.sent {
             body = body.child(col().w_full().pt(4.0).child(text("Sent exactly").font(META).color(p.faint)).child(code_card(s, p, &format!("{slot}/sent"), sent, CODE)));

@@ -373,7 +373,7 @@ fn run_by_hand(store: &Store, args: &[String], io: &mut Io) -> i32 {
         Some(s) => known.iter().find(|(key, name)| name.eq_ignore_ascii_case(s) || key == s),
         None => known.iter().filter(|(key, _)| key.split_once(':').is_some_and(|(_, d)| cwd == d || cwd.starts_with(&format!("{}/", d.trim_end_matches('/'))))).max_by_key(|(key, _)| key.len()),
     };
-    let Some((key, name)) = found else { return fail(io, "no workspace: run this in a workspace's folder, or name one with --space") };
+    let Some((key, name)) = found else { return fail(io, "no space: run this in a space's folder, or name one with --space") };
     let _ = writeln!(io.stderr, "This runs \u{201c}{}\u{201d} ({}) now in {name}.", def.name, action_words(&def.action));
     let confirmed = if f.switches.iter().any(|s| s == "yes" || s == "y") {
         true

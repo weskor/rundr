@@ -6,7 +6,7 @@ use rundr_ui::tokens::border::Borders as _;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rundr_automations::model::{Mode, Scope};
 use rune::{Cx, El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, SegmentedControl, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, TextArea, TextInput};
 
 use super::draft::{self, Draft, Family, Field, Kind, Review, Where};
 use super::mode;
@@ -76,10 +76,10 @@ fn segments<H: AutosView>(k: &Kit, key: &'static str, label: &str, items: &[&str
 }
 
 fn tick<H: AutosView>(k: &Kit, key: String, label: &str, on: bool, flip: impl Fn(&mut H) + 'static) -> El {
-    Checkbox::new(on).label(label.to_owned()).on_toggle(move |s: &mut H| {
+    rundr_ui::checkbox::checkbox(rundr_ui::theme::pal(k.dark), &key, label, on).on_press(move |s: &mut H| {
         flip(s);
         autos_changed(s);
-    }).build(&rundr_settings::rows::pick_kit(k)).key(key)
+    })
 }
 
 /// The editor in the page's body.
@@ -88,11 +88,11 @@ pub fn form<H: AutosView>(s: &H, _cx: &mut Cx<H>, k: &Kit, narrow: bool) -> El {
     let customising = s.autos().customising.clone();
     let mut blocks: Vec<El> = Vec::new();
     let title = match (&customising, &draft.id) {
-        (Some(ws), _) => format!("Customise for {}", autos_workspaces(s).into_iter().find(|(k, _)| k == ws).map_or_else(|| "this workspace".to_owned(), |(_, n)| n)),
+        (Some(ws), _) => format!("Customise for {}", autos_workspaces(s).into_iter().find(|(k, _)| k == ws).map_or_else(|| "this space".to_owned(), |(_, n)| n)),
         (None, Some(_)) => "Edit automation".to_owned(),
         (None, None) => "New automation".to_owned(),
     };
-    let about = if customising.is_some() { "This workspace's own version of a global automation; the global one stays" } else { "When something happens, have an agent react. Nothing is sent while you edit." };
+    let about = if customising.is_some() { "This space's own version of a global automation; the global one stays" } else { "When something happens, have an agent react. Nothing is sent while you edit." };
     blocks.push(col().key("editor-head").w_full().gap(4.0).child(text(title).font(k.ty.body_medium).color(k.c.text_base).key("editor-title")).child(text(about).font(k.ty.ui).color(k.c.text_muted).wrap()));
     if customising.is_none() {
         blocks.push(heading(k, "editor-h-general", "General"));
@@ -147,7 +147,7 @@ fn general<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     let mut rows = vec![stacked_row(s, k, "editor-name", "Name", "A short label shown in lists", Field::Name, input::<H>(k, "editor-name-input", "Name", "Pipeline failed \u{2192} fix it", &d.name, |d| &mut d.name, bad(s, Field::Name)))];
     let scope = if d.scope == Scope::All { 0 } else { 1 };
     let picker = if d.scope == Scope::Workspace { Some(workspace_picker(s, k, d)) } else { None };
-    let mut control = row().gap(12.0).center_y().child(segments(k, "editor-scope", "Applies to", &["All workspaces", "One workspace"], scope, |s: &mut H, i, _tx| {
+    let mut control = row().gap(12.0).center_y().child(segments(k, "editor-scope", "Applies to", &["All spaces", "One space"], scope, |s: &mut H, i, _tx| {
         let directory = s.autos().workspace.as_ref().and_then(|key| autos_engine(s).and_then(|e| e.workspaces().into_iter().find(|w| &w.key == key).map(|w| w.directory)));
         if let Some(d) = s.autos_mut().draft.as_deref_mut() {
             d.scope = if i == 0 { Scope::All } else { Scope::Workspace };
@@ -159,17 +159,17 @@ fn general<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     if let Some(p) = picker {
         control = control.child(p);
     }
-    rows.push(stacked_row(s, k, "editor-scope-row", "Applies to", "Each workspace keeps its own state and history; one can switch it off", Field::Scope, control));
+    rows.push(stacked_row(s, k, "editor-scope-row", "Applies to", "Each space keeps its own state and history; one can switch it off", Field::Scope, control));
     rows
 }
 
 /// The workspace a one-workspace automation belongs to: a button that opens the list of the workspaces.
 fn workspace_picker<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
-    let name = d.directory.as_ref().map_or_else(|| "Pick a workspace".to_owned(), |dir| autos_engine(s).and_then(|e| e.workspaces().into_iter().find(|w| &w.directory == dir).map(|w| w.name)).unwrap_or_else(|| super::model::folder_name(dir)));
+    let name = d.directory.as_ref().map_or_else(|| "Pick a space".to_owned(), |dir| autos_engine(s).and_then(|e| e.workspaces().into_iter().find(|w| &w.directory == dir).map(|w| w.name)).unwrap_or_else(|| super::model::folder_name(dir)));
     let open = s.menu_open_at("editor-workspace");
-    let button = row().key("editor-workspace").role("button").reach().label("Workspace").h(28.0).px(10.0).gap(6.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).hover(k.c.layer_03).expanded(open).child(text(name).font(k.ty.ui).color(k.c.text_base)).child(rune::icon(&rune_theme_opencode::icons::CHEVRON_DOWN, 14.0).color(k.c.icon_muted));
+    let button = row().key("editor-workspace").role("button").reach().label("Space").h(28.0).px(10.0).gap(6.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).hover(k.c.layer_03).expanded(open).child(text(name).font(k.ty.ui).color(k.c.text_base)).child(rune::icon(&rune_theme_opencode::icons::CHEVRON_DOWN, 14.0).color(k.c.icon_muted));
     button.menu_button("editor-workspace", |s: &mut H, tx: &mut Tx| {
-        let mut menu = Menu::new("Workspace").align(Align::Start).min_width(240.0);
+        let mut menu = Menu::new("Space").align(Align::Start).min_width(240.0);
         let list = autos_engine(s).map(|e| e.workspaces()).unwrap_or_default();
         for (i, w) in list.iter().enumerate() {
             menu = menu.item(Item::new(format!("ws{i}"), w.name.clone()).checked(s.autos().draft.as_deref().and_then(|d| d.directory.as_ref()) == Some(&w.directory)));
@@ -242,7 +242,7 @@ fn timer<H: AutosView>(s: &H, k: &Kit, d: &Draft, key: &'static str, (title, det
 /// The checkboxes of the event kinds, a source at a time, with the numbers some of them take.
 fn events<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
     let mut all = col().key("editor-events").w_full().gap(10.0);
-    let sources = [("forge", "Merge request"), ("agent", "Agent in the workspace"), ("git", "Git")];
+    let sources = [("forge", "Request"), ("agent", "Agent in the space"), ("git", "Git")];
     for (server, label) in sources {
         let mut group = col().key(format!("editor-events-{server}")).w_full().gap(4.0).child(text(label).font(k.ty.small_medium).color(k.c.text_faint));
         for (id, said, srv) in draft::kind_rows() {
@@ -314,7 +314,7 @@ fn send<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
             Kind::Message if d.family == Family::Event => "Sends an instruction to an agent; the event follows it as data, labelled untrusted",
             Kind::Message => "Sends an instruction to an agent at the time you set",
             Kind::Script => "A small script with no model decides whether to wake an agent, and with what text",
-            Kind::Shell => "A fixed command in the workspace folder, with no model and no agent",
+            Kind::Shell => "A fixed command in the space folder, with no model and no agent",
         };
         rows.push(line(k, "editor-kind-row", "What it does", hint, control));
     }
@@ -451,7 +451,7 @@ fn shell<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         }
     });
     let note = if changed { "A command is approved once, here, by you: never by an agent or the command line. Any change to it needs your approval again." } else { "Approved as shown. Any change to the command needs your approval again." };
-    let mut c = col().w_full().gap(8.0).child(field).child(text("It runs in the workspace folder with no input, in your shell, for at most 60 seconds; its exit code and the end of its output go to the history.").font(k.ty.text_xsmall).color(k.c.text_faint).wrap()).child(approve).child(text(note).font(k.ty.text_xsmall).color(k.c.text_muted).wrap());
+    let mut c = col().w_full().gap(8.0).child(field).child(text("It runs in the space folder with no input, in your shell, for at most 60 seconds; its exit code and the end of its output go to the history.").font(k.ty.text_xsmall).color(k.c.text_faint).wrap()).child(approve).child(text(note).font(k.ty.text_xsmall).color(k.c.text_muted).wrap());
     if let Some(p) = problems(s, k, Field::Shell, "problem") {
         c = c.child(p);
     }
@@ -482,7 +482,7 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         }
     });
     let detail = match &d.to {
-        Where::Existing => "The workspace's running agent: its creator, else the focused one, else the only one",
+        Where::Existing => "The space's running agent: its creator, else the focused one, else the only one",
         Where::Session(_) => "That one agent terminal",
         Where::Fresh(_) => "A new agent in a new tab each time; it does not report back",
         Where::Notify => "A notification and a history entry, no agent",
@@ -507,7 +507,7 @@ fn goes<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
         rows.push(line(k, "editor-program-row", "Agent", "The program its command starts: the same command the New tab button runs for it", pick));
     }
     if matches!(d.to, Where::Fresh(_)) {
-        rows.push(line(k, "editor-tell-parent-row", "When it finishes", "Tell the workspace's agent when the fresh agent finishes. Off: nobody is notified.", tick(k, "editor-tell-parent-box".to_owned(), "Tell the workspace's agent", d.tell_parent, |s: &mut H| {
+        rows.push(line(k, "editor-tell-parent-row", "When it finishes", "Tell the space's agent when the fresh agent finishes. Off: nobody is notified.", tick(k, "editor-tell-parent-box".to_owned(), "Tell the space's agent", d.tell_parent, |s: &mut H| {
             if let Some(d) = s.autos_mut().draft.as_deref_mut() {
                 d.tell_parent = !d.tell_parent;
             }

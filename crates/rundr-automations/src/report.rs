@@ -65,12 +65,3 @@ pub fn judge(report: &Report) -> Result<Rest, Why> {
         other => Err(Why::new(Cause::Unknown, format!("{who} reported a status rundr does not know ({other})"))),
     }
 }
-
-/// How old a report is, for a line of `rundr automation why`: "12 s", "5 min".
-pub fn age(ms: i64) -> String {
-    match ms.max(0) / 1000 {
-        s if s < 90 => format!("{s} s"),
-        s if s < 5400 => format!("{} min", s / 60),
-        s => format!("{} h", s / 3600),
-    }
-}

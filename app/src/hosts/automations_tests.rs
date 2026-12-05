@@ -429,7 +429,7 @@ fn why_isnt_it_sending_says_what_rundr_sees_in_the_terminal_the_message_waits_fo
     }
     assert!(rt.state.delivery.sent.last("sp2").is_none(), "and nothing was sent");
     frames(&mut rt, 40);
-    tap(&mut rt, "why-close");
+    tap(&mut rt, "close");
     assert!(!rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::WhyTerminal)), "the panel is closed: {:?}", rt.state.why);
     assert!(!has(&rt, "why-fact-0"), "and gone");
 }
@@ -634,7 +634,7 @@ fn a_waiting_message_is_sent_by_itself_once_the_core_says_the_agent_is_idle() {
 fn delete_asks_and_only_the_confirm_deletes() {
     let (mut rt, _home) = window("automations-delete", (1280.0, 800.0));
     let id = rt.state.autos.selected.clone().unwrap();
-    assert!(has(&rt, "delete-ok") && texts(&rt, "delete-detail").iter().any(|t| t.contains("It will not fire again")));
+    assert!(has(&rt, "delete-ok") && texts(&rt, "delete-detail").iter().any(|t| t.contains("and its history in every space")));
     tap(&mut rt, "delete-cancel");
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().iter().any(|d| d.id == id));
     rt.update(|s, tx| rundr_feature_automations_ui::autos_event(s, rundr_feature_automations_ui::mode::Event::AskDelete { id: id.clone() }, tx));

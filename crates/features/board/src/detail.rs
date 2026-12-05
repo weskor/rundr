@@ -8,7 +8,7 @@ use rundr_ui::{theme, when};
 use rune::{El, Tx, col, row, text};
 use rune_kit::{ButtonVariant, ControlSize, Kit};
 
-use crate::list::{behind_words, chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of, proposed_words};
+use crate::list::{agent_name, behind_words, chip, diff_counts, finished_word, hold_words, ids_words, is_fact, label_words, name, overlap_mark, place_of, proposed_words};
 use rundr_board::plain::plain;
 use crate::{BoardHost, go_to, has_terminal, tasks, terminal_of, watching, words};
 
@@ -34,8 +34,12 @@ fn time_of(k: &Kit, at: i64, now: i64) -> El {
     when::stamp(ty::UI, tokens::colors(k.dark).text, at, now)
 }
 
+/// An actor as a person says it: an agent's profile by the name of its program ("Claude Code via wes"), a person as written.
 fn actor_words(a: &Actor) -> String {
-    plain(&a.name).into_owned()
+    match a.name.split_once(" via ") {
+        Some((profile, login)) => format!("{} via {}", agent_name(profile), plain(login)),
+        None => plain(&a.name).into_owned(),
+    }
 }
 
 fn state_words(task: &TaskRow, watching: bool) -> &'static str {
@@ -127,7 +131,7 @@ fn proposal<H: BoardHost>(k: &Kit, task: &TaskRow) -> El {
         .gap(space::S4)
         .child(text(format!("{}: no agent is offered it until you let it through.", proposed_words(task))).font(ty::BODY).color(c.text).wrap())
         .child(step("board-approve", "Let it through", format!("rundr board tasks approve {id}")))
-        .child(step("board-decline", "Or cancel it", format!("rundr board tasks cancel {id} \"<reason>\"")))
+        .child(step("board-decline", "Or cancel it", format!("rundr board tasks cancel {id} <reason>")))
 }
 
 /// Where the holder's terminal is, and how to get there: the button when it is in a space of this window; else why not ("its terminal is gone", or that the claim named none).
@@ -138,7 +142,8 @@ fn terminal_fact<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> Option<El> {
         let go = button("Go to terminal", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(move |s: &mut H, tx: &mut Tx| {
             go_to(s, &id, tx);
         });
-        return Some(fact(k, "Terminal", rundr_ui::widgets::help_keys(go.build(k).key("board-go").help("Show the space, the tab and the pane of the agent holding this task"), ["Enter"])));
+        // A button at its own width, not stretched over the card.
+        return Some(fact(k, "Terminal", row().child(rundr_ui::widgets::help_keys(go.build(k).key("board-go").help("Show the space, the tab and the pane of the agent holding this task"), ["Enter"]))));
     }
     let why = match terminal_of(task) {
         Some(_) => "Its terminal is gone: it was closed, or it is not in this window",

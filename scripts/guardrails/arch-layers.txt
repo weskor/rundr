@@ -1,5 +1,5 @@
 # crate | layer | note. Every workspace crate has one layer; a crate depends (normal and build dependencies) only on crates of a strictly lower layer.
-# Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), domain, engine, service (the engine as a process), kernel, ui, settings, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
+# Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), base (pure helpers every other crate may use: `rundr-when`), domain, engine, service (the engine as a process), kernel, ui, settings, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
 # `scripts/guardrails.sh arch` reads this with `cargo metadata`; docs/architecture.md, "Crate map", says what each layer is for.
 rundr-core | domain | herdr-core client: protocol, model, layout documents
 opencode-ui | vendor | OpenCode (Rune)'s design system, vendored with patches (vendor/opencode/PATCHES.md)
@@ -8,6 +8,7 @@ opencode-code-view | vendor | OpenCode's diff and code viewer
 rundr-term | domain | terminal grid and renderer
 rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
 rundr-skills | domain | the skills rundr carries (`skills/`, embedded), the agents it can teach them to and how (each way with its source), `rundr skill …`'s grammar and lines, and the plan that installs them into an agent's skills folder (pure over a file-system trait; no window, no socket)
+rundr-when | base | the one way a time is written (`ago`, `until`, `left`, `duration`, `short`, `full`): pure, so the engine and the board's command line say a time as the window does; `rundr_kernel::when` re-exports it
 rundr-explain | domain | walkthrough model, generator, store, coverage
 rundr-power | domain | the machine's wake from the system (IOKit on macOS, by hand): no dependencies; `unsafe` for the system's calls
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners

@@ -93,22 +93,7 @@ fn compose<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {
         .build(nk)
         .key(COMPOSE_INPUT);
     let add_label = if editing { "Save note" } else { "Add note" };
-    let add = leaves_keys(rundr_ui::widgets::help_keys(
-        row()
-            .key("compose-add")
-            .h(24.0)
-            .px(10.0).radius(rundr_ui::tokens::radius::SMALL)
-            .center()
-            .fill(p.interactive)
-            .hover(p.interactive)
-            .hover_motion(INSTANT, INSTANT)
-            .role("button")
-            .label(add_label.to_owned())
-            .help(add_label.to_owned())
-            .child(text(add_label.to_owned()).font(UI_MED).color(p.on_fill)),
-        ADD_CHORD,
-    ))
-    .on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
+    let add = rundr_ui::widgets::help_keys(rundr_ui::buttons::text_button(p, "compose-add", add_label, true).help(add_label.to_owned()), ADD_CHORD).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
     let cancel = rundr_ui::widgets::help_keys(ghost(p, "compose-cancel", "Cancel", "Cancel".to_owned()), ["Esc"]).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
     let mut buttons = row().key("buttons").w_full().gap(8.0).center_y().justify_end();
     if v.ask_composer().is_some() {

@@ -147,7 +147,7 @@ impl Diagnosis {
             None if o.reported => "none now (it reported before, and the status was cleared)".to_owned(),
             None => "none".to_owned(),
         }));
-        lines.push(("Status age".to_owned(), o.age.map_or("not known".to_owned(), |a| format!("{} ago", report::age(a)))));
+        lines.push(("Status age".to_owned(), o.age.map_or("not known".to_owned(), |a| rundr_when::ago(0, a))));
         lines.push(("Ever reported".to_owned(), if o.reported || o.word.is_some() { "yes".to_owned() } else { "no: the core has never had a report from it".to_owned() }));
         lines.push((
             "Unattended send".to_owned(),

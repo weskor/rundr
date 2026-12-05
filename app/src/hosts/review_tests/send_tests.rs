@@ -564,16 +564,18 @@ fn open_in_front(s: &mut Rundr) {
 /// Enter sends nothing), and "Type anyway" is offered only where rundr cannot tell what the terminal is, never where the agent asks something.
 #[test]
 fn a_send_that_was_not_typed_has_cancel_on_the_keyboard_and_offers_type_anyway_only_where_rundr_cannot_tell() {
-    // (scene, what the title says, whether "Type anyway" is offered)
+    // (scene, what the dialog says first, whether "Send anyway" is offered)
     let scenes = [
         ("send-refused-blocked", "is asking for permission", false),
-        ("send-refused-unknown", "has no status for this terminal", true),
-        ("send-refused-shell", "This terminal is not a known agent", true),
+        ("send-refused-unknown", "can\u{2019}t tell whether", true),
+        ("send-refused-shell", "doesn\u{2019}t know this terminal as an agent", true),
     ];
     for (name, title, anyway) in scenes {
         let mut rt = window(scene(&format!("refused-{name}"), name));
         let says = |rt: &Runtime<Rundr>, words: &str| rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)));
-        assert!(element(&rt, "send-refused-body").is_some() && element(&rt, "send-refused-detail").is_some(), "{name}: the dialog");
+        assert!(element(&rt, "send-refused-body").is_some(), "{name}: the dialog");
+        assert_eq!(element(&rt, "send-refused-detail").is_some(), !anyway, "{name}: where sending anyway is the choice the body is one sentence, not a second paragraph");
+        assert_eq!(element(&rt, "send-refused-why").is_some(), anyway, "{name}: \"Why?\" is in the foot of the question");
         assert!(says(&rt, title), "{name}: the title says {title:?}");
         assert!(says(&rt, "Why is the section trimmed here"), "{name}: the text that was not typed is shown");
         assert!(element(&rt, "send-refused-copy").is_some() && element(&rt, "send-refused-cancel").is_some(), "{name}: copy and cancel");

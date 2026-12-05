@@ -40,12 +40,12 @@ pub const LABEL_GAP: f32 = 16.0;
 /// A long text is folded to this many lines until the reader opens it.
 pub const FOLD_LINES: usize = 12;
 
-/// The status dot, 8 pt: success for active; the warning role for what waits for the person; the danger role for what paused itself; faint for what the person paused; a ring for what is
+/// The status dot, 8 pt: `icon` for active (the ink of the Working grid: green is "passed", never "on"); the warning role for what waits for the person; the danger role for what paused itself; faint for what the person paused; a ring for what is
 /// finished or off.
 pub fn dot(p: &Pal, d: Dot) -> El {
     let base = el().key("status-dot").size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).a11y_hidden();
     match d {
-        Dot::Active => base.fill(p.success),
+        Dot::Active => base.fill(p.icon),
         Dot::Paused => base.fill(p.faint),
         Dot::Waiting => base.fill(p.warning),
         Dot::Failed => base.fill(p.danger),
@@ -56,10 +56,10 @@ pub fn dot(p: &Pal, d: Dot) -> El {
 }
 
 /// A row's dot: [`dot`], except that an active automation that is **not listening** (no engine runs, it is an older build, its source is down) is the muted "would be active" ring: a hollow 8 pt ring in the
-/// `success` role at half strength. Its status stays "Active" in words; the colour no longer says that anything is happening.
+/// `icon` ink at half strength. Its status stays "Active" in words; the colour no longer says that anything is happening.
 pub fn row_dot(p: &Pal, d: Dot, listens: &Listens) -> El {
     if d == Dot::Active && !listens.is_yes() {
-        return el().key("status-dot").size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).a11y_hidden().ring(p.success.alpha(0.55));
+        return el().key("status-dot").size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).a11y_hidden().ring(p.icon.alpha(0.55));
     }
     dot(p, d)
 }
@@ -81,7 +81,7 @@ pub fn dot_words(d: Dot) -> &'static str {
         Dot::Failed => "Paused with a reason",
         Dot::Done => "Completed",
         Dot::Expired => "Expired",
-        Dot::Off => "Off for this workspace",
+        Dot::Off => "Off for this space",
     }
 }
 
@@ -108,43 +108,6 @@ pub fn danger(p: &Pal) -> Color {
 /// The success role as words (`success_text`).
 pub fn success(p: &Pal) -> Color {
     rundr_ui::tokens::colors(p.dark).success_text
-}
-
-/// The kind of a banner: what it is about decides its ink.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tone {
-    /// Something waits for the person (the warning role).
-    Warning,
-    /// Something stopped by itself (the danger role).
-    Danger,
-    /// Something to know.
-    Neutral,
-}
-
-/// A banner: a dot in its tone, a title in the tone's ink, a muted line under it, and its actions at the right. `layer1`, 8 pt corners, a hairline: OpenCode's calm failure card.
-pub fn banner(p: &Pal, key: &'static str, tone: Tone, title: &str, body: &str, actions: Vec<El>) -> El {
-    let (dot_ink, ink) = match tone {
-        Tone::Warning => (p.warning, warn(p)),
-        Tone::Danger => (p.danger, danger(p)),
-        Tone::Neutral => (p.text, p.text),
-    };
-    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
-        row().w_full().gap(8.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(dot_ink).a11y_hidden()).child(text(title.to_owned()).font(BODY_MED).color(ink).grow(1.0).shrink().min_w(0.0).wrap()),
-    );
-    if !body.is_empty() {
-        words = words.child(text(body.to_owned()).font(BODY).color(p.muted).wrap().selectable(true));
-    }
-    row()
-        .key(key)
-        .role("alert")
-        .w_full()
-        .px(16.0)
-        .py(14.0)
-        .gap(16.0)
-        .items_start().radius(rundr_ui::tokens::radius::CARD_INNER)
-        .fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_in(p.border_muted))
-        .child(words)
-        .child(row().gap(8.0).center_y().flex_wrap().children(actions))
 }
 
 /// A text that is code or a prompt, as a surface: `layer1`, 6 pt corners, a hairline, selectable, a copy button at its top right; folded past [`FOLD_LINES`] lines until opened.

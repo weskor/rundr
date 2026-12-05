@@ -451,7 +451,7 @@ pub(crate) fn autos_show_terminal(s: &mut dyn AutosHost, workspace: &str, tx: &m
             s.run("agent.focus", serde_json::json!({ "terminal": address }), tx);
             close_autos(s);
         }
-        None => autos_say(s, "There is no agent terminal in that workspace to show"),
+        None => autos_say(s, "There is no agent terminal in that space to show"),
     }
 }
 
@@ -459,7 +459,7 @@ pub(crate) fn autos_show_terminal(s: &mut dyn AutosHost, workspace: &str, tx: &m
 pub fn autos_why(s: &mut dyn AutosHost, workspace: &str, tx: &mut Tx) {
     match s.auto_waiting_terminal(workspace) {
         Some(address) => s.why_open(&address, tx),
-        None => autos_say(s, "There is no agent terminal in that workspace to look at"),
+        None => autos_say(s, "There is no agent terminal in that space to look at"),
     }
 }
 
@@ -471,13 +471,13 @@ pub(crate) fn autos_skip_waiting(s: &mut dyn AutosHost, id: &str, workspace: &st
 /// "Run now" on a row, after its dialog chose the sample and the workspace (`workspace` none: the one the engine has in front).
 pub fn autos_run_now(s: &mut dyn AutosHost, id: &str, sample: usize, workspace: Option<String>) {
     let event = s.autos().run_samples.get(sample).map(|(_, e)| e.clone());
-    let Some(ws) = workspace.or_else(|| autos_workspaces(s).into_iter().next().map(|(k, _)| k)) else { return autos_say(s, "There is no workspace to run it in") };
+    let Some(ws) = workspace.or_else(|| autos_workspaces(s).into_iter().next().map(|(k, _)| k)) else { return autos_say(s, "There is no space to run it in") };
     autos_run(s, id, ws, event);
 }
 
 /// "Run: <name>" from the palette or a key: no event (nothing a dialog loaded for another automation) in `workspace`, the workspace of the space in front; none in front says so.
 pub fn autos_run_by_hand(s: &mut dyn AutosHost, id: &str, workspace: Option<String>) {
-    let Some(ws) = workspace else { return autos_say(s, "There is no workspace in front to run it in: open a space first") };
+    let Some(ws) = workspace else { return autos_say(s, "There is no space in front to run it in: open a space first") };
     autos_run(s, id, ws, None);
 }
 

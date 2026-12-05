@@ -71,6 +71,11 @@ pub fn trigger(t: &Trigger, tz: &str) -> String {
     }
 }
 
+/// "1 run", "3 runs".
+pub fn runs(n: u64) -> String {
+    if n == 1 { "1 run".to_owned() } else { format!("{n} runs") }
+}
+
 /// The same with its first letter capital: a title or a sentence of the inspector.
 pub fn capital(text: &str) -> String {
     let mut chars = text.chars();
@@ -279,8 +284,8 @@ pub fn summary(trigger: &str, action: &Action, to: Option<&Target>, m: Mode, pla
 /// "all workspaces · off in 2", or the workspace's name.
 pub fn scope(scope: Scope, name: &str, off_in: usize) -> String {
     match (scope, off_in) {
-        (Scope::All, 0) => "all workspaces".to_owned(),
-        (Scope::All, n) => format!("all workspaces \u{b7} off in {n}"),
+        (Scope::All, 0) => "all spaces".to_owned(),
+        (Scope::All, n) => format!("all spaces \u{b7} off in {n}"),
         (Scope::Workspace, _) => name.to_owned(),
     }
 }
@@ -290,12 +295,12 @@ pub fn does(action: &Action, to: Option<&Target>) -> String {
     match action {
         Action::Prompt { .. } => match to {
             Some(Target::Notify { .. }) => "Shows a notification with this text. No agent is woken.".to_owned(),
-            Some(Target::Subagent { subagent }) => format!("Goes to a new {subagent} agent, started in a new tab of the workspace each time"),
+            Some(Target::Subagent { subagent }) => format!("Goes to a new {subagent} agent, started in a new tab of the space each time"),
             Some(Target::Session { session }) => format!("Goes to the agent terminal {session}"),
-            None => "Goes to the agent terminal that already runs in the workspace".to_owned(),
+            None => "Goes to the agent terminal that already runs in the space".to_owned(),
         },
         Action::Code { .. } => "Runs a script; what it returns goes to the agent".to_owned(),
-        Action::Shell { .. } => "Runs a shell command in the workspace folder".to_owned(),
+        Action::Shell { .. } => "Runs a shell command in the space folder".to_owned(),
     }
 }
 
@@ -348,7 +353,7 @@ mod tests {
         let session = Target::Session { session: "local/3".into() };
         assert_eq!(target(&prompt(None), Some(&session)), "agent terminal local/3");
         assert_eq!(delivery(&Action::Shell { command: "make".into() }, None, Mode::Hold), "runs a command, no agent");
-        assert_eq!((scope(Scope::All, "", 0), scope(Scope::All, "", 2), scope(Scope::Workspace, "alpha", 0)), ("all workspaces".to_owned(), "all workspaces \u{b7} off in 2".to_owned(), "alpha".to_owned()));
+        assert_eq!((scope(Scope::All, "", 0), scope(Scope::All, "", 2), scope(Scope::Workspace, "alpha", 0)), ("all spaces".to_owned(), "all spaces \u{b7} off in 2".to_owned(), "alpha".to_owned()));
         assert!(does(&Action::Code { code: "x".into(), args: None, to: None }, None).starts_with("Runs a script"));
     }
 }

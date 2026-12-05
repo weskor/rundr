@@ -79,7 +79,7 @@ impl Engine {
                 let waiting = slot.instances.get(&def.id).and_then(|i| i.runs.values().find_map(|r| if let crate::run::State::Delivering { why: Some(why), .. } = r { Some(why.words.clone()) } else { None }).or_else(|| i.remote_waiting.as_ref().map(|w| w.words.clone())));
                 let mut unavailable = Self::unavailable(def, &slot.ws);
                 if unavailable.is_none() && eff.off {
-                    unavailable = Some("switched off for this workspace".to_owned());
+                    unavailable = Some("switched off for this space".to_owned());
                 }
                 if unavailable.is_none() {
                     unavailable = slot.blocked.clone();

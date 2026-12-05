@@ -63,7 +63,7 @@ fn refused<H: WorktreeHost>(s: &H, p: &'static Pal, spec: Spec<H>, why: &Refusal
     let home = rundr_core::core_bin::home().to_string_lossy().into_owned();
     let words = why.words(&s.worktree().folder, &home);
     let body = col().key("worktree-body").w_full().child(text(words).key("worktree-refusal").font(ty::BODY).color(p.text).wrap().selectable(true));
-    spec.body(body).button(close_button::<H>(p, "Close"))
+    spec.body(body)
 }
 
 /// A group's title in the body: OpenCode's list header (12 faint), `top` below what is above it.

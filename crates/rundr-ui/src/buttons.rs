@@ -26,7 +26,7 @@ pub fn text_button(p: &Pal, key: &'static str, label: &str, primary: bool) -> El
     leaves_keys(b.hover_motion(INSTANT, INSTANT))
 }
 
-/// A 28 pt button that names a destructive confirmation ("Delete", "Close space", "Discard changes"): the neutral fill with the label in the words form of `danger` (4.5:1 on the grounds, as every word).
+/// A 28 pt button that names a destructive confirmation ("Delete", "Close space", "Discard changes"): the kit's Danger variant, outlined on the dialog's ground, the label in the words form of `danger` (4.5:1 on the grounds, as every word).
 pub(crate) fn danger_button(p: &Pal, key: &'static str, label: &str) -> El {
     filled(p, key, label, ButtonVariant::Danger)
 }

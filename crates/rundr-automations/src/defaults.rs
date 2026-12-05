@@ -72,7 +72,7 @@ pub fn all() -> Vec<Default> {
             args: vec![],
             prompt: "",
             notify: false,
-            by_hand: Some("// Run it from the palette: it asks for the words, then sends them to this workspace's agent.\nconst text = await ui.input({ title: \"Send to the agent\", placeholder: \"What should it do?\" });\nif (!text) return;\nreturn { send: { prompt: text } };"),
+            by_hand: Some("// Run it from the palette: it asks for the words, then sends them to this space's agent.\nconst text = await ui.input({ title: \"Send to the agent\", placeholder: \"What should it do?\" });\nif (!text) return;\nreturn { send: { prompt: text } };"),
         },
         Default {
             key: "summarise-since",
@@ -82,7 +82,7 @@ pub fn all() -> Vec<Default> {
             args: vec![],
             prompt: "",
             notify: false,
-            by_hand: Some("// Run it from the palette: it asks for a time range, then asks the agent for a summary.\nconst range = await ui.pick({\n  title: \"Summarise what changed\",\n  placeholder: \"Since when?\",\n  items: [\n    { id: \"yesterday\", title: \"Since yesterday\" },\n    { id: \"week\", title: \"In the last week\", subtitle: \"seven days\" },\n    { id: \"branch\", title: \"On this branch\", subtitle: \"since it left its target\" },\n  ],\n});\nif (!range) return;\nconst since = { yesterday: \"yesterday\", week: \"seven days ago\", branch: \"this branch left its target\" }[range];\nreturn { send: { prompt: `Summarise what changed in this workspace since ${since}, in a few lines.` } };"),
+            by_hand: Some("// Run it from the palette: it asks for a time range, then asks the agent for a summary.\nconst range = await ui.pick({\n  title: \"Summarise what changed\",\n  placeholder: \"Since when?\",\n  items: [\n    { id: \"yesterday\", title: \"Since yesterday\" },\n    { id: \"week\", title: \"In the last week\", subtitle: \"seven days\" },\n    { id: \"branch\", title: \"On this branch\", subtitle: \"since it left its target\" },\n  ],\n});\nif (!range) return;\nconst since = { yesterday: \"yesterday\", week: \"seven days ago\", branch: \"this branch left its target\" }[range];\nreturn { send: { prompt: `Summarise what changed in this space since ${since}, in a few lines.` } };"),
         },
     ]
 }

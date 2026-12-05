@@ -98,14 +98,14 @@ fn forget_block<H: AutosView>(p: &Pal, key: String) -> El {
         .key("auto-forget")
         .role("button")
         .reach()
-        .label("Forget this workspace\u{2019}s automations")
+        .label("Forget this space\u{2019}s automations")
         .h(rundr_ui::tokens::space::H_CONTROL)
         .px(6.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .hover(p.hover)
         .on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::AskForget { workspace: key.clone() }, tx))
-        .child(text("Forget this workspace\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
-    col().key("auto-forget-block").w_full().gap(2.0).child(text("They are deleted with the workspace. Here you can do it now.").font(ROW_SUB).color(p.faint).wrap().px(6.0)).child(forget)
+        .child(text("Forget this space\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
+    col().key("auto-forget-block").w_full().gap(2.0).child(text("They are deleted with the space. Here you can do it now.").font(ROW_SUB).color(p.faint).wrap().px(6.0)).child(forget)
 }
 
 /// A group's heading: its title in the muted ink and how many it holds.
@@ -234,8 +234,11 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
             .h(rundr_ui::tokens::space::H_CONTROL)
             .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
+            .fill(if selected { p.layer3 } else { p.layer1 })
             .hover(p.hover)
             .press(p.pressed))
+            // Over the end of the name, not beside it: at rest it takes no room, so the name runs up to the ⋯ (`more_button`'s width and the head's gap are what it keeps clear).
+            .pin(None, Some(0.0), Some(rundr_ui::tokens::space::H_CONTROL + 8.0), None)
             .on_press_tx(move |s: &mut H, tx: &mut Tx| if resume { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
             .child(text(label).font(ROW_SUB).color(p.muted))
     };
@@ -370,7 +373,7 @@ fn switch<H: AutosView>(s: &H, r: &Row) -> El {
     let id = r.id.clone();
     let on = !r.off;
     Switch::new(on)
-        .label(format!("{} in this workspace", r.name))
+        .label(format!("{} in this space", r.name))
         .hide_label()
         .on_toggle(move |s: &mut H| autos_switch(s, &id, &key, on))
         .build(rundr_ui::theme::kit(s.dark()))
@@ -386,7 +389,7 @@ fn workspace_actions<H: AutosView>(p: &Pal, r: &Row) -> El {
             .key("auto-customise")
             .role("button")
             .reach()
-            .label("Customise for this workspace")
+            .label("Customise for this space")
             .h(rundr_ui::tokens::space::H_CONTROL)
             .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
@@ -397,7 +400,7 @@ fn workspace_actions<H: AutosView>(p: &Pal, r: &Row) -> El {
                     autos_customise(s, &id, &ws, tx);
                 }
             })
-            .child(text("Customise for this workspace").font(ROW_SUB).color(p.text)),
+            .child(text("Customise for this space").font(ROW_SUB).color(p.text)),
     );
     if r.customised {
         line = line.child(

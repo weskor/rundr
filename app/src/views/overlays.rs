@@ -11,6 +11,7 @@ use crate::views::dialogs::window;
 use rundr_ui::dialog::focusable;
 use rundr_ui::buttons::{ghost_button, text_button};
 use rundr_ui::theme;
+use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popover;
@@ -146,18 +147,15 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 )
                 // The state is one word with its dot, at the row's end; what is true of the machine besides is the second line.
                 .child({
-                    let state = m.state.replace('_', " ");
-                    let state = state.chars().next().map(|c| c.to_uppercase().collect::<String>() + &state[c.len_utf8()..]).unwrap_or_default();
                     let c = rundr_ui::tokens::colors(p.dark);
-                    let ink = if m.connected { c.dim(rundr_ui::tokens::On::LAYER1) } else { c.words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base) };
-                    row().key(format!("machine-state-{i}")).gap(6.0).center_y().child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(if m.connected { p.success } else { p.faint }).a11y_hidden()).child(text(state).font(SMALL).color(ink))
+                    let mark = if m.connected { el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(p.success).a11y_hidden() } else { agent_mark(kit(p), &format!("machine-state-{i}-mark"), AgentState::Idle, MarkSize::Dot) };
+                    row().key(format!("machine-state-{i}")).gap(6.0).center_y().child(mark).child(text(rundr_core::machine_state::Reach::of(&m.state).word()).font(SMALL).color(c.dim(rundr_ui::tokens::On::LAYER1)))
                 }),
         );
     }
     let spec = Spec::new("machines", "Machines", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Machines))
         .own_keys()
         .body(col().key("machines-body").w_full().child(list))
-        .button(focusable(p, cancel(p, "machines-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::Machines))))
         .button(focusable(p, primary(p, "machines-add", "Add machine", |s: &mut Rundr, tx: &mut Tx| s.run("machine.add", Value::Null, tx))));
     dialog::layer(s, p, window(s), spec)
 }
@@ -175,7 +173,7 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
         return rundr_ui::motion::loading(row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 14.0)).child(text("Connecting").font(SMALL).color(p.muted)));
     }
     if crate::machine_add::is_added(&s.machines, target) {
-        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(c.words_on(rundr_ui::tokens::Hue::Success, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)));
+        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.accent).a11y_hidden()).child(text("Added").font(SMALL).color(p.muted));
     }
     match s.machine_add.targets.get(target) {
         Some(State::Terminal { address }) => {
@@ -291,7 +289,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         })
         // A Mac added by a typed target is in no row above: its note is here, whatever is typed now.
         .children(s.machine_add.macs().filter(|t| !listed.contains(t)).flat_map(|t| add_notes(s, p, t)));
-    let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)).own_keys().body(body).button(focusable(p, cancel(p, "add-machine-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)))).button(focusable(p, go));
+    let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)).own_keys().body(body).button(focusable(p, cancel(p, "add-machine-close", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)))).button(focusable(p, go));
     dialog::layer(s, p, window(s), spec)
 }
 

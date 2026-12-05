@@ -60,7 +60,7 @@ fn an_unattended_send_goes_only_to_an_agent_the_core_says_is_idle() {
     h.views.insert(a.key.clone(), View::default());
     fail(&mut h, &a, "e1");
     assert!(h.typed.is_empty());
-    assert_eq!(info(&h, &a, &id).waiting.as_deref(), Some("no agent terminal in this workspace"));
+    assert_eq!(info(&h, &a, &id).waiting.as_deref(), Some("no agent terminal in this space"));
     // The record says idle and the core says otherwise by the time of the call: its refusal is a wait, and nothing went in.
     for word in ["working", "blocked", "done"] {
         let (mut h, a, id) = setup("enter", "Fix {job}.");

@@ -280,17 +280,6 @@ impl Keeper {
     }
 }
 
-/// An age in the engine's words ("15 minutes", "4 hours"); one of the four ways the app says an age, each for its own surface (`rundr_board::cli::span`).
-fn span(ms: Ms) -> String {
-    let minutes = (ms + 30_000) / 60_000;
-    match minutes {
-        0 => format!("{} seconds", ms / 1000),
-        1 => "1 minute".to_owned(),
-        n if n >= 120 && n % 60 == 0 => format!("{} hours", n / 60),
-        n => format!("{n} minutes"),
-    }
-}
-
 /// Characters a profile may have: it is part of an actor id and of a file name.
 pub(crate) fn clean(word: &str) -> String {
     word.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect::<String>().to_lowercase()
@@ -517,9 +506,9 @@ impl Host {
     /// A claim stalled: one reply in the task's thread as the engine, and one notification.
     fn stalled(&mut self, stall: Stall, now: Ms) {
         let text = match &stall.reason {
-            None if stall.silent.is_some() => format!("{} was working but wrote nothing for {}: rundr stopped extending its lease", stall.who, span(stall.silent.unwrap_or_default())),
+            None if stall.silent.is_some() => format!("{} was working but wrote nothing for {}: rundr stopped extending its lease", stall.who, rundr_when::duration(stall.silent.unwrap_or_default().max(0) as u64)),
             None if stall.unwatched => format!("{}'s lease ended while rundr was not watching (the machine was asleep, rundr was stopped or herdr-core was out of reach), and its agent was not working when rundr looked", stall.who),
-            None => format!("{}'s lease ran out after {} without activity", stall.who, span(stall.lease)),
+            None => format!("{}'s lease ran out after {} without activity", stall.who, rundr_when::duration(stall.lease.max(0) as u64)),
             Some(why) => format!("{}'s {}", stall.who, why.strip_prefix("its ").unwrap_or(why)),
         };
         let reply = Command::Reply { id: stall.id.clone(), text: text.clone(), client_id: None };

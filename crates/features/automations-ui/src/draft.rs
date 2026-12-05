@@ -484,7 +484,7 @@ impl Draft {
             problems.push(Problem { field: Field::Name, text: "A name is needed: a short label shown in lists".to_owned() });
         }
         if self.scope == Scope::Workspace && self.directory.is_none() {
-            problems.push(Problem { field: Field::Scope, text: "Pick the workspace it belongs to".to_owned() });
+            problems.push(Problem { field: Field::Scope, text: "Pick the space it belongs to".to_owned() });
         }
         let trigger = match self.trigger() {
             Ok(t) => Some(t),

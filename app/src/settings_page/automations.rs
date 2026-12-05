@@ -73,7 +73,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         section: Section::Automations,
         group: "Automations",
         title: "History size",
-        detail: "How many runs each workspace's history keeps",
+        detail: "How many runs each space's history keeps",
         fields: &[],
         find: "automation history runs keep",
         shown: always,
@@ -83,7 +83,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
         key: "automations-fresh-tabs",
         section: Section::Automations,
         group: "Automations",
-        title: "Agent tabs per workspace",
+        title: "Agent tabs per space",
         detail: "How many tabs fresh agents may have open at once; past it a run is skipped",
         fields: &[],
         find: "automation fresh agent tab subagent limit cap open",
@@ -144,7 +144,7 @@ fn switch(s: &Rundr, k: &Kit, key: &'static str, title: &str, detail: &str, on: 
 
 fn run(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     // What the engine would not take of the settings, here where they are changed (with "Try again").
-    let mut rows = rundr_feature_automations_ui::failed::of_keys(s, rundr_ui::theme::pal(s.dark()), k, &[rundr_feature_automations_ui::calls::keys::settings()]);
+    let mut rows = rundr_feature_automations_ui::failed::of_keys(s, k, &[rundr_feature_automations_ui::calls::keys::settings()]);
     rows.extend(switch(s, k, "automations-run", "Run automations", "The master switch: off, nothing fires, no timer is caught up and nothing is sent", |a| a.run, |a| a.run = !a.run));
     rows
 }
@@ -195,7 +195,7 @@ fn history(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.history = SIZES[i.min(SIZES.len() - 1)]))
         .build(&rundr_settings::rows::pick_kit(k));
-    vec![line(k, "automations-history", "History size", "How many runs each workspace's history keeps", control)]
+    vec![line(k, "automations-history", "History size", "How many runs each space's history keeps", control)]
 }
 
 /// How long a held message waits for the person, in hours.
@@ -221,11 +221,11 @@ fn fresh_tabs(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let labels: Vec<String> = FRESH_TABS.iter().map(usize::to_string).collect();
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
     let control = SegmentedControl::new(&refs, FRESH_TABS.iter().position(|n| *n == now))
-        .label("Agent tabs per workspace".to_owned())
+        .label("Agent tabs per space".to_owned())
         .fit()
         .on_pick(|s: &mut Rundr, i: usize, _tx: &mut Tx| rundr_feature_automations_ui::autos_set_settings(s, move |a| a.fresh_tabs_max = FRESH_TABS[i.min(FRESH_TABS.len() - 1)]))
         .build(&rundr_settings::rows::pick_kit(k));
-    vec![line(k, "automations-fresh-tabs", "Agent tabs per workspace", "How many tabs fresh agents may have open at once; past it a run is skipped", control)]
+    vec![line(k, "automations-fresh-tabs", "Agent tabs per space", "How many tabs fresh agents may have open at once; past it a run is skipped", control)]
 }
 
 /// The allowlist: its logins as chips that can be removed, and a field to add one.

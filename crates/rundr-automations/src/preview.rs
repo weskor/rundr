@@ -103,12 +103,12 @@ pub struct Preview {
 pub fn destination(dest: &Dest, creator: Option<&str>) -> String {
     match dest {
         Dest::Agent { preferred: Some(p), strict: true } => format!("the agent terminal {p}"),
-        Dest::Agent { preferred: Some(p), strict: false } => format!("the terminal that created it ({p}), else the workspace's agent"),
+        Dest::Agent { preferred: Some(p), strict: false } => format!("the terminal that created it ({p}), else the space's agent"),
         Dest::Agent { preferred: None, .. } => match creator {
-            Some(c) => format!("the terminal that created it ({c}), else the workspace's agent"),
-            None => "the workspace's agent terminal (the focused one, else the only one)".to_owned(),
+            Some(c) => format!("the terminal that created it ({c}), else the space's agent"),
+            None => "the space's agent terminal (the focused one, else the only one)".to_owned(),
         },
-        Dest::Fresh { program, .. } => format!("a new {program} agent in a new tab of the workspace"),
+        Dest::Fresh { program, .. } => format!("a new {program} agent in a new tab of the space"),
         Dest::Notify { .. } => "a notification (no agent)".to_owned(),
     }
 }

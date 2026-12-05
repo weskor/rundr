@@ -51,9 +51,8 @@ fn list<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .map(|(i, m)| {
             let title = m.name.clone().unwrap_or_else(|| "This computer".into());
             // The state is one word with its dot at the row's end, as in the Machines dialog; the words under the name say what is true besides.
-            let state = m.state.replace('_', " ");
-            let state = state.chars().next().map(|f| f.to_uppercase().collect::<String>() + &state[f.len_utf8()..]).unwrap_or_default();
-            let ink = if m.connected { hues.dim(rundr_ui::tokens::On::LAYER1) } else { hues.words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base) };
+            let state = rundr_core::machine_state::Reach::of(&m.state).word();
+            let ink = hues.dim(rundr_ui::tokens::On::LAYER1);
             row()
                 .key(format!("machine-row-{i}"))
                 .w_full()
@@ -63,7 +62,7 @@ fn list<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
                 .gap(12.0)
                 .center_y()
                 .child(words(k, format!("machine-row-{i}-words"), &title, &m.detail).grow(1.0))
-                .child(row().key(format!("machine-row-{i}-state")).gap(6.0).center_y().child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(if m.connected { c.success.fg } else { c.text_faint }).a11y_hidden()).child(text(state).font(k.ty.small).color(ink)))
+                .child(row().key(format!("machine-row-{i}-state")).gap(6.0).center_y().child(if m.connected { el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(c.success.fg).a11y_hidden() } else { rundr_ui::agent_mark::agent_mark(k, &format!("machine-row-{i}-mark"), rundr_ui::agent_mark::AgentState::Idle, rundr_ui::agent_mark::MarkSize::Dot) }).child(text(state).font(k.ty.small).color(ink)))
         })
         .collect()
 }

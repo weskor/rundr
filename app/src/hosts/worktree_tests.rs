@@ -135,7 +135,7 @@ fn a_space_on_another_machine_is_refused_with_its_reason_and_a_folder_outside_gi
     assert!(matches!(&s.worktree.phase, Phase::Refused(Refusal::NotARepository)));
     let rt = runtime(s);
     assert!(text_of(&rt, "worktree-refusal").contains("is not in a git repository"));
-    assert!(!has(&rt, "worktree-name") && !has(&rt, "worktree-create") && has(&rt, "worktree-cancel"));
+    assert!(!has(&rt, "worktree-name") && !has(&rt, "worktree-create") && !has(&rt, "worktree-cancel"), "a refusal has its reason and no form; the cross closes it");
 }
 
 // ---- the form ------------------------------------------------------------------------------------------------------------------------

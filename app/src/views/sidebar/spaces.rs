@@ -244,7 +244,7 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
     } else {
         why = name.and_then(|n| machine_state(s, n)).unwrap_or("asleep").replace('_', " ");
         // The word is in the head, after the name: a 0 and a grey dot said nothing.
-        head = head.note(if why == "asleep" { "asleep" } else { "not connected" });
+        head = head.note(rundr_core::machine_state::Reach::of(name.and_then(|n| machine_state(s, n)).unwrap_or("asleep")).word());
     }
     let id = id.to_owned();
     let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));

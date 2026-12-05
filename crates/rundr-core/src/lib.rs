@@ -75,6 +75,7 @@ pub mod listing;
 pub mod layout;
 pub mod layout_sync;
 pub mod machine_add;
+pub mod machine_state;
 pub mod mirror;
 pub mod mirror_sync;
 pub mod spaces;

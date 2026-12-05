@@ -344,7 +344,7 @@ fn settle(memory: Memory, offers: Vec<Offer>, previous: Option<Why>, now: Ms, vi
             _ if in_flight.is_some() => pending.push(offer),
             Dest::Fresh { program, tell_parent } => {
                 if let Some(cap) = view.fresh_cap.filter(|cap| view.fresh_open >= *cap) {
-                    effects.push(Effect::Skipped { ticket: offer.ticket, why: format!("{} agents started by automations are still open in this workspace (the limit is {cap}): close one, or raise the limit in Settings", view.fresh_open) });
+                    effects.push(Effect::Skipped { ticket: offer.ticket, why: format!("{} agents started by automations are still open in this space (the limit is {cap}): close one, or raise the limit in Settings", view.fresh_open) });
                 } else if offer.enter && memory.told.is_some_and(|t| now - t < MIN_GAP) {
                     first_why.get_or_insert_with(|| Why::new(Cause::Gap, "sent less than a minute ago"));
                     hold(&mut wake, memory.told.map(|t| t + MIN_GAP));
@@ -365,7 +365,7 @@ fn settle(memory: Memory, offers: Vec<Offer>, previous: Option<Why>, now: Ms, vi
                 let Some((address, name, ready)) = terminal else {
                     first_why.get_or_insert_with(|| match preferred {
                         Some(p) if *strict => Why::new(Cause::Away, format!("the agent terminal {p} is not running")),
-                        _ => Why::new(Cause::Away, "no agent terminal in this workspace"),
+                        _ => Why::new(Cause::Away, "no agent terminal in this space"),
                     });
                     waiting.push(offer);
                     continue;

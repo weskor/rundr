@@ -216,7 +216,7 @@ fn global_automations_keep_their_own_memory_per_workspace_and_a_workspace_can_sw
     assert_eq!(h.typed.iter().map(|t| t.workspace.as_str()).collect::<Vec<_>>(), [a.key.as_str()], "beta switched it off for itself");
     assert_eq!(info(&h, &a, "pipeline-failed").run_count, 1);
     let beta = info(&h, &b, "pipeline-failed");
-    assert_eq!((beta.run_count, beta.unavailable.as_deref()), (0, Some("switched off for this workspace")));
+    assert_eq!((beta.run_count, beta.unavailable.as_deref()), (0, Some("switched off for this space")));
     // Its own instruction: replaced for beta only.
     let ov = rundr_automations::model::Override {
         automation: "aut_default-pipeline-failed".into(),
@@ -245,7 +245,7 @@ fn a_remote_workspace_says_why_a_forge_automation_is_not_available_there() {
     h.run(out);
     resume(&mut h, "pipeline-failed");
     let i = info(&h, &remote, "pipeline-failed");
-    assert_eq!(i.unavailable.as_deref(), Some("not available on vps: rundr reads merge requests on this computer only"));
+    assert_eq!(i.unavailable.as_deref(), Some("not available on vps: rundr reads requests on this computer only"));
     h.forge(&remote, vec![failed_event("unit", "test", "1")]);
     assert!(h.typed.is_empty());
     // An agent event works anywhere rundr can type.
@@ -270,7 +270,7 @@ fn the_rules_of_tell_one_message_a_minute_and_messages_join() {
     h.advance(10);
     h.forge(&a, vec![failed_event("e2e", "deploy", "3")]);
     assert_eq!(h.typed.len(), 1);
-    assert_eq!(h.engine.list(&a.key)[0].last_output.as_deref(), Some("waiting: sent less than a minute ago"));
+    assert_eq!(h.engine.list(&a.key)[0].last_output.as_deref(), Some("Waiting: sent less than a minute ago"));
     h.advance(29);
     assert_eq!(h.typed.len(), 1, "59 s: still held");
     h.advance(1);
@@ -305,7 +305,7 @@ fn a_terminal_that_cannot_be_reached_waits_and_says_so_and_is_reached_when_it_ca
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     assert!(h.typed.is_empty(), "nothing is dropped, and nothing is sent");
     let i = info(&h, &a, "pipeline-failed");
-    assert_eq!((i.last_output.as_deref(), i.run_count, i.status), (Some("waiting: not available on vps: the connection dropped"), 0, Status::Active));
+    assert_eq!((i.last_output.as_deref(), i.run_count, i.status), (Some("Waiting: not available on vps: the connection dropped"), 0, Status::Active));
     assert_eq!(i.waiting.as_deref(), Some("not available on vps: the connection dropped"), "the list says what it waits for");
     h.advance(300);
     assert!(h.typed.is_empty(), "five minutes on, still waiting, not dropped (it used to be dropped after two)");
@@ -325,7 +325,7 @@ fn a_message_nobody_can_take_pauses_the_automation_after_ten_minutes_with_the_re
     h.advance(1);
     let i = info(&h, &a, "pipeline-failed");
     assert_eq!(i.status, Status::Paused);
-    assert_eq!(i.paused, Some(Paused::Reason { reason: "could not be delivered for 10 minutes: no agent terminal in this workspace".into() }));
+    assert_eq!(i.paused, Some(Paused::Reason { reason: "could not be delivered for 10 minutes: no agent terminal in this space".into() }));
     assert_eq!((i.run_count, i.last_outcome), (0, Some(Outcome::Failed)), "nothing was committed");
     // Resume once there is an agent: the held event runs.
     h.views.insert(a.key.clone(), agent_view());
@@ -343,7 +343,7 @@ fn typing_that_fails_saves_nothing_and_is_tried_again() {
     h.forge(&a, vec![failed_event("unit", "test", "1")]);
     let i = info(&h, &a, "pipeline-failed");
     assert_eq!((i.run_count, i.last_run_at.clone(), i.state.clone()), (0, None, None));
-    assert_eq!(i.last_output.as_deref(), Some("waiting: the terminal went away"));
+    assert_eq!(i.last_output.as_deref(), Some("Waiting: the terminal went away"));
     let state: rundr_automations::model::WorkspaceState = serde_json::from_str(&std::fs::read_to_string(h.store().state_path(&a.key)).unwrap()).unwrap();
     assert_eq!(state.automations["aut_default-pipeline-failed"].cursor, None, "the cursor did not move");
     h.type_fails = None;

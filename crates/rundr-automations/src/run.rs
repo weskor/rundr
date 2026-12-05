@@ -226,7 +226,7 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             _ => (State::Preparing { begin: (*begin).clone(), ticket }, vec![Effect::Prepare { ticket, begin }]),
         },
         (State::Preparing { begin, ticket }, Event::Asked { ticket: t, title }) if t == ticket => {
-            let note = format!("waiting for your answer: {title}");
+            let note = format!("Waiting for your answer: {title}");
             (State::Asking { begin, ticket, title }, vec![Effect::Note(note)])
         }
         (State::Asking { begin, ticket, .. }, Event::Answered { ticket: t }) if t == ticket => (State::Preparing { begin, ticket }, vec![Effect::Note(String::new())]),
@@ -263,7 +263,7 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             (State::Idle, vec![Effect::Commit(commit)])
         }
         (State::Delivering { begin, ticket, plan, since, why }, Event::Waiting { ticket: t, why: now_why }) if t == ticket => {
-            let effects = if why.as_ref() == Some(&now_why) { Vec::new() } else { vec![Effect::Note(format!("waiting: {}", now_why.words))] };
+            let effects = if why.as_ref() == Some(&now_why) { Vec::new() } else { vec![Effect::Note(format!("Waiting: {}", now_why.words))] };
             (State::Delivering { begin, ticket, plan, since, why: Some(now_why) }, effects)
         }
         (State::Delivering { begin, ticket, plan, since, why }, Event::Tick { now }) => {

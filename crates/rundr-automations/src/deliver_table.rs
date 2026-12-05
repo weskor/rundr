@@ -60,10 +60,10 @@ pub const TABLE: &[(&str, &[&str])] = &[
         "Checking(1; rest 0) [Read(t1)]", // look
         "Holding(1: Claude Code is asking a question) [Waiting(1, Claude Code is asking a question)]", // look-blocked
         "Checking(1; rest 0, done) [Read(t1)]", // look-done
-        "Holding(1: no agent terminal in this workspace) [Waiting(1, no agent terminal in this workspace)]", // look-no-agent
+        "Holding(1: no agent terminal in this space) [Waiting(1, no agent terminal in this space)]", // look-no-agent
         "Checking(1; rest 0) [Read(t1)]", // look-capped
-        "Holding(1: no agent terminal in this workspace) [Waiting(1, no agent terminal in this workspace)]", // look-booted
-        "Holding(1: no agent terminal in this workspace) [Waiting(1, no agent terminal in this workspace)]", // look-booted-done
+        "Holding(1: no agent terminal in this space) [Waiting(1, no agent terminal in this space)]", // look-booted
+        "Holding(1: no agent terminal in this space) [Waiting(1, no agent terminal in this space)]", // look-booted-done
         "Checking(1; rest 0) [Read(t1)]", // look-late
         I, // screen-idle
         I, // screen-asks
@@ -86,10 +86,10 @@ pub const TABLE: &[(&str, &[&str])] = &[
         "Holding(1: sent less than a minute ago told@970) [Wake(1030)]", // look
         "Holding(1: Claude Code is asking a question told@970) [Waiting(1, Claude Code is asking a question)]", // look-blocked
         "Holding(1: sent less than a minute ago told@970) [Wake(1030)]", // look-done
-        "Holding(1: no agent terminal in this workspace told@970) [Waiting(1, no agent terminal in this workspace)]", // look-no-agent
+        "Holding(1: no agent terminal in this space told@970) [Waiting(1, no agent terminal in this space)]", // look-no-agent
         "Holding(1: sent less than a minute ago told@970) [Wake(1030)]", // look-capped
-        "Holding(1: no agent terminal in this workspace told@970) [Waiting(1, no agent terminal in this workspace)]", // look-booted
-        "Holding(1: no agent terminal in this workspace told@970) [Waiting(1, no agent terminal in this workspace)]", // look-booted-done
+        "Holding(1: no agent terminal in this space told@970) [Waiting(1, no agent terminal in this space)]", // look-booted
+        "Holding(1: no agent terminal in this space told@970) [Waiting(1, no agent terminal in this space)]", // look-booted-done
         "Checking(1; rest 0 told@970) [Read(t1)]", // look-late
         I, // screen-idle
         I, // screen-asks
@@ -138,10 +138,10 @@ pub const TABLE: &[(&str, &[&str])] = &[
         "Open [Hold(1, t1, \"message 1\"), Accepted(1, Held for you)]", // look
         "Open [Hold(1, t1, \"message 1\"), Accepted(1, Held for you)]", // look-blocked
         "Open [Hold(1, t1, \"message 1\"), Accepted(1, Held for you)]", // look-done
-        "Holding(1: no agent terminal in this workspace) [Waiting(1, no agent terminal in this workspace)]", // look-no-agent
+        "Holding(1: no agent terminal in this space) [Waiting(1, no agent terminal in this space)]", // look-no-agent
         "Open [Hold(1, t1, \"message 1\"), Accepted(1, Held for you)]", // look-capped
-        "Holding(1: no agent terminal in this workspace) [Waiting(1, no agent terminal in this workspace)]", // look-booted
-        "Holding(1: no agent terminal in this workspace) [Waiting(1, no agent terminal in this workspace)]", // look-booted-done
+        "Holding(1: no agent terminal in this space) [Waiting(1, no agent terminal in this space)]", // look-booted
+        "Holding(1: no agent terminal in this space) [Waiting(1, no agent terminal in this space)]", // look-booted-done
         "Open [Hold(1, t1, \"message 1\"), Accepted(1, Held for you)]", // look-late
         I, // screen-idle
         I, // screen-asks
@@ -165,7 +165,7 @@ pub const TABLE: &[(&str, &[&str])] = &[
         "Spawning(1, rest 0) [Spawn(1, claude, \"message 1\")]", // look-blocked
         "Spawning(1, rest 0) [Spawn(1, claude, \"message 1\")]", // look-done
         "Spawning(1, rest 0) [Spawn(1, claude, \"message 1\")]", // look-no-agent
-        "Open [Skipped(1, 3 agents started by automations are still open in this workspace (the limit is 3): close one, or raise the limit in Settings)]", // look-capped
+        "Open [Skipped(1, 3 agents started by automations are still open in this space (the limit is 3): close one, or raise the limit in Settings)]", // look-capped
         "Spawning(1, rest 0) [Spawn(1, claude, \"message 1\")]", // look-booted
         "Spawning(1, rest 0) [Spawn(1, claude, \"message 1\")]", // look-booted-done
         "Spawning(1, rest 0) [Spawn(1, claude, \"message 1\")]", // look-late
@@ -191,7 +191,7 @@ pub const TABLE: &[(&str, &[&str])] = &[
         "Spawning(1, rest 0) [Spawn(1, claude)]", // look-blocked
         "Spawning(1, rest 0) [Spawn(1, claude)]", // look-done
         "Spawning(1, rest 0) [Spawn(1, claude)]", // look-no-agent
-        "Open [Skipped(1, 3 agents started by automations are still open in this workspace (the limit is 3): close one, or raise the limit in Settings)]", // look-capped
+        "Open [Skipped(1, 3 agents started by automations are still open in this space (the limit is 3): close one, or raise the limit in Settings)]", // look-capped
         "Spawning(1, rest 0) [Spawn(1, claude)]", // look-booted
         "Spawning(1, rest 0) [Spawn(1, claude)]", // look-booted-done
         "Spawning(1, rest 0) [Spawn(1, claude)]", // look-late

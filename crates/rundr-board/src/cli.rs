@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use rundr_when as when;
+
 use crate::command::{Outcome, Refusal, Reply, Snapshot, TaskRow, Thread};
 use crate::event::Ms;
 use crate::machine::TaskState;
@@ -410,20 +412,6 @@ pub fn assignee(caller: &crate::Actor, word: &str) -> String {
 
 // ---- the lines -------------------------------------------------------------------------------------------------------------------------------
 
-/// `5m`, `15m`, `1h 5m`, `30s`: how long a lease has to go. An age is said four ways, one for each surface and in its own words (this one, the engine's `span` in `rundr-service`, the page's `ago`, the Automations
-/// page's `age`): they stay four.
-pub fn span(ms: Ms) -> String {
-    let s = (ms.max(0) + 999) / 1000;
-    match s {
-        0..=89 => format!("{s}s"),
-        _ if s < 3600 => format!("{}m", (s + 30) / 60),
-        _ => match ((s / 60) % 60, s / 3600) {
-            (0, h) => format!("{h}h"),
-            (m, h) => format!("{h}h {m}m"),
-        },
-    }
-}
-
 fn labels_of(row: &TaskRow) -> String {
     row.labels.iter().filter(|(k, _)| !k.starts_with("board.")).map(|(k, v)| format!("{}={}", plain(k), plain(v))).collect::<Vec<_>>().join(" ")
 }
@@ -456,7 +444,7 @@ fn tail(row: &TaskRow, now: Ms) -> String {
         TaskState::Completed | TaskState::Failed | TaskState::Canceled => vec![plain(row.outcome.as_deref().unwrap_or_default()).into_owned()],
         TaskState::Blocked => vec![row.hold.as_ref().map(hold_of).unwrap_or_default(), needs_of(row)],
         TaskState::Claimed => vec![
-            row.holder.as_ref().zip(row.until).map(|(h, u)| format!("{} · {} left", plain(&h.name), span(u - now))).unwrap_or_default(),
+            row.holder.as_ref().zip(row.until).map(|(h, u)| format!("{} · {}", plain(&h.name), when::left(u - now))).unwrap_or_default(),
             labels_of(row),
         ],
         _ => vec![proposed_of(row), labels_of(row), needs_of(row)],
@@ -522,7 +510,7 @@ pub fn thread(thread: &Thread, now: Ms, json: bool) -> (String, i32) {
     let mut out = format!("#{}  {}  [{labels}]\n      {}", plain(&thread.root.id), plain(&thread.root.by.name), block(&thread.root.text, "      "));
     if let Some(t) = &thread.task {
         let who = match (&t.holder, t.until) {
-            (Some(h), Some(u)) => format!(" by {} · {} left", plain(&h.name), span(u - now)),
+            (Some(h), Some(u)) => format!(" by {} · {}", plain(&h.name), when::left(u - now)),
             _ => String::new(),
         };
         let mut say = format!("\n      task  {}{who}", t.state.word());
@@ -637,7 +625,7 @@ pub fn render(inv: &Invocation, result: &Result<Reply, Refusal>, json: bool) -> 
             if json {
                 return (serde_json::json!({ "task": task, "claim": { "epoch": claim.epoch, "until": claim.until } }).to_string(), 0);
             }
-            (format!("#{}  yours for {}  {}", plain(&task.id), span(*lease_ms), plain(&task.title)), 0)
+            (format!("#{}  yours for {}  {}", plain(&task.id), when::duration((*lease_ms).max(0) as u64), plain(&task.title)), 0)
         }
         Reply::Task { task, outcome } => {
             if json {

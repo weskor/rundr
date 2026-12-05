@@ -117,6 +117,16 @@ impl NotRunning {
         self.words_with(&crate::model::iso)
     }
 
+    /// The sentence a person reads in the window, with no process id in it: "It stopped 2 h ago." A command line says [`NotRunning::words_with`], which names the process.
+    pub fn person(&self, now: Ms) -> String {
+        match self {
+            NotRunning::Never => "It has not been started.".to_owned(),
+            NotRunning::Stopped => "It was stopped.".to_owned(),
+            NotRunning::Gone { last_seen, .. } => format!("It stopped {}.", rundr_when::ago(*last_seen, now)),
+            NotRunning::Silent { last_seen, .. } => format!("It stopped answering {}.", rundr_when::ago(*last_seen, now)),
+        }
+    }
+
     /// The same sentence with a time said by `when` (the window says "3 hours ago", the command line a timestamp).
     pub fn words_with(&self, when: &dyn Fn(Ms) -> String) -> String {
         match self {

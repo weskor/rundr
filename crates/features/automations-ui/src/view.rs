@@ -10,8 +10,6 @@ use rundr_ui::card;
 use rundr_ui::page::{self, Side};
 
 use super::mode::{self, State};
-use super::parts::{Tone, banner};
-use rune_theme_opencode::icons as ic;
 use super::{Tab, calls, dialogs, editor, failed, history, list, model, detail};
 use crate::*;
 
@@ -37,22 +35,22 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
         return frame(page, p);
     }
     // The engine is the first fact: whether it runs, and since when; the page says so before anything it lists.
-    page = page.child(engine_row(s, p, k));
+    page = page.child(engine_row(s, k));
     // The old "Tell the agent" switches are being carried over to an engine of this build: nothing else of the page waits for it.
     let handing_over = s.autos().start.is_starting() && autos_engine(s).is_some_and(|e| matches!(e.engine(), rundr_automations::engine::live::EngineState::Running { older: true, .. }));
     if s.autos().calls.is_pending(&calls::keys::migrate()) || handing_over {
         page = page.child(row().key("autos-updating").w_full().px(16.0).pb(8.0).gap(8.0).center_y().children(failed::glyph(k, "migrate", true)).child(text("Updating the automation engine\u{2026}").font(parts::META).color(p.muted)));
     }
-    page = page.children(failed::of_page(s, p, k));
+    page = page.children(failed::of_page(s, k));
     if let Some(since) = s.autos().since {
         page = page.child(row().key("autos-since").w_full().px(16.0).pb(8.0).child(text(format!("Since you were last here: {}", autos_since_words(since))).font(parts::META).color(p.muted)));
     }
     if let Some(error) = engine_error {
-        page = page.child(banner_row(banner(p, "autos-error", Tone::Danger, "Automations cannot read their files", &error, Vec::new())));
+        page = page.child(page::banner_row(page::banner(k, "autos-error", page::Tone::Failed, "Automations cannot read their files", &error, Vec::new())));
     }
     if !settings.run {
         let resume = button("Resume all", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H| autos_run_all(s, true)).build(k).key("autos-resume-all");
-        page = page.child(banner_row(banner(p, "autos-paused", Tone::Warning, "Automations are paused", "\u{201c}Run automations\u{201d} is off: nothing runs, nothing is sent, and timers wait. Each automation keeps the status it had.", vec![resume])));
+        page = page.child(page::banner_row(page::banner(k, "autos-paused", page::Tone::Waits, "Automations are paused", "\u{201c}Run automations\u{201d} is off: nothing runs, nothing is sent, and timers wait. Each automation keeps the status it had.", vec![resume])));
     }
     let body = match &s.autos().mode {
         State::Editing { .. } | State::Discarding { .. } => editor::form(s, cx, k, s.is_narrow()),
@@ -66,7 +64,7 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
 }
 
 /// The automation engine's state, first on the page: running (since when, which build, which core), an older build, or not running and why, with the button that starts it.
-fn engine_row<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
+fn engine_row<H: AutosView>(s: &H, k: &Kit) -> El {
     use rundr_automations::engine::live::EngineState;
     let Some(client) = autos_engine(s) else { return el().w(0.0).h(0.0) };
     let now = autos_now(s);
@@ -75,13 +73,13 @@ fn engine_row<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
     let start_button = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(starting).on_press_tx(|s: &mut H, tx: &mut Tx| s.engine_start(tx)).build(k).key("autos-engine-start");
     match client.engine() {
         EngineState::NotRunning(why) => {
-            let mut detail = format!("{}. Nothing is listening. Automations run in their own process, in the terminal service, so they keep working when this window is closed; none runs until it is started.", words::capital(&why.words_with(&|at| rundr_ui::when::ago(at, now))));
+            let mut detail = format!("{} Nothing runs until it is started.", why.person(now));
             if let Some(f) = failure {
                 detail.push_str(&format!(" The last start failed: {f}."));
             }
-            banner_row(banner(p, "autos-engine", Tone::Warning, "The automation engine is not running", &detail, vec![start_button(if starting { "Starting\u{2026}" } else { "Start the engine" })]))
+            page::banner_row(page::banner(k, "autos-engine", page::Tone::Waits, "The automation engine is not running", &detail, vec![start_button(if starting { "Starting\u{2026}" } else { "Start the engine" })]))
         }
-        EngineState::Running { older: true, version, .. } => banner_row(banner(p, "autos-engine", Tone::Warning, "The automation engine is an older version", &format!("It is {}. Restart it to run this version: the run in flight finishes first.", version.words()), vec![start_button(if starting { "Restarting\u{2026}" } else { "Restart the engine" })])),
+        EngineState::Running { older: true, version, .. } => page::banner_row(page::banner(k, "autos-engine", page::Tone::Waits, "The automation engine is an older version", &format!("It is {}. Restart it to run this version: the run in flight finishes first.", version.words()), vec![start_button(if starting { "Restarting\u{2026}" } else { "Restart the engine" })])),
         // Running and current: nothing to say (a status that is fine says nothing).
         EngineState::Running { .. } => el().w(0.0).h(0.0),
     }
@@ -89,10 +87,6 @@ fn engine_row<H: AutosView>(s: &H, p: &Pal, k: &Kit) -> El {
 
 fn frame(page: El, p: &Pal) -> El {
     card::area("main", p).child(card::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
-}
-
-fn banner_row(b: El) -> El {
-    row().w_full().px(16.0).py(12.0).child(b)
 }
 
 /// A state with nothing to show: a title and a line under it.
@@ -123,18 +117,17 @@ fn header<H: AutosView>(s: &H, k: &Kit) -> El {
             Tab::Automations => 0,
             Tab::History => 1,
         };
-        let tabs = SegmentedControl::new(&["Automations", "History"], Some(tab)).label("What this workspace shows").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| s.autos_mut().tab = if i == 0 { Tab::Automations } else { Tab::History }).build(k).key("autos-tabs");
-        let all = button("All workspaces", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H| open_autos(s, None)).build(k).key("autos-all");
+        let tabs = SegmentedControl::new(&["Automations", "History"], Some(tab)).label("What this space shows").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| s.autos_mut().tab = if i == 0 { Tab::Automations } else { Tab::History }).build(k).key("autos-tabs");
+        let all = button("All spaces", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H| open_autos(s, None)).build(k).key("autos-all");
         return head.child(row().key("autos-ws-strip").w_full().px(16.0).py(8.0).gap(8.0).center_y().child(tabs).child(el().grow(1.0)).child(all));
     }
     head
 }
 
-/// The empty state: nothing listed and nothing searched for. The window's empty composition: a title, one sentence, and the two things worth doing as launcher rows.
+/// The empty state: nothing listed and nothing searched for. The window's empty composition: the page's own mark, a title, one sentence, and the one thing the header does not offer (the header has "New automation").
 fn empty<H: AutosView>(k: &Kit) -> El {
-    let defaults = rundr_ui::empty::launcher(k, "autos-add-defaults", &rundr_ui::icons::CLOCK, "Add the shipped automations", "They arrive paused", &[]).on_press(|s: &mut H| autos_restore_defaults(s));
-    let new = rundr_ui::empty::launcher(k, "autos-empty-new", &ic::PLUS, "New automation\u{2026}", "An instruction for an agent, on an event or a timer", &[]).on_press_tx(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::New, tx));
-    col().key("autos-none").w_full().grow(1.0).min_h(0.0).items_center().child(rundr_ui::empty::column(k, "No automations yet", "An automation sends a message to an agent when something happens or a timer fires.", vec![defaults, new]))
+    let defaults = rundr_ui::empty::launcher(k, "autos-add-defaults", &rundr_ui::icons::CLOCK, "Add the shipped ones", "They arrive paused", &[]).on_press(|s: &mut H| autos_restore_defaults(s));
+    col().key("autos-none").w_full().grow(1.0).min_h(0.0).items_center().child(rundr_ui::empty::column(k, &rundr_ui::icons::CLOCK, "No automations yet", "An automation sends a message to an agent when something happens or a timer fires.", vec![defaults]))
 }
 
 /// The list and the inspector: the page's one split ([`page::split`]); in one column they take turns.
@@ -160,6 +153,6 @@ fn workspace_history<H: AutosView>(s: &H, p: &Pal) -> El {
         }
         _ => Default::default(),
     };
-    let content = col().key("autos-ws-history").w_full().gap(12.0).child(text("History").font(opencode_ui::widgets::LABEL).color(p.text)).child(text("Everything the automations did in this workspace, newest first: the exact text sent and where, or why nothing was.").font(BODY).color(p.muted).wrap()).child(history::list(s, p, "auto-ws-hist", &lines, true, s.autos().history_shown));
+    let content = col().key("autos-ws-history").w_full().gap(12.0).child(text("History").font(opencode_ui::widgets::LABEL).color(p.text)).child(text("Everything the automations did in this space, newest first: the exact text sent and where, or why nothing was.").font(BODY).color(p.muted).wrap()).child(history::list(s, p, "auto-ws-hist", &lines, true, s.autos().history_shown));
     rundr_ui::scrolls::area(p, "autos-history-scroll", rundr_ui::scrolls::Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0), col().w_full().max_w(rundr_ui::page::DETAIL_W).px(24.0).pt(24.0).pb(48.0).child(content))
 }

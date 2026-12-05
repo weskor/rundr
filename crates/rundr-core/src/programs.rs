@@ -50,6 +50,13 @@ fn table() -> &'static Table {
     &TABLE
 }
 
+/// The name a person knows the program `key` (`claude`, or `claude-t3`: an agent's profile is its app and its terminal) by ("Claude Code"); none for a word the table does not know.
+pub fn name_of(key: &str) -> Option<String> {
+    let t = table();
+    let bare = key.rsplit_once("-t").filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map_or(key, |(app, _)| app);
+    find(t, bare).and_then(|(k, e)| e.name.clone().or_else(|| Some(k.to_owned())))
+}
+
 /// The command that starts the agent `key` (`claude`), from the table.
 pub fn run_argv(key: &str) -> Option<Vec<String>> {
     table().programs.get(key).map(|e| e.run.clone()).filter(|r| !r.is_empty())

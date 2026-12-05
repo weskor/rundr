@@ -178,9 +178,9 @@ const SKIP: &str = "Idle [Record(ev1, skipped)]";
 const FAIL: &str = "Idle [Record(ev1, failed, failed)]";
 const THIRD: &str = "Idle [Record(ev1, failed, failed), Pause(paused after 3 failed runs in a row: Error: bad)]";
 const COMMIT: &str = "Idle [Commit(ev1, fired, state)]";
-const ASKED: &str = "Asking(1) [Note(waiting for your answer: Which range?)]";
-const WAIT1: &str = "Delivering(1, sent less than a minute ago) [Note(waiting: sent less than a minute ago)]";
-const WAIT2: &str = "Delivering(1, waiting for alpha to be in front) [Note(waiting: waiting for alpha to be in front)]";
+const ASKED: &str = "Asking(1) [Note(Waiting for your answer: Which range?)]";
+const WAIT1: &str = "Delivering(1, sent less than a minute ago) [Note(Waiting: sent less than a minute ago)]";
+const WAIT2: &str = "Delivering(1, waiting for alpha to be in front) [Note(Waiting: waiting for alpha to be in front)]";
 const BY_YOU: &str = "Idle [Withdraw(1), Record(ev1, skipped)]";
 const SKIP_CAP: &str = "Idle [Record(ev1, skipped)]";
 

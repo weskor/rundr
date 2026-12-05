@@ -29,19 +29,28 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     // A title is a short question; where sending anyway is the choice, that is the question, and what rundr sees is the first line of the body.
     let title = if asked.options.anyway { "Send anyway?".to_owned() } else { headline.clone() };
     let mut body = col().key("send-refused-body").w_full().gap(8.0);
+    // Where sending anyway is the choice: one sentence of why it is asked, then the text; what rundr saw, and how to put it right, is the foot's "Why?".
+    let mut why = None;
     if asked.options.anyway {
-        body = body.child(text(format!("{headline}.")).key("send-refused-headline").font(ty::BODY).color(p.muted).wrap().w_full());
-    }
-    body = body.child(text(asked.why.cause.detail()).key("send-refused-detail").font(ty::BODY).color(p.muted).wrap().w_full());
-    // What rundr saw, where the title does not say it all (a report that never came, a status that is too old, a screen it does not know); how to put it right is the tooltip of "Why?".
-    if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Retry | Cause::Away) {
-        let mut saw = row().key("send-refused-saw-row").w_full().gap(8.0).items_start().child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(ty::BODY).color(p.muted).wrap().grow(1.0).shrink().min_w(0.0));
-        if let Some(hint) = &asked.why.hint {
-            saw = saw.child(focusable(p, ghost_button(p, "send-refused-why", "Why?").help(hint.clone())));
+        let sentence = match asked.why.cause {
+            Cause::Unknown => format!("Rundr can\u{2019}t tell whether {} is at its input line.", send.agent.name),
+            _ => "Rundr doesn\u{2019}t know this terminal as an agent, so it can\u{2019}t tell whether it is at an input line.".to_owned(),
+        };
+        body = body.child(text(sentence).key("send-refused-headline").font(ty::BODY).color(p.muted).wrap().w_full());
+        let tip = format!("What rundr saw: {}.{}", asked.why.words, asked.why.hint.as_ref().map(|h| format!(" {h}")).unwrap_or_default());
+        why = Some(focusable(p, ghost_button(p, "send-refused-why", "Why?").help(tip)));
+    } else {
+        body = body.child(text(asked.why.cause.detail()).key("send-refused-detail").font(ty::BODY).color(p.muted).wrap().w_full());
+        // What rundr saw, where the title does not say it all (a report that never came, a status that is too old); how to put it right is the tooltip of "Why?".
+        if matches!(asked.why.cause, Cause::Unknown | Cause::NotAgent | Cause::Retry | Cause::Away) {
+            let mut saw = row().key("send-refused-saw-row").w_full().gap(8.0).items_start().child(text(format!("What rundr saw: {}.", asked.why.words)).key("send-refused-saw").font(ty::BODY).color(p.muted).wrap().grow(1.0).shrink().min_w(0.0));
+            if let Some(hint) = &asked.why.hint {
+                saw = saw.child(focusable(p, ghost_button(p, "send-refused-why", "Why?").help(hint.clone())));
+            }
+            body = body.child(saw);
+        } else if let Some(hint) = &asked.why.hint {
+            body = body.child(text(hint.clone()).key("send-refused-hint").font(ty::BODY).color(p.muted).wrap().w_full());
         }
-        body = body.child(saw);
-    } else if let Some(hint) = &asked.why.hint {
-        body = body.child(text(hint.clone()).key("send-refused-hint").font(ty::BODY).color(p.muted).wrap().w_full());
     }
     body = body.child(
         col()
@@ -53,6 +62,9 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
             .child(text(send.text.clone()).key("send-refused-text-words").font(CODE).color(p.text).wrap().w_full().selectable(true)),
     );
     let mut spec = Spec::new("send-refused", title, DialogSize::Normal, Rundr::send_dismiss).body(body).own_keys().button(focusable(p, cancel(p, "send-refused-cancel", "Cancel", Rundr::send_dismiss)).autofocus());
+    if let Some(why) = why {
+        spec = spec.lead(why);
+    }
     if asked.options.anyway {
         spec = spec.button(focusable(p, ghost_button(p, "send-refused-anyway", "Send anyway").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Anyway, tx))));
     }

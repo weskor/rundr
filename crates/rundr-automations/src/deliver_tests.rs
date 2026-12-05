@@ -267,7 +267,7 @@ fn what_waits_for_the_same_terminal_is_sent_as_one_message() {
 fn a_message_that_cannot_go_waits_with_its_reason_and_nothing_is_sent() {
     let mut state = State::new();
     let none = play(&mut state, vec![Event::Offer { offer: send(1), now: T }, Event::Look { now: T, view: View::default() }]);
-    assert_eq!(none, ["Waiting(1, no agent terminal in this workspace)"]);
+    assert_eq!(none, ["Waiting(1, no agent terminal in this space)"]);
     let asked = play(&mut state, vec![Event::Look { now: T + 1, view: blocked() }]);
     assert_eq!(asked, ["Waiting(1, Claude Code is asking a question)"]);
     assert!(none.iter().chain(&asked).all(|e| !e.starts_with("Send") && !e.starts_with("Read")));

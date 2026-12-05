@@ -256,3 +256,36 @@ pub fn split(k: &Kit, key: &str, side: Side, detail_open: bool, list: El, detail
         },
     }
 }
+
+/// What a [`banner`] is about; the mark says it, the words stay in the text ink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Something waits for the person: the Needs-you mark.
+    Waits,
+    /// Something stopped or did not happen: the Failed mark.
+    Failed,
+    /// Something to know: the muted info mark.
+    Note,
+}
+
+/// A page's banner, the one piece for what a page has to say above its list (the engine is not running, a command failed, a file did not read): the tone's mark ([`Tone`]), a title in the text ink, a sentence under it
+/// in the muted ink, and at the end the buttons that mend it. `layer1`, a hairline, `CARD_INNER` corners ([`banner_row`] gives it the page's padding); Automations and the Board draw theirs with this and with nothing of their own.
+pub fn banner(k: &Kit, key: &'static str, tone: Tone, title: &str, body: &str, actions: Vec<El>) -> El {
+    use opencode_ui::widgets::{BODY, BODY_MED};
+    let (c, p) = (tokens::colors(k.dark), crate::theme::pal(k.dark));
+    let mark = match tone {
+        Tone::Waits => agent_mark(k, &format!("{key}-mark"), AgentState::NeedsYou, MarkSize::Glyph),
+        Tone::Failed => agent_mark(k, &format!("{key}-mark"), AgentState::Failed, MarkSize::Glyph),
+        Tone::Note => el().key(format!("{key}-mark")).size(MarkSize::Glyph.boxed(), MarkSize::Glyph.boxed()).center().a11y_hidden().child(rune::icon(&ic::INFO, space::ICON_ROW).color(c.icon_muted)),
+    };
+    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(space::S2).child(row().w_full().gap(space::S4).center_y().child(mark).child(text(title.to_owned()).font(BODY_MED).color(c.text).grow(1.0).shrink().min_w(0.0).wrap()));
+    if !body.is_empty() {
+        words = words.child(text(body.to_owned()).font(BODY).color(c.dim(On::LAYER1)).wrap().selectable(true));
+    }
+    row().key(key).role("alert").w_full().px(space::S6).py(space::S5).gap(space::S6).items_start().radius(tokens::radius::CARD_INNER).fill(p.layer1).box_shadow(tokens::elevation::ring_in(p.border_muted)).child(words).children((!actions.is_empty()).then(|| row().gap(space::S4).center_y().flex_wrap().children(actions)))
+}
+
+/// A page's [`banner`] in its place above the list: the page's padding around it.
+pub fn banner_row(banner: El) -> El {
+    row().w_full().px(space::S6).py(space::S5).child(banner)
+}

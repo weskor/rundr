@@ -57,8 +57,8 @@ fn stub(name: &str, dot: Dot, status: &str, reason: Option<&str>, trigger: &str,
         status: status.to_owned(),
         reason: reason.map(str::to_owned),
         trigger: trigger.to_owned(),
-        scope: "all workspaces".to_owned(),
-        summary: format!("{}, {} in each workspace", words::capital(trigger), if delivery.ends_with(words::HOLD) { "holds a message for you" } else { "sends to the agent" }),
+        scope: "all spaces".to_owned(),
+        summary: format!("{}, {} in each space", words::capital(trigger), if delivery.ends_with(words::HOLD) { "holds a message for you" } else { "sends to the agent" }),
         delivery: delivery.to_owned(),
         last,
         next,
@@ -87,7 +87,7 @@ fn automation_row<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         ("paused after a failure", stub("Summarise the failing log", Dot::Failed, "Paused after a failure", Some("paused after 3 failed runs in a row"), "when a pipeline fails", "existing agent \u{b7} Hold for me", Some(now - 20 * 60_000), None)),
         ("done", stub("Remind me about the release", Dot::Done, "Completed", None, "once, tomorrow at 09:00", "notification only", Some(now - 86_400_000), None)),
         (
-            "waiting to be sent to a workspace",
+            "waiting to be sent to a space",
             Row { waiting: Some(Waiting { key: "local:/work/herdr-core".to_owned(), workspace: "herdr-core".to_owned(), why: Why::new(Cause::Gap, "a message was sent less than a minute ago") }), ..stub("Reviewer commented \u{2192} address it", Dot::Active, "Active", None, "when someone else comments", "existing agent \u{b7} Hold for me", Some(now - 2 * 60_000), None) },
         ),
         (
@@ -107,7 +107,7 @@ fn automation_row<H: AutosView>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         ("a script is asking you something", Row { asking: Some("Which range?".to_owned()), ..stub("Summarise since yesterday", Dot::Active, "Active", None, "Run from the palette", "existing agent \u{b7} Send", Some(now - 2 * 60_000), None) }),
         (
             "not available on a machine",
-            Row { unavailable: Some("not available on vps: rundr reads merge requests on this computer only".to_owned()), ..stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} Hold for me", None, None) },
+            Row { unavailable: Some("not available on vps: rundr reads requests on this computer only".to_owned()), ..stub("Pipeline failed \u{2192} fix it", Dot::Active, "Active", None, "when a pipeline fails", "existing agent \u{b7} Hold for me", None, None) },
         ),
     ];
     states(ctx, "story-automation-row", rows.into_iter().enumerate().map(|(i, (label, r))| (label, col().key(format!("story-row-{i}")).w(340.0).child(list::list_row(s, p, &r, i == 0, false, now)))).collect())

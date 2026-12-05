@@ -104,7 +104,7 @@ fn outcome<H: AutosView>(s: &H, k: &Kit, r: &rundr_automations::preview::Preview
         Verdict::Failed(why) => {
             c = c.child(block(k, "test-failed", "The script failed: a real run would pause the automation after three of these, and never wake an agent", surface(k, "test-failed-text", why, rundr_ui::tokens::colors(k.dark).danger_text)));
         }
-        Verdict::Shell(command) => c = c.child(block(k, "test-shell", "It would run this command in the workspace folder (a test never runs it)", surface(k, "test-shell-text", command, k.c.text_base))),
+        Verdict::Shell(command) => c = c.child(block(k, "test-shell", "It would run this command in the space folder (a test never runs it)", surface(k, "test-shell-text", command, k.c.text_base))),
     }
     if let Some(state) = &r.state {
         c = c.child(block(k, "test-state", if r.done { "The state it would keep, and it would be done" } else { "The state it would keep" }, surface(k, "test-state-text", &serde_json::to_string_pretty(state).unwrap_or_default(), k.c.text_muted)));
