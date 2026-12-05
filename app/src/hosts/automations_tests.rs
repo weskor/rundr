@@ -261,6 +261,19 @@ fn deleting_a_workspace_removes_its_overrides_state_and_own_automations_after_a_
     assert!(detail.contains("Its automations go with it") && detail.contains("override"), "{detail}");
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().overrides().iter().any(|o| o.workspace == key), "still there before the confirm");
     assert!(store.state_path(&key).exists());
+    // Closed, it can be undone: what is forgotten is forgotten when the close ends, not before, and Undo brings the space back with it all.
+    rt.update(|s, tx| {
+        s.run("space.close", json!({ "id": "sp2", "confirmed": true }), tx);
+    });
+    frames(&mut rt, 3);
+    assert!(rt.state.model.space("sp2").is_none() && rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().overrides().iter().any(|o| o.workspace == key), "closed, not ended: still kept");
+    assert!(store.state_path(&key).exists() && store.history_path(&key).exists());
+    rt.update(|s, tx| {
+        s.run("closed.reopen", json!({}), tx);
+    });
+    frames(&mut rt, 3);
+    assert!(rt.state.model.space("sp2").is_some() && rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().overrides().iter().any(|o| o.workspace == key), "Undo: the space and its automations are back");
+    rt.state.settings.terminal_keep_closed = rundr_settings::KeepClosed::Off;
     rt.update(|s, tx| {
         s.run("space.close", json!({ "id": "sp2", "confirmed": true }), tx);
     });

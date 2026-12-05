@@ -215,5 +215,83 @@ fn a_parked_terminal_whose_time_has_passed_and_nobody_holds_is_what_the_next_win
     .into();
     let mut gone = overdue(live.iter(), 6000, |a| a == "t/3");
     gone.sort();
+    let mixed: std::collections::BTreeMap<String, serde_json::Value> = [
+        ("t/1".to_owned(), json!({ "labels": { LABEL: "5000", "herdr.space": "" }, "state": "live" })),
+        ("t/2".to_owned(), json!({ "labels": { LABEL: "5000", "herdr.space": "a" }, "state": "live" })),
+        ("t/3".to_owned(), json!({ "labels": { LABEL: "5000", "herdr.tab": "x" }, "state": "live" })),
+        ("t/4".to_owned(), json!({ "labels": { LABEL: "5000" }, "state": "killed" })),
+    ]
+    .into();
+    assert_eq!(overdue(mixed.iter(), 6000, |_| false), ["t/1"], "only one parked as a close parks it (no space, no tab) and still running: the label alone is not trusted");
     assert_eq!(gone, ["t/1"], "past its time, not held here; not one that is early, one with no such label, or one a close of this window holds");
+}
+
+/// After an Undo of `what`, every terminal of it is in exactly one pane.
+fn placed_once(m: &Model, what: &[String]) {
+    for a in what {
+        assert_eq!(m.all_addresses().iter().filter(|x| *x == a).count(), 1, "{a} is in one pane");
+    }
+}
+
+#[test]
+fn whatever_is_undone_in_whatever_order_every_terminal_ends_up_in_a_pane() {
+    // row[A, col[B, C]]: close B, then C, then Undo B (its column is gone and its neighbour is closed), then C.
+    for order in [[0, 1], [1, 0]] {
+        let mut m = Model::default();
+        m.add_space("a", "alpha", "/a", Tab::new("t1", "one", "pa", "t/A"));
+        m.split("pa", Axis::Row, "pb", "t/B");
+        m.split("pb", Axis::Column, "pc", "t/C");
+        let cuts = [m.cut_pane("pb").unwrap(), m.cut_pane("pc").unwrap()];
+        let all: Vec<String> = cuts.iter().flat_map(What::addresses).collect();
+        let mut cuts: Vec<Option<What>> = cuts.into_iter().map(Some).collect();
+        for i in order {
+            assert!(m.restore(cuts[i].take().unwrap()).is_some());
+        }
+        placed_once(&m, &all);
+        assert!(m.pane_of("t/A").is_some());
+    }
+    // A tab whose space is gone, with a pane that has no tab: a space and a tab of its own.
+    let mut m = model();
+    let pane = m.cut_pane("p3").unwrap();
+    let tab = m.cut_tab("t2").unwrap();
+    m.remove_space("a");
+    m.restore(pane);
+    m.restore(tab);
+    placed_once(&m, &["t/2".into(), "t/3".into(), "t/4".into()]);
+}
+
+#[test]
+fn a_tab_or_a_space_with_one_terminal_in_a_pane_again_comes_back_without_it_and_with_the_rest() {
+    let mut m = model();
+    let tab = m.cut_tab("t2").unwrap();
+    m.split("p1", Axis::Row, "p9", "t/3");
+    m.restore(tab);
+    placed_once(&m, &["t/2".into(), "t/3".into(), "t/4".into()]);
+    assert_eq!(weights(&m, "t2").into_iter().map(|w| w.0).collect::<Vec<_>>(), ["t/2", "t/4"], "the tab has what was not placed elsewhere");
+
+    let mut m = model();
+    let space = m.cut_space("a").unwrap();
+    // t/2 is placed in the other space, t/5's whole tab too: the space comes back with the tabs that have something left.
+    m.split("p6", Axis::Row, "p8", "t/2");
+    m.split("p6", Axis::Row, "p9", "t/5");
+    m.restore(space);
+    placed_once(&m, &["t/1".into(), "t/2".into(), "t/3".into(), "t/4".into(), "t/5".into()]);
+    assert_eq!(order(&m, "a"), ["t1", "t2"], "t3 had nothing left to put back");
+    // All of it placed elsewhere: nothing comes back, and the keyboard goes to where it is.
+    let mut m = model();
+    let tab = m.cut_tab("t3").unwrap();
+    m.split("p6", Axis::Row, "p9", "t/5");
+    assert_eq!(m.restore(tab).as_deref(), Some("p9"));
+    assert_eq!(order(&m, "a"), ["t1", "t2"]);
+}
+
+#[test]
+fn a_terminal_that_runs_is_asked_again_to_end_after_a_while_and_one_that_is_gone_is_forgotten() {
+    let mut closed = Closed::default();
+    let late = || vec!["t/1".to_owned()];
+    assert_eq!(closed.reap(late(), 1000), ["t/1"]);
+    assert!(closed.reap(late(), 2000).is_empty(), "a kill on its way is not asked twice");
+    assert_eq!(closed.reap(late(), 1000 + RETRY_MS), ["t/1"], "a kill that failed is tried again");
+    assert!(closed.reap(vec![], 5000).is_empty());
+    assert_eq!(closed.reap(late(), 6000), ["t/1"], "and what was gone is asked afresh if it is back");
 }

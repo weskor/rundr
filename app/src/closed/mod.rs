@@ -34,7 +34,10 @@ impl Window for Rundr {
         if let Some(shown) = self.oc.toast.id_for_handle(id) { toast::dismiss_id(self, shown) }
     }
     fn say(&mut self, title: &str, body: &str) { self.toast(title, body, false, None) }
-    fn prune_views(&mut self) { self.prune_views() }
+    fn space_ended(&mut self, id: &str) {
+        self.auto_forget_ended(id);
+        self.prune_views();
+    }
 }
 
 impl Rundr {
@@ -45,7 +48,11 @@ impl Rundr {
     /// Undo: the newest close (or the one the notice is of) is put back where it was, with the keyboard.
     pub(crate) fn closed_undo(&mut self, id: Option<u64>, tx: &mut Tx) {
         self.oc.clock = tx.clock();
-        if closing::undo(self, id) { self.side_reveal(tx) }
+        if closing::undo(self, id) {
+            // The restored pane has the keyboard, also from a floating card that held it.
+            self.float_yield(tx);
+            self.side_reveal(tx);
+        }
         self.sync(tx);
         self.flush_documents(false);
     }
@@ -64,6 +71,8 @@ impl Rundr {
         self.ui.change.retain(|id, _| here(id));
         self.ui.side.retain(|id, _| here(id));
         self.changes.retain(|id, _| here(id));
+        let gone: Vec<String> = self.ui.float.panes().map(|(space, _)| space.to_owned()).filter(|space| !here(space)).collect();
+        gone.iter().for_each(|space| self.ui.float.forget(space));
         self.save_ui();
     }
 }

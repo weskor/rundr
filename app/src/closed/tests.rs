@@ -49,3 +49,13 @@ fn a_restored_pane_got_no_key_that_was_typed_while_it_was_away() {
     s.sync_terms();
     assert!(s.terms.contains_key("p2") && fake.typed("t2").is_empty(), "nothing reached it");
 }
+
+#[test]
+fn an_undo_gives_the_restored_pane_the_keyboard_also_from_a_floating_pane_that_held_it() {
+    let (mut s, _fake, _home) = world();
+    run(&mut s, "pane.float", true, json!({ "pane": "p1" }));
+    run(&mut s, "pane.close", true, json!({ "pane": "p2" }));
+    assert_eq!(s.float_keys(), Some("p1"), "the card holds the keys");
+    run(&mut s, "closed.reopen", true, json!({}));
+    assert_eq!((s.float_keys(), s.model.focused_pane().as_deref()), (None, Some("p2")));
+}

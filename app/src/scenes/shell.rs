@@ -118,6 +118,16 @@ pub fn split_three(s: &mut Rundr) {
     focus(s, "p2");
 }
 
+/// One tab with `p1` beside a column of `p2` over `p3`, `p2` focused: closing `p2` and then `p3` folds the column away, and Undo of `p2` has no row to go back to.
+pub fn split_nested(s: &mut Rundr) {
+    split_three(s);
+    s.model.remove_pane("p3");
+    s.model.split("p1", Axis::Row, "p3", "t3");
+    s.model.remove_pane("p2");
+    s.model.split("p3", Axis::Column, "p2", "t2");
+    s.model.focus_pane("p2");
+}
+
 /// Twelve tabs in one space (the third working, the fifth waiting for an answer, the eighth done), the sixth shown, the sidebar 400 wide: at the width of a small window the strip
 /// shares its room down to 28 pt a tab and then scrolls, with a menu of every tab at its end.
 pub fn tabs_many(s: &mut Rundr) {

@@ -174,69 +174,107 @@ impl Model {
         Some(What::Space(Box::new(SpaceCut { space, index })))
     }
 
-    /// Puts what was closed back where it was; where that is gone, as a tab of its space, or as a space. The pane that should have the keyboard.
+    /// Puts what was closed back where it was; where that is gone, as a tab of its space, or as a space. A terminal that is in a pane again (another window's layout brought it back while it was away)
+    /// is not put in a second one; the rest still comes back, so after this every terminal of `what` is in a pane. The pane that should have the keyboard.
     pub fn restore(&mut self, what: What) -> Option<String> {
-        // A terminal that is in a pane again (another window's layout brought it back while it was away) is not put in a second one.
-        if let Some(pane) = what.addresses().iter().find_map(|a| self.pane_of(a)) {
-            self.focus_pane(&pane);
-            return Some(pane);
-        }
+        let addresses = what.addresses();
+        let placed = |m: &mut Model| {
+            let pane = addresses.iter().find_map(|a| m.pane_of(a))?;
+            m.focus_pane(&pane);
+            Some(pane)
+        };
         match what {
             What::Space(c) => {
                 let SpaceCut { space, index } = *c;
-                let (active, first) = (space.id.clone(), space.tabs.first().and_then(Tab::focused_pane));
-                self.recent.retain(|r| r.name != space.name);
-                self.spaces.insert(index.min(self.spaces.len()), space);
-                self.active = Some(active);
-                first
+                let Space { id, name, folder, machine, tabs, active } = space;
+                let tabs: Vec<Tab> = tabs.into_iter().filter_map(|t| self.unplaced(t)).collect();
+                let Some(shown) = active.filter(|a| tabs.iter().any(|t| &t.id == a)).or_else(|| tabs.first().map(|t| t.id.clone())) else { return placed(self) };
+                if self.space(&id).is_none() {
+                    self.recent.retain(|r| r.name != name);
+                }
+                let head = Head { id, name, folder, machine };
+                for (tab_index, tab) in tabs.into_iter().enumerate() {
+                    self.put_tab(&Place { space: head.clone(), space_index: index, tab_index }, tab);
+                }
+                self.select_tab(&shown);
+                self.tab(&shown).and_then(Tab::focused_pane)
             }
             What::Tab(c) => {
                 let TabCut { place, tab } = *c;
+                let Some(tab) = self.unplaced(tab) else { return placed(self) };
                 let pane = tab.focused_pane();
                 self.put_tab(&place, tab);
                 pane
             }
             What::Pane(c) => {
                 let c = *c;
-                let id = c.node.id.clone();
-                if self.tab(&c.tab).is_none() {
+                if placed(self).is_some() {
+                    return Some(c.node.id.clone());
+                }
+                if !self.put_pane(&c) {
+                    // Its row is gone and no neighbour is left to split, or its tab is: it comes back as a tab of its space (of a space of its own when that is gone too).
                     let mut node = c.node.clone();
                     node.size = None;
-                    self.put_tab(&c.place, Tab::with_pane(&c.tab, &c.tab_name, node));
-                    return Some(id);
+                    let machine = self.space_of(&c.tab).or_else(|| self.space(&c.place.space.id)).and_then(|s| s.machine.clone());
+                    let tab = if self.tab(&c.tab).is_none() { c.tab.clone() } else { self.fresh_id_on("tb", machine.as_deref()) };
+                    self.put_tab(&c.place, Tab::with_pane(&tab, &c.tab_name, node));
                 }
-                let machine = self.space_of(&c.tab).and_then(|s| s.machine.clone());
-                let fresh = self.fresh_id_on("s", machine.as_deref());
-                let tab = self.tab_mut(&c.tab)?;
-                if tab.root.find(&c.parent).is_some_and(|p| p.axis() == Some(c.axis)) {
-                    let kids = tab.root.find_mut(&c.parent)?.children_mut()?;
-                    kids.insert(c.index.min(kids.len()), c.node.clone());
-                } else {
-                    // The row it was in was folded into its neighbour when it left: the neighbour is split again, the pane on the side it was.
-                    let here = |n: &&(String, Option<Size>)| n.0 != id && tab.root.find(&n.0).is_some();
-                    let (before, after): (Vec<_>, Vec<_>) = c.sizes.iter().filter(here).enumerate().partition(|(i, _)| *i < c.index);
-                    let (neighbour, after_it) = match before.last().or(after.first()) {
-                        Some((i, (n, _))) => (n.clone(), *i >= c.index),
-                        None => return None,
-                    };
-                    let wrapper = if tab.root.find(&c.parent).is_none() { c.parent.clone() } else { fresh };
-                    if !tab.root.split(&neighbour, c.axis, c.node.clone(), wrapper) {
-                        return None;
-                    }
-                    if after_it {
-                        tab.root.swap(&id, &neighbour);
-                    }
-                }
-                for (n, size) in &c.sizes {
-                    if let Some(n) = tab.root.find_mut(n) {
-                        n.size = *size;
-                    }
-                }
-                tab.zoomed = None;
-                self.focus_pane(&id);
-                Some(id)
+                Some(c.node.id.clone())
             }
         }
+    }
+
+    /// `tab` without the panes whose terminal is in a pane here already; None when no pane is left.
+    fn unplaced(&self, mut tab: Tab) -> Option<Tab> {
+        let panes = tab.root.panes();
+        let here: Vec<String> = panes.iter().filter(|p| p.terminal().is_some_and(|a| self.pane_of(a).is_some())).map(|p| p.id.clone()).collect();
+        if here.len() == panes.len() {
+            return None;
+        }
+        for id in &here {
+            tab.root.remove(id);
+        }
+        if !here.is_empty() {
+            tab.zoomed = tab.zoomed.take().filter(|z| tab.root.find(z).is_some());
+            tab.before.retain(|p| tab.root.find(p).is_some());
+            tab.focused = tab.focused_pane();
+        }
+        Some(tab)
+    }
+
+    /// Puts a pane back into the tab it was in, in its row with its share. Whether it could be.
+    fn put_pane(&mut self, c: &PaneCut) -> bool {
+        let id = c.node.id.clone();
+        let machine = self.space_of(&c.tab).and_then(|s| s.machine.clone());
+        let fresh = self.fresh_id_on("s", machine.as_deref());
+        let Some(tab) = self.tab_mut(&c.tab) else { return false };
+        if tab.root.find(&c.parent).is_some_and(|p| p.axis() == Some(c.axis)) {
+            let Some(kids) = tab.root.find_mut(&c.parent).and_then(Node::children_mut) else { return false };
+            kids.insert(c.index.min(kids.len()), c.node.clone());
+        } else {
+            // The row it was in was folded into its neighbour when it left: the neighbour is split again, the pane on the side it was.
+            let here = |n: &&(String, Option<Size>)| n.0 != id && tab.root.find(&n.0).is_some();
+            let (before, after): (Vec<_>, Vec<_>) = c.sizes.iter().filter(here).enumerate().partition(|(i, _)| *i < c.index);
+            let (neighbour, after_it) = match before.last().or(after.first()) {
+                Some((i, (n, _))) => (n.clone(), *i >= c.index),
+                None => return false,
+            };
+            let wrapper = if tab.root.find(&c.parent).is_none() { c.parent.clone() } else { fresh };
+            if !tab.root.split(&neighbour, c.axis, c.node.clone(), wrapper) {
+                return false;
+            }
+            if after_it {
+                tab.root.swap(&id, &neighbour);
+            }
+        }
+        for (n, size) in &c.sizes {
+            if let Some(n) = tab.root.find_mut(n) {
+                n.size = *size;
+            }
+        }
+        tab.zoomed = None;
+        self.focus_pane(&id);
+        true
     }
 
     fn put_tab(&mut self, place: &Place, tab: Tab) {
@@ -284,8 +322,8 @@ pub struct Ended {
 pub struct Closed {
     items: Vec<Item>,
     next: u64,
-    /// Terminals that were found past their time and asked to end ([`Closed::reap`]).
-    reaped: std::collections::BTreeSet<String>,
+    /// Terminals that were found past their time and asked to end ([`Closed::reap`]), and the wall-clock time (ms) from which they are asked again if they still run.
+    reaped: std::collections::BTreeMap<String, u64>,
 }
 
 impl Closed {
@@ -342,9 +380,18 @@ impl Closed {
         ended
     }
 
-    /// Of terminals that are [`overdue`], the ones not asked to end yet.
-    pub fn reap(&mut self, overdue: Vec<String>) -> Vec<String> {
-        overdue.into_iter().filter(|a| self.reaped.insert(a.clone())).collect()
+    /// Of terminals that are [`overdue`] at `now_ms`, the ones to ask to end: not asked yet, or asked [`RETRY_MS`] ago and still running (a kill that failed is tried again; one that is
+    /// still on its way is not asked twice). What is no longer overdue is forgotten.
+    pub fn reap(&mut self, overdue: Vec<String>, now_ms: u64) -> Vec<String> {
+        self.reaped.retain(|a, _| overdue.contains(a));
+        let mut ask = Vec::new();
+        for a in overdue {
+            if self.reaped.get(&a).is_none_or(|&next| now_ms >= next) {
+                self.reaped.insert(a.clone(), now_ms + RETRY_MS);
+                ask.push(a);
+            }
+        }
+        ask
     }
 
     /// Undo: the close `id`, else the newest, comes out to be put back. None: nothing is pending.
@@ -359,13 +406,20 @@ impl Closed {
     }
 }
 
-/// The terminals of a core's listing that a close parked and no pending close of this window holds, past their time: what a window that is gone, or a connection that was lost, left running.
+/// How long after asking a terminal past its time to end, a window that still sees it running asks again.
+pub const RETRY_MS: u64 = 30_000;
+
+/// The terminals of a core's listing that a close parked and no pending close of this window holds, past their time, still running: what a window that is gone, or a connection that was lost,
+/// left running. Parked as a close parks (its `herdr.space` and `herdr.tab` empty, which a terminal of another client in a layout is not: the `rundr.closed` label alone is not trusted).
 /// `now_ms` is the wall clock.
 pub fn overdue<'a>(live: impl Iterator<Item = (&'a String, &'a serde_json::Value)>, now_ms: u64, held: impl Fn(&str) -> bool) -> Vec<String> {
     live.filter(|(a, _)| !held(a))
         .filter_map(|(a, r)| {
-            let due: u64 = r.get("labels")?.get(LABEL)?.as_str()?.parse().ok()?;
-            (now_ms >= due).then(|| a.clone())
+            let labels = r.get("labels")?;
+            let placed = |key: &str| labels.get(key).and_then(serde_json::Value::as_str).is_some_and(|v| !v.is_empty());
+            let running = r.get("state").and_then(serde_json::Value::as_str).is_none_or(|s| s == "live");
+            let due: u64 = labels.get(LABEL)?.as_str()?.parse().ok()?;
+            (running && !placed("herdr.space") && !placed("herdr.tab") && now_ms >= due).then(|| a.clone())
         })
         .collect()
 }

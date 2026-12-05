@@ -497,8 +497,8 @@ impl Rundr {
                     self.confirm("Close space?", &detail, "Close space", "space.close", json!({ "id": id, "confirmed": true }));
                     return;
                 }
-                // Its automations' own overrides and state go with it (the confirm said so).
-                rundr_feature_automations_ui::autos_forget_space(self, &id);
+                // Its automations' own overrides and state go with it when the close ends (the confirm said so); Undo brings the space back with them.
+                self.auto_forget_when_ended(&id);
                 self.close_space(&id, tx);
             }
             "space.rename" => {

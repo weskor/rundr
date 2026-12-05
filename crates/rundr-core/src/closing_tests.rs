@@ -14,6 +14,10 @@ struct Win {
     said: Vec<String>,
     /// The notices up: id, title, words.
     notices: Vec<(u64, String, String)>,
+    /// The next label job is dropped without ever running (a host that shuts down).
+    drop_next: std::cell::Cell<bool>,
+    /// The spaces that ended.
+    ended_spaces: Vec<String>,
 }
 
 impl Window for Win {
@@ -44,6 +48,9 @@ impl Window for Win {
         addresses.to_vec()
     }
     fn spawn(&self, work: Box<dyn FnOnce() -> Option<String> + Send>) {
+        if self.drop_next.replace(false) {
+            return drop(work);
+        }
         assert_eq!(work(), None, "the core took every label");
     }
     fn notice(&mut self, id: u64, title: &str, words: &str, _secs: f64) {
@@ -58,7 +65,9 @@ impl Window for Win {
     fn say(&mut self, title: &str, _body: &str) {
         self.said.push(title.to_owned());
     }
-    fn prune_views(&mut self) {}
+    fn space_ended(&mut self, id: &str) {
+        self.ended_spaces.push(id.to_owned());
+    }
 }
 
 /// `sp1`: the tab `tab1` (p1: t1) and the tab `tab2` (p2: t2 beside p3: t3); `sp2` with one tab (p4: t4). Every terminal is running, in the core.
@@ -72,7 +81,7 @@ fn world() -> (Win, Fake) {
     for (a, space, tab) in [("t1", "sp1", "tab1"), ("t2", "sp1", "tab2"), ("t3", "sp1", "tab2"), ("t4", "sp2", "tab3")] {
         fake.add_terminal(a, &["sh"], "/work", json!({ "herdr.space": space, "herdr.tab": tab }));
     }
-    let mut w = Win { model: m, core, live: HashMap::new(), secs: 10, said: vec![], notices: vec![] };
+    let mut w = Win { model: m, core, live: HashMap::new(), secs: 10, said: vec![], notices: vec![], drop_next: Default::default(), ended_spaces: vec![] };
     w.live = listing(&fake);
     (w, fake)
 }
@@ -196,4 +205,85 @@ fn a_space_comes_back_whole_at_its_place_with_its_terminals() {
     assert_eq!(w.model.spaces.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["sp1", "sp2"]);
     assert_eq!(w.model.space("sp1").unwrap().tabs.len(), 2);
     assert_eq!(w.model.all_addresses().len(), 4);
+}
+
+/// The terminals that a window would leave parked with a due label and nothing holding them: not in a pane, not held by a pending close, and still labelled as closed.
+fn lost_terminals(w: &Win, fake: &Fake) -> Vec<String> {
+    let mut lost: Vec<String> = listing(fake).keys().filter(|a| w.model.pane_of(a).is_none() && !w.model.closed.holds(a) && label_of(fake, a, "rundr.closed").is_some()).cloned().collect();
+    lost.sort();
+    lost
+}
+
+#[test]
+fn an_undo_that_cannot_put_a_pane_back_in_its_row_still_puts_it_somewhere_and_ends_nothing() {
+    let (mut w, fake) = world();
+    // tab2 is p2 | p3; p3 is split again: p2 | (p3 over p5).
+    w.model.split("p3", Axis::Column, "p5", "t5");
+    fake.add_terminal("t5", &["sh"], "/work", json!({ "herdr.space": "sp1", "herdr.tab": "tab2" }));
+    w.live = listing(&fake);
+    close_pane(&mut w, "p3", 0.0);
+    close_pane(&mut w, "p5", 1.0);
+    let first = w.model.closed.items()[0].id;
+    assert!(undo(&mut w, Some(first)), "its column was folded away and its neighbour is closed too: there is no row to put it in");
+    assert!(w.model.pane_of("t3").is_some(), "it is in the window, as a tab of its space");
+    assert_eq!(w.model.space_of("p3").unwrap().id, "sp1");
+    assert_eq!(label_of(&fake, "t3", "rundr.closed"), None, "and it is not parked with a due time");
+    assert_eq!(label_of(&fake, "t3", "herdr.space").as_deref(), Some("sp1"));
+    turn(&mut w, 11.0);
+    assert!(ended(&fake, "t5"), "the one still closed ends at its time");
+    assert_eq!((state(&fake, "t3"), lost_terminals(&w, &fake)), ("live".into(), vec![]), "the one put back is running, and nothing is left without a holder");
+    assert!(w.said.is_empty());
+}
+
+#[test]
+fn an_undo_of_a_tab_or_a_space_one_of_whose_terminals_is_in_a_pane_again_puts_back_the_others() {
+    let (mut w, fake) = world();
+    close_tab(&mut w, "tab2", 0.0);
+    // Another window's layout brought t3 back as a pane of tab1.
+    w.model.split("p1", Axis::Row, "p9", "t3");
+    assert!(undo(&mut w, None));
+    assert_eq!(w.model.all_addresses().iter().filter(|a| *a == "t3").count(), 1, "t3 is in one pane");
+    assert!(w.model.pane_of("t2").is_some(), "t2 came back, in its tab");
+    assert_eq!(lost_terminals(&w, &fake), Vec::<String>::new());
+    assert_eq!(label_of(&fake, "t2", "rundr.closed"), None);
+    // The same for a space: one of its tabs, then all of its tabs, are in panes again.
+    close_space(&mut w, "sp2", 2.0);
+    w.model.split("p1", Axis::Row, "p10", "t4");
+    assert!(undo(&mut w, None), "nothing of it is left to put back, it is where it was put");
+    assert!(w.model.space("sp2").is_none() && w.model.pane_of("t4").is_some());
+    close_space(&mut w, "sp1", 3.0);
+    assert!(w.model.space("sp1").is_none());
+    assert!(w.model.all_addresses().is_empty() || w.model.spaces.iter().all(|s| s.id != "sp1"));
+    assert!(undo(&mut w, None));
+    assert_eq!(lost_terminals(&w, &fake), Vec::<String>::new());
+    assert_eq!(w.model.all_addresses().iter().filter(|a| ["t1", "t2", "t3"].contains(&a.as_str())).count(), 3);
+}
+
+#[test]
+fn a_closed_space_is_let_go_of_when_its_close_ends_not_when_it_starts_and_not_when_undone() {
+    let (mut w, _fake) = world();
+    close_space(&mut w, "sp2", 0.0);
+    assert!(w.ended_spaces.is_empty(), "it can still come back");
+    assert!(undo(&mut w, None));
+    turn(&mut w, 11.0);
+    assert!(w.ended_spaces.is_empty(), "it was undone: nothing ends");
+    close_space(&mut w, "sp2", 20.0);
+    turn(&mut w, 31.0);
+    assert_eq!(w.ended_spaces, ["sp2"]);
+    close_space(&mut w, "sp1", 40.0);
+    quit(&mut w, &mut Goodbye::default());
+    assert_eq!(w.ended_spaces, ["sp2", "sp1"], "a quit ends the close too");
+}
+
+#[test]
+fn a_label_job_that_never_runs_does_not_hold_back_the_ones_after_it() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut w, fake) = world();
+        w.drop_next.set(true);
+        close_pane(&mut w, "p3", 0.0);
+        close_tab(&mut w, "tab1", 1.0);
+        let _ = done.send(parked(&fake, "t1"));
+    });
+    assert_eq!(finished.recv_timeout(Duration::from_secs(20)), Ok(true), "the next close was labelled");
 }

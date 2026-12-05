@@ -61,6 +61,8 @@ pub struct Automations {
     given: Vec<Workspace>,
     /// The workspace key of each space, and the space of each key.
     pub(crate) key_of: HashMap<String, String>,
+    /// The workspace of each closed space that is still held (undoable), what its end forgets.
+    forgetting: HashMap<String, String>,
     space_of: HashMap<String, String>,
     /// When the in-process engine of a scene asked to be ticked (`scenes::automations_pump`).
     pub(crate) wake: Option<Ms>,
@@ -76,7 +78,7 @@ pub struct Automations {
 
 impl Automations {
     fn new(client: Client) -> Automations {
-        Automations { client, given: Vec::new(), key_of: HashMap::new(), space_of: HashMap::new(), present: HashMap::new(), wake: None, launched: false, was_running: false, noticed: false }
+        Automations { client, given: Vec::new(), key_of: HashMap::new(), forgetting: HashMap::new(), space_of: HashMap::new(), present: HashMap::new(), wake: None, launched: false, was_running: false, noticed: false }
     }
 
     /// The workspace key of a space, as the client was last given it.
@@ -91,6 +93,22 @@ impl Automations {
 }
 
 impl Rundr {
+    /// A space is being closed: its workspace is noted, to be forgotten when the close ends (Undo brings the space back with its automations), not before.
+    pub(crate) fn auto_forget_when_ended(&mut self, space: &str) {
+        let key = rundr_feature_automations_ui::autos_space_key(self, space);
+        let Some(a) = self.automations.as_mut() else { return };
+        a.forgetting.remove(space);
+        a.forgetting.extend(key.map(|k| (space.to_owned(), k)));
+    }
+
+    /// The close of a space ended: its workspace's overrides, own automations, state and history are deleted, unless a space has its folder again.
+    pub(crate) fn auto_forget_ended(&mut self, space: &str) {
+        let Some(key) = self.automations.as_mut().and_then(|a| a.forgetting.remove(space)) else { return };
+        if !self.automations.as_ref().is_some_and(|a| a.key_of.iter().any(|(sp, k)| sp != space && *k == key)) {
+            rundr_feature_automations_ui::autos_forget(self, &key);
+        }
+    }
+
     /// Opens the store for reading (the window calls this once the app is up: the one bounded read of the engine's files at the start; every later look is a worker's). The shipped defaults (once,
     /// paused) are seeded by a worker where no engine runs to seed them, and a definitions file that does not read is said in a toast and left alone.
     pub fn automations_open(&mut self) {

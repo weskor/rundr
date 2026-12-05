@@ -7,8 +7,8 @@ use crate::goodbye::Goodbye;
 use crate::hc::Core;
 use crate::model::Model;
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicU64, Ordering}};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// What the window gives the driver.
 pub trait Window {
@@ -32,13 +32,52 @@ pub trait Window {
     fn notice_words(&mut self, id: u64, words: &str) -> bool;
     fn notice_close(&mut self, id: u64);
     fn say(&mut self, title: &str, body: &str);
-    /// What the window keeps of a closed space (its Changes views, its side region) goes, once nothing can bring it back.
-    fn prune_views(&mut self);
+    /// A closed space ended (its time ran out, the window quits, the connection was lost): what the window keeps of it (its automations, its Changes views, its side region, its float) goes, as
+    /// nothing can bring it back.
+    fn space_ended(&mut self, id: &str);
 }
 
-/// The core calls of parking and putting back are made in the order they were asked: a close and an Undo a moment later must not cross.
-static NEXT: AtomicU64 = AtomicU64::new(0);
-static TURN: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+/// The core calls of parking and putting back are made in the order they were asked: a close and an Undo a moment later must not cross. A job takes a ticket when it is asked and waits for its
+/// turn on its thread; the ticket is given back when the job is over however it ends (done, panicked, or dropped without ever running), so no job waits for one that will not come.
+static ORDER: (Mutex<Order>, Condvar) = (Mutex::new(Order { next: 0, done: BTreeSet::new(), issued: 0 }), Condvar::new());
+
+struct Order {
+    /// The ticket whose turn it is.
+    next: u64,
+    /// Tickets given back that are not yet their turn.
+    done: BTreeSet<u64>,
+    issued: u64,
+}
+
+struct Ticket(u64);
+
+impl Ticket {
+    fn take() -> Ticket {
+        let mut o = ORDER.0.lock().unwrap_or_else(|e| e.into_inner());
+        o.issued += 1;
+        Ticket(o.issued - 1)
+    }
+
+    /// Blocks until every ticket before this one is given back.
+    fn wait(&self) {
+        let mut o = ORDER.0.lock().unwrap_or_else(|e| e.into_inner());
+        while o.next != self.0 {
+            o = ORDER.1.wait(o).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut o = ORDER.0.lock().unwrap_or_else(|e| e.into_inner());
+        o.done.insert(self.0);
+        while let Some(next) = Some(o.next).filter(|n| o.done.contains(n)) {
+            o.done.remove(&next);
+            o.next += 1;
+        }
+        ORDER.1.notify_all();
+    }
+}
 
 fn wall_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
@@ -109,18 +148,13 @@ pub fn undo<W: Window + ?Sized>(w: &mut W, id: Option<u64>) -> bool {
 /// Labels terminals (and their `keep`), off the UI thread and in the order asked.
 fn label<W: Window + ?Sized>(w: &W, jobs: Vec<(String, Value, bool)>) {
     let Some(core) = w.core() else { return };
-    let ticket = NEXT.fetch_add(1, Ordering::SeqCst);
+    let ticket = Ticket::take();
     w.spawn(Box::new(move || {
-        let mut turn = TURN.0.lock().unwrap_or_else(|e| e.into_inner());
-        while *turn != ticket {
-            turn = TURN.1.wait(turn).unwrap_or_else(|e| e.into_inner());
-        }
+        ticket.wait();
         let failed: Vec<String> = jobs
             .iter()
             .filter_map(|(a, labels, keep)| core.call("terminal.label", json!({ "terminal": a, "labels": labels })).and_then(|_| core.call("terminal.keep", json!({ "terminal": a, "keep": keep }))).err().map(|e| format!("{a}: {e:#}")))
             .collect();
-        *turn += 1;
-        TURN.1.notify_all();
         (!failed.is_empty()).then(|| failed.join("\n"))
     }));
 }
@@ -143,14 +177,14 @@ pub fn turn<W: Window + ?Sized>(w: &mut W, now: f64) -> (bool, Option<f64>) {
     (changed, wake)
 }
 
-/// Terminals whose close ran out: they end (one a pane has again, put back by another window's layout, does not), and a space's views go.
+/// Terminals whose close ran out: they end (one a pane has again, put back by another window's layout, does not), and what the window kept of a space goes with it.
 fn ends<W: Window + ?Sized>(w: &mut W, ended: Vec<Ended>) {
     for e in ended {
         w.notice_close(e.id);
         let free: Vec<String> = e.addresses.into_iter().filter(|a| w.model().pane_of(a).is_none()).collect();
         w.kill(&free);
-        if e.space.is_some() {
-            w.prune_views();
+        if let Some(space) = e.space {
+            w.space_ended(&space);
         }
     }
 }
@@ -161,24 +195,30 @@ pub fn lost<W: Window + ?Sized>(w: &mut W) {
     ends(w, ended);
 }
 
-/// The window quits: every pending close ends, in the goodbye (the process waits for it at most a second).
+/// The window quits: every pending close ends, in the goodbye: each terminal on a thread of its own, so that one that is slow to go does not keep the others waiting for the second the process gives
+/// them. What does not end in time is ended by the next window that lists the core (`reap`).
 pub fn quit<W: Window + ?Sized>(w: &mut W, bye: &mut Goodbye) {
     let ended = w.model_mut().closed.end_all(Event::Quit);
+    for space in ended.iter().filter_map(|e| e.space.as_deref()) {
+        w.space_ended(space);
+    }
     let free: Vec<String> = ended.iter().flat_map(|e| e.addresses.clone()).filter(|a| w.model().pane_of(a).is_none()).collect();
-    let doomed = w.doomed(&free);
-    let Some(core) = w.core().filter(|_| !doomed.is_empty()) else { return };
-    bye.add("closed terminals", move || {
-        for a in doomed {
+    let Some(core) = w.core() else { return };
+    for a in w.doomed(&free) {
+        let core = core.clone();
+        bye.add("closed terminal", move || {
             let _ = core.call("terminal.kill", json!({ "terminal": a }));
-        }
-    });
+        });
+    }
 }
 
-/// What a listing of the core shows of a close this window no longer holds: a terminal parked past its time ends (a window that quit, or a connection that was lost, left it).
+/// What a listing of the core shows of a close this window no longer holds: a terminal parked past its time ends (a window that quit, or a connection that was lost, left it), and is asked again
+/// every [`RETRY_MS`] while it still runs.
 pub fn reap<W: Window + ?Sized>(w: &mut W) {
     let m = w.model();
-    let late = overdue(w.live().iter(), wall_ms(), |a| m.closed.holds(a) || m.pane_of(a).is_some());
-    let late = w.model_mut().closed.reap(late);
+    let now = wall_ms();
+    let late = overdue(w.live().iter(), now, |a| m.closed.holds(a) || m.pane_of(a).is_some());
+    let late = w.model_mut().closed.reap(late, now);
     if !late.is_empty() {
         w.kill(&late);
     }

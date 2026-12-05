@@ -217,6 +217,7 @@ const SCENES: &[Scene] = &[
     ("spaces-drag-nested", shell::spaces_drag_nested),
     ("spaces-drag-invalid", shell::spaces_drag_invalid),
     ("split-three", shell::split_three),
+    ("split-nested", shell::split_nested),
     ("tabs-many", shell::tabs_many),
     ("empty-tab", shell::empty_tab),
 ];

@@ -474,12 +474,13 @@ pub fn autos_run_now(s: &mut dyn AutosHost, id: &str, sample: usize, workspace: 
     autos_send(s, calls::keys::run_now(id), Command::RunNow { id: id.to_owned(), workspace: ws, event });
 }
 
-pub(crate) fn autos_forget(s: &mut dyn AutosHost, workspace: &str) {
+/// A workspace's overrides, own automations, state and history are deleted.
+pub fn autos_forget(s: &mut dyn AutosHost, workspace: &str) {
     autos_send(s, calls::keys::forget(workspace), Command::ForgetWorkspace { workspace: workspace.to_owned() });
 }
 
 /// The workspace key of a space whose folder no other space shares (what closing it may forget), where the engine knows it.
-pub(crate) fn autos_space_key(s: &dyn AutosHost, space: &str) -> Option<String> {
+pub fn autos_space_key(s: &dyn AutosHost, space: &str) -> Option<String> {
     let key = s.workspace_key(space)?;
     let shared = s.space_ids().iter().any(|id| id != space && s.workspace_key(id).as_deref() == Some(key.as_str()));
     (!shared).then_some(key)
@@ -494,13 +495,6 @@ pub fn autos_space_forgetting(s: &dyn AutosHost, space: &str) -> Option<String> 
     }
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     Some(format!("Its automations go with it: {}, {}, with what they remember and their history.", plural(own, "automation of its own", "automations of its own"), plural(overrides, "override of a global one", "overrides of global ones")))
-}
-
-/// A confirmed close of a space: its overrides, its own automations and its state are deleted.
-pub fn autos_forget_space(s: &mut dyn AutosHost, space: &str) {
-    if let Some(key) = autos_space_key(s, space) {
-        autos_forget(s, &key);
-    }
 }
 
 // ---- a workspace's layer ---------------------------------------------------------------------------------------------------------------
