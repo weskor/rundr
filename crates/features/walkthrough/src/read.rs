@@ -366,7 +366,7 @@ pub trait ReadActs: WalkHost {
     /// `d`: the Read layout's Map section (the diagram) opens or folds, remembered.
     fn change_toggle_map(&mut self) {
         let front = self.change_front().map(str::to_owned);
-        let narrow = front.as_deref().and_then(|id| self.view(id)).is_some_and(|v| crate::layout::plan(v.browse.tree.card_w, v.views.walk().main_w).band == crate::layout::Band::Narrow);
+        let narrow = front.as_deref().and_then(|id| self.view(id)).is_some_and(|v| crate::layout::plan(v.browse.tree.card_w, v.views.walk().main_w).narrow);
         if narrow {
             if let Some(v) = front.as_deref().and_then(|id| self.view_mut(id)) {
                 let open = &mut v.views.walk_mut().read.map_narrow;

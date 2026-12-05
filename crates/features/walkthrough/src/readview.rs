@@ -27,6 +27,8 @@ use serde_json::json;
 const SIDE: f32 = layout::SIDE;
 /// The space between two blocks of the page.
 const GAP: f32 = 24.0;
+/// The tallest the Map's stage is on the page.
+const MAP_MAX_H: f32 = 220.0;
 
 const HEAD: rune::TextStyle = opencode_ui::style::H1;
 const SMALL: rune::TextStyle = rune::TextStyle::new(11.0, 440.0).lh(16.0).features("'tnum' 1");
@@ -79,21 +81,9 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     let plan = layout::plan(v.browse.tree.card_w, v.views.walk().main_w);
     let cursor = v.read_cursor();
     let mut page = col().key("read-page").w_full().max_w(plan.page).pt(SIDE).pb(40.0).gap(GAP);
-    let lead = head(s, v, p, space, n, step, &plan, cursor);
-    let map_open = map_open(s, v, &plan);
-    match plan.map {
-        // Wide: the Map is a column at the right of the lead, level with its title.
-        layout::Place::Beside(w) if map_open => {
-            let figure = map(s, v, p, n, &plan, w, 520.0);
-            page = page.child(row().key("read-top").w_full().gap(layout::GAP).items_start().child(lead.w(plan.prose).shrink()).children(figure.map(|m| m.w(w).shrink())));
-        }
-        // Elsewhere it is under the lead, the page's width (folded to its row where it is not open).
-        _ => {
-            page = page.child(lead);
-            if let Some(m) = map(s, v, p, n, &plan, plan.page, 220.0) {
-                page = page.child(m);
-            }
-        }
+    page = page.child(head(s, v, p, space, n, step, &plan, cursor));
+    if let Some(m) = map(s, v, p, n, &plan) {
+        page = page.child(m);
     }
     for i in 0..step.excerpt_count().min(read::MAX_BLOCKS) {
         page = page.child(excerpt::card(s, v, p, space, i, cursor == Some(Stop::Excerpt(i)), plan.page));
@@ -236,7 +226,8 @@ fn callout(p: &Pal, look: &StepLook, width: f32) -> El {
 }
 
 /// "Map · 6 nodes": a collapsible row like OpenCode's "Edited 4 files ▾" (13 muted and the triangle), the diagram at this step's state under it while it is open.
-fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::Plan, width: f32, max_h: f32) -> Option<El> {
+fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::Plan) -> Option<El> {
+    let (width, max_h) = (plan.page, MAP_MAX_H);
     let w = v.lesson.walkthrough.as_ref().filter(|w| !w.nodes.is_empty())?;
     let open = map_open(s, v, plan);
     let words = format!("Map \u{b7} {} node{}", w.nodes.len(), if w.nodes.len() == 1 { "" } else { "s" });
@@ -280,7 +271,7 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
 
 /// Whether the Map is open: the setting says where the page has room; a narrow panel folds it until the person opens it there.
 fn map_open<H: WalkHost>(s: &H, v: &CV<H>, plan: &layout::Plan) -> bool {
-    if plan.band == layout::Band::Narrow { v.views.walk().read.map_narrow } else { s.settings().walk_map }
+    if plan.narrow { v.views.walk().read.map_narrow } else { s.settings().walk_map }
 }
 
 /// A heading of a section of the page: 13/530.
