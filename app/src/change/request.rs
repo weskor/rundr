@@ -5,17 +5,51 @@
 use rundr_change::request::targets_elsewhere;
 use crate::state::Rundr;
 use rundr_ui::layout::{control, space};
-use rune::{Cursor, El, Tx, row, text};
+use rune::{Cursor, El, Tx, el, row, text};
 use rune_kit::Kit;
 use rundr_explain::forge::{self, RequestInfo};
 use serde_json::json;
 
-/// The request's number (`!565`, `#12`) next to the change's label: a link where the address may be opened (`https://` on the origin's own
-/// host), plain text where it may not. With failing checks it is followed by the count (`!565 · 1 failing`, "failing" before the checks were
-/// read), pressable: it opens the Overview at the checks. The link's tooltip names the request's state and adds the checks' figures.
-pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
+/// What of the request the bar says: its number where the panel's tab does not say it (Walkthrough), and what fails in it (`1 failing`), in every mode but the Overview, whose page has both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Say {
+    /// The number and what fails.
+    Both,
+    /// What fails only.
+    Failing,
+    /// Neither.
+    Nothing,
+}
+
+impl Say {
+    fn number(self) -> bool {
+        self == Say::Both
+    }
+
+    fn failing(self) -> bool {
+        self != Say::Nothing
+    }
+}
+
+/// What the bar says in `mode`: Review has the tab's number and says only what fails; Walkthrough has both; the Overview says neither (the page's Request section and Checks do).
+pub fn say(mode: rundr_change::Mode) -> Say {
+    match mode {
+        rundr_change::Mode::Review => Say::Failing,
+        rundr_change::Mode::Walkthrough => Say::Both,
+        rundr_change::Mode::Overview => Say::Nothing,
+    }
+}
+
+/// The request's number (`!565`, `#12`): a link where the address may be opened (`https://` on the origin's own host), plain text where it may not. With failing checks a neutral chip
+/// follows it (a danger dot and `1 failing`, "failing" before the checks were read), pressable: it opens the Overview at the checks. The link's tooltip names the request's state and adds
+/// the checks' figures. What of the two is drawn is `say`'s.
+pub fn link(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<El> {
     let info = s.request_info(space)?;
     let c = &k.c;
+    let failing = say.failing().then(|| failing_words(s, space, info)).flatten();
+    if !say.number() {
+        return failing.map(|said| chip(k, said));
+    }
     let words = forge::reference(info);
     let label = text(words.clone()).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden();
     let number = if info.openable_url().is_none() {
@@ -41,41 +75,52 @@ pub fn link(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
             None => tip,
         })
     };
-    let Some(said) = failing_words(s, space, info) else { return Some(number) };
+    let Some(said) = failing else { return Some(number) };
+    Some(row().key("change-request-group").center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip(k, said)))
+}
+
+/// The chip of what fails: neutral words with the danger hue as a dot (status is never a header's text).
+fn chip(k: &Kit, said: String) -> El {
+    let c = &k.c;
+    let dot = el().key("failing-dot").size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(c.danger.icon).a11y_hidden();
     let chip = row()
         .key("change-request-failing")
         .h(control::SMALL)
         .px(space::XS)
+        .gap(6.0)
         .center()
         .radius(k.radius.sm)
         .hover(c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{said}: show the checks"))
-        .child(text(said).font(k.ty.small_medium).color(c.danger.fg).single_line().a11y_hidden())
+        .child(dot)
+        .child(text(said).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden())
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.overview", json!({ "section": "checks" }), tx));
-    let chip = rundr_ui::buttons::leaves_keys(rundr_ui::widgets::tip(chip, "Show the failing checks"));
-    Some(row().key("change-request-group").center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip))
+    rundr_ui::buttons::leaves_keys(rundr_ui::widgets::tip(chip, "Show the failing checks"))
 }
 
 /// How wide [`link`] is (the number, and the chip after it where checks fail), or none where the space has no request.
-pub fn width(s: &Rundr, space: &str, k: &Kit) -> Option<f32> {
+pub fn width(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<f32> {
     let info = s.request_info(space)?;
     let said = |words: &str| rune::text::measure(words, &[], k.ty.small_medium, None).0;
-    let mut w = said(&forge::reference(info)) + space::XS;
-    if let Some(failing) = failing_words(s, space, info) {
-        w += said("\u{b7}") + said(&failing) + 2.0 * space::XS;
+    let failing = say.failing().then(|| failing_words(s, space, info)).flatten();
+    let chip = |failing: &str| 6.0 + 6.0 + said(failing) + 2.0 * space::XS;
+    match (say.number(), failing) {
+        (true, Some(failing)) => Some(said(&forge::reference(info)) + space::XS + said("\u{b7}") + chip(&failing)),
+        (true, None) => Some(said(&forge::reference(info)) + space::XS),
+        (false, Some(failing)) => Some(chip(&failing)),
+        (false, None) => None,
     }
-    Some(w)
 }
 
-/// What the chip after the request's number says (`1 failing`, "failing" before the checks were read), or none where no check fails.
+/// What the chip says (`1 failing`, "Failing" before the checks were read), or none where no check fails.
 fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
     let failing = match s.request_details_of(space) {
         Some(d) => d.counts().failing,
         None => usize::from(info.checks == forge::Checks::Failing),
     };
-    (failing > 0).then(|| if s.request_details_of(space).is_some() { format!("{failing} {} failing", if failing == 1 { "check" } else { "checks" }) } else { "failing".to_owned() })
+    (failing > 0).then(|| if s.request_details_of(space).is_some() { format!("{failing} failing") } else { "Failing".to_owned() })
 }
 
 /// The words of the Changes panel's tab in the side region's strip: its label, the request's number (`!565`, `#12`) where the space has a request and

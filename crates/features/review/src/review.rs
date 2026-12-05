@@ -110,23 +110,25 @@ pub trait ReviewActs: ReviewHost {
 }
 impl<H: ReviewHost> ReviewActs for H {}
 
-/// The change's totals, `+7 −8`: 11 pt, in the colours of what they count.
+/// The change's totals, `+7 \u{2212}8`: 11 pt, in the words of what they count; a side that is 0 is left out (zero is not a change).
 fn totals<V: ReviewViews>(v: &Change<V>, p: &Pal) -> El {
     let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
+    let c = rundr_ui::tokens::colors(p.dark);
     let font = ty::SMALL;
     row()
         .key("chg-totals")
         .gap(8.0)
         .center_y()
-        .child(opencode_ui::odometer::odometer("adds", format!("+{adds}"), adds as f64, font, p.success))
-        .child(opencode_ui::odometer::odometer("dels", format!("\u{2212}{dels}"), dels as f64, font, p.danger))
+        .children((adds > 0).then(|| opencode_ui::odometer::odometer("adds", format!("+{adds}"), adds as f64, font, c.success_text)))
+        .children((dels > 0).then(|| opencode_ui::odometer::odometer("dels", format!("\u{2212}{dels}"), dels as f64, font, c.danger_text)))
 }
 
-/// The width of [`totals`]: the two figures and the 8 pt between them.
+/// The width of [`totals`]: the figures and the 8 pt between them.
 fn totals_w<V: ReviewViews>(v: &Change<V>) -> f32 {
     let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
     let said = |words: &str| rune::text::measure(words, &[], ty::SMALL, None).0;
-    said(&format!("+{adds}")) + 8.0 + said(&format!("\u{2212}{dels}"))
+    let sides = [(adds > 0).then(|| said(&format!("+{adds}"))), (dels > 0).then(|| said(&format!("\u{2212}{dels}")))];
+    sides.iter().flatten().sum::<f32>() + 8.0 * (sides.iter().flatten().count().saturating_sub(1)) as f32
 }
 
 /// One 40 pt half of an 80 pt group of `layer1`: its icon, whether it is the half that is on (`bg_base`), what it is called, its tooltip and what a press does.
@@ -178,7 +180,9 @@ fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
 /// What the bar says of the diff that is not a control: the index, the marks, the counts that are links.
 pub struct Bits {
     at: Option<usize>,
+    /// Where the cursor is among the files and how many are viewed (`1/4 \u{b7} 2 viewed`), and the viewed count alone (`2 of 4 viewed`) that stays when the position gives way.
     index: String,
+    viewed_words: String,
     /// What the figure leaves out, as the marks beside it say (see [`rundr_change::caveat::figure_marks`]): the whitespace-only lines left out of the totals while whitespace
     /// changes are hidden, the uncommitted changes' coverage that does not carry into commits, the lines carried over a refresh.
     marks: Vec<(&'static str, String)>,
@@ -197,10 +201,8 @@ impl Bits {
         let unlisted = v.hidden_files();
         let listed: Vec<usize> = (0..v.body.diff.files().len()).filter(|f| !unlisted.contains(&(*f as u32))).collect();
         let viewed = listed.iter().filter(|f| v.tick(**f) == Some(Tick::Viewed)).count();
-        let mut index = format!("{}/{}", at.and_then(|f| listed.iter().position(|x| *x == f)).map_or(0, |i| i + 1), listed.len());
-        if viewed > 0 {
-            index.push_str(&format!(" \u{b7} {viewed} viewed"));
-        }
+        let viewed_words = format!("{viewed} of {} viewed", listed.len());
+        let index = format!("{}/{} \u{b7} {viewed} viewed", at.and_then(|f| listed.iter().position(|x| *x == f)).map_or(0, |i| i + 1), listed.len());
         let notes = v.listed_notes().len();
         let notes = (notes > 0 || matches!(v.writing.panel, rundr_change::layers::Panel::Notes { .. })).then(|| match notes {
             0 => "Notes".to_owned(),
@@ -209,7 +211,7 @@ impl Bits {
         });
         let sum = v.reading.cover.summary();
         let marks = rundr_change::caveat::figure_marks(&rundr_change::caveat::Figure { local_tree: v.is_local_tree(), whitespace: if v.body.hide_ws { sum.excluded } else { 0 }, carried: v.reading.cover.carried_in_figure() });
-        Bits { at, index, marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
+        Bits { at, index, viewed_words, marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
     }
 
     /// The words of the chip that says how many test files are hidden.
@@ -255,7 +257,7 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     let bits = Bits::of(v);
     let mut counts = 0.0;
     if bits.open > 0 {
-        counts += GAP + 12.0 + said(&format!("{} open", bits.open));
+        counts += GAP + 12.0 + said(&format!("{} waiting", bits.open));
     }
     if let Some(n) = &bits.notes {
         counts += GAP + 12.0 + said(n);
@@ -263,7 +265,8 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     let mut parts = vec![
         Part::new(Id::Totals, &[GAP + totals_w(v), 0.0]),
         Part::new(Id::Nav, &[GAP + 36.0 + GAP + 36.0, 0.0]),
-        Part::new(Id::Index, &[GAP + said(&bits.index), 0.0]),
+        // The viewed count is the one figure that never gives way: its position goes first, the arrows after.
+        Part::new(Id::Index, &[GAP + said(&bits.index), GAP + said(&bits.viewed_words)]),
         Part::new(Id::Fold, &[GAP + 4.0 + 80.0, 0.0]),
         Part::new(Id::Layout, &[GAP + 4.0 + 80.0, 0.0]),
     ];
@@ -277,19 +280,29 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
         parts.push(Part::new(Id::Hidden, &[GAP + 12.0 + 4.0 + rundr_ui::caveat::SIZE + said(&bits.hidden_words()), GAP + 12.0 + rundr_ui::caveat::SIZE]));
     }
     if bits.at.is_some() {
-        parts.push(Part::new(Id::Viewed, &[GAP + 36.0, 0.0]));
+        parts.push(Part::new(Id::Viewed, &[GAP + 36.0 + 4.0 + said(&viewed_words(false)), GAP + 36.0, 0.0]));
     }
     if let Some(words) = back_words(v) {
         parts.push(Part::new(Id::Back, &[GAP + 16.0 + rune::text::measure(&words, &[], opencode_ui::style::UI_MED, None).0, 0.0]));
     }
     // The tree toggle (36) and the marks do not give way. The bar adds the switch, the menu and the notices' least.
     // What a snapshot's source is read against ("since 14:02, when the agent stopped") takes what is left and is cut with an ellipsis: it is held at least this much.
-    let fixed = GAP + 36.0 + bits.marks.len() as f32 * (GAP + rundr_ui::caveat::SIZE) + if v.since_text().is_some() { GAP + SINCE_MIN } else { 0.0 };
+    let fixed = GAP + 36.0 + if bits.marks.is_empty() { 0.0 } else { GAP + rundr_ui::caveat::SIZE + 4.0 + said(&caveat_word(&bits.marks)) } + if v.since_capped().is_some() { GAP + rundr_ui::caveat::SIZE } else { 0.0 };
     (parts, fixed)
 }
 
-/// The least room the "since …" words are given beside a snapshot's source.
-const SINCE_MIN: f32 = 96.0;
+/// What the viewed toggle says where the bar has room for words.
+fn viewed_words(on: bool) -> String {
+    if on { "Viewed" } else { "Mark as viewed" }.to_owned()
+}
+
+/// The word of the caveat chip: the one caveat's own, or how many there are.
+fn caveat_word(marks: &[(&'static str, String)]) -> String {
+    match marks {
+        [(key, _)] => rundr_change::caveat::short(key).to_owned(),
+        _ => format!("{} caveats", marks.len()),
+    }
+}
 
 /// The most the source's name is counted at: a long subject is cut with an ellipsis before the bar gives anything else up.
 const SOURCE_MAX: f32 = 220.0;
@@ -315,25 +328,23 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         lead.push(totals(v, p));
     }
     let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
+    let index = text(if plan.level(Id::Index) == 0 { bits.index.clone() } else { bits.viewed_words.clone() }).font(FONT).color(p.muted).single_line().key("chg-index");
+    // The arrows hug the index: one unit, `\u{2190} 1/4 \u{b7} 2 viewed \u{2192}`.
     if plan.shown(Id::Nav) {
-        lead.push(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "["));
-        lead.push(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]"));
-        if plan.shown(Id::Index) {
-            lead.push(text(bits.index.clone()).font(FONT).color(p.muted).single_line().key("chg-index"));
-        }
+        lead.push(row().key("chg-nav").gap(2.0).center_y().child(nav("file-prev", &ic::ARROW_LEFT, "Previous file", "prev-file", "[")).child(index).child(nav("file-next", &ic::ARROW_RIGHT, "Next file", "next-file", "]")));
+    } else {
+        lead.push(index);
     }
     // A figure that is partial says so, as everywhere in the view: the warning mark is the caveat's.
     let nk = opencode_ui::palette::kit(p);
-    // What the working tree is read against, where that is a snapshot ("since 14:02, when the agent stopped"), and a mark where a cap left something out.
-    if let Some(words) = v.since_text() {
-        let mut chip = row().key("change-since").gap(4.0).center_y().min_w(0.0).shrink().child(text(words).font(FONT).color(p.muted).truncate().min_w(0.0).shrink().key("change-since-text"));
-        if let Some(what) = v.since_capped() {
-            chip = chip.child(caveat::mark(nk, rundr_change::since::KEY_CAPPED, what));
-        }
-        lead.push(chip);
+    // A snapshot's time is in the source's name; a mark stands where a cap left something out of it.
+    if let Some(what) = v.since_capped() {
+        lead.push(row().key("change-since").child(caveat::mark(nk, rundr_change::since::KEY_CAPPED, what)));
     }
-    for (key, what) in &bits.marks {
-        lead.push(caveat::mark(nk, *key, what.clone()));
+    // One chip for what the figure leaves out: a warning mark and a short word ("Whitespace hidden", "2 caveats"); its tooltip says each in full.
+    if !bits.marks.is_empty() {
+        let tip = bits.marks.iter().map(|(_, what)| what.as_str()).collect::<Vec<_>>().join("\n");
+        lead.push(row().key("change-caveats").gap(4.0).center_y().child(caveat::mark(nk, bits.marks[0].0, tip)).child(text(caveat_word(&bits.marks)).font(FONT).color(p.muted).single_line()));
     }
     if bits.unlisted > 0 {
         // Hiding is not reading: the hidden files are in every total. The chip says so, with a way to show them again ("N test files hidden · show").
@@ -359,7 +370,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     if plan.shown(Id::Back) && let Some(words) = back_words(v) {
         lead.push(back::<H>(p, words));
     }
-    // The counts that are to do something about sit beside the index, muted, and are buttons: "5 open" goes to the first thread that waits for an answer,
+    // The counts that are to do something about sit beside the index, muted, and are buttons: "5 waiting" goes to the first thread that waits for an answer,
     // "2 notes" opens the notes of the change (also while it is open, with none).
     let link = |key: &'static str, words: String, tip: &'static str, on_press: Press<H>| {
         let b = row().key(key).h(CONTROL_H).px(6.0).radius(rundr_ui::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT).color(p.muted).single_line());
@@ -367,7 +378,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     };
     if plan.shown(Id::Counts) {
         if bits.open > 0 {
-            lead.push(link("change-open-threads", format!("{} open", bits.open), "Go to the first thread that waits for an answer (] d)", Box::new(|s, tx| s.run("change.discussion", json!({ "to": "unresolved" }), tx))));
+            lead.push(link("change-open-threads", format!("{} waiting", bits.open), "Go to the first thread that waits for an answer (] d)", Box::new(|s, tx| s.run("change.discussion", json!({ "to": "unresolved" }), tx))));
         }
         if let Some(words) = bits.notes.clone() {
             lead.push(link("change-notes-trigger", words, "Notes of the change (space n)", Box::new(|s, tx| s.run("change.notes", serde_json::Value::Null, tx))));
@@ -382,13 +393,17 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         trail.push(layout_group(s, v, p).mr(4.0));
     }
     // The viewed toggle of the file being read.
-    if let Some(f) = bits.at.filter(|_| plan.shown(Id::Viewed)) {
+    if let Some(f) = bits.at.filter(|_| plan.level(Id::Viewed) < 2) {
         let on = v.tick(f) == Some(Tick::Viewed);
         let allowed = v.tick_allowed(f);
-        let b = el()
+        // Where there is room the toggle says what it does, beside its check; without it, the words and the key are the tooltip.
+        let words = plan.shown(Id::Viewed).then(|| viewed_words(on));
+        let b = row()
             .key("change-viewed")
-            .size(36.0, CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
+            .h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
+            .gap(4.0)
+            .px(if words.is_some() { 8.0 } else { 10.0 })
             .fill(if on { p.success.alpha(0.18) } else { Color::TRANSPARENT })
             .hover(if on { p.success.alpha(0.28) } else { p.hover })
             .press(p.pressed)
@@ -397,7 +412,8 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             .checked(on)
             .label(if on { "Viewed" } else { "Mark as viewed" })
             .help(if !allowed { "This file is not counted".to_owned() } else if on { "Viewed (M)".to_owned() } else { "Mark as viewed (M)".to_owned() })
-            .child(icon(&ic::CHECK, 16.0).color(if on { p.success } else { p.icon }));
+            .child(icon(&ic::CHECK, 16.0).color(if on { p.success } else { p.icon }))
+            .children(words.map(|w| text(w).font(FONT).color(p.muted).single_line().key("viewed-words")));
         let b = rundr_ui::buttons::leaves_keys(b);
         trail.push(if allowed { b.on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
     }

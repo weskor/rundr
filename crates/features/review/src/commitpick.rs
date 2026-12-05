@@ -90,10 +90,18 @@ pub(super) fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<
     chosen.or(current).or((!shown.is_empty()).then_some(0))
 }
 
+/// The control's words: what is shown, and for a "Since" source the time of its snapshot (`Since your note \u{b7} 14:02`), which the bar used to say again in a sentence.
+fn source_words<V: ReviewViews>(v: &Change<V>) -> String {
+    match crate::since::since_clock(v) {
+        Some(at) => format!("{} \u{b7} {at}", v.source_text()),
+        None => v.source_text(),
+    }
+}
+
 /// About how wide the control draws with its words whole, between its least and most: the words in the weight it sets them in, the branch icon,
 /// the chevron, the gap between them and the button's padding. What the header budgets its first row with; the control itself flexes.
 pub(super) fn natural_w<V: ReviewViews>(v: &Change<V>) -> f32 {
-    let words = rune::text::measure(&v.source_text(), &[], rundr_ui::tokens::ty::UI_MED, None).0;
+    let words = rune::text::measure(&source_words(v), &[], rundr_ui::tokens::ty::UI_MED, None).0;
     (words + 2.0 * layout::icon::REGULAR + 2.0 * space::XS + 2.0 * LEAD).clamp(MIN_W, MAX_W)
 }
 
@@ -101,7 +109,7 @@ pub(super) fn natural_w<V: ReviewViews>(v: &Change<V>) -> f32 {
 /// branch glyph and the chevron stay (the tooltip says what is shown).
 pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut Vec<El>, icon_only: bool) -> El {
     let muted = k.c.icon_muted;
-    let words = v.source_text();
+    let words = source_words(v);
     let open = s.review().commits_pick.is_open();
     // A change with nothing in it, and nothing on disk to read instead, has nothing to choose: the control is there (the header does not jump) and off.
     let nothing = matches!(v.all_ref().subject.load, rundr_change::Load::Empty) && v.all_ref().subject.worktree.dirty().is_none() && v.on_range();

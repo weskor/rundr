@@ -107,7 +107,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         let (open, notes) = v.map_or((0, 0), |v| (v.all_ref().discuss.unresolved(), v.listed_notes().len()));
         menu = menu.separator();
         if open > 0 {
-            menu = menu.item(row("threads", &format!("{open} open {}", if open == 1 { "thread" } else { "threads" }), "] d", true));
+            menu = menu.item(row("threads", &format!("{open} {}", if open == 1 { "thread waits for your answer" } else { "threads wait for your answer" }), "] d", true));
         }
         menu = menu.item(row("notes", &if notes == 0 { "Notes".to_owned() } else { format!("{notes} {}", if notes == 1 { "note" } else { "notes" }) }, "space n", true));
     }

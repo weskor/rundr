@@ -1,5 +1,5 @@
 //! The request's existing discussion in the Change view, read-only: its review threads under the lines they are on in Review (unified and split) and
-//! in the Read layout, a mark in the icon column, `]d` and `[d` between them, the header's "N unresolved", and a section of the Overview that lists
+//! in the Read layout, a mark in the icon column, `]d` and `[d` between them, the header's "N waiting", and a section of the Overview that lists
 //! every one. This file is what it does (the state, where a thread goes, the folds, the jumps, the words); what it looks like is [`super::discussview`];
 //! what reads it is `requests::discussion`, and where a thread belongs against the diff is `rundr_explain::discussion::place`.
 //!

@@ -39,7 +39,7 @@ pub fn card<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {
     let here = v.row(v.nav.cursor) == Some(at);
     match at {
         Row::Compose { .. } => compose(s, v, p, at),
-        Row::Saved { n, .. } => saved::<H>(v, p, at, n as usize, here, s.popup().open_at(&trigger_key(n as usize))),
+        Row::Saved { n, .. } => saved::<H>(v, p, at, n as usize, here),
         Row::Thread { t, .. } => thread::<H>(v, p, at, t as usize, here),
         _ => col(),
     }
@@ -123,8 +123,8 @@ fn trigger_key(n: usize) -> String {
 }
 
 /// The `⋯` of a saved note: 20×20 with 4 pt corners at the card's top right, the 16 pt dots in the muted icon ink, the `hover` and `pressed` overlays. It is
-/// there while the pointer is over the card (the card is the hover group) or the cursor is on it, and does not take the keyboard.
-fn more<H: ReviewHost>(p: &Pal, at: Row, n: usize, here: bool) -> El {
+/// always there (a note is the person's own object), and does not take the keyboard.
+fn more<H: ReviewHost>(p: &Pal, at: Row, n: usize) -> El {
     let b = el()
         .key(trigger_key(n))
         .size(20.0, 20.0).radius(rundr_ui::tokens::radius::SMALL)
@@ -136,34 +136,32 @@ fn more<H: ReviewHost>(p: &Pal, at: Row, n: usize, here: bool) -> El {
         .label("More options")
         .help("More options")
         .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted));
-    let b = if here { b } else { rundr_ui::tokens::motion::reveal(b) };
     leaves_keys(b).menu_button(trigger_key(n), move |s: &mut H, tx: &mut Tx| s.note_menu_open(at, n, tx))
 }
 
 /// A saved note: where it is, and what it says.
-fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool, menu_open: bool) -> El {
+fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El {
     let Some(note) = v.writing.notes.get(n) else { return col() };
-    let base = note.path.rsplit('/').next().unwrap_or(&note.path).to_owned();
-    let place = match note.scope {
-        rundr_explain::model::NoteScope::Hunk => format!("{base} \u{b7} hunk"),
-        rundr_explain::model::NoteScope::Line => v.note_line(n).map_or(base, |(anchor, _)| anchor.rsplit_once('/').map_or(anchor.clone(), |(_, rest)| rest.to_owned())),
-    };
+    // The place of a note on a line is the line it hangs under; a note on a hunk says so.
+    let place = matches!(note.scope, rundr_explain::model::NoteScope::Hunk).then(|| format!("{} \u{b7} hunk", note.path.rsplit('/').next().unwrap_or(&note.path)));
     // A press on a card puts the cursor on it.
     let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
-    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(20.0).child(text(place).font(SMALL).color(p.muted).truncate_fade().min_w(0.0).shrink().key("place"));
+    // The person's own object: "You \u{b7} draft" or "You \u{b7} sent 2h ago", its `\u{22ef}` always there.
+    let sent = crate::sendview::sent_words(&note, rundr_core::model::now_ms()).map(|w| w.to_lowercase());
+    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(24.0).child(text("You").font(UI_MED).color(p.text).single_line().key("author")).child(text(sent.unwrap_or_else(|| "draft".to_owned())).font(SMALL).color(p.muted).single_line().key("sent"));
+    if let Some(place) = place {
+        head = head.child(text(place).font(SMALL).color(p.muted).truncate_fade().min_w(0.0).shrink().key("place"));
+    }
     if let Some(origin) = v.note_origin(n) {
         head = head.child(text(origin).font(SMALL).color(p.muted).single_line().key("commit"));
     }
-    // What the agent did with it: the answer changed the lines this note was on (the outdated treatment of every caveat).
+    // What the agent did with it: the answer changed the lines this note was on (the outdated treatment of every caveat), in words.
     let record = v.sends.for_note(&note.id);
     if record.is_some_and(|r| r.note_touched(&note.id)) {
-        head = head.child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, "The code under this note changed"));
+        head = head.child(row().key("touched").gap(4.0).center_y().child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, "The code under this note changed")).child(text("Code changed since").font(SMALL).color(p.muted).single_line()));
     }
-    head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(more::<H>(p, at, n, here || menu_open));
+    head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(more::<H>(p, at, n));
     c = c.child(head).child(text(note.body.clone()).font(BODY).color(p.text).wrap().key("body"));
-    if let Some(words) = crate::sendview::sent_words(&note, rundr_core::model::now_ms()) {
-        c = c.child(text(words).font(SMALL).color(p.muted).key("sent"));
-    }
     // "Sent to Claude Code 2h ago" says only that it went; with a record the line says what became of it. A note sent before records existed keeps the old words.
     if let Some(r) = record {
         c = c.child(crate::sends::line::<H>(v, p, "send", r));
@@ -214,10 +212,13 @@ pub trait CardsActs: ReviewHost {
 }
 impl<H: ReviewHost> CardsActs for H {}
 
-/// Who wrote a note and how long ago: the name in the medium weight, the time muted.
+/// Who wrote a note and how long ago: the person's tile (16 pt, the same colour for the same login), the name in the medium weight, the time muted.
 fn byline(p: &Pal, note: &Note, now_ms: u64) -> El {
     let who = if note.author.is_empty() { "someone" } else { note.author.as_str() };
-    let mut line = row().key("byline").center_y().gap(8.0).min_w(0.0).child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author"));
+    let (tile, ink) = rundr_ui::theme::person_tile(who, p.dark);
+    let letter = who.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let avatar = el().key("avatar").size(16.0, 16.0).radius(rundr_ui::tokens::radius::SMALL).fill(tile).center().a11y_hidden().child(text(letter).font(ty::COUNT).color(ink).single_line());
+    let mut line = row().key("byline").center_y().gap(8.0).min_w(0.0).child(avatar).child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author"));
     if let Some(at) = note.created_at {
         line = line.child(text(rundr_change::safe::ago(now_ms, at)).font(SMALL).color(p.muted).single_line().key("age"));
     }
@@ -352,8 +353,8 @@ pub fn preview(source: &str) -> String {
 }
 
 /// A quiet text button inside a card: muted words, the hover fill, no keyboard.
-fn quiet<H: ReviewHost>(p: &Pal, key: &'static str, words: String, tip: String, on_press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    leaves_keys(row().key(key).h(24.0).px(6.0).radius(rundr_ui::tokens::radius::SMALL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(tip.clone()).help(tip).child(text(words).font(UI).color(p.muted)).on_press_tx(on_press))
+fn quiet<H: ReviewHost>(p: &Pal, key: &'static str, words: String, tip: String, chevron: Option<&'static rune::Icon>, on_press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
+    leaves_keys(row().key(key).h(24.0).px(6.0).radius(rundr_ui::tokens::radius::SMALL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(tip.clone()).help(tip).child(text(words).font(UI).color(p.muted)).gap(2.0).children(chevron.map(|c| icon(c, 14.0).color(p.icon_muted))).on_press_tx(on_press))
 }
 
 /// A thread of the request's discussion, read-only: nothing in it writes to the forge.
@@ -388,12 +389,14 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
     if let Some(note) = first {
         head = head.child(byline(p, note, now_ms));
     }
+    // Read-only, from the forge: its name, faint, so a thread is never taken for a note of the person's.
+    head = head.child(text(forge_words(v)).font(SMALL).color(p.muted).single_line().key("forge"));
     if e.is_resolved() {
         head = head.child(text("Resolved").font(SMALL).color(p.muted).single_line().key("resolved"));
     }
     head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden());
     if e.is_resolved() {
-        head = head.child(quiet(p, "fold", "Collapse".to_owned(), "Collapse the resolved thread".to_owned(), move |s: &mut H, _tx: &mut Tx| s.change_thread_fold(t)));
+        head = head.child(quiet(p, "fold", "Collapse".to_owned(), "Collapse the resolved thread".to_owned(), None, move |s: &mut H, _tx: &mut Tx| s.change_thread_fold(t)));
     }
     let mut c = leaves_keys(frame(p, at, here).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
     c = c.child(head);
@@ -404,8 +407,8 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
         let shown = if long && !whole { preview(&note.body) } else { note.body.clone() };
         c = c.child(markdown::<H>(p, &shown, &v.discuss.host));
         if long {
-            let words = if whole { "Show less" } else { "Show all" };
-            c = c.child(quiet(p, "whole", words.to_owned(), words.to_owned(), move |s: &mut H, _tx: &mut Tx| s.change_thread_whole(t)));
+            let (words, chevron) = if whole { ("Show less", None) } else { ("Show more", Some(&ic::CHEVRON_DOWN)) };
+            c = c.child(quiet(p, "whole", words.to_owned(), words.to_owned(), chevron, move |s: &mut H, _tx: &mut Tx| s.change_thread_whole(t)));
         }
     }
     let replies = e.replies();
@@ -414,9 +417,9 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
             for (n, note) in e.thread.notes.iter().enumerate().skip(1) {
                 c = c.child(col().key(format!("reply-{n}")).w_full().gap(4.0).child(byline(p, note, now_ms)).child(markdown::<H>(p, &note.body, &v.discuss.host)));
             }
-            c = c.child(quiet(p, "replies", "Hide replies".to_owned(), format!("Hide {}", replies_words(replies)), move |s: &mut H, _tx: &mut Tx| s.change_thread_replies(t)));
+            c = c.child(quiet(p, "replies", "Hide replies".to_owned(), format!("Hide {}", replies_words(replies)), None, move |s: &mut H, _tx: &mut Tx| s.change_thread_replies(t)));
         } else {
-            c = c.child(quiet(p, "replies", replies_words(replies), format!("Show {}", replies_words(replies)), move |s: &mut H, _tx: &mut Tx| s.change_thread_replies(t)));
+            c = c.child(quiet(p, "replies", replies_words(replies), format!("Show {}", replies_words(replies)), Some(&ic::CHEVRON_DOWN), move |s: &mut H, _tx: &mut Tx| s.change_thread_replies(t)));
         }
     }
     c

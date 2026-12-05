@@ -47,16 +47,12 @@ time-words:crates/rundr-automations/src/why.rs | 1 | `rundr_ui::when::ago`
 time-words:crates/rundr-change/src/commitpick.rs | 2 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/rundr-change/src/safe.rs | 3 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
 time-words:crates/rundr-core/src/activity.rs | 1 | `rundr_ui::when` (`ago`, `until`, `left`, `duration`, `stamp`, `next_change`)
-word-hue:app/src/change/request.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:app/src/views/dialogs.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:app/src/views/held_edit.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:app/src/views/overlays.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/automations-ui/src/detail.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/automations-ui/src/editor.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/board/src/list.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
-word-hue:crates/features/review/src/diff.rs | 3 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
-word-hue:crates/features/review/src/filejump.rs | 2 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
-word-hue:crates/features/review/src/treeview.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/settings/src/shortcuts.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/walkthrough/src/excerpt.rs | 2 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state
 word-hue:crates/features/walkthrough/src/play.rs | 1 | a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state

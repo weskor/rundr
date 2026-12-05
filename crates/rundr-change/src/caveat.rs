@@ -49,6 +49,16 @@ pub fn figure_marks(figure: &Figure) -> Vec<(&'static str, String)> {
     marks
 }
 
+/// The word beside a figure's caveat mark (`Whitespace hidden`): what is left out, in two words; the tooltip has the rest.
+pub fn short(key: &str) -> &'static str {
+    match key {
+        KEY_WHITESPACE => "Whitespace hidden",
+        KEY_CARRIED => "Carried over",
+        KEY_UNCOMMITTED => "Uncommitted",
+        _ => "Partial",
+    }
+}
+
 /// The most file names a tooltip lists before it says how many more there are.
 const NAMES: usize = 5;
 

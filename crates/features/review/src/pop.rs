@@ -38,34 +38,35 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
         let Some((anchor, body)) = v.note_line(n) else { continue };
         let here = pos == active;
         let first = body.lines().next().unwrap_or("").to_owned();
-        let mut r = list_row(nk, format!("notes-row-{pos}"), here)
-            .h(ROW)
-            .px(8.0)
-            .gap(8.0)
-            .fill(if here { p.row_active } else { rune::Color::TRANSPARENT })
-            .hover(p.row_active)
-            .label(format!("{anchor}: {body}"))
-            .child(text(anchor).font(ty::MONO).color(p.muted).truncate_head().min_w(0.0).max_w(160.0).shrink().key("anchor"))
-            .child(text(first).font(UI).color(p.text).truncate().min_w(0.0).grow(1.0).key("body"))
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
-                if let Some(id) = s.change_front().map(str::to_owned) {
-                    s.change_jump_note(&id, n, tx);
-                }
-            });
+        // Two lines: the note's first words, then where it is and what became of it, in the sans (no mono in chrome): `parse.rs:10 \u{b7} Answered 3m ago`.
+        let mut second = row().key("second").w_full().gap(6.0).center_y().min_w(0.0).child(text(anchor.clone()).font(ty::SMALL).color(p.muted).truncate_head().min_w(0.0).max_w(160.0).shrink().key("anchor"));
         if v.note_unanchored(n) {
-            r = r.child(text("unanchored").font(ty::SMALL).color(p.muted).single_line().key("unanchored"));
+            second = second.child(text("\u{b7} unanchored").font(ty::SMALL).color(p.muted).single_line().key("unanchored"));
         }
         // Sent to an agent (`change::tellnotes`): the same quiet line as the card's, in short: what became of it.
         let note = v.writing.notes.get(n);
         let id = note.as_ref().map(|note| note.id.clone());
         if let Some(record) = id.as_deref().and_then(|id| v.sends.for_note(id)) {
             if id.as_deref().is_some_and(|id| record.note_touched(id)) {
-                r = r.child(rundr_ui::caveat::mark(nk, rundr_change::caveat::KEY_OUTDATED, "The code under this note changed"));
+                second = second.child(rundr_ui::caveat::mark(nk, rundr_change::caveat::KEY_OUTDATED, "The code under this note changed"));
             }
-            r = r.child(row().key("send").shrink().min_w(0.0).w(116.0).child(crate::sends::line_short::<H>(v, p, "send-line", record)));
+            second = second.child(row().key("send").shrink().min_w(0.0).child(crate::sends::line_short::<H>(v, p, "send-line", record)));
         } else if note.as_ref().is_some_and(|note| note.told.is_some()) {
-            r = r.child(text("sent to agent").font(ty::SMALL).color(p.muted).single_line().key("told"));
+            second = second.child(text("\u{b7} sent to agent").font(ty::SMALL).color(p.muted).single_line().key("told"));
         }
+        let r = list_row(nk, format!("notes-row-{pos}"), here)
+            .min_h(ROW + 12.0)
+            .px(8.0)
+            .py(6.0)
+            .fill(if here { p.row_active } else { rune::Color::TRANSPARENT })
+            .hover(p.row_active)
+            .label(format!("{anchor}: {body}"))
+            .child(col().key("lines").grow(1.0).min_w(0.0).gap(2.0).child(text(first).font(UI).color(p.text).truncate().min_w(0.0).key("body")).child(second))
+            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                if let Some(id) = s.change_front().map(str::to_owned) {
+                    s.change_jump_note(&id, n, tx);
+                }
+            });
         rows.push(r);
     }
     let count = listed.len();

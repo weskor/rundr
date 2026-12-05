@@ -56,7 +56,7 @@ fn mark(p: &Pal, status: CheckStatus) -> El {
     match status {
         CheckStatus::Passing => slot.child(icon(&ic::CHECK, 16.0).color(p.success)),
         CheckStatus::Failing => slot.child(icon(&ic::XMARK_SMALL, 16.0).color(p.danger)),
-        CheckStatus::Running => slot.child(opencode_ui::style::activity_ring_sized(p, 14.0)),
+        CheckStatus::Running => slot.child(rundr_ui::widgets::spinner(opencode_ui::palette::kit(p), 14.0)),
         CheckStatus::Pending => slot.child(el().size(10.0, 10.0).radius(rundr_ui::tokens::radius::round(10.0)).ring(p.icon_muted)),
         CheckStatus::Skipped => slot.child(el().size(8.0, 2.0).radius(rundr_ui::tokens::radius::round(2.0)).fill(p.icon_muted)),
         CheckStatus::Cancelled => slot.child(el().size(8.0, 8.0).radius(rundr_ui::tokens::radius::round(8.0)).fill(p.faint)),
@@ -120,7 +120,7 @@ fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
             .child(text("Could not read the request").font(UI_MED).color(p.text))
             .child(text(error.to_string()).font(ty::BODY).color(p.muted).key("detail").wrap())
             .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("requests.refresh", serde_json::Value::Null, tx)))),
-        _ => rundr_ui::motion::loading(row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(opencode_ui::style::activity_ring_sized(p, 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted))),
+        _ => rundr_ui::motion::loading(row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(rundr_ui::widgets::spinner(opencode_ui::palette::kit(p), 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted))),
     }
 }
 
@@ -128,6 +128,10 @@ fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, gro
     let name = text(check.name.clone()).font(UI_MED).color(p.text).truncate_fade().key("title").shrink().min_w(0.0);
     let stage = group.map(|g| text(g.to_owned()).font(UI).color(p.muted).truncate().key("description").shrink().min_w(0.0));
     let mut r = shell(p, check_key(i), cursor, H_LIST, 12.0).label(format!("{}, {}", check.name, check.status.word())).child(mark(p, check.status)).child(row().key("words").grow(1.0).min_w(0.0).gap(8.0).center_y().child(name).children(stage));
+    // A mark has no legend: a row that is not passing or failing says its state in a word after the stage (`pending`, `skipped`).
+    if !matches!(check.status, CheckStatus::Passing | CheckStatus::Failing | CheckStatus::Running) {
+        r = r.child(text(check.status.word()).font(UI).color(p.muted).single_line().key("state"));
+    }
     if let Some(d) = check.duration {
         r = r.child(text(took(d)).font(rundr_ui::tokens::ty::UI_TNUM).color(p.muted).single_line().key("took"));
     }
@@ -162,11 +166,16 @@ fn checks<H: OverviewHost>(p: &'static Pal, space: &str, details: Option<&Reques
     };
     // The pieces wrap between one another (a rail 280 wide holds two or three of them); each carries its dot but the last.
     let mut pieces = row().key("pieces").grow(1.0).min_w(0.0).flex_wrap().gaps(0.0, 6.0).center_y();
-    let words = summary(&counts);
+    // The worst states first and the rest behind "Show all" (a rail 280 wide holds two): `1 failing, 2 running`.
+    let mut words = summary(&counts);
+    if !all {
+        words.truncate(2);
+    }
     let last = words.len().saturating_sub(1);
+    let danger = rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base);
     for (n, piece) in words.into_iter().enumerate() {
-        let ink = if piece.ends_with("failing") { p.danger } else { p.muted };
-        pieces = pieces.child(text(if n < last { format!("{piece} \u{b7}") } else { piece }).font(UI_MED).color(ink).single_line());
+        let ink = if piece.ends_with("failing") { danger } else { p.muted };
+        pieces = pieces.child(text(if n < last { format!("{piece},") } else { piece }).font(UI_MED).color(ink).single_line());
     }
     let hideable = d.checks.iter().any(|c| is_quiet(c.status));
     let top = if hideable {
@@ -248,29 +257,37 @@ fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, ru
         let place = e.place_words();
         // The second line: where (a link into Review: the row is the press), how many replies, how long ago.
         let mut rest = Vec::new();
+        let mut outdated: Option<String> = None;
         if e.replies() > 0 {
             rest.push(rundr_change::discuss::replies_words(e.replies()));
         }
         if let Some(at) = first.and_then(|n| n.created_at) {
             rest.push(rundr_change::safe::ago(now_ms, at));
         }
+        // Line two is all sans, all muted: where (the link is the row's press), replies, age, and the word `Outdated` where the thread is not on a line.
+        if let Some(why) = e.outdated() {
+            rest.push("Outdated".to_owned());
+            outdated = Some(rundr_change::caveat::outdated(why));
+        }
         let mut sub = row().key("description").w_full().gap(8.0).center_y();
         if let Some(place) = &place {
-            sub = sub.child(text(place.clone()).font(MONO).color(if e.at.is_some() { p.accent } else { p.muted }).truncate_fade().key("place").shrink().min_w(0.0));
+            sub = sub.child(text(place.clone()).font(UI).color(p.muted).truncate_fade().key("place").shrink().min_w(0.0));
         }
         if !rest.is_empty() {
-            sub = sub.child(text(rest.join(" \u{b7} ")).font(UI).color(p.muted).single_line().key("rest"));
+            let mut said = text(rest.join(" \u{b7} ")).font(UI).color(p.muted).single_line().key("rest");
+            if let Some(why) = outdated {
+                said = said.help(why);
+            }
+            sub = sub.child(said);
         }
         let bubble = el().key("mark").size(16.0, 16.0).center().label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, 16.0).color(if e.is_resolved() { p.icon_faint } else { p.icon }));
-        let title = text(format!("{who}: {body}")).font(if e.is_resolved() { UI } else { UI_MED }).color(p.text).truncate_fade().key("title");
+        // Line one: the author in the medium weight, the words after them in the plain one.
+        let title = row().key("title").w_full().gap(6.0).center_y().child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author")).child(text(body).font(UI).color(p.muted).truncate_fade().key("body").shrink().min_w(0.0));
         let lines = col().key("words").grow(1.0).min_w(0.0).child(title).child(sub);
-        let mut r = shell(p, rundr_change::ids::thread_key(n), cursor, crate::parts::ROW_MIN, 16.0)
+        let r = shell(p, rundr_change::ids::thread_key(n), cursor, crate::parts::ROW_MIN, 16.0)
             .label(format!("{who}, {state}{}", place.as_ref().map(|p| format!(", {p}")).unwrap_or_default()))
             .child(bubble)
             .child(lines);
-        if let Some(why) = e.outdated() {
-            r = r.child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, rundr_change::caveat::outdated(why)));
-        }
         let help = if e.at.is_some() { "Show this thread in Review" } else { e.outdated().map_or("This thread is not on a line of this change", rundr_change::discuss::outdated_words) };
         with_rule(p, pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)), rule)
     })
@@ -280,7 +297,8 @@ fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, ru
 /// `rundr_change::safe::sanitize`). A fenced ```` ```mermaid ```` block is a diagram (see `mermaid_view`): the text is cut at each one and the Markdown draws what is
 /// between; a description with none is one Markdown as it always was. Code and diagrams have the main column's width, less the card's padding.
 fn description_body<H: OverviewHost>(p: &Pal, panes: &mermaid_view::Panes, space: &str, source: &str, host: &str, width: f32) -> El {
-    let style = markdown_style(p, p.text, width);
+    // The page's own heads (13/530) outrank the description's: its headings are one step down, in the same size and weight.
+    let style = markdown_style(p, p.text, width).heading_font(1, UI_MED).heading_font(2, UI_MED).heading_font(3, UI_MED).heading_font(4, UI_MED);
     let safe = rundr_change::safe::sanitize(source, host);
     let safe = mermaid::guard(&safe).unwrap_or(safe);
     let draw = |markdown: String, key: String| {
@@ -353,10 +371,6 @@ fn commits<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &str, 
     let all = v.all_ref();
     let total = all.subject.commits.total.max(all.subject.change.as_ref().map_or(0, |ch| ch.commits.len()));
     let note = (total > 0).then(|| if total == 1 { "1 commit".to_owned() } else { format!("{total} commits") });
-    let note = match (note, all.subject.change.as_ref().and_then(|ch| ch.against.as_deref())) {
-        (Some(n), Some(against)) => Some(format!("{n} \u{b7} vs {against}")),
-        (n, _) => n,
-    };
     let note = note.map(|n| (n, p.muted));
     let head = |parts: Vec<Part<H>>| section::<H>(p, "overview-commits", "overview-commits-head", "Commits", note.clone(), None, parts);
     // A slot for the "every line seen" tick only where some row has one: else the titles start where the section's own start.
@@ -464,7 +478,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
         // What needs the person, then where the checks and their own review stand, then who and what the request is, then the change by kind and what was sent.
         let mut rail_col = col().key("overview-rail").w_full().gap(RAIL_GAP).children(needs).children(checks_el).children(rail::progress::<H>(p, v));
         if found.is_some() || v.all_ref().subject.change.as_ref().is_some_and(|c| c.branch.is_some()) {
-            rail_col = rail_col.child(rail::request_block(p, rail::facts(s, v, p, space, found.as_ref(), details), details));
+            rail_col = rail_col.child(rail::request_block::<H>(p, rail::facts(s, v, p, space, found.as_ref(), details), details));
         }
         rail_col = rail_col.children(kinds).children(sent);
         // The rail holds its place at the top of the viewport while the main column scrolls; one taller than the viewport scrolls inside it.

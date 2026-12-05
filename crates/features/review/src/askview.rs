@@ -7,6 +7,7 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::UI;
 use rundr_ui::dialog::{self, Spec, cancel, field_box, primary};
 use rune::{El, Tx, col, row, text};
+use rundr_ui::tokens::border::Borders as _;
 
 // ---- asking the agent --------------------------------------------------------------------------------------------------------------------------
 
@@ -87,8 +88,14 @@ pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El
     let list = crate::pop::keyed::<H>(col().key(PICKER).w_full().gap(2.0).children(rows));
     let spec = Spec::new("change-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut H| s.change_dialog_close())
         .own_keys()
-        .body(col().key("ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(ty::BODY).color(p.muted).wrap().key("ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut H| s.change_ask_always()).build(nk).key("ask-agents-always")))
-        .lead(rundr_ui::widgets::key_line(p, "ask-agents-keys", &[("j k", "move"), ("Enter", "sends it to that terminal"), ("Esc", "cancels")], rundr_ui::tokens::On::LAYER1))
+        .body(col().key("ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(ty::BODY).color(p.muted).wrap().key("ask-agents-help")).child(list).child(always::<H>(p, pending.always)))
         .button(cancel(p, "change-ask-agents-cancel", "Cancel", |s: &mut H| s.change_dialog_close()));
     dialog::layer(s, p, s.window_size(), spec)
+}
+
+/// "Always use this agent for this space": a 16 pt box with an edge of its own (the kit's unchecked box has none that shows on a dialog's fill) and its words, one control.
+fn always<H: ReviewHost>(p: &Pal, on: bool) -> El {
+    let words = "Always use this agent for this space";
+    let tick = rune::el().key("box").size(16.0, 16.0).radius(rundr_ui::tokens::radius::SMALL).center().ring(p.q.border_strong).fill(if on { p.text } else { rune::Color::TRANSPARENT }).a11y_hidden().children(on.then(|| rune::icon(&rune_theme_opencode::icons::CHECK, 14.0).color(p.bg_base)));
+    rundr_ui::buttons::leaves_keys(row().key("ask-agents-always").h(24.0).gap(8.0).center_y().role("checkbox").checked(on).label(words).hover(p.hover).child(tick).child(text(words).font(UI).color(p.text).single_line().a11y_hidden()).on_press_tx(|s: &mut H, _tx: &mut Tx| s.change_ask_always()))
 }

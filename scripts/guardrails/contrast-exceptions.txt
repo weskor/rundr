@@ -1,28 +1,22 @@
 # theme appearance role/surface | 1 | note: a text role below its least contrast on a surface it is drawn on (scripts/guardrails/contrast.mjs lists the roles and the least ratios).
 # Findings, not choices: the ink is what OpenCode's theme gives the role. Fix the colour and the line goes; the file only shrinks. Refresh with scripts/guardrails.sh contrast --update.
 alabaster dark on-fill/interactive | 1 | found by the token run
-aura light number/diff-context | 1 | seeded from themes_known.txt: a line number
 aura light on-fill/interactive | 1 | found by the token run
 ayu dark on-fill/interactive | 1 | found by the token run
-ayu light number/diff-context | 1 | seeded from themes_known.txt: a line number
 ayu light on-fill/interactive | 1 | found by the token run
 ayu light text/find-current | 1 | found by the token run
 ayu light text/hit-wash | 1 | found by the token run
 carbonfox dark text/find-current | 1 | found by the token run
-catppuccin dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 catppuccin dark on-fill/interactive | 1 | found by the token run
-catppuccin light number/diff-context | 1 | seeded from themes_known.txt: a line number
 catppuccin light on-fill/interactive | 1 | found by the token run
 catppuccin light text/find-current | 1 | found by the token run
 catppuccin light text/hit-wash | 1 | found by the token run
-catppuccin-frappe dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 catppuccin-frappe dark on-fill/interactive | 1 | found by the token run
 catppuccin-frappe dark text/diff-add-word | 1 | found by the token run
 catppuccin-frappe dark text/diff-del-word | 1 | found by the token run
 catppuccin-frappe dark text/find-current | 1 | found by the token run
 catppuccin-frappe dark text/hit-wash | 1 | found by the token run
 catppuccin-frappe dark text/selection | 1 | found by the token run
-catppuccin-frappe light number/diff-context | 1 | seeded from themes_known.txt: a line number
 catppuccin-frappe light on-fill/interactive | 1 | found by the token run
 catppuccin-frappe light text/find-current | 1 | found by the token run
 catppuccin-frappe light text/hit-wash | 1 | found by the token run
@@ -30,11 +24,9 @@ catppuccin-macchiato dark on-fill/interactive | 1 | found by the token run
 catppuccin-macchiato dark text/diff-add-word | 1 | found by the token run
 catppuccin-macchiato dark text/diff-del-word | 1 | found by the token run
 catppuccin-macchiato dark text/find-current | 1 | found by the token run
-catppuccin-macchiato light number/diff-context | 1 | seeded from themes_known.txt: a line number
 catppuccin-macchiato light on-fill/interactive | 1 | found by the token run
 catppuccin-macchiato light text/find-current | 1 | found by the token run
 catppuccin-macchiato light text/hit-wash | 1 | found by the token run
-cursor dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 cursor dark on-fill/interactive | 1 | found by the token run
 cyberdream dark on-fill/interactive | 1 | found by the token run
 dracula dark on-fill/interactive | 1 | found by the token run
@@ -42,7 +34,6 @@ dracula light on-fill/interactive | 1 | found by the token run
 dune dark on-fill/interactive | 1 | found by the token run
 eink dark on-fill/interactive | 1 | found by the token run
 espresso dark on-fill/interactive | 1 | found by the token run
-everforest dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 everforest dark on-fill/interactive | 1 | found by the token run
 everforest dark text/diff-add-word | 1 | found by the token run
 everforest dark text/diff-del-word | 1 | found by the token run
@@ -50,47 +41,29 @@ everforest dark text/find-current | 1 | found by the token run
 everforest dark text/find-match | 1 | found by the token run
 everforest dark text/hit-wash | 1 | found by the token run
 everforest dark text/selection | 1 | found by the token run
-everforest light number/diff-context | 1 | seeded from themes_known.txt: a line number
 everforest light on-fill/interactive | 1 | found by the token run
 everforest light text/find-current | 1 | found by the token run
 everforest light text/hit-wash | 1 | found by the token run
-flexoki dark number/diff-context | 1 | seeded from themes_known.txt: a line number
-flexoki light number/diff-context | 1 | seeded from themes_known.txt: a line number
 github dark on-fill/interactive | 1 | found by the token run
-gruvbox dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 gruvbox dark on-fill/interactive | 1 | found by the token run
 gruvbox dark text/find-current | 1 | found by the token run
-gruvbox light number/diff-context | 1 | seeded from themes_known.txt: a line number
-kanagawa dark number/diff-context | 1 | seeded from themes_known.txt: a line number
-kanagawa light number/diff-context | 1 | seeded from themes_known.txt: a line number
 kanagawa light text/find-current | 1 | found by the token run
 kanagawa light text/hit-wash | 1 | found by the token run
-lucent-orng dark number/diff-context | 1 | seeded from themes_known.txt: a line number
-lucent-orng light number/diff-context | 1 | seeded from themes_known.txt: a line number
 lucent-orng light on-fill/interactive | 1 | found by the token run
-material dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 material dark on-fill/interactive | 1 | found by the token run
-material light number/diff-context | 1 | seeded from themes_known.txt: a line number
 material light on-fill/interactive | 1 | found by the token run
 matrix dark on-fill/interactive | 1 | found by the token run
-matrix light number/diff-context | 1 | seeded from themes_known.txt: a line number
 matrix light on-fill/interactive | 1 | found by the token run
 mercury dark on-fill/interactive | 1 | found by the token run
-mercury light number/diff-context | 1 | seeded from themes_known.txt: a line number
 modus dark on-fill/interactive | 1 | found by the token run
-monokai light number/diff-context | 1 | seeded from themes_known.txt: a line number
 monokai light on-fill/interactive | 1 | found by the token run
 nightowl dark on-fill/interactive | 1 | found by the token run
-nightowl light number/diff-context | 1 | seeded from themes_known.txt: a line number
 nightowl light on-fill/interactive | 1 | found by the token run
 nightowl light text/hit-wash | 1 | found by the token run
-nord dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 nord dark on-fill/interactive | 1 | found by the token run
 nord dark text/find-current | 1 | found by the token run
-nord light number/diff-context | 1 | seeded from themes_known.txt: a line number
 nord light on-fill/interactive | 1 | found by the token run
 oc-2 light wash/find-match | 1 | found by the token run
-one-dark dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 one-dark dark on-fill/interactive | 1 | found by the token run
 one-dark dark text/diff-add-word | 1 | found by the token run
 one-dark dark text/diff-del-word | 1 | found by the token run
@@ -98,9 +71,7 @@ one-dark dark text/find-current | 1 | found by the token run
 one-dark dark text/find-match | 1 | found by the token run
 one-dark dark text/hit-wash | 1 | found by the token run
 one-dark dark text/selection | 1 | found by the token run
-one-dark light number/diff-context | 1 | seeded from themes_known.txt: a line number
 one-dark light on-fill/interactive | 1 | found by the token run
-onedarkpro dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 onedarkpro dark on-fill/interactive | 1 | found by the token run
 onedarkpro dark text/diff-add-word | 1 | found by the token run
 onedarkpro dark text/diff-del-word | 1 | found by the token run
@@ -108,18 +79,13 @@ onedarkpro dark text/find-current | 1 | found by the token run
 onedarkpro dark text/find-match | 1 | found by the token run
 onedarkpro dark text/hit-wash | 1 | found by the token run
 onedarkpro dark text/selection | 1 | found by the token run
-onedarkpro light number/diff-context | 1 | seeded from themes_known.txt: a line number
 onedarkpro light on-fill/interactive | 1 | found by the token run
-orng dark number/diff-context | 1 | seeded from themes_known.txt: a line number
-orng light number/diff-context | 1 | seeded from themes_known.txt: a line number
 orng light on-fill/interactive | 1 | found by the token run
-osaka-jade dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 osaka-jade dark on-fill/interactive | 1 | found by the token run
 osaka-jade dark text/diff-add-word | 1 | found by the token run
 osaka-jade dark text/find-current | 1 | found by the token run
 osaka-jade light on-fill/interactive | 1 | found by the token run
 oxocarbon dark on-fill/interactive | 1 | found by the token run
-palenight dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 palenight dark on-fill/interactive | 1 | found by the token run
 palenight dark text/diff-add-word | 1 | found by the token run
 palenight dark text/diff-del-word | 1 | found by the token run
@@ -127,7 +93,6 @@ palenight dark text/find-current | 1 | found by the token run
 palenight dark text/find-match | 1 | found by the token run
 palenight dark text/hit-wash | 1 | found by the token run
 palenight dark text/selection | 1 | found by the token run
-palenight light number/diff-context | 1 | seeded from themes_known.txt: a line number
 palenight light on-fill/interactive | 1 | found by the token run
 pierre dark syntax/diff-add-word-comment | 1 | 1.99:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
 pierre dark syntax/diff-add-word-primitive | 1 | 2.65:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
@@ -135,7 +100,6 @@ pierre dark syntax/diff-add-word-punctuation | 1 | 1.57:1: Pierre's theme, a syn
 pierre dark syntax/diff-del-word-comment | 1 | 2.33:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
 pierre dark syntax/diff-del-word-punctuation | 1 | 1.84:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
 pierre dark tree-name/deleted-selected | 1 | 3.71:1: Pierre's status colour (gitDecoration) kept as the file name's ink, on the tree's own ground
-pierre light number/diff-add | 1 | Pierre's theme, code line numbers: its added green on its own light row
 pierre light syntax/diff-add-word-constant | 1 | 2.41:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
 pierre light syntax/diff-add-word-operator | 1 | 1.71:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
 pierre light syntax/diff-add-word-property | 1 | 2.56:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
@@ -150,43 +114,33 @@ pierre light syntax/diff-del-word-string | 1 | 2.46:1: Pierre's theme, a syntax 
 pierre light syntax/diff-del-word-variable | 1 | 2.33:1: Pierre's theme, a syntax colour kept in a changed word: its own value on its own word ground
 pierre light wash/find-match | 1 | Pierre's theme, code: its white ground, which the find wash (the theme's warning at 22 %) hardly tells apart, as oc-2 light's
 poimandres dark on-fill/interactive | 1 | found by the token run
-rosepine dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 rosepine dark on-fill/interactive | 1 | found by the token run
-rosepine light number/diff-context | 1 | seeded from themes_known.txt: a line number
 rosepine light text/find-current | 1 | found by the token run
 rosepine light text/hit-wash | 1 | found by the token run
 shadesofpurple dark on-fill/interactive | 1 | found by the token run
-shadesofpurple light number/diff-context | 1 | seeded from themes_known.txt: a line number
 shadesofpurple light on-fill/interactive | 1 | found by the token run
-solarized dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 solarized dark text/diff-add-word | 1 | found by the token run
 solarized dark text/diff-del-word | 1 | found by the token run
 solarized dark text/find-current | 1 | found by the token run
 solarized dark text/find-match | 1 | found by the token run
 solarized dark text/hit-wash | 1 | found by the token run
 solarized dark text/selection | 1 | found by the token run
-solarized light number/diff-context | 1 | seeded from themes_known.txt: a line number
 solarized light on-fill/interactive | 1 | found by the token run
 solarized light text/find-current | 1 | found by the token run
 solarized light text/hit-wash | 1 | found by the token run
-synthwave84 dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 synthwave84 dark on-fill/interactive | 1 | found by the token run
 synthwave84 light on-fill/interactive | 1 | found by the token run
-tokyonight dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 tokyonight dark on-fill/interactive | 1 | found by the token run
 tokyonight dark text/find-current | 1 | found by the token run
-tokyonight light number/diff-context | 1 | seeded from themes_known.txt: a line number
 tokyonight light on-fill/interactive | 1 | found by the token run
 vercel dark on-fill/interactive | 1 | found by the token run
 vesper dark on-fill/interactive | 1 | found by the token run
 vscode dark text/find-current | 1 | found by the token run
 witchhazel dark on-fill/interactive | 1 | found by the token run
-zenburn dark number/diff-context | 1 | seeded from themes_known.txt: a line number
 zenburn dark on-fill/interactive | 1 | found by the token run
 zenburn dark text/diff-add-word | 1 | found by the token run
 zenburn dark text/diff-del-word | 1 | found by the token run
 zenburn dark text/find-current | 1 | found by the token run
 zenburn dark text/hit-wash | 1 | found by the token run
 zenburn dark text/selection | 1 | found by the token run
-zenburn light number/diff-context | 1 | seeded from themes_known.txt: a line number
 zenburn light on-fill/interactive | 1 | found by the token run

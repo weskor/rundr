@@ -68,8 +68,8 @@ fn entry<H: ReviewHost>(p: &Pal, o: &ComboboxOption, lit: bool) -> El {
                 .key("delta")
                 .gap(8.0)
                 .center_y()
-                .child(text(adds.to_owned()).key("adds").font(COUNT).color(p.success).single_line())
-                .child(text(dels.to_owned()).key("dels").font(COUNT).color(p.danger).single_line()),
+                .child(text(adds.to_owned()).key("adds").font(COUNT).color(rundr_ui::tokens::colors(p.dark).success_text).single_line())
+                .child(text(dels.to_owned()).key("dels").font(COUNT).color(rundr_ui::tokens::colors(p.dark).danger_text).single_line()),
         );
     }
     let (hover, choose) = (path.clone(), path.clone());

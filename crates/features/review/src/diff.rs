@@ -143,32 +143,35 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
     let collapsed = v.body.diff.collapsed(f);
     let here = v.row(v.nav.cursor) == Some(Row::File(f as u32));
     let (dir, name) = path.rsplit_once('/').map_or(("", path.as_str()), |(d, n)| (&path[..d.len() + 1], n));
+    let c = rundr_ui::tokens::colors(p.dark);
     let (letter, ink) = match file.status {
-        FileStatus::Added => (Some("A"), p.success),
-        FileStatus::Deleted => (Some("D"), p.danger),
+        FileStatus::Added => (Some("A"), c.success_text),
+        FileStatus::Deleted => (Some("D"), c.danger_text),
         FileStatus::Renamed | FileStatus::Copied => (Some("R"), p.muted),
         _ => (None, p.muted),
     };
     let mut title = row().key("title").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y();
-    if let Some(letter) = letter {
-        title = title.child(el().key("status").size(16.0, 16.0).center().child(text(letter).font(LETTER).color(ink)));
-    }
     // The grey badge of the file's type, the tree's: no coloured file logo anywhere in the view.
     title = title.child(icon(tree_icons::file(&path).icon(), 16.0).key("file-icon").color(if viewed { p.faint } else { p.icon_muted }));
     title = title.child(text(name.to_owned()).key("name").font(FILE_NAME).color(if viewed { p.muted } else { p.text }));
+    // The status letter stands after the name, as the tree's does (before the badge it read as a second badge: "R ® fold.rs").
+    if let Some(letter) = letter {
+        title = title.child(el().key("status").size(16.0, 16.0).center().child(text(letter).font(LETTER).color(ink)));
+    }
     if !dir.is_empty() {
         title = title.child(text(dir.to_owned()).key("dir").font(FILE_PATH).color(p.muted).shrink().min_w(0.0).truncate_fade());
     }
     // Viewed once and pushed to since: not viewed, and it says so (the one place a warning hue is for).
     if v.tick(f) == Some(Tick::Changed) {
-        title = title.child(text("Updated").key("updated").font(COUNT).color(p.warning).single_line().help("Updated: pushed to since you viewed it"));
+        title = title.child(text("Updated").key("updated").font(COUNT).color(c.warning_text).single_line().help("Updated: pushed to since you viewed it"));
     }
     let counts = row()
         .key("counts")
         .gap(8.0)
         .center_y()
-        .children((adds + dels > 0).then(|| text(format!("+{adds}")).dir(rune::Direction::Ltr).key("adds").font(COUNT).color(p.success)))
-        .children((adds + dels > 0).then(|| text(format!("\u{2212}{dels}")).dir(rune::Direction::Ltr).key("dels").font(COUNT).color(p.danger)));
+        // A side that is 0 is left out: zero is not a change.
+        .children((adds > 0).then(|| text(format!("+{adds}")).dir(rune::Direction::Ltr).key("adds").font(COUNT).color(c.success_text)))
+        .children((dels > 0).then(|| text(format!("\u{2212}{dels}")).dir(rune::Direction::Ltr).key("dels").font(COUNT).color(c.danger_text)));
     // The viewed toggle: shown on hover, and kept once the file is viewed. A file that does not count has none.
     let counts_here = v.subject.index.as_ref().is_some_and(|_| v.tick_allowed(f));
     let toggle = counts_here.then(|| {
@@ -177,6 +180,8 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
             .size(20.0, 20.0).radius(rundr_ui::tokens::radius::SMALL)
             .center()
             .fill(if viewed { p.success.alpha(0.18) } else { Color::TRANSPARENT })
+            // The file being read has its box at rest, outlined (it is the one act of the view); the others show theirs on hover.
+            .box_shadow(rundr_ui::tokens::elevation::ring_out(if here && !viewed { p.q.border_strong } else { Color::TRANSPARENT }))
             .hover(if viewed { p.success.alpha(0.28) } else { p.hover })
             .hover_motion(INSTANT, INSTANT)
             .role("checkbox")
@@ -186,7 +191,7 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
             .child(icon(&ic::CHECK, 14.0).color(if viewed { p.success } else { p.icon_muted }))
             .on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx));
         let b = rundr_ui::buttons::leaves_keys(b);
-        if viewed { b } else { rundr_ui::tokens::motion::reveal(b) }
+        if viewed || here { b } else { rundr_ui::tokens::motion::reveal(b) }
     });
     let chevron = rundr_ui::tokens::motion::reveal(icon(if collapsed { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN }, 16.0).key("fold").color(p.icon_muted));
     let mut bar = line_bottom(

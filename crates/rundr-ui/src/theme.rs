@@ -236,10 +236,27 @@ fn readable(base: &'static Pal) -> &'static Pal {
     }
     let mut p = *base;
     (p.text, p.muted, p.faint) = crate::tokens::text_steps(base);
+    diff_inks(&mut p);
     p.generation ^= 1 << 62;
     let p: &'static Pal = Box::leak(Box::new(p));
     cache.push((key, p));
     p
+}
+
+/// The diff's own inks made readable: every number and count the diff viewer draws reaches 4.5:1 on what it stands on, in every theme. A changed line's number is its bar's colour
+/// ([`opencode_ui::palette::DiffInk::add_bar`]), which stands on the line's fill and under a selection's wash (the text ink at 10 %); a context line's number on the code's ground and under
+/// the pointer; the `+N \u{2212}M` counts on the card. Each is moved toward `text` the least that does it, so the hue stays the theme's.
+fn diff_inks(p: &mut Pal) {
+    use crate::tokens::ensure_all;
+    let text = p.text;
+    let d = &mut p.diff;
+    let on_row = |row: Color| [(row, 4.5), (opencode_ui::palette::over(row, text, 0.10), 4.5)];
+    d.add_bar = ensure_all(d.add_bar, text, &on_row(d.add_row));
+    d.del_bar = ensure_all(d.del_bar, text, &on_row(d.del_row));
+    d.number = ensure_all(d.number, text, &[(p.code_bg, 4.5), (d.hover, 4.5)]);
+    let card = [(p.bg_base, 4.5), (p.bg_deep, 4.5), (p.layer1, 4.5)];
+    d.add_text = ensure_all(d.add_text, text, &card);
+    d.del_text = ensure_all(d.del_text, text, &card);
 }
 
 /// The colours a file's status is marked in (the Review tree's letters): Pierre's own (`@pierre/theme`'s git decoration) or, from the theme, its success,
@@ -405,6 +422,15 @@ pub fn space_letter(spec: &str, dark: bool) -> Color {
     let tile = space_mark(spec, dark);
     let theirs = SPACE_MARKS.iter().any(|(name, _)| *name == spec).then_some(p.avatar_fg).filter(|ink| contrast(*ink, tile) >= 4.5);
     theirs.unwrap_or_else(|| if contrast(Color::BLACK, tile) >= contrast(Color::WHITE, tile) { Color::BLACK } else { Color::WHITE })
+}
+
+/// The tile and the letter's ink of a person on the request (a reviewer, a thread's author): one of the theme's avatar tiles, always the same for a login, and the theme's avatar ink where it
+/// reads on that tile (4.5:1), else black or white, as a space's tile does ([`space_letter`]).
+pub fn person_tile(login: &str, dark: bool) -> (Color, Color) {
+    let p = pal(dark);
+    let tile = p.avatars[login.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(usize::from(b))) % p.avatars.len()].0;
+    let ink = Some(p.avatar_fg).filter(|ink| contrast(*ink, tile) >= 4.5).unwrap_or_else(|| if contrast(Color::BLACK, tile) >= contrast(Color::WHITE, tile) { Color::BLACK } else { Color::WHITE });
+    (tile, ink)
 }
 
 /// `ink` as text on `ground`: itself where it reads at `least`:1, else mixed towards the theme's text ink by the least that does (`tokens::ensure`), for a ground that is not

@@ -53,7 +53,7 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
     if form >= 2 {
         let mut group = row().key("view-switch").h(CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).box_shadow(crate::tokens::elevation::ring_out(p.border)).role("tablist").label("View");
         for i in items {
-            let ink = if i.active { p.icon } else { p.icon_muted };
+            let ink = if !i.enabled { p.faint } else if i.active { p.icon } else { p.icon_muted };
             let half = el()
                 .key(format!("tab-{}", i.mode))
                 .size(HALF_W, CONTROL_H)
@@ -75,7 +75,7 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
     }
     let mut tabs = row().key("view-switch").gap(8.0).center_y().role("tablist").label("View");
     for i in items {
-        let ink = if i.active { p.text } else { p.muted };
+        let ink = if !i.enabled { p.faint } else if i.active { p.text } else { p.muted };
         let mut t = row()
             .key(format!("tab-{}", i.mode))
             .h(CONTROL_H)
@@ -100,10 +100,10 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
     tabs
 }
 
-/// A tab that can be pressed (or one that cannot, drawn at half strength).
+/// A tab that can be pressed (or one that cannot: the faint ink, and its tooltip says why).
 fn button<S: 'static>(tab: El, item: &Item, press: fn(&mut S, &'static str, &mut Tx)) -> El {
     if !item.enabled {
-        return tab.opacity(0.5).inert();
+        return tab.inert();
     }
     let mode = item.mode;
     leaves_keys(tab.on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, mode, tx)))

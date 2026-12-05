@@ -120,7 +120,8 @@ fn number_cell_base(
         .items_start()
         .children(bar(l, kind, seen));
     if let Some(n) = n {
-        let color = if selected {
+        // rundr's patch: a changed line's number stays in its bar's colour when selected (the accent on its tint is a new hue).
+        let color = if selected && kind == LineKind::Context {
             l.selected_number
         } else {
             tints(l, kind).map_or(l.faint, |t| t.number)

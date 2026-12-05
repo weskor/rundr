@@ -35,13 +35,20 @@ pub fn popover<H: ReviewHost>(s: &H, v: &CV<H>, layer: &mut Vec<El>, anchor: &st
         .on_input_change(|s: &mut H, _tx: &mut Tx| s.review_mut().commits_pick.highlight = None)
         .on_input_key(move |s: &mut H, ev: &rune::KeyEvent, tx: &mut Tx| s.change_commits_key(ev, &ids, at, tx));
     let mut list = List::new("change-commits-rows", LIST);
+    // Two groups under faint heads while nothing is typed (a search lists by score, in no group): the ranges, then the commits.
+    let grouped = s.review().commits_pick.search.text.trim().is_empty();
+    let mut group = "";
     for (pos, &i) in shown.iter().enumerate() {
+        let of = if entries[i].short.is_empty() { "Ranges" } else { "Commits" };
+        if grouped && of != group {
+            group = of;
+            list.other(row().key(format!("group-{}", of.to_lowercase())).h(LIST.row_h).px(LIST.pad_l).center_y().child(text(of).font(ty::SECTION).color(p.muted).single_line()), LIST.row_h);
+        }
         list.row(entry::<H>(p, &entries[i], at == Some(pos)));
     }
     if shown.is_empty() {
         list.other(row().key("empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text(commitpick::empty_words(v)).font(UI).color(p.muted)), LIST.row_h);
     }
-    let footer = row().key("footer").w_full().h(28.0).px(LIST.inset + LIST.pad_l).center_y().child(text(FOOTER).font(UI_SMALL).color(p.muted).single_line().key("footer-text"));
     let content = col()
         .key("change-commits-popover")
         .role("dialog")
@@ -51,9 +58,7 @@ pub fn popover<H: ReviewHost>(s: &H, v: &CV<H>, layer: &mut Vec<El>, anchor: &st
         .min_h(0.0)
         .max_h(rundr_ui::layout::dialog::max_h(fence::window_h()))
         .child(popover::search_row(p, "change-commits-search", field, Vec::new()))
-        .child(rundr_ui::scrolls::bar(p, list.build("change-commits-list", LIST_MAX)))
-        .child(popover::divider(p, "footer-rule"))
-        .child(footer);
+        .child(rundr_ui::scrolls::bar(p, list.build("change-commits-list", LIST_MAX)));
     rundr_ui::list::under(s, p, "change-commits", anchor, Align::Start, "Commits", content, |s: &mut H| s.review_mut().commits_pick.close(), false, layer);
 }
 
@@ -76,8 +81,9 @@ fn delta(p: &Pal, e: &Entry) -> El {
         .gap(4.0)
         .w(72.0)
         .justify_end()
-        .child(text(format!("+{}", e.adds)).font(ID).color(p.diff.add_text).single_line().key("adds"))
-        .child(text(format!("\u{2212}{}", e.dels)).font(ID).color(p.diff.del_text).single_line().key("dels"))
+        // A side that is 0 is left out.
+        .children((e.adds > 0).then(|| text(format!("+{}", e.adds)).font(ID).color(p.diff.add_text).single_line().key("adds")))
+        .children((e.dels > 0).then(|| text(format!("\u{2212}{}", e.dels)).font(ID).color(p.diff.del_text).single_line().key("dels")))
 }
 
 fn faint(p: &Pal, key: &'static str, words: &str) -> El {

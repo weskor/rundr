@@ -8,12 +8,15 @@ use rundr_ui::window::Panel;
 use rune::{Cx, El, Transition, SpringPair};
 use rune_kit::Kit;
 
-/// What a panel's tab and its titlebar button say of it: Changes carries the request's number where the space has one and the count of its changed files; Files its name.
+/// What a panel's tab and its titlebar button say of it: Changes carries the request's number where the space has one and the count of its files left to view; Files its name.
 fn describe(s: &Rundr, panel: Panel, space: &str) -> TabDesc {
     match panel {
         Panel::Changes => {
             let (label, tip) = crate::change::request::tab_words(s, space);
-            let count = s.change_figure(space).map(|t| t.files_total).filter(|n| *n > 0).map(|n| n.to_string());
+            // The files left to view: the count is the review's own measure, and the tooltip says what it counts.
+            let left = s.change_figure(space).map(|t| t.files_total.saturating_sub(t.files_viewed)).filter(|n| *n > 0);
+            let count = left.map(|n| n.to_string());
+            let tip = left.map_or(tip.clone(), |n| format!("{tip}\n{n} {} left to view", if n == 1 { "file" } else { "files" }));
             // A dot while an agent answered a note or a question and nothing has looked at the answer yet.
             TabDesc { panel, label, count, tip, command: "change.open", glyph: &rundr_ui::icons::CHANGES, dot: s.sends.any_unseen() }
         }

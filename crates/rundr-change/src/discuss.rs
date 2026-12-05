@@ -204,9 +204,9 @@ pub fn fold_words(author: &str, replies: usize) -> String {
     if replies == 0 { format!("Resolved \u{b7} {who}") } else { format!("Resolved \u{b7} {who} \u{b7} {}", replies_words(replies)) }
 }
 
-/// The header's figure: `4 unresolved`.
+/// The header's figure: `4 waiting`.
 pub fn unresolved_words(n: usize) -> String {
-    format!("{n} unresolved")
+    format!("{n} waiting")
 }
 
 /// A note's words with no markup, on one line: what a list row quotes of it (`**bold**` is bold, a fence is its code, a picture its alt text).

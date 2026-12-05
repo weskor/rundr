@@ -162,7 +162,8 @@ fn decode(key: &str) -> Option<(usize, Option<Side>, u32)> {
 /// `--diffs-comment-bg`: `background-bg-accent` at 6% over the code's background, laid as CSS
 /// lays it.
 pub fn comment_bg(p: &Pal) -> rune::Color {
-    opencode_ui::palette::over(p.code_bg, p.bg_accent, 0.06)
+    // rundr's patch: the band is a neutral lift of the code's ground, not the accent (a navy field round a card in dark).
+    opencode_ui::palette::over(p.code_bg, p.text, 0.04)
 }
 
 /// A line's annotation row: the number column's width of comment background, then the

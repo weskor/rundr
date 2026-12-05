@@ -12,9 +12,9 @@
 //!
 //! | Mode | Order |
 //! |---|---|
-//! | Review | the request's number and what fails in it; the faint counts ("5 open", "2 notes"); the hidden-tests chip's words; the way back to a step; the index "1/4"; the totals `+N −M`; expand/collapse all; the unified/split pair; the source's name (it is its icon); the viewed toggle; previous/next file |
+//! | Review | what fails in the request; the faint counts ("5 waiting", "2 notes"); the hidden-tests chip's words; the way back to a step; the index's position ("1/4 · 2 viewed" becomes "2 of 4 viewed", which never goes); the totals `+N −M`; expand/collapse all; the unified/split pair; the source's name (it is its icon); the viewed toggle's words; the viewed toggle; previous/next file |
 //! | Walkthrough | the request's number; "Open in Review" becomes its icon; the speaker; "Step 2 of 4" becomes "2/4"; previous/next step; "Open in Review" goes; Read | Play becomes one button |
-//! | Overview | the request's number and what fails in it (the page says them) |
+//! | Overview | none: the bar says nothing of the request (the page's Request and Checks do) |
 //!
 //! What never gives way: the tree toggle (Review), the steps button (Walkthrough: it shortens), the source (Review: it shortens to its icon) and `⋯`.
 
@@ -28,9 +28,9 @@ pub enum Id {
     /// The mode switch: 0 the three tabs in words with their counts (`Review 4 · Walkthrough 2/4 · Overview`), 1 the tabs in words alone, 2 three icons with tooltips. Its level is
     /// [`switch_form`]'s, not a step of an order.
     Switch,
-    /// Review: the faint counts that are buttons ("5 open", "2 notes"): 0 shown, 1 gone (items of the menu).
+    /// Review: the faint counts that are buttons ("5 waiting", "2 notes"): 0 shown, 1 gone (items of the menu).
     Counts,
-    /// Review: where the cursor is among the files, "1/4": 0 shown, 1 gone.
+    /// Review: where the cursor is among the files and how many are viewed, "1/4 · 2 viewed": 0 so, 1 the viewed count alone, "2 of 4 viewed" (the one figure the bar never gives up).
     Index,
     /// Review: the change's totals, `+N −M`: 0 shown, 1 gone.
     Totals,
@@ -46,7 +46,7 @@ pub enum Id {
     Fold,
     /// Review: unified and split: 0 shown, 1 gone (the menu's Diff options).
     Layout,
-    /// Review: the viewed toggle of the file being read: 0 shown, 1 gone (`M`, the menu).
+    /// Review: the viewed toggle of the file being read: 0 its words ("Mark as viewed") and its check, 1 the check alone (the words and the key are its tooltip), 2 gone (`M`, the menu).
     Viewed,
     /// Walkthrough: the steps button, "Step 2 of 4 ▾": 0 so, 1 "2/4 ▾".
     Steps,
@@ -58,7 +58,7 @@ pub enum Id {
     Open,
     /// Walkthrough: the Read | Play pair: 0 the pair, 1 one button that switches to the other layout.
     Read,
-    /// The request's number and what fails in it (`!565 · 1 failing`): 0 shown, 1 gone (they are on the Overview, and in the menu).
+    /// What of the request the bar says (Review: `1 failing`; Walkthrough: `!565 · 1 failing`; the Overview: nothing): 0 shown, 1 gone (they are on the Overview, and in the menu).
     Request,
 }
 
@@ -121,6 +121,7 @@ impl Plan {
 pub fn order(mode: crate::Mode) -> &'static [(Id, u8)] {
     match mode {
         crate::Mode::Review => &[
+            (Id::Viewed, 1),
             (Id::Request, 1),
             (Id::Counts, 1),
             (Id::Hidden, 1),
@@ -130,7 +131,7 @@ pub fn order(mode: crate::Mode) -> &'static [(Id, u8)] {
             (Id::Fold, 1),
             (Id::Layout, 1),
             (Id::Source, 1),
-            (Id::Viewed, 1),
+            (Id::Viewed, 2),
             (Id::Nav, 1),
         ],
         crate::Mode::Walkthrough => &[(Id::Request, 1), (Id::Open, 1), (Id::Speak, 1), (Id::Steps, 1), (Id::Arrows, 1), (Id::Open, 2), (Id::Read, 1)],

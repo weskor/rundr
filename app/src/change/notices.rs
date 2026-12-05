@@ -157,6 +157,11 @@ pub fn collapsed_words(n: usize) -> String {
     format!("{n} notices")
 }
 
+/// How wide the notices are as chips of their own, side by side.
+pub fn whole_w(k: &Kit, notices: &[Notice]) -> f32 {
+    notices.iter().map(|n| chip_w(k, &n.chip, n.caveat || n.busy)).sum::<f32>() + GAP * notices.len().saturating_sub(1) as f32
+}
+
 /// Whether the notices are chips of their own (`false`: one `N notices` chip) in a sub-bar that leaves them `room` points. One notice is never
 /// collapsed (a `1 notice` chip would say less than the notice does).
 pub fn separate(k: &Kit, notices: &[Notice], room: f32) -> bool {

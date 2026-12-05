@@ -131,6 +131,15 @@ pub trait SinceExt {
     fn since_text(&self) -> Option<String>;
 }
 
+/// The time of the snapshot a "Since" view is read against, `14:02`: what the source's name says after it (`Since your note \u{b7} 14:02`).
+pub fn since_clock<V: ReviewViews>(v: &Change<V>) -> Option<String> {
+    let Source::Since(kind) = v.subject.source else { return None };
+    // A send's snapshot may be shared by sends with no edit between them: the time said is the send's own (the brief's), not the snapshot's.
+    let brief = v.all_ref().subject.worktree.since.brief(kind).filter(|b| kind == Kind::Send && v.since_manifest().is_none_or(|m| m.id == b.id)).map(|b| b.taken_at);
+    let at = brief.or_else(|| v.since_manifest().map(|m| m.taken_at)).or_else(|| v.all_ref().subject.worktree.since.brief(kind).map(|b| b.taken_at))?;
+    Some(rundr_change::since::clock(at, v.views.seams_allowed()))
+}
+
 impl<V: ReviewViews> SinceExt for Change<V> {
     /// The title and the line under it of a "Since" source with nothing in it.
     fn since_empty(&self) -> Option<(String, String)> {
@@ -148,9 +157,6 @@ impl<V: ReviewViews> SinceExt for Change<V> {
     /// "since 14:02, when the agent stopped" for a "Since" view that has its snapshot (a scene's too).
     fn since_text(&self) -> Option<String> {
         let Source::Since(kind) = self.subject.source else { return None };
-        // A send's snapshot may be shared by sends with no edit between them: the time said is the send's own (the brief's), not the snapshot's.
-        let brief = self.all_ref().subject.worktree.since.brief(kind).filter(|b| kind == Kind::Send && self.since_manifest().is_none_or(|m| m.id == b.id)).map(|b| b.taken_at);
-        let at = brief.or_else(|| self.since_manifest().map(|m| m.taken_at)).or_else(|| self.all_ref().subject.worktree.since.brief(kind).map(|b| b.taken_at))?;
-        Some(rundr_change::since::when_text(kind, &rundr_change::since::clock(at, self.views.seams_allowed())))
+        Some(rundr_change::since::when_text(kind, &since_clock(self)?))
     }
 }

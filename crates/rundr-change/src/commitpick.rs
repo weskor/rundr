@@ -8,7 +8,7 @@ use crate::{Change, Views};
 /// What the first row of the list, and the header's control without a commit, call the whole range.
 pub const ALL: &str = "All changes";
 
-/// What the footer of the popover says about removed lines: credit between a commit and the range goes by added lines.
+/// What the tick's half mark says about removed lines: credit between a commit and the range goes by added lines.
 pub const FOOTER: &str = "Removed lines count in All changes only";
 
 /// The id of the "All changes" row; a commit's row is its full id.
@@ -95,10 +95,7 @@ pub fn entries<V: Views>(v: &Change<V>, now_ms: u64, clock: &dyn Fn(u64) -> Stri
         out.push(Entry {
             id: crate::since::id_of(kind).to_owned(),
             short: String::new(),
-            subject: match (kind, brief) {
-                (rundr_explain::snapshot::Kind::Send, Some(b)) => format!("{} {}", crate::since::title(kind), clock(b.taken_at)),
-                _ => crate::since::title(kind).to_owned(),
-            },
+            subject: crate::since::title(kind).to_owned(),
             age: String::new(),
             adds: 0,
             dels: 0,
@@ -106,7 +103,8 @@ pub fn entries<V: Views>(v: &Change<V>, now_ms: u64, clock: &dyn Fn(u64) -> Stri
             done: false,
             half: false,
             current: shown,
-            detail: brief.map_or_else(|| crate::since::NOT_RECORDED.to_owned(), |b| crate::since::when_text(kind, &clock(b.taken_at))),
+            // A range row is its title and its time: the words of what the time is are the title's.
+            detail: brief.map_or_else(|| crate::since::NOT_RECORDED.to_owned(), |b| clock(b.taken_at)),
             disabled: brief.is_none() && !shown && all.subject.worktree.since.fixed.is_none(),
         });
     }

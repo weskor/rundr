@@ -14,6 +14,7 @@ use rundr_ui::layout::bar::ROW_H;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::focus::FocusExt as _;
 use rundr_ui::tokens::border::line_end;
+use rundr_ui::tokens::{Ground, Hue, Surface};
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Tree, TreeItem};
 use rune_theme_opencode::{icons as ic, tree_icons};
@@ -41,15 +42,10 @@ struct Decor {
     dark: bool,
     faint: rune::Color,
     success: rune::Color,
-    warning: rune::Color,
-    /// The folder dot's colour and the counts' (Pierre's, or the theme's), each made legible on the tree's ground.
-    modified: rune::Color,
-    /// The status letters' colours: the same, except that Pierre's light ones are the darker shades of the name.
-    letters: rundr_ui::theme::FileMarks,
-    adds: rune::Color,
-    dels: rune::Color,
-    /// The colours a file's name is tinted in by its status (Pierre's code colours only), as they are (Pierre's in dark, the darker shades in light).
-    names: Option<rundr_ui::theme::FileMarks>,
+    /// The status letters' words: added, deleted, renamed, and the `U` of a file pushed to since, each reading 4.5:1 on the selected row (the worst ground a row has).
+    added: rune::Color,
+    deleted: rune::Color,
+    updated: rune::Color,
     muted: rune::Color,
     ticks: HashMap<String, Tick>,
     query: String,
@@ -174,31 +170,23 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
             ticks.insert(file.path().to_owned(), tick);
         }
     }
-    let (marks, on) = (rundr_ui::theme::file_marks(p.dark), |c| rundr_ui::theme::legible(c, p.bg_base, p.dark, 3.0));
-    // The letter is Pierre's colour made legible, except in the light appearance, where it is the name's darker shade (the same hue, 4.5:1 on the row and the selected row).
-    let names = rundr_ui::theme::name_marks(p.dark);
-    let letters = match names {
-        Some(n) if !p.dark => n,
-        _ => rundr_ui::theme::FileMarks { added: on(marks.added), modified: on(marks.modified), deleted: on(marks.deleted) },
-    };
+    let c = rundr_ui::tokens::colors(p.dark);
+    let words = |hue| c.words_on(hue, Surface::Pressed, Ground::Base);
     let decor = Rc::new(Decor {
         dark: p.dark,
-        faint: p.faint,
+        faint: c.faint,
         success: p.success,
-        warning: p.warning,
-        modified: on(marks.modified),
-        letters,
-        adds: on(p.diff.add_text),
-        dels: on(p.diff.del_text),
-        names,
-        muted: p.muted,
+        added: words(Hue::Success),
+        deleted: words(Hue::Danger),
+        updated: words(Hue::Warning),
+        muted: c.muted_on(Surface::Pressed, Ground::Base),
         ticks,
         query: v.browse.tree.query.clone(),
     });
     let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref, model_mut, Node::label)
-        .row(move |n, _| item(&decor, n))
+        .row(move |n, row| item(&decor, n, row.selected))
         .on_select(|s: &mut H, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
         .on_menu(|s: &mut H, path: &str, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Path(path.to_owned()), [press.x, press.y], tx))
         .style(style)
@@ -215,14 +203,11 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
         .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| s.change_tree_key(ev, tx))
 }
 
-/// One row: a folder is its name behind a chevron, a file its badge and name and a slot at the end for what is notable.
-fn item(d: &Decor, n: &Node) -> TreeItem {
+/// One row: a folder is its name behind a chevron alone; a file its badge and name and a slot at the end for what is notable: the letter of a file added, deleted or renamed, the check of
+/// one viewed, `U` for one pushed to since. The counts are in the row's tooltip (`docs/window-features.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
+fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     if n.dir {
-        let folder = tree_icons::item(&n.name, &n.path, true, false, d.dark);
-        // A folder with changes in it has a dot at its end (Pierre's tree), in the modified colour.
-        let changed = n.data.as_ref().map_or(0, |e| e.changed_files);
-        let dot = el().key("changed-dot").size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(d.modified);
-        return if changed > 0 { folder.trailing(row().key("tail").size(16.0, 16.0).center().help(format!("{changed} changed")).child(dot)) } else { folder };
+        return tree_icons::item(&n.name, &n.path, true, false, d.dark);
     }
     let e = n.data.clone().unwrap_or_default();
     let viewed = d.ticks.get(&n.path) == Some(&Tick::Viewed);
@@ -230,50 +215,38 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     if let Some(word) = rundr_change::tree::mark_in(&n.name, &d.query) {
         item = item.highlight(word);
     }
-    // Outside the totals (a lock file, a deleted or binary file), and viewed: the badge is faint. The name keeps the muted ink, which is 4.5:1 or more on the
-    // tree's fill in both appearances where the faint one is not (the viewed check and the letter say the rest).
+    // Outside the totals (a lock file, a deleted or binary file), and viewed: the badge is faint (the viewed check and the letter say the rest).
     if viewed || e.dimmed {
         item = item.icon_color(d.faint);
     }
-    // Pierre tints the file's NAME by its status as well as the letter, on a selected row too (a folder's name stays plain).
-    if let Some(names) = &d.names {
-        match e.mark {
-            Some(Mark::Added) => item = item.label_color(names.added),
-            Some(Mark::Modified) => item = item.label_color(names.modified),
-            Some(Mark::Deleted) => item = item.label_color(names.deleted),
-            _ => {}
-        }
+    if viewed && !selected {
+        item = item.label_color(d.faint);
     }
-    let counts = format!("+{} \u{2212}{}", e.added, e.removed);
     let (letter, ink) = match e.mark {
-        Some(Mark::Added) => (Some("A"), d.letters.added),
-        Some(Mark::Modified) => (Some("M"), d.letters.modified),
-        Some(Mark::Deleted) => (Some("D"), d.letters.deleted),
+        Some(Mark::Added) => (Some("A"), d.added),
+        Some(Mark::Deleted) => (Some("D"), d.deleted),
         Some(Mark::Renamed) => (Some("R"), d.muted),
         _ => (None, d.muted),
     };
     // A file that was viewed and has been pushed to since is not viewed: its slot says so (the one place a warning hue is for).
     let updated = d.ticks.get(&n.path) == Some(&Tick::Changed);
+    let counts = format!("+{} \u{2212}{}", e.added, e.removed);
     let tip = match e.mark {
         _ if updated => "Updated: pushed to since you viewed it".to_owned(),
         Some(mark) => format!("{} \u{b7} {counts}", mark.word()),
-        None => String::new(),
+        None => counts,
     };
     let slot = row().key("tail").size(16.0, 16.0).center().help(tip);
     let slot = if viewed {
         slot.child(icon(&ic::CHECK, 14.0).color(d.success).key("viewed-check"))
     } else if updated {
-        slot.child(text("U").font(ty::COUNT).color(d.warning).key("updated"))
+        slot.child(text("U").font(ty::COUNT).color(d.updated).key("updated"))
     } else if let Some(letter) = letter {
         slot.child(text(letter).font(ty::COUNT).color(ink).key("letter"))
     } else {
         slot.child(el().size(16.0, 16.0))
     };
-    // The counts, `+N \u{2212}M` (a side that is 0 is left out), in tabular figures that end where the letter's slot begins: the same figures stand under each other.
-    let figures = ty::SMALL;
-    let count = |key: &'static str, sign: &str, n: u32, ink: rune::Color| (n > 0).then(|| text(format!("{sign}{n}")).font(figures).color(ink).single_line().key(key));
-    let tail = row().key("tail-counts").items_center().gap(6.0).children(count("adds", "+", e.added, d.adds)).children(count("dels", "\u{2212}", e.removed, d.dels)).child(slot);
-    item.trailing(tail)
+    item.trailing(slot)
 }
 
 /// The filter's text, after a key: the tree narrows to it (the field cannot say it changed, so the window looks, see `Rundr::filter_sync`).

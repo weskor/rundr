@@ -149,7 +149,7 @@ fn the_words_of_the_folds_the_replies_the_figure_and_a_note_quoted_in_a_list() {
     assert_eq!(fold_words("bo", 0), "Resolved \u{b7} bo");
     assert_eq!(fold_words("", 0), "Resolved \u{b7} someone");
     assert_eq!((replies_words(1), replies_words(3)), ("1 reply".to_owned(), "3 replies".to_owned()));
-    assert_eq!(unresolved_words(4), "4 unresolved");
+    assert_eq!(unresolved_words(4), "4 waiting");
     assert_eq!(plain_text("Naming `section` **twice**:\n\n```rust\nlet a = 1;\n```\n\n![shot](https://example.com/a.png)"), "Naming section twice: let a = 1; shot");
     assert_eq!(rundr_change::discuss::outdated_words(Why::Changed), "Outdated: the line was changed after it was written");
 }

@@ -30,9 +30,10 @@ fn items(v: Option<&ChangeView>, mode: Mode) -> Vec<Item> {
     let files = v.filter(|v| v.ready_to_read()).map(|v| v.body.diff.files().len()).filter(|n| *n > 0);
     let (walk_name, walk) = rundr_feature_walkthrough::states::tab(v);
     let item = |mode_name: &'static str, name: &str, count: Option<String>, glyph, tip, active, enabled| Item { mode: mode_name, name: name.to_owned(), count, glyph, tip, active, enabled };
+    // A tab that cannot be used says why in its tooltip.
     vec![
-        item("review", "Review", files.map(|n| n.to_string()), &ic::REVIEW, "Review (1)", mode == Mode::Review, !empty),
-        item("walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, "Walkthrough (2)", mode == Mode::Walkthrough, !empty),
+        item("review", "Review", files.map(|n| n.to_string()), &ic::REVIEW, if empty { "Review (1): there is nothing to review" } else { "Review (1)" }, mode == Mode::Review, !empty),
+        item("walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, if empty { "Walkthrough (2): there is nothing to walk through" } else { "Walkthrough (2)" }, mode == Mode::Walkthrough, !empty),
         item("overview", "Overview", None, &ic::BULLET_LIST, "Overview (3)", mode == Mode::Overview, true),
     ]
 }
@@ -59,14 +60,23 @@ fn plan_at(s: &Rundr, v: Option<&ChangeView>, space: &str, avail: f32) -> (Plan,
         fixed += kept;
     }
     let k = rundr_ui::theme::kit(s.dark());
-    if let Some(w) = request::width(s, space, k).filter(|w| *w > 0.0) {
+    if let Some(w) = request::width(s, space, k, request::say(mode)).filter(|w| *w > 0.0) {
         parts.push(Part::new(Id::Request, &[GAP + w, 0.0]));
     }
-    let notices = v.is_some_and(|v| !super::notices::list(s, v, space).is_empty());
+    let notes = v.map(|v| super::notices::list(s, v, space)).unwrap_or_default();
+    let notices = !notes.is_empty();
     let kept = fixed + if notices { CHIPS_MIN } else { 0.0 } + if busy(v) && !s.change_is_remote(space) { BUSY_W } else { 0.0 };
-    let plan = plan::fit(avail, kept, &parts, plan::order(mode)).with(Id::Switch, form);
-    let used: f32 = kept - if notices { CHIPS_MIN } else { 0.0 } + parts.iter().map(|p| p.widths.get(usize::from(plan.level(p.id))).or(p.widths.last()).copied().unwrap_or(0.0)).sum::<f32>();
-    (plan, (avail - used - GAP).max(0.0))
+    let mut plan = plan::fit(avail, kept, &parts, plan::order(mode)).with(Id::Switch, form);
+    let room = |plan: &Plan| {
+        let used: f32 = kept - if notices { CHIPS_MIN } else { 0.0 } + parts.iter().map(|p| p.widths.get(usize::from(plan.level(p.id))).or(p.widths.last()).copied().unwrap_or(0.0)).sum::<f32>();
+        (avail - used - GAP).max(0.0)
+    };
+    // The words of the viewed toggle give way to the notices' own: a notice is said whole before a control says more than its icon.
+    if notices && plan.level(Id::Viewed) == 0 && room(&plan) < super::notices::whole_w(k, &notes) {
+        plan = plan.with(Id::Viewed, 1);
+    }
+    let room = room(&plan);
+    (plan, room)
 }
 
 /// The notices (newer commits, a walkthrough out of date, files changed on disk) as chips, and the one popover that lists
@@ -114,9 +124,9 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
         }
     }
     bar = bar.child(el().key("space").grow(1.0).min_w(0.0).a11y_hidden()).children(trail);
-    // The request's number, a quiet link that opens it, and what fails in it: pressing that is the Overview at the checks.
+    // The request's number where the panel's tab does not say it, and what fails in it: pressing that is the Overview at the checks (`request::say`: the Overview has the page).
     if plan.shown(Id::Request) {
-        bar = bar.children(request::link(s, space, opencode_ui::palette::kit(p)));
+        bar = bar.children(request::link(s, space, opencode_ui::palette::kit(p), request::say(mode)));
     }
     if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, room)) {
         bar = bar.child(chips);
@@ -124,7 +134,7 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
     // The ring turns while the change is read, a walkthrough is written, or (on the Overview) the request is read.
     let reading = v.is_some_and(|v| v.mode == Mode::Overview) && s.request_detail(space).is_some_and(|d| d.fetch == rundr_change::request::Fetch::Loading);
     if (busy(v) && !s.change_is_remote(space)) || reading {
-        bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(opencode_ui::style::activity_ring(p)));
+        bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(rundr_ui::motion::loading(rundr_ui::widgets::spinner(opencode_ui::palette::kit(p), 16.0))));
     }
     // Closing the view is the side region's: its tab's cross and its close button.
     bar.child(super::menu::build(s))

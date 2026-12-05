@@ -645,7 +645,7 @@ fn with_discussion(s: &mut Rundr, v: crate::change::ChangeView) {
 
 /// `change-review` for a worktree whose merge request has a discussion: five of its seven threads wait for an answer. Under the lines they are on
 /// are a thread with two replies ("2 replies"), one on a removed line, one with a picture that is not fetched (its address is text), and a resolved
-/// one folded to a muted line; a bubble marks each line in column A; the header says "5 unresolved". One thread is about a line that has since
+/// one folded to a muted line; a bubble marks each line in column A; the header says "5 waiting". One thread is about a line that has since
 /// changed and one is about a file this change does not touch (both only in the Overview), and one is on the request as a whole.
 fn change_discussion(s: &mut Rundr) {
     use rundr_change::fixture;

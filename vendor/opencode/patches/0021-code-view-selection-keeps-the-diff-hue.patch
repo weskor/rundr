@@ -1,0 +1,53 @@
+--- a/crates/opencode-code-view/src/lib.rs
++++ b/crates/opencode-code-view/src/lib.rs
+@@ -165,10 +165,12 @@
+     Color::from_oklab([0, 1, 2, 3].map(|i| if i == 3 { a[3] } else { a[i] + (b[i] - a[i]) * t }))
+ }
+ 
+-/// rundr's patch: the accent at opacity `a` over each kind of row's own fill, the way Chromium paints it (`opencode_ui::palette::over`).
+-fn washes(p: &Pal, a: f32) -> Washes {
++/// rundr's patch: what a row is washed with, the way Chromium paints it (`opencode_ui::palette::over`). An unchanged row takes the accent at opacity `a`; a changed one takes the
++/// text ink at `lift` over its own tint, so it is lighter or darker and still green or red (the accent over green or red is a new hue, steel blue or lilac, that reads as a third
++/// diff state).
++fn washes(p: &Pal, a: f32, lift: f32) -> Washes {
+     use opencode_ui::palette::over;
+-    Washes { add: over(p.diff.add_row, p.bg_accent, a), del: over(p.diff.del_row, p.bg_accent, a), context: over(p.code_bg, p.bg_accent, a) }
++    Washes { add: over(p.diff.add_row, p.text, lift), del: over(p.diff.del_row, p.text, lift), context: over(p.code_bg, p.bg_accent, a) }
+ }
+ 
+ impl CodeLook {
+@@ -213,8 +215,8 @@
+             empty_bg: d.empty,
+             selected: d.selected,
+             selected_number: p.accent,
+-            noted: washes(p, 0.06),
+-            picked: washes(p, 0.2),
++            noted: washes(p, 0.06, 0.05),
++            picked: washes(p, 0.2, 0.10),
+             // `[data-diff]::selection`: `--timeline-quote-background` (session-ui `pierre/index.ts:76-79`).
+             selection: p.timeline_selection,
+             match_bg: tint(bg, p.warning, if dark { 0.28 } else { 0.22 }),
+--- a/crates/opencode-code-view/src/diff/chrome.rs
++++ b/crates/opencode-code-view/src/diff/chrome.rs
+@@ -120,7 +120,8 @@
+         .items_start()
+         .children(bar(l, kind, seen));
+     if let Some(n) = n {
+-        let color = if selected {
++        // rundr's patch: a changed line's number stays in its bar's colour when selected (the accent on its tint is a new hue).
++        let color = if selected && kind == LineKind::Context {
+             l.selected_number
+         } else {
+             tints(l, kind).map_or(l.faint, |t| t.number)
+--- a/crates/opencode-code-view/src/notes.rs
++++ b/crates/opencode-code-view/src/notes.rs
+@@ -162,7 +162,8 @@
+ /// `--diffs-comment-bg`: `background-bg-accent` at 6% over the code's background, laid as CSS
+ /// lays it.
+ pub fn comment_bg(p: &Pal) -> rune::Color {
+-    opencode_ui::palette::over(p.code_bg, p.bg_accent, 0.06)
++    // rundr's patch: the band is a neutral lift of the code's ground, not the accent (a navy field round a card in dark).
++    opencode_ui::palette::over(p.code_bg, p.text, 0.04)
+ }
+ 
+ /// A line's annotation row: the number column's width of comment background, then the
