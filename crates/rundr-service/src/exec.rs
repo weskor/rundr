@@ -328,7 +328,7 @@ impl Host {
         let now = self.now();
         let fail = |queue: &mut VecDeque<Input>, workspace: String, why: String| queue.push_back(Input::Started { workspace, now, result: Err(why) });
         let Some(found) = self.found.iter().find(|f| f.ws.key == workspace).cloned() else { return fail(queue, workspace, "the workspace went away".to_owned()) };
-        let Some(argv) = (self.programs().run_argv)(&program) else { return fail(queue, workspace, format!("{program:?} is not an agent rundr knows how to start")) };
+        let Some(argv) = (self.programs().run_argv)(&program).filter(|argv| !argv.is_empty()) else { return fail(queue, workspace, format!("{program:?} is not an agent rundr knows how to start")) };
         let Some(core) = self.core.clone() else { return fail(queue, workspace, "waiting for the connection to herdr-core".to_owned()) };
         let template = self.templates.iter().find(|t| t.error.is_none() && t.name.eq_ignore_ascii_case(&program)).map(|t| t.name.clone());
         let view = reach::view(&found.space, &self.records, self.programs(), true, None);

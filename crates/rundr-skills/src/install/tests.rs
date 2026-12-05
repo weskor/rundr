@@ -146,7 +146,12 @@ fn board() -> Skill {
 }
 
 fn want() -> String {
-    installed_text(&board(), None)
+    installed_text(&board(), "/opt/a/rundr")
+}
+
+/// This build in most tests: the binary `/opt/a/rundr`, of time `BUILD`.
+fn this() -> This {
+    This::new(PathBuf::from("/opt/a/rundr"), |_| None, Build { version: "0.0.0".into(), time: BUILD })
 }
 
 fn at() -> Where {
@@ -157,28 +162,31 @@ fn words(lines: &[Line]) -> Vec<String> {
     lines.iter().map(|l| format!("{} {} ({})", l.verb.words(), l.path.display(), l.why)).collect()
 }
 
-fn go(fs: &Fake, exe: Option<&str>, build: u64, uninstall: bool) -> Vec<Line> {
+fn go(fs: &Fake, this: Option<&This>, uninstall: bool) -> Vec<Line> {
     let at = at();
-    let job = Job { fs, at: &at, skills: all(), exe, build };
+    let default = self::this();
+    let job = Job { fs, at: &at, skills: all(), this: Some(this.unwrap_or(&default)) };
     if uninstall { super::uninstall(&job) } else { super::install(&job) }
 }
 
 fn run(fs: &Fake, uninstall: bool) -> Vec<Line> {
-    go(fs, None, BUILD, uninstall)
+    go(fs, None, uninstall)
 }
 
 fn look(fs: &Fake, dir: &str) -> State {
-    inspect(fs, Path::new(dir), &want(), BUILD).state
+    let t = this();
+    inspect(fs, Path::new(dir), Some(Want { text: &want(), this: &t })).state
 }
 
 fn record(fs: &Fake, dir: &str) -> Record {
     Record::parse(&fs.text(&format!("{dir}/{RECORD}")).unwrap()).unwrap()
 }
 
-/// What rundr of an earlier build wrote: the text and a record that says so.
+/// What rundr of an earlier build wrote: the text and a record that says so (`build`: when the executable of the rundr that wrote it, `/opt/old/rundr`, was made; none: a record that does not say).
 fn rundrs(fs: &Fake, dir: &str, text: &str, build: Option<u64>) {
     fs.file(&format!("{dir}/SKILL.md"), text);
-    fs.file(&format!("{dir}/{RECORD}"), &Record { wrote: hash(text.as_bytes()), replacing: None, build }.text());
+    let record = Record { wrote: hash(text.as_bytes()), replacing: None, exe: build.map(|_| "/opt/old/rundr".to_owned()), build: build.map(|time| Build { version: "0.0.0".into(), time }) };
+    fs.file(&format!("{dir}/{RECORD}"), &record.text());
 }
 
 const OLD: &str = "---\nname: rundr-board\ndescription: old\n---\nold\n";
@@ -192,7 +200,7 @@ fn absent_installs_then_is_current_then_uninstalls() {
     assert!(first[1].starts_with(&format!("wrote {CLAUDE}/SKILL.md")), "{first:?}");
     assert_eq!(fs.text(&format!("{CLAUDE}/SKILL.md")), Some(want()));
     let rec = record(&fs, CLAUDE);
-    assert_eq!((rec.wrote, rec.replacing, rec.build), (hash(want().as_bytes()), None, Some(BUILD)));
+    assert_eq!((rec.wrote, rec.replacing, rec.exe, rec.build), (hash(want().as_bytes()), None, Some("/opt/a/rundr".to_owned()), Some(Build { version: "0.0.0".into(), time: BUILD })));
     let before = fs.snapshot();
     assert_eq!(words(&run(&fs, false)), [format!("left alone {CLAUDE} (already current)")]);
     assert_eq!(fs.snapshot(), before);
@@ -211,7 +219,7 @@ fn rundrs_older_text_untouched_is_replaced_and_its_record_forgets_what_it_replac
     let out = words(&run(&fs, false));
     assert!(out[1].contains("replaced rundr's older text"), "{out:?}");
     assert_eq!(fs.text(&format!("{CLAUDE}/SKILL.md")), Some(want()));
-    assert_eq!(record(&fs, CLAUDE), Record { wrote: hash(want().as_bytes()), replacing: None, build: Some(BUILD) });
+    assert_eq!(record(&fs, CLAUDE), Record { wrote: hash(want().as_bytes()), replacing: None, exe: Some("/opt/a/rundr".into()), build: Some(Build { version: "0.0.0".into(), time: BUILD }) });
     // The first format of the record (just the hash) is older than any build.
     let fs = Fake::default();
     fs.dir("/h/.claude");
@@ -315,7 +323,8 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
         let fs = Fake::default();
         fs.dir("/h/.claude");
         rundrs(&fs, CLAUDE, OLD, Some(50));
-        let job = Job { fs: &fs, at: &at, skills: all(), exe: None, build: BUILD };
+        let t = this();
+        let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
         let steps = plan(&job, uninstall);
         assert!(steps.iter().any(|s| s.op != Op::Leave), "{steps:?}");
         fs.file(&format!("{CLAUDE}/SKILL.md"), "edited while the plan was on screen");
@@ -327,7 +336,8 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
     // The same when the folder was made into somebody's meanwhile.
     let fs = Fake::default();
     fs.dir("/h/.claude");
-    let job = Job { fs: &fs, at: &at, skills: all(), exe: None, build: BUILD };
+    let t = this();
+    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
     let steps = plan(&job, false);
     fs.file(&format!("{CLAUDE}/SKILL.md"), "mine");
     let before = fs.snapshot();
@@ -335,25 +345,60 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
     assert_eq!(fs.snapshot(), before);
 }
 
-/// Two builds on one machine do not overwrite each other for ever: a text of a newer build is left alone, an older or equal build's is replaced.
+/// Two builds on one machine do not overwrite each other for ever: a copy of an equal or newer build whose rundr is still there is left alone and said; a strictly newer build replaces an older one's; a copy
+/// whose rundr is gone from its path is dead, whatever its build; and the same binary replaces its own copy.
 #[test]
-fn a_text_written_by_a_newer_build_is_left_alone() {
+fn a_copy_of_an_equal_or_newer_build_whose_rundr_exists_is_left_alone_and_a_dead_or_older_one_is_replaced() {
+    let build = |version: &str, time: u64| Build { version: version.to_owned(), time };
+    let on = |path: &str, version: &str, time: u64| This::new(PathBuf::from(path), |_| None, build(version, time));
     let fs = Fake::default();
     fs.dir("/h/.claude");
-    go(&fs, Some("'/new build/rundr'"), 200, false);
-    let newer = fs.snapshot();
-    let out = words(&go(&fs, None, 100, false));
-    assert_eq!(out, [format!("left alone {CLAUDE} (written by a newer rundr)")]);
-    assert_eq!(fs.snapshot(), newer);
-    assert_eq!(look(&fs, CLAUDE), State::Newer);
-    // An equal build replaces (the copy says how to call this binary, and that changed), and so does a newer one.
-    assert!(words(&go(&fs, None, 200, false))[1].contains("replaced"));
-    assert_eq!(fs.text(&format!("{CLAUDE}/SKILL.md")), Some(want()));
-    assert!(words(&go(&fs, Some("/x/rundr"), 300, false))[1].contains("replaced"));
-    // The same text from a newer build is current, not "newer".
-    assert_eq!(inspect(&fs, Path::new(CLAUDE), &installed_text(&board(), Some("/x/rundr")), 100).state, State::Current);
-    // Uninstall removes rundr's text whatever build wrote it.
-    assert!(words(&go(&fs, None, 100, true)).iter().all(|l| l.starts_with("removed")));
+    fs.file("/opt/b/rundr", "the binary");
+    // /opt/b/rundr, a newer build, writes first.
+    let b = on("/opt/b/rundr", "0.0.0", 200);
+    assert!(words(&go(&fs, Some(&b), false))[1].contains("new"));
+    let theirs = fs.snapshot();
+    // The shipped binary of an older build elsewhere leaves it alone, and says why.
+    let a = on("/opt/a/rundr", "0.0.0", 100);
+    assert_eq!(words(&go(&fs, Some(&a), false)), [format!("left alone {CLAUDE} (written by another rundr, newer or the same build)")]);
+    assert_eq!(fs.snapshot(), theirs);
+    assert_eq!(inspect(&fs, Path::new(CLAUDE), Some(Want { text: &installed_text(&board(), &a.quoted), this: &a })).state, State::Newer);
+    // An equal build (same version, same time: a reproducible package at another store path) does not fight over it either.
+    let equal = on("/opt/c/rundr", "0.0.0", 200);
+    assert!(words(&go(&fs, Some(&equal), false))[0].starts_with(&format!("left alone {CLAUDE} (written by another")));
+    assert_eq!(fs.snapshot(), theirs);
+    // A later version wins even with an earlier executable time; a later time wins within a version.
+    let newer = on("/opt/d/rundr", "0.0.1", 1);
+    assert!(words(&go(&fs, Some(&newer), false))[1].contains("replaced"));
+    let latest = on("/opt/e/rundr", "0.0.1", 2);
+    assert!(words(&go(&fs, Some(&latest), false))[1].contains("replaced"));
+    // The binary that wrote it replaces it when its text changed, whatever build the record says (the same path: a rebuilt binary of an earlier time).
+    let rebuilt = on("/opt/f/rundr", "0.0.1", 1);
+    rundrs_at(&fs, CLAUDE, OLD, "/opt/f/rundr", 999);
+    assert!(words(&go(&fs, Some(&rebuilt), false))[1].contains("replaced"));
+    // A copy whose rundr no longer exists at its path is dead: a worktree that was removed. Any build replaces it.
+    let gone = on("/work/lane1/target/debug/rundr", "9.9.9", 999);
+    assert!(words(&go(&fs, Some(&gone), false))[1].contains("replaced"));
+    let release = on("/usr/bin/rundr", "0.0.0", 1);
+    assert!(words(&go(&fs, Some(&release), false))[1].contains("replaced"), "the gone binary's copy is dead whatever its build");
+    // Uninstall removes it whoever wrote it.
+    assert!(words(&go(&fs, Some(&release), true)).iter().all(|l| l.starts_with("removed")));
+}
+
+/// One binary writes one text however it was started: a desktop entry whose PATH lacks `~/.local/bin` calls it by its path, a shell calls it `rundr`, and neither rewrites the other's copy.
+#[test]
+fn one_binary_started_two_ways_rewrites_nothing() {
+    let fs = Fake::default();
+    fs.dir("/h/.claude");
+    let build = Build { version: "0.0.0".into(), time: 100 };
+    let from_desktop = This::new("/opt/a/rundr".into(), |_| None, build.clone());
+    let from_shell = This::new("/opt/a/rundr".into(), |_| Some("/opt/a/rundr".into()), build);
+    assert_ne!(from_desktop.call, from_shell.call);
+    assert!(words(&go(&fs, Some(&from_desktop), false))[1].contains("new"));
+    let written = fs.snapshot();
+    assert_eq!(words(&go(&fs, Some(&from_shell), false)), [format!("left alone {CLAUDE} (already current)")]);
+    assert_eq!(words(&go(&fs, Some(&from_desktop), false)), [format!("left alone {CLAUDE} (already current)")]);
+    assert_eq!(fs.snapshot(), written, "nothing rewritten");
 }
 
 #[test]
@@ -466,20 +511,20 @@ fn uninstall_after_a_marker_is_gone_still_finds_the_record() {
 /// `status` and the row say a folder is not read when its variable is set: it is where Claude Code's settings were, and where its skills are is not documented.
 #[test]
 fn a_documented_variable_moves_the_marker_and_the_unread_folder_says_so() {
-    let fs = Fake::default();
+    let (fs, t) = (Fake::default(), this());
     fs.dir("/x/codex");
     let at = Where::new(HOME).with("CODEX_HOME", "/x/codex");
-    let job = Job { fs: &fs, at: &at, skills: all(), exe: None, build: BUILD };
+    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
     let out = words(&super::install(&job));
     assert!(out[0].contains(SHARED), "Codex is where CODEX_HOME says: {out:?}");
     let fs = Fake::default();
     fs.dir("/h/.codex");
-    let job = Job { fs: &fs, at: &at, skills: all(), exe: None, build: BUILD };
+    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
     assert!(super::install(&job).is_empty(), "~/.codex is not Codex while CODEX_HOME is set");
     let fs = Fake::default();
     fs.dir("/h/.claude");
     let at = Where::new(HOME).with("CLAUDE_CONFIG_DIR", "/x/claude");
-    let job = Job { fs: &fs, at: &at, skills: all(), exe: None, build: BUILD };
+    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
     super::install(&job);
     let shelf = shelves(&job).into_iter().find(|s| s.folder.path == ".claude/skills").unwrap();
     assert_eq!(shelf.unread, Some("CLAUDE_CONFIG_DIR"));
@@ -532,32 +577,36 @@ fn a_failed_removal_of_the_file_keeps_the_record() {
 #[test]
 fn the_installed_name_is_the_folders_and_only_the_first_unindented_name_changes() {
     let skill = board();
-    let text = installed_text(&skill, None);
+    let text = installed_text(&skill, "rundr");
     assert_eq!(crate::front_matter(&text, "name").as_deref(), Some("rundr-board"));
     assert_eq!(crate::front_matter(&text, "description"), crate::front_matter(skill.text, "description"));
-    assert_eq!(text.replacen("name: rundr-board", "name: board", 1), skill.text);
+    let note = text.lines().find(|l| l.starts_with("`rundr` here is")).unwrap();
+    assert_eq!(text.replacen(&format!("{note}\n"), "", 1).replacen("name: rundr-board", "name: board", 1), skill.text);
     // A nested `name:` (the format's `metadata`), a folded description and a second `name:` are kept; so is a `name:` in the body.
     let nested = Skill { name: "x", description: "d", text: "---\nname: x\nmetadata:\n  name: kept\ndescription: >\n  name: also kept\nname: second\n---\nname: body\n" };
-    assert_eq!(installed_text(&nested, None), "---\nname: rundr-x\nmetadata:\n  name: kept\ndescription: >\n  name: also kept\nname: second\n---\nname: body\n");
+    assert_eq!(installed_text(&nested, "/x/rundr").replacen(&format!("{} here is {}: run it wherever the commands below say {}.\n", "`rundr`", "`/x/rundr`", "`rundr`"), "", 1), "---\nname: rundr-x\nmetadata:\n  name: kept\ndescription: >\n  name: also kept\nname: second\n---\nname: body\n");
 }
 
-/// The copy says how to call this binary when `rundr` on PATH is not it: one line after the front matter, the path quoted for a shell; the next install replaces it when that changes.
+/// An installed copy always names the absolute path of the rundr that wrote it, `rundr` on PATH or not (one binary writes one text however it was started); a path with anything a shell reads is quoted, and a
+/// code span survives a backtick in it. `rundr skill show` prints the same one line when `rundr` on PATH is not this binary, and exactly the embedded text when it is.
 #[test]
-fn the_copy_says_how_to_call_rundr_when_plain_rundr_is_not_this_binary() {
+fn the_copy_always_names_the_path_and_show_names_it_only_when_rundr_on_path_is_another_binary() {
     let skill = board();
-    assert_eq!(installed_text(&skill, Some("rundr")), installed_text(&skill, None));
-    let text = installed_text(&skill, Some("'/Applications/My App/rundr'"));
-    let note = text.lines().find(|l| l.contains("here is")).unwrap();
-    assert!(note.starts_with("`rundr` here is `'/Applications/My App/rundr'`"), "{note}");
-    assert_eq!(text.replacen(&format!("{note}\n"), "", 1), installed_text(&skill, None));
-    assert!(installed_text(&skill, Some("'/a`b/rundr'")).contains("`` '/a`b/rundr' ``"));
-    // The path changes: the copy is outdated, and an equal build replaces it.
-    let fs = Fake::default();
-    fs.dir("/h/.claude");
-    go(&fs, None, BUILD, false);
-    let out = words(&go(&fs, Some("/opt/rundr"), BUILD, false));
-    assert!(out[1].contains("replaced"), "{out:?}");
-    assert!(fs.text(&format!("{CLAUDE}/SKILL.md")).unwrap().contains("`rundr` here is `/opt/rundr`"));
+    let text = installed_text(&skill, "/opt/rundr/bin/rundr");
+    let note = text.lines().find(|l| l.starts_with("`rundr` here is")).unwrap();
+    assert_eq!(note, "`rundr` here is `/opt/rundr/bin/rundr`: run it wherever the commands below say `rundr`.");
+    assert!(installed_text(&skill, "'/Applications/My App/rundr'").contains("`rundr` here is `'/Applications/My App/rundr'`"));
+    assert!(installed_text(&skill, "'/a`b/rundr'").contains("`` '/a`b/rundr' ``"));
+    let on_path = This::new("/opt/rundr/bin/rundr".into(), |_| Some("/opt/rundr/bin/rundr".into()), Build { version: "0.0.0".into(), time: 1 });
+    let elsewhere = This::new("/opt/rundr/bin/rundr".into(), |_| Some("/usr/bin/rundr".into()), Build { version: "0.0.0".into(), time: 1 });
+    assert_eq!((on_path.call.as_str(), elsewhere.call.as_str()), ("rundr", "/opt/rundr/bin/rundr"));
+    assert_eq!(shown_text(&skill, Some(&on_path)), skill.text, "exactly what is embedded");
+    assert_eq!(shown_text(&skill, None), skill.text);
+    let shown = shown_text(&skill, Some(&elsewhere));
+    let line = shown.lines().find(|l| l.starts_with("`rundr` here is")).unwrap();
+    assert_eq!(installed_text(&skill, &elsewhere.quoted).lines().find(|l| l.starts_with("`rundr` here is")), Some(line), "the line an installed copy has");
+    assert_eq!(shown.replacen(&format!("{line}\n"), "", 1), skill.text, "and nothing else differs");
+    assert!(shown.starts_with("---\nname: board\n"), "the name is the skill's, not the folder's");
 }
 
 /// On a real folder, with real threads: the lock lets one writer at a time in, and the one that waited finds the work done.
@@ -571,18 +620,20 @@ fn two_writers_take_turns_and_the_second_finds_it_done() {
     let inside = AtomicUsize::new(0);
     let wrote = AtomicUsize::new(0);
     let at = Where::new(home.path());
+    let t = this();
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| {
                 let lines = locked(&lock, Duration::from_secs(20), || {
                     assert_eq!(inside.fetch_add(1, Ordering::SeqCst), 0, "two writers at once");
-                    let job = Job { fs: &RealFs, at: &at, skills: all(), exe: None, build: BUILD };
+                    let job = Job { fs: &RealFs, at: &at, skills: all(), this: Some(&t) };
                     let lines = super::install(&job);
                     std::thread::sleep(Duration::from_millis(20));
                     inside.fetch_sub(1, Ordering::SeqCst);
                     lines
                 })
-                .unwrap();
+                .unwrap()
+                .0;
                 if lines.iter().any(|l| l.verb == Verb::Wrote) {
                     wrote.fetch_add(1, Ordering::SeqCst);
                 } else {
@@ -598,6 +649,23 @@ fn two_writers_take_turns_and_the_second_finds_it_done() {
     held.lock().unwrap();
     let e = locked(&lock, Duration::from_millis(100), || unreachable!()).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+}
+
+/// Where the file system cannot lock (no lock manager), the work goes on unlocked and the answer says so; any other error is still an error, and a held lock still makes the second wait.
+#[test]
+fn a_file_system_that_cannot_lock_runs_the_work_unlocked_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = std::fs::File::create(dir.path().join("lock")).unwrap();
+    let no_locks = |code: i32| move |_: &std::fs::File| Err(std::fs::TryLockError::Error(io::Error::from_raw_os_error(code)));
+    #[cfg(target_os = "linux")]
+    for code in [37, 38, 95] {
+        let (ran, held) = locked_by(&file, Duration::from_millis(50), || "ran", no_locks(code)).unwrap();
+        assert_eq!((ran, held), ("ran", false), "errno {code}");
+    }
+    let (ran, held) = locked_by(&file, Duration::from_millis(50), || "ran", |f: &std::fs::File| f.try_lock()).unwrap();
+    assert_eq!((ran, held), ("ran", true), "a file system that locks is locked");
+    let denied = locked_by(&file, Duration::from_millis(50), || "ran", no_locks(13));
+    assert_eq!(denied.unwrap_err().raw_os_error(), Some(13), "permission denied is not 'cannot lock'");
 }
 
 /// Temporary names are only one write's: many writes of one file at once all succeed and leave nothing behind.
@@ -626,6 +694,7 @@ fn concurrent_writes_of_one_file_use_names_of_their_own() {
 fn a_real_home_end_to_end() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
+    let t = this();
     for marker in [".claude", ".codex", ".pi"] {
         std::fs::create_dir(home.path().join(marker)).unwrap();
     }
@@ -635,7 +704,7 @@ fn a_real_home_end_to_end() {
         out.clear();
         let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
         let at = Some(Where::new(home.path()));
-        let code = cli::run(&args, &mut cli::Io { out: &mut out, err: &mut err, at, fs: &RealFs, exe: None, build: BUILD, state: None });
+        let code = cli::run(&args, &mut cli::Io { out: &mut out, err: &mut err, at, fs: &RealFs, this: Some(&t), lock: None, setting: None });
         (code, String::from_utf8_lossy(&out).into_owned())
     };
     let shared = home.path().join(".agents/skills/rundr-board");
@@ -671,4 +740,106 @@ fn a_real_home_end_to_end() {
     std::os::unix::fs::symlink(&elsewhere, &claude).unwrap();
     assert!(run(&["install"]).1.contains("a symbolic link"));
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+/// A record by a rundr at `exe` of the build `time`, for a skill this build does not carry.
+fn rundrs_at(fs: &Fake, dir: &str, text: &str, exe: &str, time: u64) {
+    fs.file(&format!("{dir}/SKILL.md"), text);
+    let record = Record { wrote: hash(text.as_bytes()), replacing: None, exe: Some(exe.to_owned()), build: Some(Build { version: "0.0.0".into(), time }) };
+    fs.file(&format!("{dir}/{RECORD}"), &record.text());
+}
+
+/// A skill an earlier build wrote and this build no longer carries is found by its record, not by this build's table: uninstall removes it while it is as rundr wrote it, install removes it when an older or
+/// equal build wrote it (the replace rule); a newer build's, a person's edit and what has no record stay on install (the last is not mentioned).
+#[test]
+fn a_skill_this_build_no_longer_carries_is_found_by_its_record() {
+    const DIR: &str = "/h/.claude/skills";
+    let fs = Fake::default();
+    fs.dir("/h/.claude");
+    fs.file("/opt/new/rundr", "a binary");
+    rundrs_at(&fs, &format!("{DIR}/rundr-retired"), OLD, "/opt/old/rundr", 50);
+    rundrs_at(&fs, &format!("{DIR}/rundr-newer"), OLD, "/opt/new/rundr", 500);
+    rundrs_at(&fs, &format!("{DIR}/rundr-edited"), OLD, "/opt/old/rundr", 50);
+    fs.file(&format!("{DIR}/rundr-edited/SKILL.md"), "mine");
+    fs.file(&format!("{DIR}/rundr-mine/SKILL.md"), "a skill of my own that happens to start with rundr-");
+    let before = fs.snapshot();
+    let out = words(&run(&fs, false));
+    assert!(out.contains(&format!("removed {DIR}/rundr-retired/SKILL.md (as rundr wrote it)")), "{out:?}");
+    assert!(out.contains(&format!("left alone {DIR}/rundr-newer (written by another rundr, newer or the same build)")), "{out:?}");
+    assert!(out.contains(&format!("left alone {DIR}/rundr-edited (changed by hand)")), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("rundr-mine")), "no record: not rundr's, not mentioned: {out:?}");
+    assert!(!fs.snapshot().keys().any(|k| k.starts_with(format!("{DIR}/rundr-retired"))), "install removed it");
+    assert!(fs.text(&format!("{DIR}/rundr-newer/SKILL.md")).is_some() && fs.text(&format!("{DIR}/rundr-edited/SKILL.md")).as_deref() == Some("mine"));
+    // Uninstall removes the newer build's too (it is still as rundr wrote it), whatever this build embeds, and still leaves a person's edit and what is not rundr's.
+    let out = words(&run(&fs, true));
+    assert!(out.contains(&format!("removed {DIR}/rundr-newer/SKILL.md (as rundr wrote it)")), "{out:?}");
+    assert!(out.contains(&format!("left alone {DIR}/rundr-edited (changed by hand)")), "{out:?}");
+    assert_eq!(fs.text(&format!("{DIR}/rundr-mine/SKILL.md")).as_deref(), Some("a skill of my own that happens to start with rundr-"));
+    assert_eq!(fs.text(&format!("{DIR}/rundr-edited/SKILL.md")).as_deref(), Some("mine"));
+    let _ = before;
+}
+
+/// A folder that a variable moves is also visited where it is when the variable is not set (an earlier run, started without it, wrote there): uninstall removes what rundr wrote in both; install writes
+/// in neither (no agent is written for these folders now).
+#[test]
+fn uninstall_visits_the_default_folder_and_the_moved_one() {
+    let fs = Fake::default();
+    let (moved, default) = ("/x/xdg/crush/skills/rundr-board", "/h/.config/crush/skills/rundr-board");
+    let at = Where::new(HOME).with("XDG_CONFIG_HOME", "/x/xdg");
+    let t = this();
+    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+    // Earlier runs, one with the variable unset and one with it set.
+    rundrs(&fs, default, OLD, Some(50));
+    rundrs(&fs, moved, OLD, Some(50));
+    fs.dir("/x/xdg/crush");
+    assert!(fs.text(&format!("{default}/SKILL.md")).is_some() && fs.text(&format!("{moved}/SKILL.md")).is_some());
+    let out = words(&super::install(&job));
+    assert!(out.iter().all(|l| !l.contains("crush")), "install does not write there: {out:?}");
+    let out = words(&super::uninstall(&job));
+    assert!(out.iter().any(|l| l.starts_with(&format!("removed {default}/SKILL.md"))), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with(&format!("removed {moved}/SKILL.md"))), "{out:?}");
+    assert!(!fs.snapshot().keys().any(|k| k.ends_with("SKILL.md")));
+}
+
+/// An environment value that is empty or not absolute is ignored (the XDG rule): `.config` would be a folder in whatever directory a command runs in.
+#[test]
+fn an_empty_or_relative_environment_value_is_ignored() {
+    use std::ffi::OsString;
+    assert_eq!(crate::agents::absolute(Some(OsString::from("/x/xdg"))), Some(PathBuf::from("/x/xdg")));
+    for bad in ["", ".config", "xdg/config", "~/.config"] {
+        assert_eq!(crate::agents::absolute(Some(OsString::from(bad))), None, "{bad:?}");
+    }
+    assert_eq!(crate::agents::absolute(None), None);
+}
+
+/// The lock belongs to the home folder it guards: two `RUNDR_HOME`s writing one home take one lock; two homes, two; without a runtime folder, rundr's own.
+#[test]
+fn the_lock_is_named_by_the_home_it_guards() {
+    let (state_a, state_b, run) = (Path::new("/a/rundr"), Path::new("/b/rundr"), Path::new("/run/user/1000"));
+    assert_eq!(crate::wire::lock_file(Path::new("/h"), state_a, Some(run)), crate::wire::lock_file(Path::new("/h"), state_b, Some(run)));
+    assert_ne!(crate::wire::lock_file(Path::new("/h"), state_a, Some(run)), crate::wire::lock_file(Path::new("/h2"), state_a, Some(run)));
+    assert!(crate::wire::lock_file(Path::new("/h"), state_a, Some(run)).starts_with(run));
+    assert_eq!(crate::wire::lock_file(Path::new("/h"), state_a, None), Path::new("/a/rundr/skills.lock"));
+}
+
+/// The build is a pair: a later version wins whatever the time, then a later time.
+#[test]
+fn a_build_is_newer_by_version_and_then_by_time() {
+    let b = |v: &str, t: u64| Build { version: v.to_owned(), time: t };
+    assert!(b("0.1.0", 1).newer_than(&b("0.0.9", 999)));
+    assert!(b("0.0.0", 2).newer_than(&b("0.0.0", 1)));
+    assert!(!b("0.0.0", 1).newer_than(&b("0.0.0", 1)), "equal is not newer");
+    assert_eq!(Build::parse(&b("0.0.0", 7).text()), Some(b("0.0.0", 7)));
+    assert_eq!(Build::parse("1234"), None, "the earlier format's single number says nothing");
+}
+
+/// A record that does not name its rundr or its build (the first format, a record of the earlier shape) is replaced by any build; one that names a rundr that is gone is too.
+#[test]
+fn a_record_that_does_not_say_which_rundr_wrote_it_is_replaced() {
+    let fs = Fake::default();
+    fs.dir("/h/.claude");
+    rundrs(&fs, CLAUDE, OLD, None);
+    assert_eq!(look(&fs, CLAUDE), State::Outdated);
+    fs.file(&format!("{CLAUDE}/{RECORD}"), &format!("rundr-skill 1\nwrote: {}\nbuild: 12345\n", hash(OLD.as_bytes())));
+    assert_eq!(look(&fs, CLAUDE), State::Outdated, "the earlier build field is a single number: it says nothing");
 }

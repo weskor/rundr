@@ -233,7 +233,8 @@ impl Board {
     /// What `claim --ready` says when it has nothing for `by`: that, and how many tasks in the channel wait for a person to let them through, so an agent does not go looking for another way.
     fn nothing_ready(&self, channel: &str, labels: &std::collections::BTreeMap<String, String>, by: &Actor, now: Ms) -> String {
         let under = channel.strip_suffix('/').map(|p| format!("{p}/"));
-        let (mut others, mut own, mut people) = (0u32, 0u32, std::collections::BTreeSet::new());
+        let (mut others, mut own) = (0u32, 0u32);
+        let (mut others_people, mut own_people) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
         for (k, t) in &self.tasks {
             let m = &self.msgs[k];
             let in_channel = match &under {
@@ -242,19 +243,27 @@ impl Board {
             };
             let state = if t.state.lapsed(now) { TaskState::Ready } else { t.state.kind() };
             if in_channel && t.proposed(&m.by, state) && labels.iter().all(|(a, b)| m.labels.get(a) == Some(b)) {
-                if t.owner.id == by.id { own += 1 } else { others += 1 }
-                people.insert(t.owner.person_id().rsplit(':').next().unwrap_or_default().to_owned());
+                let person = t.owner.person_id().rsplit(':').next().unwrap_or_default().to_owned();
+                if t.owner.id == by.id {
+                    own += 1;
+                    own_people.insert(person);
+                } else {
+                    others += 1;
+                    others_people.insert(person);
+                }
             }
         }
         let mut words = format!("No ready task in {channel} for you.");
-        let who = people.into_iter().collect::<Vec<_>>().join(" and ");
-        let waits = |count: u32, what: &str| match count {
-            1 => format!("1 task {what} waits for {who} to let it through"),
-            _ => format!("{count} tasks {what} wait for {who} to let them through"),
+        let waits = |count: u32, what: &str, people: std::collections::BTreeSet<String>| {
+            let who = people.into_iter().collect::<Vec<_>>().join(" and ");
+            match count {
+                1 => format!("1 task {what} waits for {who} to let it through"),
+                _ => format!("{count} tasks {what} wait for {who} to let them through"),
+            }
         };
-        for (count, what) in [(others, "another agent made"), (own, "you proposed")] {
+        for (count, what, people) in [(others, "another agent made", others_people), (own, "you proposed", own_people)] {
             if count > 0 {
-                words += &format!(" {}.", waits(count, what));
+                words += &format!(" {}.", waits(count, what, people));
             }
         }
         words

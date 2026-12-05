@@ -154,6 +154,7 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
 }
 
 fn main() {
+    rundr_skills::exe::init(); // which binary this is, read before anything can replace it: the window, the engine and the command lines all start here
     dev::begin(rundr_settings::file("boot.json").exists());
     // A scene is a fixture: it never writes a person's files.
     rundr_settings::set_fixture(scenes::requested());
@@ -185,7 +186,7 @@ fn main() {
             let rest: Vec<String> = args.collect();
             std::process::exit(rundr_service::board_cli::run(&rest, &mut rundr_automations::cli::Io::from_process()));
         }
-        Some("skill" | "skills") => std::process::exit(rundr_skills::cli::main(&args.collect::<Vec<_>>(), &rundr_settings::home_dir())),
+        Some("skill" | "skills") => std::process::exit(rundr_settings::teach::skill_cli(&args.collect::<Vec<_>>())),
         _ => {}
     }
     // `--list-stories` lists the story playground's components and leaves; `--story NAME` is `--scene story` for that story (`stories`).

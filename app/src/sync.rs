@@ -101,8 +101,8 @@ impl Rundr {
                     self.instructions_read_all();
                     self.page.sync_edits(&self.settings);
                     self.page.app.sync_edits(&self.settings);
-                    self.skills_follow();
                 }
+                self.skills_follow(); // idempotent; and what a settings.json that could not be read at the start still owes: followed whatever the repaired file holds
             }
             Err(e) => {
                 tracing::warn!("settings.json not applied: {e}");

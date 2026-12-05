@@ -7,9 +7,16 @@ use rundr_skills::launch::{self, Facts, Mode};
 
 use crate::{Settings, home_dir};
 
-/// `argv` as the engine starts it: the settings file under rundr's folder, and this binary's way to be called.
+/// `argv` as the engine starts it: the settings file under rundr's folder, and this binary's way to be called (read once, when the process started: a binary replaced since does not turn the note off).
 pub fn engine_argv(argv: Vec<String>) -> Vec<String> {
-    engine_argv_at(&home_dir().join("settings.json"), exe::this_binary, argv)
+    engine_argv_at(&home_dir().join("settings.json"), || exe::this().map(|t| t.call.clone()), argv)
+}
+
+/// `rundr skill …`: the command line of the skills crate, given rundr's own folder and the setting as `settings.json` has it now (the crate is below the settings, so it is read here).
+pub fn skill_cli(args: &[String]) -> i32 {
+    let home = home_dir();
+    let setting = Settings::load(&home.join("settings.json")).ok().map(|s| s.agent_skills);
+    rundr_skills::cli::main(args, &home, setting)
 }
 
 /// `argv` as the engine starts it, with `settings` the file it reads and `exe` how this binary is called (asked only when something is to be added). A file that cannot be read or parsed adds nothing: a

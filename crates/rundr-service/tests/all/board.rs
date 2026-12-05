@@ -39,11 +39,6 @@ fn board(lab: &Lab, terminal: Option<&str>, args: &[&str]) -> Said3 {
 
 /// [`board`] with a home of its own (what finds the engine and keeps the claims) and the waits it is given.
 fn board_in(lab: &Lab, home: &std::path::Path, terminal: Option<&str>, args: &[&str], timing: Timing) -> Said3 {
-    board_built(lab, home, terminal, args, timing, lab.version.built)
-}
-
-/// [`board_in`] as a command line of the build `built` (the lab's engine is `lab.version`).
-fn board_built(lab: &Lab, home: &std::path::Path, terminal: Option<&str>, args: &[&str], timing: Timing, built: i64) -> Said3 {
     let (out, err) = (Buf::default(), Buf::default());
     let mut env = std::collections::BTreeMap::new();
     env.insert("USER".to_owned(), "wes".to_owned());
@@ -52,7 +47,7 @@ fn board_built(lab: &Lab, home: &std::path::Path, terminal: Option<&str>, args: 
     }
     let mut io = Io { stdin: Box::new(std::io::empty()), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env, cwd: home.to_path_buf(), home: home.to_path_buf(), now: lab.now(), interactive: false };
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-    let code = rundr_service::board_cli::run_with(&args, &mut io, timing, built);
+    let code = rundr_service::board_cli::run_with(&args, &mut io, timing);
     let text = |b: &Buf| String::from_utf8(b.0.lock().unwrap().clone()).unwrap();
     Said3 { code, out: text(&out), err: text(&err) }
 }
@@ -618,14 +613,16 @@ fn a_task_an_agent_made_reaches_another_agent_only_after_the_person_lets_it_thro
         let said = ready(&lab, "t2");
         assert_eq!(said.code, 1, "{}", said.out);
         assert!(said.err.contains("No ready task") && said.err.contains("1 task another agent made waits for wes to let it through"), "{}", said.err);
-        assert!(!said.err.contains("--from"), "{}", said.err);
+        assert!(said.err.contains("rundr board tasks claim --ready work --from local:user:wes --wait 10m"), "the hint repeats the caller's own command, with its --from, and adds --wait: {}", said.err);
     }
     let own = ready(&lab, "t1");
     assert!(own.code == 1 && own.err.contains("1 task you proposed waits for wes to let it through"), "{} {}", own.out, own.err);
+    let labelled = board(&lab, Some("t2"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes", "--label", "step=review"]);
+    assert!(labelled.err.contains("rundr board tasks claim --ready work --from local:user:wes --label step=review --wait 10m"), "{}", labelled.err);
     // --wait runs out with the same words
     let patient = Timing { read: std::time::Duration::from_secs(5), retry_for: std::time::Duration::from_secs(30), every: std::time::Duration::from_millis(50) };
     let waited = board_in(&lab, &lab.home, Some("t2"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes", "--wait", "1s"], patient);
-    assert!(waited.code == 1 && waited.err.contains("waits for wes to let it through") && !waited.err.contains("--from"), "{} {}", waited.out, waited.err);
+    assert!(waited.code == 1 && waited.err.contains("waits for wes to let it through") && waited.err.contains("rundr board tasks claim --ready work --from local:user:wes --wait 10m"), "{} {}", waited.out, waited.err);
     assert!(waited.err.matches("wait").count() >= 1);
     // an agent keeps a task for itself with its own profile: it is offered to it, and not proposed
     let kept = board(&lab, Some("t1"), &["tasks", "create", "work", "for me", "--for", "claude-t1"]).out.trim().to_owned();
@@ -664,27 +661,47 @@ fn a_task_an_agent_made_reaches_another_agent_only_after_the_person_lets_it_thro
     assert_eq!(log(&lab).matches("task.approved").count(), 1);
 }
 
-/// The engine decides who is offered what, so a write from a command line of another build than the running engine's is not sent: an engine from before an upgrade would plan it by its old rule.
+/// An agent that holds a claim must always be able to settle it. An engine from before the offer rule (its lease record has no rules number) hands out tasks by its old rule, so `claim --ready` is
+/// refused before it is sent, with words for a person; every other verb goes through, the fenced ones above all.
 #[test]
-fn a_write_from_another_build_than_the_running_engines_is_refused_and_reads_say_so() {
+fn an_engine_of_an_older_rule_is_asked_only_to_hand_nothing_out_and_a_held_claim_is_still_settled() {
     let mut lab = lab();
     lab.start();
-    let id = made(&lab, "before the upgrade");
+    let held = made(&lab, "held across the upgrade");
+    let other = made(&lab, "another");
+    assert_eq!(board(&lab, Some("t2"), &["tasks", "claim", &held]).code, 0);
+    // the engine's record as an engine from before wrote it: no number
+    let file = lab.dir().join("lease.json");
+    let mut record: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(record["rules"], rundr_board::RULES, "the engine writes its rules into its record");
+    record.as_object_mut().unwrap().remove("rules");
+    std::fs::write(&file, serde_json::to_string(&record).unwrap()).unwrap();
     let before = log(&lab);
-    let other = |lab: &Lab, terminal: Option<&str>, args: &[&str]| board_built(lab, &lab.home, terminal, args, Timing::default(), lab.version.built + 1);
-    let words = "the running engine is another build of rundr: `rundr automation engine restart`";
-    for args in [&["tasks", "create", "work", "x"][..], &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"], &["tasks", "approve", &id], &["post", "work", "x"]] {
-        let said = other(&lab, Some("t2"), args);
+    let words = "The rundr engine that is running is older than this rundr and hands out tasks by its old rule. A person restarts it: `rundr automation engine restart`.";
+    for args in [&["tasks", "claim", "--ready", "work", "--from", "local:user:wes"][..], &["tasks", "claim", "--ready", "work", "--from", "local:user:wes", "--wait", "1s"]] {
+        let said = board(&lab, Some("t2"), args);
         assert!(said.code == 1 && said.err.trim() == words && said.out.is_empty(), "{args:?}: {} {} {}", said.code, said.out, said.err);
     }
     assert_eq!(log(&lab), before, "nothing was sent");
-    // reads work, and say the same on stderr
-    let listed = other(&lab, None, &["tasks", "work"]);
-    assert!(listed.code == 0 && listed.out.contains("before the upgrade") && listed.err.contains(words), "{} {}", listed.out, listed.err);
-    let read = other(&lab, None, &["read", &id]);
-    assert!(read.code == 0 && read.out.contains("before the upgrade") && read.err.contains(words), "{} {}", read.out, read.err);
-    assert!(other(&lab, None, &["whoami"]).err.contains(words));
-    // the same build as the engine's is not told anything
+    // the claim that is held is settled; a task taken by its id and a new one go through
+    for args in [&["tasks", "renew", &held][..], &["reply", &held, "still at it"], &["tasks", "complete", &held, "done"], &["tasks", "claim", &other], &["tasks", "release", &other], &["tasks", "create", "work", "x"]] {
+        let said = board(&lab, Some("t2"), args);
+        assert_eq!(said.code, 0, "{args:?}: {} {}", said.out, said.err);
+    }
+    // reads and whoami say nothing about it
+    for args in [&["tasks", "work"][..], &["read", &held], &["whoami"]] {
+        let said = board(&lab, None, args);
+        assert!(said.code == 0 && !said.err.contains("older"), "{args:?}: {} {}", said.out, said.err);
+    }
+}
+
+/// A rebuilt binary (another time, the same rules) is not refused at all: the lab's engine is of another build than this test binary's.
+#[test]
+fn a_rebuilt_binary_with_the_same_rules_is_not_refused() {
+    let mut lab = lab();
+    lab.start();
+    made(&lab, "a task");
+    assert_ne!(lab.version.built, rundr_service::build_of("0.1.0").built, "the engine is another build than this binary");
     let same = board(&lab, Some("t2"), &["tasks", "claim", "--ready", "work", "--from", "local:user:wes"]);
-    assert!(same.code == 0 && !same.err.contains("another build"), "{} {}", same.out, same.err);
+    assert!(same.code == 0 && same.err.is_empty(), "{} {}", same.out, same.err);
 }

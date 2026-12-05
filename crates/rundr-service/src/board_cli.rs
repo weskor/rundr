@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::board::clean;
 
 const NOT_RUNNING: &str = "the automation engine is not running: start rundr (or `rundr automation serve --ensure`) first";
-const OTHER_BUILD: &str = "the running engine is another build of rundr: `rundr automation engine restart`";
+const OLDER_ENGINE: &str = "The rundr engine that is running is older than this rundr and hands out tasks by its old rule. A person restarts it: `rundr automation engine restart`.";
 
 /// How long in all a request whose answer is lost is asked again: the engine keeps a claim request's token that long, and a margin.
 pub(crate) const RETRY_FOR: Duration = Duration::from_secs(90);
@@ -161,17 +161,17 @@ fn error(io: &mut Io, text: &str) -> i32 {
 
 /// `rundr board <args>`: its output on `io`, its exit code.
 pub fn run(args: &[String], io: &mut Io) -> i32 {
-    run_with(args, io, Timing::default(), crate::build_of(env!("CARGO_PKG_VERSION")).built)
+    run_with(args, io, Timing::default())
 }
 
-/// Whether the engine that runs is a build other than this program's (`built`, when its executable was written: what tells two builds of one version apart). The engine decides who is offered
-/// what, so a write sent to another build is decided by rules this command line does not know: it is not sent.
-fn other_build(store: &Store, now: i64, built: i64) -> bool {
-    matches!(lease::look(&lease::dir_of(store.root()), now, &lease::pid_alive), lease::Seen::Running(r) if r.version.built != built)
+/// Whether the engine that runs plays by an older rule of the board than this program ([`rundr_board::RULES`]; an engine from before has none). The engine decides who is offered what, so a task
+/// handed out by it would follow its old rule. A build of another time with the same rules is the same engine as far as this goes.
+fn older_rules(store: &Store, now: i64) -> bool {
+    matches!(lease::look(&lease::dir_of(store.root()), now, &lease::pid_alive), lease::Seen::Running(r) if r.rules < rundr_board::RULES)
 }
 
-/// [`run`] with the waits of the caller's choosing, and the build this program is (`built`).
-pub fn run_with(args: &[String], io: &mut Io, timing: Timing, built: i64) -> i32 {
+/// [`run`] with the waits of the caller's choosing.
+pub fn run_with(args: &[String], io: &mut Io, timing: Timing) -> i32 {
     let mut inv = match cli::parse(args) {
         Ok(i) => i,
         Err(u) => {
@@ -200,12 +200,9 @@ pub fn run_with(args: &[String], io: &mut Io, timing: Timing, built: i64) -> i32
         }
         _ => {}
     }
-    // Reads still work against an engine of another build, and say so; a write is refused before it is sent.
-    if !matches!(inv.verb, Verb::Help) && other_build(&store, io.now, built) {
-        if !matches!(inv.verb, Verb::Whoami | Verb::Tasks { .. } | Verb::Read { .. }) {
-            return error(io, OTHER_BUILD);
-        }
-        let _ = writeln!(io.stderr, "{OTHER_BUILD}");
+    // Only the hand-out of a task depends on the engine's rule of offer: `claim --ready` is refused before it is sent, and everything else goes through (a claim that is held must always be settled).
+    if matches!(inv.verb, Verb::ClaimReady { .. }) && older_rules(&store, io.now) {
+        return error(io, OLDER_ENGINE);
     }
     match inv.verb.clone() {
         Verb::Help => {
@@ -263,7 +260,7 @@ fn ask_engine(io: &Io, store: &Store, client: &mut ipc::Client, ask: &Ask, timin
     loop {
         match client.ask(ask.clone()) {
             Ok(answer) => return Ok(answer),
-            Err(ipc::Error::Refused(why)) if why.starts_with("not a request:") => return Err(Lost::Refused(OTHER_BUILD.to_owned())),
+            Err(ipc::Error::Refused(why)) if why.starts_with("not a request:") => return Err(Lost::Refused(OLDER_ENGINE.to_owned())),
             Err(ipc::Error::Refused(why)) => return Err(Lost::Refused(why)),
             Err(e) => last = e.to_string(),
         }

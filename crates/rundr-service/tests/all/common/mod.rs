@@ -151,7 +151,8 @@ fn drive(fake: &Fake, address: &str) -> Arc<Mutex<SceneAgent>> {
 }
 
 pub fn programs() -> Programs {
-    Programs { shape, known: || vec![("claude".to_owned(), "Claude Code".to_owned())], run_argv: |key| (key == "claude").then(|| vec!["claude".to_owned()]), finish: |argv| argv }
+    // `hollow` is a program whose table entry has no command: it is not an agent rundr knows how to start.
+    Programs { shape, known: || vec![("claude".to_owned(), "Claude Code".to_owned()), ("hollow".to_owned(), "Hollow".to_owned())], run_argv: |key| match key { "claude" => Some(vec!["claude".to_owned()]), "hollow" => Some(Vec::new()), _ => None }, finish: |argv| argv }
 }
 
 impl Lab {

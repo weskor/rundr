@@ -977,6 +977,16 @@ fn nothing_ready_says_how_many_wait_for_the_person(w: &mut World) {
     assert_eq!(words(w, &t2), "No ready task in work for you. 1 task another agent made waits for julian to let it through.");
 }
 
+/// Each sentence names the people whose tasks it counts: wes's agent's proposal and the caller's own, which wait for different people, are not both "wait for julian and eve".
+fn nothing_ready_names_the_people_of_each_count_on_its_own(w: &mut World) {
+    let (p, t1, mine) = (julian(), claude(), eves_agent());
+    w.make(&t1, "by julian's agent");
+    w.make(&mine, "by eve's agent, the caller");
+    let c = ready_from(w, &[&p.id]);
+    let words = w.run(c, &mine).expect_err("nothing is ready").words;
+    assert_eq!(words, "No ready task in work for you. 1 task another agent made waits for julian to let it through. 1 task you proposed waits for eve to let it through.");
+}
+
 fn a_task_is_proposed_while_it_waits_for_the_person(w: &mut World) {
     let (p, t1, t2) = (julian(), claude(), fixer());
     let first = w.make(&t1, "first");
@@ -1090,6 +1100,7 @@ fn the_tasks_table() {
         ("a lapsed claim of a proposed task", a_lapsed_claim_of_a_task_nobody_let_through_is_offered_to_nobody),
         ("a task of a message", a_task_made_of_a_message_is_offered_by_whose_text_it_is_and_who_made_it_a_task),
         ("nothing ready says what waits", nothing_ready_says_how_many_wait_for_the_person),
+        ("nothing ready names the people of each count", nothing_ready_names_the_people_of_each_count_on_its_own),
     ];
     for (name, case) in cases {
         let mut w = World::new();

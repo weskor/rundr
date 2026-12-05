@@ -9,10 +9,10 @@ a test fails when a folder under `skills/` is not in it, when a front matter doe
 |Command|What it does|
 |---|---|
 |`rundr skill list [--json]`|name and description of each skill|
-|`rundr skill show <name>`|the skill's text on stdout, exactly; an unknown name exits 1 and lists the names|
-|`rundr skill status`|each skills folder: who reads it (with the source), where each skill stands in it (absent, current, outdated, newer rundr's, changed by hand, not rundr's), and for each agent whether it is here and how it is told at launch|
+|`rundr skill show <name>`|the skill's text on stdout, exactly; when `rundr` on `PATH` is not this binary, the same one line after the front matter that an installed copy has (below), so an agent told to run a path can run what the skill says; an unknown name exits 1 and lists the names|
+|`rundr skill status`|each skills folder: who reads it (with the source), where each skill stands in it (absent, current, outdated, written by another rundr, changed by hand, not rundr's), and for each agent whether it is here and how it is told at launch|
 |`rundr skill install`|write every skill into the skills folders, once each, for the agents found on this machine|
-|`rundr skill uninstall`|remove what install wrote, in every folder that holds it|
+|`rundr skill uninstall`|remove what install wrote, in every folder that holds it; while the setting is `installed` it says on stderr that the window writes them again at its next start, and how to stop that|
 
 `rundr skills …` is the same; `help`, `--help` and `-h` print help (exit 0); a wrong command prints usage (exit 2); an unknown skill, a failed write or no home folder is 1. There is no `--agent`: one switch, one set of folders.
 Each file written, removed or left alone is one line with the reason.
@@ -35,39 +35,43 @@ Most agents read `~/.agents/skills`, so rundr writes **that folder once** when a
 "Is the agent here" is a marker under the home folder, never created by rundr: `~/.claude`, `~/.pi`, `~/.codex`, `~/.config/opencode`, `~/.gemini/settings.json`, `~/.copilot`, `~/.config/amp`, `~/.grok`,
 `~/.gemini/config`, `~/.kimi-code`, `~/.kiro`, `~/.hermes`, `~/.qoder`, `~/.config/crush`. **The documentation names none of Amp's, Antigravity's, and Gemini's (told apart from Antigravity, which also lives under
 `~/.gemini`): they are rundr's judgement**, and `status` says so. A variable that the source documents is honoured: `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `KIMI_CODE_HOME` and `XDG_CONFIG_HOME` (Crush) move the
-marker. `CLAUDE_CONFIG_DIR` moves Claude Code's settings; that it moves its skills folder is likely and not documented, so `status` and the Settings row say "not read while CLAUDE_CONFIG_DIR is set" when it is.
+marker; **a value that is empty or not an absolute path is ignored** (the XDG rule: `XDG_CONFIG_HOME=.config` would mean a folder in whatever directory a command runs in), and so is `HOME` when it is not absolute. `CLAUDE_CONFIG_DIR` moves Claude Code's settings; that it moves its skills folder is likely and not documented, so `status` and the Settings row say "not read while CLAUDE_CONFIG_DIR is set" when it is.
 Folders that earlier builds wrote for one agent (`~/.pi/agent/skills`, `~/.config/opencode/skills`, `~/.gemini/skills`, `~/.copilot/skills`, `~/.config/agents/skills`, `~/.grok/skills`, `~/.kimi-code/skills`,
 `~/.kiro/skills`, `~/.config/crush/skills`) are never written now, and uninstall visits each one that holds a `rundr-*` record. **Uninstall finds what rundr wrote, not what it would write now**:
-every folder of the table that holds a `rundr-*` entry is visited, whatever markers exist today.
+every folder of the table that holds a `rundr-*` entry is visited, whatever markers exist today, and a folder that a variable moves is visited **both where the variable says and where it is when the variable is not set** (an earlier run, started without it, may have written there; install writes only where an agent looks).
 
 ## What install writes, and what it will not touch
 
 Skill `<name>` becomes `<folder>/rundr-<name>/SKILL.md`, its first unindented `name:` made `rundr-<name>` (so it never meets a skill of the person's own called `<name>`), and `.rundr-skill` beside it: the record.
-When `rundr` on `PATH` is not this binary (an AppImage, a `.app` off the path, a `target/debug` build), the copy has one line after the front matter, "`rundr` here is `<path>`", the path shell-quoted
-whenever it holds anything outside `[A-Za-z0-9/._+-]`, so an agent that reads only the folder can run the commands; the next install replaces it when that changes. The copies stay when rundr is removed: run
-`rundr skill uninstall` first. Files are written whole or not at all (a temporary file whose name is only that write's, then a rename), 0644, folders 0755; rundr's own temporary leftovers are removed.
+The copy always has one line after the front matter, "`rundr` here is `<path>`", the **absolute path of the rundr that wrote it**, shell-quoted whenever it holds anything outside `[A-Za-z0-9/._+-]` and put in a code span
+that survives a backtick, so an agent that reads only the folder can run the commands. Whether `rundr` is on `PATH` is not in the text: one binary writes one text however it was started (a desktop entry whose `PATH` lacks `~/.local/bin`, a shell),
+and neither rewrites the other's copy. The copies stay when rundr is removed: run `rundr skill uninstall` first. Files are written whole or not at all (a temporary file whose name is only that write's, then a rename), 0644, folders 0755; rundr's own temporary leftovers are removed.
 
-The record says which text rundr wrote, which text it was replacing, and which build wrote it (when its executable was made). So an interrupted replace is finished by the next run and never taken for a person's edit, and a text
-of a **newer** build is left alone ("written by a newer rundr"): only an older or equal build's is replaced, so two builds on one machine do not overwrite each other for ever.
+The record says which text rundr wrote, which text it was replacing, the path of the rundr that wrote it and that build as a pair (version, when its executable was made). So an interrupted replace is finished by the next run and never taken for a person's edit.
+A copy is **replaced** when this build is strictly newer by that pair (the later version, then the later time), when the rundr that wrote it no longer exists at its path (a removed worktree's `target/debug/rundr`: a dead copy, whatever its build), when it is this very binary
+(its own text changed), or when the record does not say (an earlier format). A copy of an **equal or newer build whose rundr still exists** is left alone and said ("written by another rundr, newer or the same build"), so two builds on one machine do not overwrite each other for ever.
 
 |At `rundr-<name>`|install|uninstall|
 |---|---|---|
 |nothing, or an empty folder|writes it|says nothing is installed; removes an empty folder|
 |rundr's text, same as now|leaves it|removes it|
-|rundr's older or equal build's text, untouched (or a record with no file, or a replace that stopped)|replaces it|removes it|
-|rundr's text from a newer build|leaves it, says so|removes it|
+|rundr's text, untouched, that this build may replace (an older build's, one whose rundr is gone, this binary's own; or a record with no file, or a replace that stopped)|replaces it|removes it|
+|rundr's text from an equal or newer build whose rundr exists|leaves it, says so|removes it|
 |a file the person changed|leaves it, says so|leaves it, says so|
 |a folder or file with no record|leaves it, says so|leaves it, says so|
 |a symbolic link|leaves it, says so; never followed|same|
 
-Uninstall removes `SKILL.md`, then the record (a file that cannot be removed keeps its record), then the folder when that leaves it empty (other files in it stay). Each target is looked at again just before it is
-touched, and left alone when it is not what the plan saw: there is one `install` and one `uninstall`, never a plan held apart. **An agent's own folder is never created**: with no `~/.claude` that agent is not there
-and nothing is written for it. A skills folder may be a link (a dotfiles repository); only `rundr-<name>` may not. **One process at a time**: every install or uninstall, from the command line or the window, holds an
-exclusive lock file (`skills.lock` in rundr's own folder); a second process waits up to ten seconds, then finds the work done.
+Uninstall removes `SKILL.md`, then the record (a file that cannot be removed keeps its record), then the folder when that leaves it empty (other files in it stay). **Every `rundr-*` child that has rundr's record is seen, not only this build's skills**:
+uninstall removes one that is still as rundr wrote it, whatever this build embeds; install removes one this build no longer carries (a skill renamed or dropped since) when an older or equal build wrote it, and leaves one a newer build wrote; a child with no record is not rundr's and is not mentioned.
+Each target is looked at again just before it is touched, and left alone when it is not what the plan saw: there is one `install` and one `uninstall`, never a plan held apart. **What remains:** a person's edit saved in the few milliseconds between that last look
+and the write (two atomic file writes, a sync each) is overwritten, and the record then names the text it replaced; making the write conditional on the file's identity (`renameat2` with `RENAME_NOREPLACE` after removing the exact inode seen) is not done. **An agent's own folder is never created**: with no `~/.claude` that agent is not there
+and nothing is written for it. A skills folder may be a link (a dotfiles repository); only `rundr-<name>` may not. **One process at a time per home folder**: every install or uninstall, from the command line or the window, holds an
+exclusive lock file that belongs to the folder it guards, `$XDG_RUNTIME_DIR/rundr-skills-<hash of the home folder>.lock` (rundr's own folder, `skills.lock`, when there is no runtime folder), so two processes with different `RUNDR_HOME` that write one home take one lock;
+a second process waits up to ten seconds, then finds the work done. Where the file system cannot lock at all (a mount without a lock manager: `ENOLCK`, `ENOSYS`, `EOPNOTSUPP`), the work goes on unlocked and says so once (stderr for the command, the log for the window).
 
 ## How an agent is told at launch
 
-Two ways: **launch**, arguments that append a short text to the system prompt when rundr starts the agent (the text names `<exe> skill list` and `<exe> skill show board`), and **folder**, above. No entry exists
+Two ways: **launch**, arguments that append a short text to the system prompt when rundr starts the agent (the text names `<exe> skill list` and `<exe> skill show board`, in code spans, and when `rundr` on `PATH` is not this binary says to run `<exe>` wherever a skill says `rundr`), and **folder**, above. No entry exists
 without its source; an agent that cannot be verified gets nothing, and `status` says "rundr does not know how to teach <agent>".
 
 |Agent|Launch|Source|
@@ -98,5 +102,6 @@ agent and only when no template starts it; it reads `settings.json` each time an
 `off`, the terminal is on another machine (`rundr` may not be there), or how to call this binary is not known yet. A split pane is never taught: it starts what the person typed.
 
 The window follows the setting on a worker, never on the UI thread (`rundr_skills::wire`: a machine, idle or one job running, with the newest setting that came meanwhile looked at when the job is done; what each change asks
-for is `wire::ask`). A start with a settings file that could not be read decides nothing. A scene and a test never touch a disk of the person's. The row shows "Writing…" or "Removing…" while a job runs. What a job did is one
+for is `wire::ask`). A start with a settings file that could not be read decides nothing; when the file becomes readable again, the setting is followed whatever it holds (also a value equal to the default). Until a job has looked, the row says "Not looked at the skills folders yet." and never "no agent was found".
+**How this binary is called, and its build, are read once, when the process starts** (`rundr_skills::exe::init`, the first thing `main` does: window, engine and command line alike) and kept: a binary replaced under a running process (a package upgrade, a rebuild) does not turn the note off or write a record with a build of 0. A scene and a test never touch a disk of the person's. The row shows "Writing…" or "Removing…" while a job runs. What a job did is one
 line in the log (`agent skills, install: wrote 2, removed 0, left alone 1, failed 0`); a failure is shown on the Settings row.

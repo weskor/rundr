@@ -1,4 +1,5 @@
 use super::*;
+use crate::exe::Build;
 use crate::install::RealFs;
 
 fn run_args(args: &[&str]) -> (i32, String, String) {
@@ -6,10 +7,58 @@ fn run_args(args: &[&str]) -> (i32, String, String) {
 }
 
 fn run_at(args: &[&str], at: Option<Where>) -> (i32, String, String) {
+    run_as(args, at, None, None)
+}
+
+/// `rundr skill <args>` as the binary `this` (none: not known) with the setting `setting`.
+fn run_as(args: &[&str], at: Option<Where>, this: Option<&This>, setting: Option<Mode>) -> (i32, String, String) {
     let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&args, &mut Io { out: &mut out, err: &mut err, at, fs: &RealFs, exe: None, build: 1, state: None });
+    let code = run(&args, &mut Io { out: &mut out, err: &mut err, at, fs: &RealFs, this, lock: None, setting });
     (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
+}
+
+fn binary(on_path: bool) -> This {
+    This::new("/opt/a/rundr".into(), |_| on_path.then(|| "/opt/a/rundr".into()), Build { version: "0.0.0".into(), time: 1 })
+}
+
+/// What `show` prints for an agent that was told to run `<exe>` wherever a skill says `rundr`: the same one line an installed copy has, and exactly the embedded text when `rundr` on PATH is this binary.
+#[test]
+fn show_names_the_path_only_when_rundr_on_path_is_another_binary() {
+    let skill = find("board").unwrap();
+    let (code, out, _) = run_as(&["show", "board"], None, Some(&binary(true)), None);
+    assert_eq!((code, out.as_str()), (0, skill.text));
+    let (code, out, _) = run_as(&["show", "board"], None, Some(&binary(false)), None);
+    assert_eq!(code, 0);
+    let line = "`rundr` here is `/opt/a/rundr`: run it wherever the commands below say `rundr`.\n";
+    assert_eq!(out.replacen(line, "", 1), skill.text);
+    assert!(out.contains(line));
+    assert!(crate::install::installed_text(&skill, &binary(false).quoted).contains(line), "the line of an installed copy");
+}
+
+/// A person's `uninstall` while the setting is `installed` is undone at the window's next start: the command says so on stderr and how to stop that; with any other setting it says nothing.
+#[test]
+fn uninstall_says_when_the_window_will_write_the_skills_again() {
+    let home = tempfile::tempdir().unwrap();
+    let at = || Some(Where::new(home.path()));
+    let (code, _, err) = run_as(&["uninstall"], at(), Some(&binary(false)), Some(Mode::Installed));
+    assert_eq!(code, 0);
+    assert!(err.contains("agent_skills") && err.contains("installed") && err.contains("next start") && err.contains("Settings"), "{err}");
+    for quiet in [Some(Mode::Started), Some(Mode::Off), None] {
+        assert_eq!(run_as(&["uninstall"], at(), Some(&binary(false)), quiet).2, "", "{quiet:?}");
+    }
+    assert_eq!(run_as(&["install"], at(), Some(&binary(false)), Some(Mode::Installed)).2, "");
+}
+
+/// Nothing is written when it is not known which binary this is: the copy would not say how to run it.
+#[test]
+fn install_without_a_known_binary_writes_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join(".claude")).unwrap();
+    let (code, _, err) = run_as(&["install"], Some(Where::new(home.path())), None, None);
+    assert_eq!(code, 1);
+    assert!(err.contains("cannot tell where this binary is"), "{err}");
+    assert!(!home.path().join(".claude/skills").exists());
 }
 
 /// An agent reads what `show` prints: it must be the embedded file, byte for byte.

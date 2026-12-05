@@ -24,3 +24,15 @@ fn a_fresh_agent_is_started_by_the_core_in_the_workspace_folder_labelled_for_its
     assert_eq!((call.only_if.as_deref(), call.force), (Some("idle"), false), "an ordinary send, never forced: {call:?}");
     assert!(call.text.starts_with("Fix [job]."), "{:?}", call.text);
 }
+
+/// A program whose command is empty starts nothing: the core is never asked to run an empty argv, and the automation says why it did not.
+#[test]
+fn a_program_with_an_empty_command_is_refused_and_starts_nothing() {
+    let mut lab = lab();
+    lab.start();
+    let action = Action::Prompt { prompt: "Fix {job}.".to_owned(), to: Some(Target::Subagent { subagent: "hollow".to_owned() }) };
+    let id = lab.make("rundr", "Fix it in a hollow agent", checks_failed(), action, Mode::Send);
+    lab.run_now("rundr", &id, "e1");
+    assert!(lab.until(10.0, |l| l.said.lines().iter().any(|line| line.contains("is not an agent rundr knows how to start"))), "{:?}", lab.said.lines());
+    assert!(lab.fake.runs().is_empty(), "nothing was started: {:?}", lab.fake.runs());
+}

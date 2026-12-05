@@ -14,6 +14,7 @@ use crate::agents::{self, Where};
 use crate::all;
 use crate::exe;
 use crate::install::{self, Job, Kind, Line, RealFs, Shelf, State as Folder, Verb};
+use sha2::{Digest, Sha256};
 use crate::launch::{Facts, Mode};
 
 /// What the installer is asked for.
@@ -129,9 +130,16 @@ fn shelf_words(shelf: &Shelf) -> String {
 }
 
 /// The lines of the Settings row: what each agent is told and how, which skills folders rundr writes and who reads them, what is still on disk, and what rundr cannot teach.
-pub fn words(standing: &[Shelf], mode: Mode) -> Vec<String> {
+pub fn words(standing: Option<&[Shelf]>, mode: Mode) -> Vec<String> {
     let told = agents::AGENTS.iter().filter(|a| a.launch.is_some()).map(|a| a.name).collect::<Vec<_>>().join(", ");
     let mut out = Vec::new();
+    // Nothing is said of the folders until a job has looked at them: no look is not "none was found".
+    let Some(standing) = standing else {
+        out.push(if mode == Mode::Off { "Off: no agent is told.".to_owned() } else { format!("Told when rundr starts them: {told}. If an agent started from rundr stops at once with \"unknown option\", choose Off here.") });
+        out.push("Not looked at the skills folders yet.".to_owned());
+        out.push(cannot_teach());
+        return out;
+    };
     let on_disk = || standing.iter().filter(|s| s.holds()).map(shelf_words).collect::<Vec<_>>();
     match mode {
         Mode::Off => {
@@ -151,9 +159,13 @@ pub fn words(standing: &[Shelf], mode: Mode) -> Vec<String> {
             }
         }
     }
-    let unknown: Vec<&str> = agents::UNVERIFIED.iter().map(|(_, name)| *name).collect();
-    out.push(format!("rundr cannot teach {} (no documented way).", unknown.join(", ")));
+    out.push(cannot_teach());
     out
+}
+
+fn cannot_teach() -> String {
+    let unknown: Vec<&str> = agents::UNVERIFIED.iter().map(|(_, name)| *name).collect();
+    format!("rundr cannot teach {} (no documented way).", unknown.join(", "))
 }
 
 /// Where the folders stand on a machine that a scene draws: `~/.agents/skills` written once for the two agents here that read it, and Claude Code's own folder not yet written.
@@ -213,7 +225,7 @@ impl Outcome {
 
 /// The file in rundr's own folder that says this machine was brought to `installed`.
 pub const MARKER: &str = "skills-installed";
-/// The lock file in rundr's own folder around every install or uninstall.
+/// The lock file in rundr's own folder around every install or uninstall, where `$XDG_RUNTIME_DIR` gives no folder for one that belongs to the home folder being written.
 pub const LOCK: &str = "skills.lock";
 /// How long a job waits for another process's.
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -240,6 +252,10 @@ pub fn run(ask: Ask, job: &Job, marker: &Path) -> Outcome {
         }
     };
     let lines = match ask {
+        Ask::Install | Ask::Keep if job.this.is_none() => {
+            problem = Some("rundr cannot tell where this binary is, so it cannot write a copy that says how to run it: nothing was written".to_owned());
+            Vec::new()
+        }
         Ask::Install => {
             bring(&mut problem);
             install::install(job)
@@ -260,20 +276,41 @@ pub fn run(ask: Ask, job: &Job, marker: &Path) -> Outcome {
         }
         Ask::Release => Vec::new(),
     };
-    Outcome { ask, lines, standing: Some(install::shelves(job)), exe: job.exe.map(str::to_owned), problem }
+    Outcome { ask, lines, standing: Some(install::shelves(job)), exe: job.this.map(|t| t.call.clone()), problem }
 }
 
-/// Does `ask` on this machine: the disk under `$HOME` and the documented variables, and how this binary is called, under the lock file in `state` (rundr's own folder); what it did is one line in
-/// the log. Blocking: a worker calls it.
+/// The folder for runtime files that is set for this user (`$XDG_RUNTIME_DIR`), when it is an absolute path and exists.
+pub fn runtime_dir() -> Option<PathBuf> {
+    agents::env_path("XDG_RUNTIME_DIR").filter(|d| d.is_dir())
+}
+
+/// The lock file for the skills folders of `home`: in `runtime` (`$XDG_RUNTIME_DIR`), named by a hash of the home folder being written, so two processes with different `RUNDR_HOME` that write the same home
+/// take the same lock; without one, in rundr's own folder `state`.
+pub fn lock_file(home: &Path, state: &Path, runtime: Option<&Path>) -> PathBuf {
+    let Some(runtime) = runtime else { return state.join(LOCK) };
+    let digest = Sha256::digest(home.as_os_str().as_encoded_bytes());
+    runtime.join(format!("rundr-skills-{}.lock", digest.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()))
+}
+
+/// Does `ask` on this machine: the disk under `$HOME` and the documented variables, and which binary this is (read when the process started), under the lock for that home (`lock_file`; `state` is rundr's
+/// own folder, where the marker is); what it did is one line in the log. Blocking: a worker calls it.
 pub fn work(ask: Ask, state: &Path) -> Outcome {
-    let exe = exe::this_binary();
-    let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from) else {
+    let this = exe::this();
+    let exe = this.map(|t| t.call.clone());
+    let Some(home) = agents::env_path("HOME") else {
         return Outcome { exe, problem: Some("HOME is not set, so there is no home folder to look in".to_owned()), ..Outcome::nothing(ask) };
     };
     let at = Where::from_env(home);
-    let job = Job { fs: &RealFs, at: &at, skills: all(), exe: exe.as_deref(), build: exe::this_build() };
-    let out = match install::locked(&state.join(LOCK), WAIT, || run(ask, &job, &state.join(MARKER))) {
-        Ok(out) => out,
+    let job = Job { fs: &RealFs, at: &at, skills: all(), this };
+    let lock = lock_file(&at.home, state, runtime_dir().as_deref());
+    let out = match install::locked(&lock, WAIT, || run(ask, &job, &state.join(MARKER))) {
+        Ok((out, held)) => {
+            if !held {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| tracing::warn!("agent skills: the file system of {} cannot lock a file, so rundr goes on without a lock", lock.display()));
+            }
+            out
+        }
         Err(e) => Outcome { exe, problem: Some(e.to_string()), ..Outcome::nothing(ask) },
     };
     if let Some(line) = out.log() {
@@ -287,7 +324,8 @@ pub fn work(ask: Ask, state: &Path) -> Outcome {
 pub struct Wire {
     pub state: State,
     pub exe: Option<String>,
-    pub standing: Vec<Shelf>,
+    /// Where the folders stand; none until a job has looked (a look that did not happen is not "nothing found").
+    pub standing: Option<Vec<Shelf>>,
     /// What the last job could not do.
     pub problems: Vec<String>,
 }
@@ -305,7 +343,7 @@ impl Wire {
             self.exe = out.exe;
         }
         if let Some(standing) = out.standing {
-            self.standing = standing;
+            self.standing = Some(standing);
         }
         step(&mut self.state, Event::Done).into_iter().map(|Effect::Run(a)| a).next()
     }
@@ -322,7 +360,7 @@ impl Wire {
 
     /// The lines of the Settings row for `mode`: what a job that is running does, then `words`.
     pub fn lines(&self, mode: Mode) -> String {
-        self.busy().map(str::to_owned).into_iter().chain(words(&self.standing, mode)).collect::<Vec<_>>().join("\n")
+        self.busy().map(str::to_owned).into_iter().chain(words(self.standing.as_deref(), mode)).collect::<Vec<_>>().join("\n")
     }
 
     /// What the decision at launch needs (`launch::argv`).

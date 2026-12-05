@@ -919,7 +919,7 @@ One row (`agent_skills` in `settings.json`; `app/src/toolbox/skills.rs`, the rul
 segmented control under the words: **Off** (agents are told nothing), **Agents rundr starts** (the default: an agent started from rundr is told, in a short note added to its instructions, that `rundr skill` exists; nothing is written outside
 rundr) and **Install for my agents** (also writes the skills, once, into the skills folders the agents on this machine read, so an agent started by hand knows them; rundr only touches the files it wrote). Under it the row says what is true now,
 from what the last look found: which agents are told at launch (and, in one line, what to do if one stops at once with "unknown option": choose Off), each skills folder with the agents it is written for and where it stands (current, outdated,
-not written, yours and left alone, not read while `CLAUDE_CONFIG_DIR` is set), what is still on disk when the setting is Off, "Writing…" or "Removing…" while a job runs, and which agent rundr cannot teach. A failure is said on the row, not in a
+not written, yours and left alone, not read while `CLAUDE_CONFIG_DIR` is set; "Not looked at the skills folders yet." until a job has looked), what is still on disk when the setting is Off, "Writing…" or "Removing…" while a job runs, and which agent rundr cannot teach. A failure is said on the row, not in a
 dialog, and what was done is one line in the log. The scene `settings-agents` (`scripts/look.sh settings`) shows the row.
 
 ### Narrow windows, back and forward, and dragging tabs and panes

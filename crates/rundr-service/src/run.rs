@@ -218,7 +218,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
     // Unique among engines even in one process and at one instant (a pinned clock): the owner is what the lease tells one from another.
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let me = Record { owner: format!("{}-{nanos:09}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)), pid: std::process::id(), started: now, heartbeat: now, version: cfg.version.clone(), core: None, socket: Some(socket.to_string_lossy().into_owned()), draining: false };
+    let me = Record { owner: format!("{}-{nanos:09}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)), pid: std::process::id(), started: now, heartbeat: now, version: cfg.version.clone(), core: None, socket: Some(socket.to_string_lossy().into_owned()), draining: false, rules: rundr_board::RULES };
     let lease = match Lease::claim(&dir, me, now, &lease::pid_alive) {
         Ok(l) => l,
         Err(Refused::Taken(other)) => return Outcome::Taken(*other),

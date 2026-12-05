@@ -10,7 +10,7 @@ fn dir(tmp: &tempfile::TempDir) -> PathBuf {
 }
 
 fn me(owner: &str, pid: u32) -> Record {
-    Record { owner: owner.to_owned(), pid, started: 1_000, heartbeat: 0, version: Version { semver: "0.1.0".into(), built: 10 }, core: None, socket: None, draining: false }
+    Record { owner: owner.to_owned(), pid, started: 1_000, heartbeat: 0, version: Version { semver: "0.1.0".into(), built: 10 }, core: None, socket: None, draining: false, rules: 0 }
 }
 
 fn tmp() -> tempfile::TempDir {

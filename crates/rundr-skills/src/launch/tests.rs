@@ -85,3 +85,15 @@ fn the_text_names_how_this_binary_is_called() {
     let words_in_text = text().split_whitespace().count();
     assert!((40..=60).contains(&words_in_text), "{words_in_text} words");
 }
+
+/// An agent told to run a path can run what a skill says: the note says to run it wherever a skill says `rundr`, only when `rundr` on PATH is not this binary, and a path with a backtick keeps its code span.
+#[test]
+fn the_note_says_to_run_the_path_wherever_a_skill_says_rundr_and_keeps_its_code_spans() {
+    let plain = agents::launch_text("rundr");
+    assert!(!plain.contains("Wherever a skill says"), "{plain}");
+    let told = agents::launch_text("/opt/a/rundr");
+    assert!(told.ends_with(" Wherever a skill says `rundr`, run `/opt/a/rundr` instead."), "{told}");
+    assert!(told.contains("`/opt/a/rundr skill show board`"), "{told}");
+    let odd = agents::launch_text("'/a`b/rundr'");
+    assert!(odd.contains("`` '/a`b/rundr' skill show board ``") && odd.ends_with("run `` '/a`b/rundr' `` instead."), "{odd}");
+}

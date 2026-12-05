@@ -24,7 +24,7 @@ pub fn agents(s: &mut Rundr) {
     at(s, Section::Terminal);
     s.page.search = rune::TextEdit::new("skills");
     s.settings.agent_skills = rundr_settings::AgentSkills::Installed;
-    s.toolbox.skills.standing = rundr_skills::wire::example();
+    s.toolbox.skills.standing = Some(rundr_skills::wire::example());
 }
 
 pub fn changes(s: &mut Rundr) {

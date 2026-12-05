@@ -41,9 +41,8 @@ impl Rundr {
     fn skills_run(&mut self, mut next: Option<Ask>) {
         while let Some(ask) = next {
             if !(crate::scenes::requested() || cfg!(test)) {
-                let state = rundr_settings::home_dir();
                 self.host.spawn("rundr-skills", move |host| {
-                    let out = wire::work(ask, &state);
+                    let out = wire::work(ask, &rundr_settings::home_dir());
                     host.post(move |s: &mut Rundr, _tx: &mut Tx| {
                         let next = s.toolbox.skills.done(out);
                         s.skills_run(next);

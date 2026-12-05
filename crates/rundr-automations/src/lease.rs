@@ -65,6 +65,9 @@ pub struct Record {
     /// The engine is handing over or stopping: it takes no new run and will release the lease.
     #[serde(default)]
     pub draining: bool,
+    /// The number of the board's rules the engine plays by ([`rundr_board::RULES`]); an engine from before had none: 0.
+    #[serde(default)]
+    pub rules: u32,
 }
 
 impl Record {

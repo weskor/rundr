@@ -101,7 +101,7 @@ through (`tasks approve`): until then `claim --ready` offers it to nobody, its m
 A claim is a lease: 15 minutes unless --lease says 30s to 1h, kept while your terminal works, lost when it runs out, so renew it, complete it or release it.
 
 Examples:
-  rundr board tasks claim --ready --wait 10m
+  rundr board tasks claim --ready --from local:user:<you> --wait 10m
   rundr board reply 12 \"found it: a race in setup\"
   rundr board tasks complete 12 \"fixed in 3 files\"
 ";
@@ -595,7 +595,16 @@ fn ways(code: &str, verb: &Verb) -> Vec<(&'static str, String)> {
         "task_assigned" => vec![("See whom it's for:", format!("rundr board read {id}")), ("Or, as its owner, return it to the pool:", format!("rundr board tasks assign {id} --pool"))],
         "invalid_needs" => vec![("List the tasks it can need:", "rundr board tasks --state all".to_owned()), ("Or make it wait for nothing:", format!("rundr board tasks needs {id} --none"))],
         "nothing_ready" => match verb {
-            Verb::ClaimReady { channel, .. } => vec![("Wait for one:", format!("rundr board tasks claim --ready {} --wait 10m", plain(channel)))],
+            Verb::ClaimReady { channel, labels, from, .. } => {
+                let mut cmd = format!("rundr board tasks claim --ready {}", plain(channel));
+                for f in from {
+                    cmd += &format!(" --from {}", plain(f));
+                }
+                for (k, v) in labels {
+                    cmd += &format!(" --label {}={}", plain(k), plain(v));
+                }
+                vec![("Wait for one:", cmd + " --wait 10m")]
+            }
             _ => vec![],
         },
         "message_not_found" | "not_a_task" => vec![("List what is there:", "rundr board tasks --state all".to_owned())],

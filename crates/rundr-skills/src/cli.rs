@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use crate::agents::{self, AGENTS, FOLDERS, Where};
 use crate::install::{self, Fs, Job, RealFs, Verb as Did};
-use crate::{all, exe, find, wire};
+use crate::exe::{self, This};
+use crate::launch::Mode;
+use crate::{all, find, wire};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Usage {
@@ -34,8 +36,8 @@ rundr skill: the skills rundr carries (instructions for coding agents) and the s
                   folder only for an agent that does not read it (Claude Code, Hermes, Qoder, Antigravity)
   uninstall       remove what install wrote, in every folder that holds it, and only that
 
-install never creates an agent's own folder, never overwrites a file you changed, a folder rundr did not make or a text a newer rundr wrote, and never writes through a link at rundr-<name>.
-Some agents read two of these folders and then see the same skill twice, with the same text. The copy says how to call rundr when `rundr` on PATH is not this binary.
+install never creates an agent's own folder, never overwrites a file you changed, a folder rundr did not make or a text that an equal or newer rundr wrote (while its binary still exists), and never writes through a link at rundr-<name>.
+Some agents read two of these folders and then see the same skill twice, with the same text. The copy names the absolute path of the rundr that wrote it, so an agent that reads only the folder can run it; `show` prints the same line when `rundr` on PATH is not this binary.
 An agent rundr cannot verify a way to teach is left alone: `status` says so. Exit codes: 0, 1 (an unknown skill, a failed write, no home folder), 2 (usage).
 ";
 
@@ -63,19 +65,21 @@ pub struct Io<'a> {
     /// The person's home folder and the documented variables; none when the home is not known.
     pub at: Option<Where>,
     pub fs: &'a dyn Fs,
-    /// How this binary is called in what an agent reads (`exe::this_binary`).
-    pub exe: Option<String>,
-    /// Which build this is (`exe::this_build`).
-    pub build: u64,
-    /// Rundr's own folder, where the lock file is made; none: no lock (a test with a fake disk).
-    pub state: Option<PathBuf>,
+    /// Which binary this is and how it is called in what an agent reads (`exe::this`).
+    pub this: Option<&'a This>,
+    /// The lock file around every install and uninstall (`wire::lock_file`); none: no lock (a test with a fake disk).
+    pub lock: Option<PathBuf>,
+    /// The setting `agent_skills` as `settings.json` has it now; none when it could not be read.
+    pub setting: Option<Mode>,
 }
 
-/// `rundr skill <args>` for the real process: stdout, stderr, `$HOME`, the disk, and the lock file in `state`, rundr's own folder.
-pub fn main(args: &[String], state: &std::path::Path) -> i32 {
+/// `rundr skill <args>` for the real process: stdout, stderr, `$HOME`, the disk, and the lock file for that home (`state` is rundr's own folder, where it is when `$XDG_RUNTIME_DIR` gives none). `setting`: what
+/// `settings.json` says now (the caller reads it: the settings are above this crate).
+pub fn main(args: &[String], state: &std::path::Path, setting: Option<Mode>) -> i32 {
     let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
-    let at = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(Where::from_env);
-    run(args, &mut Io { out: &mut out, err: &mut err, at, fs: &RealFs, exe: exe::this_binary(), build: exe::this_build(), state: Some(state.to_path_buf()) })
+    let at = agents::env_path("HOME").map(Where::from_env);
+    let lock = at.as_ref().map(|at| wire::lock_file(&at.home, state, wire::runtime_dir().as_deref()));
+    run(args, &mut Io { out: &mut out, err: &mut err, at, fs: &RealFs, this: exe::this(), lock, setting })
 }
 
 pub fn run(args: &[String], io: &mut Io) -> i32 {
@@ -94,7 +98,7 @@ pub fn run(args: &[String], io: &mut Io) -> i32 {
         Verb::List { json } => list(io, json),
         Verb::Show { name } => match find(&name) {
             Some(skill) => {
-                let _ = io.out.write_all(skill.text.as_bytes());
+                let _ = io.out.write_all(install::shown_text(&skill, io.this).as_bytes());
                 0
             }
             None => {
@@ -126,17 +130,25 @@ fn list(io: &mut Io, json: bool) -> i32 {
 }
 
 fn on_folders(io: &mut Io, at: &Where, verb: &Verb) -> i32 {
-    let exe = io.exe.clone();
-    let job = Job { fs: io.fs, at, skills: all(), exe: exe.as_deref(), build: io.build };
+    let job = Job { fs: io.fs, at, skills: all(), this: io.this };
     let uninstall = match verb {
         Verb::Install => false,
         Verb::Uninstall => true,
         _ => return status(io.out, &job),
     };
+    if !uninstall && io.this.is_none() {
+        let _ = writeln!(io.err, "rundr skill: rundr cannot tell where this binary is, so it cannot write a copy that says how to run it: nothing written");
+        return 1;
+    }
     let work = || if uninstall { install::uninstall(&job) } else { install::install(&job) };
-    let lines = match &io.state {
-        Some(state) => match install::locked(&state.join(wire::LOCK), wire::WAIT, work) {
-            Ok(lines) => lines,
+    let lines = match &io.lock {
+        Some(lock) => match install::locked(lock, wire::WAIT, work) {
+            Ok((lines, held)) => {
+                if !held {
+                    let _ = writeln!(io.err, "rundr skill: the file system of {} cannot lock a file, so this went on without a lock: do not run two of these at once", lock.display());
+                }
+                lines
+            }
             Err(e) => {
                 let _ = writeln!(io.err, "rundr skill: {e}");
                 return 1;
@@ -154,6 +166,9 @@ fn on_folders(io: &mut Io, at: &Where, verb: &Verb) -> i32 {
             code = 1;
         }
     }
+    if uninstall && io.setting == Some(Mode::Installed) {
+        let _ = writeln!(io.err, "rundr skill: the setting agent_skills is \"installed\", so the rundr window writes these skills again at its next start; to stop that, choose another setting in Settings › Terminal › Agents (or set agent_skills to \"started\" or \"off\" in settings.json)");
+    }
     code
 }
 
@@ -161,7 +176,7 @@ fn status(out: &mut dyn Write, job: &Job) -> i32 {
     let shelves = install::shelves(job);
     let _ = writeln!(out, "Skills folders (each is written once, for the agents of it that are on this machine)");
     for folder in FOLDERS {
-        let shelf = shelves.iter().find(|s| s.folder.path == folder.path);
+        let shelf = shelves.iter().find(|s| s.root == folder.root(job.at));
         if folder.former() && shelf.is_none() {
             continue;
         }
@@ -189,6 +204,13 @@ fn status(out: &mut dyn Write, job: &Job) -> i32 {
         }
         for (name, state) in shelf.map(|s| s.states.as_slice()).unwrap_or_default() {
             let _ = writeln!(out, "    {}  {}", install::folder_name(name), state.words());
+        }
+        // Where this folder is when no variable moves it: an earlier run may have written there; only uninstall looks.
+        for also in shelves.iter().filter(|s| s.folder.path == folder.path && s.root != folder.root(job.at)) {
+            let _ = writeln!(out, "  also  {}  (where it is when no variable moves it; only uninstall looks here)", also.label);
+            for (name, state) in &also.states {
+                let _ = writeln!(out, "    {}  {}", install::folder_name(name), state.words());
+            }
         }
     }
     let _ = writeln!(out, "\nAgents");

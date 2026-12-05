@@ -48,7 +48,7 @@ fn a_crashed_engines_lease_is_taken_over_at_once() {
     let mut lab = lab();
     let dir = lab.dir();
     std::fs::create_dir_all(&dir).unwrap();
-    let crashed = lease::Record { owner: "dead-1".into(), pid: 4_000_000, started: lab.now() - 1000, heartbeat: lab.now(), version: lab.version.clone(), core: None, socket: None, draining: false };
+    let crashed = lease::Record { owner: "dead-1".into(), pid: 4_000_000, started: lab.now() - 1000, heartbeat: lab.now(), version: lab.version.clone(), core: None, socket: None, draining: false, rules: 0 };
     std::fs::write(dir.join("lease.json"), serde_json::to_string(&crashed).unwrap()).unwrap();
     assert!(matches!(lease::look(&dir, lab.now(), &lease::pid_alive), Seen::Stale(_, Gone::Dead)));
     lab.start();

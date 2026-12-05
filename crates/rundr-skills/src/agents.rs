@@ -7,6 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::exe::code;
+
 /// A path that an environment variable moves: when `0` is set, the path is that variable's value joined with `1` (empty: the value itself).
 pub type Moved = (&'static str, &'static str);
 
@@ -20,17 +22,27 @@ pub struct Where {
     vars: BTreeMap<&'static str, PathBuf>,
 }
 
+/// The value of the environment variable `name` when it is an absolute path: an empty or relative one is ignored.
+pub fn env_path(name: &str) -> Option<PathBuf> {
+    absolute(std::env::var_os(name))
+}
+
+/// `value` as a path when it is absolute.
+pub(crate) fn absolute(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
 impl Where {
     pub fn new(home: impl Into<PathBuf>) -> Where {
         Where { home: home.into(), vars: BTreeMap::new() }
     }
 
-    /// `home` and the variables of `VARS` as this process has them (an empty one is not set).
+    /// `home` and the variables of `VARS` as this process has them (an empty or relative one is not set: the XDG rule, and a path relative to wherever a command runs is no folder to write in).
     pub fn from_env(home: impl Into<PathBuf>) -> Where {
         let mut at = Where::new(home);
         for name in VARS {
-            if let Some(v) = std::env::var_os(name).filter(|v| !v.is_empty()) {
-                at.vars.insert(name, PathBuf::from(v));
+            if let Some(v) = env_path(name) {
+                at.vars.insert(name, v);
             }
         }
         at
@@ -124,6 +136,11 @@ impl Folder {
 
     pub fn root(&self, at: &Where) -> PathBuf {
         at.path(self.path, self.moved)
+    }
+
+    /// Where the folder is when no variable moves it: an earlier run, started with the variable unset, may have written there.
+    pub fn default_root(&self, at: &Where) -> PathBuf {
+        at.home.join(self.path)
     }
 
     pub fn written_for(&self) -> impl Iterator<Item = &'static Agent> + '_ {
@@ -250,13 +267,19 @@ impl Agent {
     }
 }
 
-/// What `launch_args` hands an agent about rundr: one text of about fifty words. `{exe}` is how to call this binary.
-const LAUNCH_TEXT: &str = "This terminal runs in rundr. `{exe} skill list` names what rundr can teach you and `{exe} skill show <name>` prints one skill. \
-Read `{exe} skill show board` before you take tasks from rundr's board or hand work to another agent.";
-
-/// The text rundr appends to an agent's system prompt when it starts it.
+/// What `launch_args` hands an agent about rundr: one text of about fifty words, and one more sentence when `exe` (how to call this binary: `exe::This::call`) is not plain `rundr`.
 pub fn launch_text(exe: &str) -> String {
-    LAUNCH_TEXT.replace("{exe}", exe)
+    let command = |rest: &str| code(&format!("{exe} {rest}"));
+    let mut text = format!(
+        "This terminal runs in rundr. {} names what rundr can teach you and {} prints one skill. Read {} before you take tasks from rundr's board or hand work to another agent.",
+        command("skill list"),
+        command("skill show <name>"),
+        command("skill show board")
+    );
+    if exe != "rundr" {
+        text += &format!(" Wherever a skill says {}, run {} instead.", code("rundr"), code(exe));
+    }
+    text
 }
 
 #[cfg(test)]

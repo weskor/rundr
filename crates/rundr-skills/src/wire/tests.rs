@@ -1,10 +1,16 @@
 use super::*;
 use crate::launch::{self, Mode};
 
+/// The binary of these tests: `/opt/a/rundr`, which is on `PATH`.
+fn this() -> crate::exe::This {
+    crate::exe::This::new("/opt/a/rundr".into(), |_| Some("/opt/a/rundr".into()), crate::exe::Build { version: "0.0.0".into(), time: 1 })
+}
+
 /// An installer is the real one over a folder of its own: what each ask does on disk, and that the file in rundr's own folder is what a later start goes by.
 fn disk(home: &std::path::Path, ask: Ask, state: &std::path::Path) -> Outcome {
     let at = Where::new(home);
-    run(ask, &Job { fs: &RealFs, at: &at, skills: all(), exe: Some("rundr"), build: 1 }, &state.join(MARKER))
+    let this = this();
+    run(ask, &Job { fs: &RealFs, at: &at, skills: all(), this: Some(&this) }, &state.join(MARKER))
 }
 
 /// The settings that arrive one after the other, each with its job done before the next arrives: what the installer was asked for.
@@ -101,7 +107,7 @@ fn a_start_reads_first_and_writes_only_when_a_found_folder_is_not_current() {
     assert!(out.lines.iter().any(|l| l.verb == Verb::Left && l.why == "changed by hand"));
     assert!(!state.join(MARKER).exists());
     // And a start that is not `installed` with no file in rundr's folder only reads.
-    std::fs::write(&skill, crate::install::installed_text(&crate::find("board").unwrap(), None)).unwrap();
+    std::fs::write(&skill, crate::install::installed_text(&crate::find("board").unwrap(), &this().quoted)).unwrap();
     let out = disk(&home, Ask::Release, &state);
     assert!(out.lines.is_empty() && skill.is_file());
     // Off from `installed` while the window runs is an uninstall too, and a failure keeps the file so the next start tries again.
@@ -122,16 +128,35 @@ fn the_row_says_what_is_still_on_disk_and_launch_ignores_the_folders() {
     for mode in [Mode::Started, Mode::Installed] {
         assert_eq!(launch::argv(asked.clone(), &wire.facts(mode, true)).len(), 3, "{mode:?}: told at launch although its folder holds the skills");
     }
-    let installed = words(&wire.standing, Mode::Installed).join("\n");
+    let installed = words(wire.standing.as_deref(), Mode::Installed).join("\n");
     assert!(installed.contains("~/.claude/skills (Claude Code: current)") && installed.contains("Cursor"), "{installed}");
-    let off = words(&wire.standing, Mode::Off).join("\n");
+    let off = words(wire.standing.as_deref(), Mode::Off).join("\n");
     assert!(off.contains("Still on disk: ~/.claude/skills (Claude Code: current)"), "{off}");
     // A person's edit is listed too, and left alone.
     std::fs::write(home.join(".claude/skills/rundr-board/SKILL.md"), "mine").unwrap();
     wire.done(disk(&home, Ask::Uninstall, &state));
-    assert!(words(&wire.standing, Mode::Off).join("\n").contains("yours, left alone"));
+    assert!(words(wire.standing.as_deref(), Mode::Off).join("\n").contains("yours, left alone"));
     // Nothing on disk: nothing listed.
     std::fs::remove_dir_all(home.join(".claude/skills")).unwrap();
     wire.done(disk(&home, Ask::Uninstall, &state));
-    assert!(!words(&wire.standing, Mode::Off).join("\n").contains("Still on disk"));
+    assert!(!words(wire.standing.as_deref(), Mode::Off).join("\n").contains("Still on disk"));
+}
+
+/// Until a job has looked, the row says so: it never says that no agent was found for a look that did not happen (a start that decided nothing, a job that waited too long for the lock).
+#[test]
+fn the_row_says_not_looked_yet_until_a_job_has_looked() {
+    let mut wire = Wire::default();
+    for mode in [Mode::Off, Mode::Started, Mode::Installed] {
+        let row = wire.lines(mode);
+        assert!(row.contains("Not looked at the skills folders yet."), "{mode:?}: {row}");
+        assert!(!row.contains("No agent that rundr writes") && !row.contains("Still on disk"), "{mode:?}: {row}");
+    }
+    // A job that did not look (the lock was not got in time) leaves it so; one that looked and found nothing says so.
+    let ask = wire.setting(Mode::Installed).unwrap();
+    wire.done(Outcome { problem: Some("another rundr is writing skills right now".into()), ..Outcome::nothing(ask) });
+    assert!(wire.standing.is_none() && wire.lines(Mode::Installed).contains("Not looked"), "{}", wire.lines(Mode::Installed));
+    let (home, state) = (rundr_testkit::tmp::Tmp::new("skills-wire-none"), rundr_testkit::tmp::Tmp::new("skills-wire-none-state"));
+    wire.done(disk(&home, Ask::Keep, &state));
+    let row = wire.lines(Mode::Installed);
+    assert!(row.contains("No agent that rundr writes a skills folder for was found on this machine.") && !row.contains("Not looked"), "{row}");
 }
