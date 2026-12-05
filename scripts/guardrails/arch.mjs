@@ -17,12 +17,15 @@
 //              methods, and is listed with --update --allow-raise
 //   docs       every path a docs/*.md file or AGENTS.md names in backticks exists (in AGENTS.md a `{a,b}` group is each of its paths, and the script of a `scripts/x.sh args` command is a path too): with a slash and ending in a file extension (or a `/`), as a path of the repository or the tail of one; without a slash
 //              and ending in `.rs`, as the name of a file; `repo:path` (a path of another repository), `file:line` (a place in a reviewed repository), `<placeholders>` and `.desk/` are not paths of this one
-//   ratchets   three numbers that only shrink (arch-exceptions.txt): `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src)
-//              and `rundr-fields` (fields of `struct Rundr`, the state root): a move out of the app lowers them, nothing may raise them
+//   ratchets   three numbers of the app that may not grow on a branch: `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src) and `rundr-fields` (fields of
+//              `struct Rundr`, the state root). Each is compared with its value at the branch's base (`git merge-base HEAD <main>`, <main> the first that exists of $RUNDR_RATCHET_BASE, origin/main, main), read from git objects;
+//              the working tree counts, uncommitted changes included. No number is kept in a file, so branches never conflict on one. A value that shrank needs no action. When HEAD is the base (work on main itself) the comparison is the same: only what is not committed yet can differ;
+//              no base (no such ref, a shallow clone, not a git checkout) passes with a line in the summary saying the ratchets were not checked and why
 //
 // GUARD_ARCH_METADATA=<file relative to the root> reads a saved `cargo metadata --no-deps` instead of running cargo (the self-tests).
 // Usage: scripts/guardrails.sh arch [-v] [--update [--allow-raise]]
-import { execFileSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { Report, countLines, dropTests, exists, files, isTestPath, ratchet, readExceptions, root, text } from "./lib.mjs";
 
 const report = new Report("arch");
@@ -222,15 +225,10 @@ for (const f of files()) {
   lines += countLines(text(f));
   if (!f.slice("app/src/".length).includes("/")) rootFiles++;
 }
-if (lines) {
-  found1("app-root-files", rootFiles, `${rootFiles} .rs files directly in app/src`);
-  found1("app-lines", lines, `${lines} lines of .rs in app/src`);
-}
 
-/** The fields of `struct <struct>` in `rel`: the `name: Type` lines that start at the body's own nesting level (a type that runs over several lines counts once). */
-function fieldsOf(rel, struct) {
-  if (!exists(rel)) return null;
-  const { bare } = dropTests(text(rel));
+/** The fields of `struct <struct>` in the Rust source `src`: the `name: Type` lines that start at the body's own nesting level (a type that runs over several lines counts once); null when there is no such struct. */
+function fieldsIn(src, struct) {
+  const { bare } = dropTests(src);
   const at = bare.search(new RegExp(`\\bstruct\\s+${struct}\\b\\s*\\{`));
   if (at < 0) return null;
   const open = bare.indexOf("{", at);
@@ -248,8 +246,77 @@ function fieldsOf(rel, struct) {
   }
   return count;
 }
-const fields = fieldsOf("app/src/state.rs", "Rundr");
-if (fields !== null) found1("rundr-fields", fields, `${fields} fields in \`struct Rundr\` (app/src/state.rs)`);
+const STATE = "app/src/state.rs";
+const fields = exists(STATE) ? fieldsIn(text(STATE), "Rundr") : null;
+
+// ---- the app's ratchets: no larger than at the base of the branch ----------------------------------------------------------------------------
+
+/** `git -C root <args>`: `{ status, out }`; status null when git did not run. */
+function git(...gitArgs) {
+  const r = spawnSync("git", ["-C", root, ...gitArgs], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
+  return { status: r.status, out: r.stdout ?? "" };
+}
+const gitOut = (...gitArgs) => {
+  const r = git(...gitArgs);
+  return r.status === 0 ? r.out.trim() : null;
+};
+
+/** The branch's base, `git merge-base HEAD <main>` with <main> the first that exists of $RUNDR_RATCHET_BASE, origin/main, main: `{ base, short, head }`, or `{ why }` when none can be found. */
+function findBase() {
+  const top = gitOut("rev-parse", "--show-toplevel");
+  if (top === null || realpathSync(top) !== realpathSync(root)) return { why: "this is not a git checkout" };
+  const head = gitOut("rev-parse", "--verify", "--quiet", "HEAD^{commit}");
+  if (head === null) return { why: "HEAD is no commit yet" };
+  const candidates = [process.env.RUNDR_RATCHET_BASE, "origin/main", "main"].filter(Boolean);
+  const ref = candidates.find((c) => gitOut("rev-parse", "--verify", "--quiet", `${c}^{commit}`) !== null);
+  if (!ref) return { why: `none of ${candidates.join(", ")} exists` };
+  const base = gitOut("merge-base", "HEAD", ref);
+  if (base === null) return { why: gitOut("rev-parse", "--is-shallow-repository") === "true" ? `this is a shallow clone: HEAD and ${ref} have no common commit in it (fetch more history)` : `HEAD and ${ref} have no common commit` };
+  return { base, short: gitOut("rev-parse", "--short", base) ?? base.slice(0, 7), head };
+}
+
+/** The app's values at `base`, read from git objects: `{ lines, rootFiles, fields }`, or null when git cannot say. */
+function valuesAt(base) {
+  const grep = git("grep", "-c", "", base, "--", "app/src");
+  if (grep.status !== 0 && grep.status !== 1) return null; // 1: nothing matched, there is no app/src
+  let baseLines = 0;
+  let baseRoot = 0;
+  for (const row of grep.out.split("\n")) {
+    const at = row.lastIndexOf(":");
+    const path = row.slice(base.length + 1, at);
+    if (at < 0 || !path.endsWith(".rs") || !path.startsWith("app/src/")) continue;
+    baseLines += Number(row.slice(at + 1));
+    if (!path.slice("app/src/".length).includes("/")) baseRoot++;
+  }
+  const state = git("show", `${base}:${STATE}`);
+  return { lines: baseLines, rootFiles: baseRoot, fields: state.status === 0 ? fieldsIn(state.out, "Rundr") : null };
+}
+
+const MOVE = {
+  "app-lines": (n) => `move ${n} lines that do not need the window out of app/src`,
+  "app-root-files": (n) => `move ${n} .rs file${n === 1 ? "" : "s"} out of the root of app/src (into a folder of it, or out of the app)`,
+  "rundr-fields": (n) => `move ${n} field${n === 1 ? "" : "s"} out of struct Rundr (into the state of the feature or part that owns ${n === 1 ? "it" : "them"})`,
+};
+
+/** Compares the working tree (uncommitted changes included) with the base; the text for the summary line. Fails for a value that grew; a value that shrank needs no action. */
+function checkAppRatchets() {
+  const now = lines ? { "app-lines": lines, "app-root-files": rootFiles, "rundr-fields": fields } : { "rundr-fields": fields };
+  const keys = Object.keys(now).filter((k) => now[k] !== null).sort();
+  if (!keys.length) return "no app ratchets (no app/src)";
+  const plain = keys.map((k) => `${k} ${now[k]}`).join(", ");
+  const b = findBase();
+  if (b.why) return `${plain}; the app ratchets were NOT checked against a base: ${b.why}`;
+  const then = valuesAt(b.base);
+  if (!then) return `${plain}; the app ratchets were NOT checked: git could not read app/src at the base ${b.short}`;
+  const shown = [];
+  for (const k of keys) {
+    const was = { "app-lines": then.lines, "app-root-files": then.rootFiles, "rundr-fields": then.fields }[k];
+    shown.push(`${k} ${now[k]} (base ${b.short}: ${was ?? "none"})`);
+    if (was !== null && now[k] > was) report.error(`${k} grew by ${now[k] - was} since the base ${b.short} (${was} -> ${now[k]}): ${MOVE[k](now[k] - was)}: see AGENTS.md, "Which crate do I touch"`);
+  }
+  return shown.join(", ");
+}
+const appRatchets = checkAppRatchets();
 
 // ---- host traits: how many methods each has ----------------------------------------------------------------------------------------------
 
@@ -370,7 +437,7 @@ const listed = ratchet(report, {
   found,
   file: EXCEPTIONS,
   unit: "of the app",
-  header: `# key | number | note. The ratchets that only shrink: \`app-root-files\` (.rs files directly in app/src), \`app-lines\` (lines of .rs under app/src), \`rundr-fields\` (fields of \`struct Rundr\`).\n# \`unsafe:<crate> | 1 | reason\` lets a kernel, ui or feature crate leave \`#![forbid(unsafe_code)]\` out. Refresh the numbers with scripts/guardrails.sh arch --update.`,
+  header: `# key | number | note. Only \`unsafe:<crate> | 1 | reason\` lines live here: a kernel, ui, settings, model or feature crate that cannot have \`#![forbid(unsafe_code)]\` at its root says why.\n# The app's three ratchets (lines, root files, fields of \`struct Rundr\`) are not numbers in a file: each branch is held to the value at its base (scripts/guardrails/arch.mjs, "ratchets").`,
   noteFor: () => "",
 });
-report.finish(`${packages.size} crates in ${new Set(layerOf.values()).size} layers, ${forbidden} forbid unsafe code, ${listed} ratchets at their number, ${hostsAtNumber} host traits at their size (none over ${HOST_CEILING} but the listed), ${docPaths} paths in docs/ exist`);
+report.finish(`${packages.size} crates in ${new Set(layerOf.values()).size} layers, ${forbidden} forbid unsafe code, ${listed} unsafe exceptions at their number, ${hostsAtNumber} host traits at their size (none over ${HOST_CEILING} but the listed), ${docPaths} paths in docs/ exist, ${appRatchets}`);

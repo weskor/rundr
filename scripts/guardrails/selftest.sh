@@ -12,6 +12,7 @@ scratch="$(mktemp -d "$base/guardrails-selftest.XXXXXX")" || exit 2
 trap 'rm -rf "$scratch"' EXIT
 export GUARDRAILS_NO_CARGO=1
 export GUARD_ARCH_METADATA=arch-meta.json
+unset RUNDR_RATCHET_BASE
 export GUARD_CONTRAST_TOKENS=contrast-tokens.json
 
 total=0
@@ -1433,7 +1434,7 @@ arch_meta() {
   ' "$@" | put arch-meta.json
 }
 
-# A tree the arch check is happy with: a domain crate, the ui foundation, two features, the app, their numbers in the ratchet file.
+# A tree the arch check is happy with: a domain crate, the ui foundation, two features, the app (not a git repository: the app ratchets are not checked in it).
 arch_tree() {
   clean_tree
   arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
@@ -1464,14 +1465,11 @@ pub struct Rundr {
     pub callback: Box<dyn Fn(u32) -> u32>,
 }
 EOF
-  GUARD_ROOT="$T" node "$here/arch.mjs" --update --allow-raise >/dev/null
 }
 
 arch_tree
 run arch
 passes "arch: the clean tree passes"
-grep -q '^rundr-fields | 4$' "$T/scripts/guardrails/arch-exceptions.txt" && ok=ok || ok=fail
-verdict "arch: a struct's fields are counted at its own level (a boxed closure type is one)" "$ok" "rundr-fields is not 4"
 
 arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core,rundr-feature-b rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
 run arch
@@ -1597,21 +1595,61 @@ EOF
 run arch
 fails "arch: a listed exception that now forbids unsafe code fails with 'ratchet can be lowered'" "ratchet can be lowered: unsafe:rundr-feature-b"
 
-arch_tree
-put app/src/extra.rs <<'EOF'
-pub fn more() {}
-EOF
-run arch
-fails "arch: one more file at the app's root is WORSE" "WORSE .*app-root-files"
-rm "$T/app/src/extra.rs" "$T/app/src/ok.rs"
-run arch
-fails "arch: fewer files at the app's root fail with 'ratchet can be lowered'" "ratchet can be lowered: app-root-files"
-run arch --update
-run arch
-passes "arch: --update lowers the ratchet"
+# The app's three ratchets (lines, root files, fields of `struct Rundr`) are held to their value at the base of the branch, `git merge-base HEAD <main>`, <main> the first that exists of
+# $RUNDR_RATCHET_BASE, origin/main, main: nothing is kept in a file. The fixtures are small git repositories (a temp folder; git told who it is with -c, no configuration read or written).
+g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$T" -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false -c init.defaultBranch=main "$@"; }
+# arch_repo : the arch tree as the one commit of `main`; arch_branch : a `feature` branch off it with one empty commit (so HEAD is not the base)
+arch_repo() { arch_tree; g init -q; g add -A; g commit -q -m base; }
+arch_branch() { g checkout -q -b feature; g commit -q --allow-empty -m wip; }
+# summary <pattern> <label> : the last run's output has the pattern
+says() { printf '%s' "$out" | grep -q -- "$1" && verdict "$2" ok || verdict "$2" fail "the output does not say \`$1\`"; }
 
 arch_tree
-put app/src/state.rs <<'EOF'
+run arch
+passes "arch: not a git checkout, the app ratchets pass and say they were not checked"
+says "NOT checked against a base: this is not a git checkout" "arch: ... naming why (not a git checkout)"
+says "rundr-fields 4\b" "arch: a struct's fields are counted at its own level (a boxed closure type is one)"
+
+arch_repo
+run arch
+passes "arch: HEAD is the base and the tree is clean: it passes"
+L="$(cat "$T"/app/src/*.rs | wc -l | tr -d ' ')"; F="$(ls "$T"/app/src/*.rs | wc -l | tr -d ' ')"
+says "app-lines $L (base [0-9a-f]*: $L), app-root-files $F (base [0-9a-f]*: $F), rundr-fields 4 (base [0-9a-f]*: 4)" "arch: ... and prints the three values against the base"
+lines 3 >>"$T/app/src/ok.rs"
+run arch
+fails "arch: HEAD is the base and the tree grew, uncommitted: it fails with the count" "app-lines grew by 3 since the base [0-9a-f]* ($L -> $((L + 3)))"
+arch_repo
+arch_branch
+run arch
+passes "arch: a fresh branch with nothing committed passes"
+says "app-lines $L (base [0-9a-f]*: $L), app-root-files $F (base [0-9a-f]*: $F), rundr-fields 4 (base [0-9a-f]*: 4)" "arch: equal to the base: ok, the line shows each value and the base's hash"
+
+lines 5 >>"$T/app/src/ok.rs"
+run arch
+fails "arch: lines grown in the working tree, uncommitted, fail with the count" "app-lines grew by 5 since the base [0-9a-f]* ($L -> $((L + 5))): move 5 lines that do not need the window out of app/src"
+g add -A; g commit -q -m grow
+run arch
+fails "arch: the same lines committed on the branch fail the same" "app-lines grew by 5 since the base"
+printf 'pub fn add() {}\n' >"$T/app/src/ok.rs"
+run arch
+passes "arch: fewer lines than at the base pass (a shrink needs no action)"
+says "app-lines $((L - 3)) (base [0-9a-f]*: $L)" "arch: ... and show the lower value against the base"
+
+arch_repo; arch_branch
+put app/src/extra.rs <<'EOT'
+pub fn more() {}
+EOT
+run arch
+fails "arch: one more .rs file at the root of app/src fails with the count" "app-root-files grew by 1 since the base [0-9a-f]* ($F -> $((F + 1)))"
+mkdir "$T/app/src/sub"; mv "$T/app/src/extra.rs" "$T/app/src/sub/extra.rs"; : >"$T/app/src/sub/extra.rs"
+run arch
+passes "arch: the same file in a folder of app/src is not at the root"
+rm "$T/app/src/commands.rs"
+run arch
+passes "arch: fewer files at the root pass"
+
+arch_repo; arch_branch
+put app/src/state.rs <<'EOT'
 pub struct Rundr {
     pub host: Host,
     pub settings: Settings,
@@ -1619,9 +1657,49 @@ pub struct Rundr {
     pub callback: Box<dyn Fn(u32) -> u32>,
     pub one_more: bool,
 }
-EOF
+EOT
 run arch
-fails "arch: a new field of the state root is WORSE" "WORSE .*rundr-fields"
+fails "arch: a new field of the state root fails with the count" "rundr-fields grew by 1 since the base [0-9a-f]* (4 -> 5): move 1 field out of struct Rundr"
+run arch --update
+grep -q 'app-lines\|app-root-files\|rundr-fields' "$T/scripts/guardrails/arch-exceptions.txt" && ok=fail || ok=ok
+verdict "arch: --update writes no number for the app's ratchets" "$ok" "$(cat "$T/scripts/guardrails/arch-exceptions.txt")"
+run arch
+fails "arch: ... and a grown value still fails after it" "rundr-fields grew by 1"
+
+# the base is the merge base, not the tip of main: a branch that did not grow the app passes though main did, in either direction
+arch_repo
+git_ok=ok
+g checkout -q -b feature
+lines 7 >>"$T/app/src/ok.rs"; g add -A; g commit -q -m "feature adds 7 lines"
+g checkout -q main
+lines 30 >>"$T/app/src/ok.rs"; g add -A; g commit -q -m "main moves on by 30 lines"
+g checkout -q feature
+run arch
+fails "arch: the base is the merge base: the branch's own 7 lines fail, main's 30 are not its" "app-lines grew by 7 since the base"
+
+# RUNDR_RATCHET_BASE: a revision for a test or an unusual flow, ahead of origin/main and main
+arch_repo
+first="$(g rev-parse HEAD)"
+lines 6 >>"$T/app/src/ok.rs"; g add -A; g commit -q -m "main grew"
+run arch
+passes "arch: on main itself (HEAD is the base) a grown app passes"
+RUNDR_RATCHET_BASE="$first" run arch
+fails "arch: RUNDR_RATCHET_BASE is honoured: against the first commit the app grew by 6" "app-lines grew by 6 since the base ${first:0:7}"
+RUNDR_RATCHET_BASE=nosuchref run arch
+passes "arch: a RUNDR_RATCHET_BASE that does not exist falls through to the next candidate"
+says "app-lines [0-9]* (base [0-9a-f]*: " "arch: ... which is main"
+
+# no base: no ref of the three, no commit yet; it passes, once, in the summary
+g branch -q -m main trunk
+run arch
+passes "arch: no origin/main and no main: the ratchets are not checked, and it passes"
+says "NOT checked against a base: none of origin/main, main exists" "arch: ... naming what was looked for"
+RUNDR_RATCHET_BASE=trunk run arch
+passes "arch: the same branch named by RUNDR_RATCHET_BASE is the base (HEAD is it)"
+arch_tree; g init -q
+run arch
+passes "arch: a repository with no commit yet passes, not checked"
+says "NOT checked against a base: HEAD is no commit yet" "arch: ... naming why"
 
 arch_tree
 arch_meta rundr-ui=rundr-core rundr-feature-a=rundr-ui,rundr-core rundr-feature-b=rundr-ui rundr=rundr-feature-a,rundr-feature-b,rundr-ui,rundr-core
