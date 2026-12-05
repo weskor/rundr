@@ -152,6 +152,7 @@ const SCENES: &[Scene] = &[
     ("float-over-changes", crate::float::scenes::over_changes),
     ("float-capsule", crate::float::scenes::capsule),
     ("float-dragging", crate::float::scenes::dragging),
+    ("float-only-pane", crate::float::scenes::only_pane),
     ("files-remote-menu", files::remote_menu),
     ("files-help", files::help),
     ("files-link", files::link),

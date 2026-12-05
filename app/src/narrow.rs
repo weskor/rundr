@@ -107,29 +107,29 @@ impl Rundr {
 }
 
 /// The width each pane of `root` gets in `width` points, left to right: the weights share what the fixed sizes and the dividers leave, a column gives every
-/// pane its whole width.
-pub fn pane_widths(root: &Node, width: f32) -> Vec<(String, f32)> {
+/// pane its whole width. The pane `skip` is not there (the floating one: its card draws it, not the tree).
+pub fn pane_widths(root: &Node, width: f32, skip: Option<&str>) -> Vec<(String, f32)> {
     let mut out = Vec::new();
-    widths(root, width, &mut out);
+    widths(root, width, skip, &mut out);
     out
 }
 
-fn widths(n: &Node, w: f32, out: &mut Vec<(String, f32)>) {
-    if n.hidden {
+fn widths(n: &Node, w: f32, skip: Option<&str>, out: &mut Vec<(String, f32)>) {
+    if n.hidden || skip == Some(n.id.as_str()) {
         return;
     }
     match &n.kind {
         Kind::Block { .. } => out.push((n.id.clone(), w)),
         Kind::Stack { .. } => {
             if let Some(c) = n.active_child() {
-                widths(c, w, out);
+                widths(c, w, skip, out);
             }
         }
         Kind::Row { .. } | Kind::Column { .. } => {
-            let shown: Vec<&Node> = n.children().iter().filter(|c| !c.hidden).collect();
+            let shown: Vec<&Node> = n.children().iter().filter(|c| !c.hidden && skip != Some(c.id.as_str())).collect();
             if n.axis() == Some(Axis::Column) {
                 for c in shown {
-                    widths(c, w, out);
+                    widths(c, w, skip, out);
                 }
                 return;
             }
@@ -142,19 +142,19 @@ fn widths(n: &Node, w: f32, out: &mut Vec<(String, f32)>) {
             let room = (w - shown.len().saturating_sub(1) as f32 * GAP - fixed).max(0.0);
             for c in shown {
                 let cw = if let Some(Size::Px { px }) = c.size { px } else { room * weight(c) / total };
-                widths(c, cw, out);
+                widths(c, cw, skip, out);
             }
         }
     }
 }
 
 /// The pane of `tab` a narrow window shows alone: its focused one, when the window is narrow and some pane would get under [`PANE_MIN_W`] of the width.
-/// Panes that fit side by side stay side by side.
+/// Panes that fit side by side stay side by side. The floating pane is not one of them: when it has the tab's focus, the first pane the tree draws is shown.
 pub fn one_pane(s: &Rundr, tab: &Tab) -> Option<String> {
-    if !s.narrow.is_narrow() || tab.zoomed.is_some() {
+    if !s.narrow.is_narrow() || (tab.zoomed.is_some() && s.tree_root(tab).id != tab.root.id) {
         return None;
     }
-    let widths = pane_widths(&tab.root, s.narrow.width() - MARGIN);
+    let widths = pane_widths(&tab.root, s.narrow.width() - MARGIN, s.float_pane());
     if widths.len() < 2 {
         return None;
     }
@@ -162,14 +162,14 @@ pub fn one_pane(s: &Rundr, tab: &Tab) -> Option<String> {
     if least >= PANE_MIN_W {
         return None;
     }
-    tab.focused_pane()
+    tab.focused_pane().filter(|f| widths.iter().any(|(id, _)| id == f)).or_else(|| widths.into_iter().next().map(|(id, _)| id))
 }
 
 /// The switcher over a lone pane: a chip for each pane of the tab, the shown one lit; a press shows that pane (it takes the focus, which is what is shown).
 pub fn switcher(s: &Rundr, k: &Kit, tab: &Tab) -> El {
     let c = &k.c;
-    let focused = tab.focused_pane();
-    let panes = tab.root.visible_blocks();
+    let focused = one_pane(s, tab);
+    let panes = s.tree_blocks(tab);
     let chips = panes.iter().map(|n| {
         let on = focused.as_deref() == Some(n.id.as_str());
         let (title, icon) = crate::views::main_area::pane_face(s, &n.id);

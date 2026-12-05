@@ -215,10 +215,11 @@ impl Rundr {
     /// Whether the terminal at `address` is on screen: a pane of the tab shown in the selected space, with the terminals not hidden under a maximised panel or a page.
     pub(crate) fn terminal_in_view(&self, address: &str) -> bool {
         let Some(pane) = self.model.pane_of(address) else { return false };
-        if self.float_shows() == Some(pane.as_str()) {
-            return true;
+        // The floating pane is in view while its card is on screen (a capsule is not); it is in no tab's tree.
+        if self.float_pane() == Some(pane.as_str()) {
+            return self.float_shows() == Some(pane.as_str());
         }
-        !self.page_front() && !self.side_state().is_maximised() && self.model.active_tab().is_some_and(|t| t.shown().visible_blocks().iter().any(|n| n.id == pane))
+        !self.page_front() && !self.side_state().is_maximised() && self.model.active_tab().is_some_and(|t| self.tree_blocks(t).iter().any(|n| n.id == pane))
     }
 
     /// Gives send `ticket`'s machine `first` and carries out what it asks, and what the answers to that ask in turn.

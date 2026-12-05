@@ -20,6 +20,10 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, right: f32) -> El {
     let Some(tab) = s.model.active_tab() else {
         return frame.child(empty(s, k));
     };
+    // The tree never draws the floating pane (its card does): a tab with nothing else to draw says where its pane is.
+    if s.float_pane().is_some() && s.tree_blocks(tab).is_empty() {
+        return frame.child(floating_empty(k));
+    }
     // A split, or a side panel beside a single pane, says which card has the keyboard: the title's ink, and the ring when a key put it there.
     let multi = tab.root.panes().len() > 1 || s.side_state().is_open();
     // A narrow window with panes too narrow to share it shows the focused pane alone under a switcher (`narrow::one_pane`); none of the others is built.
@@ -31,8 +35,15 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, right: f32) -> El {
         let alone = el().key("tree").w_full().grow(1.0).min_h(0.0).child(pane(s, cx, k, n, content, tab, true));
         return frame.child(switcher).child(alone);
     }
-    let tree = node(s, cx, k, tab.shown(), tab, multi);
+    let tree = node(s, cx, k, s.tree_root(tab), tab, multi);
     frame.child(el().key("tree").w_full().h_full().child(tree))
+}
+
+/// A tab whose only pane floats: its card is over the main area, and this card says so, with the way back (`float.dock`).
+fn floating_empty(k: &Kit) -> El {
+    let p = theme::pal(k.dark);
+    let dock = rundr_ui::buttons::text_button(p, "float-empty-dock", "Dock back", false).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("float.dock", Value::Null, tx));
+    card::raised(p).key("empty-card").w_full().h_full().child(card::clipped(col().key("empty")).child(rundr_ui::empty::state(p, "float-empty", "Its pane is floating", "The card over this tab holds it.", false, Some(dock))))
 }
 
 /// Nothing to show: the layout has not arrived (the mark and one faint line), no space yet (the empty window), or a space with no tab (a new tab). The window and a tab are the composed card of

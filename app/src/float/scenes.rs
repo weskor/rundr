@@ -30,3 +30,17 @@ pub fn dragging(s: &mut Rundr) {
         s.ui.float.grip = grip::State::Active { grip: grip::Grip::Move, press: [0.0, 0.0], from };
     });
 }
+
+/// A tab whose only pane floats: the tab shows its empty state with the way back, and the card draws the pane's terminal once.
+pub fn only_pane(s: &mut Rundr) {
+    side::put(s, "change-review", State::Closed);
+    s.side_put("sp1", State::Closed);
+    // The layout of a one-pane tab is the pane itself, not a row around it.
+    if let Some(tab) = s.model.tab_mut("tab1")
+        && let Some(pane) = tab.root.find("p1").cloned()
+    {
+        tab.root = pane;
+    }
+    s.ui.float.area = [248.0, 36.0, 1024.0, 764.0];
+    s.ui.float.step("sp1", Event::Float { pane: "p1".into(), area: [1024.0, 764.0] });
+}

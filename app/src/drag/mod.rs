@@ -226,7 +226,7 @@ impl Rundr {
         // The panes are where they are drawn only while they are drawn: not under a page, not while the side panel is maximised over them.
         let in_front = !self.page_front() && !self.side_state().is_maximised();
         let panes = match self.model.active_tab().filter(|_| in_front) {
-            Some(tab) => tab.shown().visible_blocks().into_iter().filter(|n| n.is_pane()).filter_map(|n| self.rects.get(&format!("{}#frame", n.id)).map(|r| (n.id.clone(), *r))).collect(),
+            Some(tab) => self.tree_blocks(tab).into_iter().filter(|n| n.is_pane()).filter_map(|n| self.rects.get(&format!("{}#frame", n.id)).map(|r| (n.id.clone(), *r))).collect(),
             None => Vec::new(),
         };
         Geometry { strip: rects.rect("titlebar"), tabs, spaces, panes }

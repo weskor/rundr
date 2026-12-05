@@ -6,6 +6,8 @@ pub mod scenes;
 pub use view::wrap;
 
 use crate::state::Rundr;
+use rundr_core::layout::Node;
+use rundr_core::model::Tab;
 use rundr_feature_float::grip::{self, Grip};
 use rundr_feature_float::{Effect, Event, FloatHost, State};
 use rune::{Phase, Tx};
@@ -28,6 +30,19 @@ impl Rundr {
 
     /// The pane that has the keyboard because its card has it.
     pub fn float_keys(&self) -> Option<&str> { self.float_state().has_keys().then(|| self.float_pane()).flatten() }
+
+    /// The node of `tab` its tree draws: what is zoomed, but never the floating pane alone (its card draws it: it is a pane of the tree, so the whole tree is drawn instead). The tree never
+    /// draws the floating pane: `tree_blocks` are the panes it does draw, and none means the tab shows its empty state with the way back (`views::main_area`).
+    pub(crate) fn tree_root<'a>(&self, tab: &'a Tab) -> &'a Node {
+        let shown = tab.shown();
+        if self.float_pane() == Some(shown.id.as_str()) { &tab.root } else { shown }
+    }
+
+    /// The panes the tree of `tab` draws, in order: the visible ones of `tree_root`, not the floating one.
+    pub(crate) fn tree_blocks<'a>(&self, tab: &'a Tab) -> Vec<&'a Node> {
+        let float = self.float_pane();
+        self.tree_root(tab).visible_blocks().into_iter().filter(|n| float != Some(n.id.as_str())).collect()
+    }
 
     /// The terminal the float's pane shows, as `wanted_terms` lists terminals: kept attached in every tab of its space.
     pub fn float_wanted(&self) -> Option<(String, String)> {

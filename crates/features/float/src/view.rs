@@ -6,7 +6,7 @@ use crate::grip::{Grip, Side};
 use crate::machine::{MARGIN, Rect};
 use opencode_ui::palette::Pal;
 use rundr_ui::tokens::{radius, space, ty};
-use rundr_ui::tokens::elevation::Elevated as _;
+use rundr_ui::tokens::elevation::{Elevated as _, ring_out};
 use rundr_ui::{card, icons, pane, theme};
 use rune::{Cursor, Drag, El, Phase, Tx, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
@@ -97,7 +97,8 @@ pub fn card_at<H: FloatHost>(k: &Kit, rect: Rect, id: &str, face: Face, body: El
     let header = pane::header(k, "float", lead, &face.title, keys, state.into_iter().collect(), actions).on_press_tx(|h: &mut H, tx: &mut Tx| h.float_pressed(tx));
     let header = grip::<H>(header, Grip::Move, Cursor::Grab);
     let card = col().radius(radius::CARD).fill(p.bg_base).key("float-card").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let inner = if dragging { card.lifted(p) } else { card.floating(p) }.child(card::clipped(col()).child(header).child(body));
+    // It sits on the cards of the window, and on the same dark ground as they: `floating`'s own ring is too faint to part it from them, so the 20 % rim (`border_strong`) goes round it; held in the hand it rises to `overlay`.
+    let inner = if dragging { card.overlay(p) } else { card.floating(p) }.box_shadow(ring_out(p.q.border_strong)).child(card::clipped(col()).child(header).child(body));
     let ring = keys.then(|| el().key(format!("float-ring-{id}")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::INSET, opencode_ui::focus::color(p)).focus_ring_radius(radius::CARD));
     let edge = |key: &str, ex: f32, ey: f32, ew: f32, eh: f32, g: Grip, cursor| grip::<H>(el().key(key.to_owned()).absolute(ex, ey).w(ew).h(eh), g, cursor);
     let (n, f) = (Some(Side::Near), Some(Side::Far));
@@ -136,6 +137,7 @@ pub fn capsule_at<H: FloatHost>(k: &Kit, area: [f32; 2], face: Face) -> El {
         .radius(radius::round(CAPSULE_H))
         .fill(p.bg_base)
         .floating(p)
+        .box_shadow(ring_out(p.q.border_strong))
         .role("button")
         .focusable(true)
         .label(label)

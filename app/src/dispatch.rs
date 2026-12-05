@@ -654,6 +654,10 @@ impl Rundr {
             }
             "pane.zoom" => {
                 let pane = owned(a, "pane").or_else(|| self.model.focused_pane());
+                // The card draws the floating pane: zoom is of the panes the tree draws.
+                if pane.as_deref().is_some_and(|p| self.float_pane() == Some(p)) {
+                    return self.fail("The pane floats: dock it back to zoom it");
+                }
                 if let Some(pane) = pane
                     && let Some(ctx) = self.model.tab_of(&pane).map(|c| c.id.clone())
                     && let Some(c) = self.model.tab_mut(&ctx)
@@ -1227,16 +1231,15 @@ impl Rundr {
     fn neighbor(&self, from: &str, dir: &str) -> Option<String> {
         // A narrow window shows the focused pane alone (`narrow::one_pane`), so what is on screen has no neighbours: they are the panes before and after it.
         if let Some(tab) = self.model.active_tab().filter(|tab| crate::narrow::one_pane(self, tab).is_some()) {
-            let panes: Vec<&str> = tab.root.visible_blocks().iter().filter(|n| n.is_pane()).map(|n| n.id.as_str()).collect();
+            let panes: Vec<&str> = self.tree_blocks(tab).iter().filter(|n| n.is_pane()).map(|n| n.id.as_str()).collect();
             let at = panes.iter().position(|p| *p == from)?;
             let to = if matches!(dir, "left" | "up") { at.checked_sub(1)? } else { at + 1 };
             return panes.get(to).map(|p| (*p).to_owned());
         }
         let cur = *self.rects.get(from)?;
         let tab = self.model.active_tab()?;
-        let candidates: Vec<(String, [f32; 4])> = tab
-            .shown()
-            .visible_blocks()
+        let candidates: Vec<(String, [f32; 4])> = self
+            .tree_blocks(tab)
             .iter()
             .filter(|n| n.is_pane() && n.id != from)
             .filter_map(|n| Some((n.id.clone(), *self.rects.get(&n.id)?)))
