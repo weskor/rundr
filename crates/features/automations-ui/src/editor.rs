@@ -51,7 +51,7 @@ fn problems<H: AutosView>(s: &H, k: &Kit, field: Field, key: &'static str) -> Op
     if found.is_empty() {
         return None;
     }
-    let ink = rundr_ui::theme::status(k.dark).blocked;
+    let ink = rundr_ui::tokens::colors(k.dark).danger_text;
     Some(col().key(key).w_full().gap(2.0).children(found.into_iter().map(|p| text(p.text.clone()).font(k.ty.text_xsmall).color(ink).wrap().selectable(true))))
 }
 
@@ -129,7 +129,7 @@ fn footer<H: AutosView>(s: &H, k: &Kit) -> El {
     let valid = s.autos().checked.valid;
     let dirty = autos_dirty(s);
     let says = if valid { if dirty { "Not saved yet" } else { "Nothing changed" } } else { "Fix what is marked above to save" };
-    let ink = if valid { k.c.text_faint } else { rundr_ui::theme::status(k.dark).blocked };
+    let ink = if valid { k.c.text_faint } else { rundr_ui::tokens::colors(k.dark).danger_text };
     let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| {
         let dirty = autos_dirty(s);
         autos_event(s, mode::Event::Close { dirty }, tx);
@@ -529,7 +529,7 @@ fn delivered<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> Vec<El> {
     });
     let mut c = col().w_full().gap(6.0).child(control);
     if d.mode == Mode::Send {
-        c = c.child(text("The agent starts working on the message as soon as herdr delivers it.").font(k.ty.text_xsmall).color(rundr_ui::theme::status(k.dark).working).wrap().key("editor-enter-warning"));
+        c = c.child(text("The agent starts working on the message as soon as herdr delivers it.").font(k.ty.text_xsmall).color(rundr_ui::tokens::colors(k.dark).warning_text).wrap().key("editor-enter-warning"));
     }
     if let Some(p) = problems(s, k, Field::Mode, "problem") {
         c = c.child(p);

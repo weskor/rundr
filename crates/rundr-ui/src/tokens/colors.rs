@@ -9,7 +9,10 @@
 //! |a dot, a ring, an icon, a bar, a fill, a border|`success`, `warning`, `danger`, `info`, `accent`, `interactive` (the theme's own hue)|
 //! |words in that hue (`+12`, "Live", an error line, a link)|`success_text`, `warning_text`, `danger_text`, `info_text`, `accent_text`, `interactive_text`|
 //! |words: the three steps|`text` is the thing itself, `muted` is what a person needs to read about it (a count or a status they act on), `faint` is what may be skipped (a placeholder, a separator, a caption under a row); each 4.5:1 on `base` and on `deep`|
-//! |secondary words on a hovered, pressed, selected or lit row, a raised layer|`Colors::muted_on(surface, ground)`: `muted` moved the least that reads 4.5:1 on that surface, never brighter than `text`|
+//! |secondary words on a hovered, pressed, selected or lit row, a raised layer|`Colors::muted_on(surface, ground)`: `muted` moved the least that reads 4.5:1 on that surface, never brighter than `text`; a shared piece takes an [`On`] and calls `Colors::dim(on)`|
+//! |words in a hue on a raised layer or a wash|`Colors::words_on(hue, surface, ground)`: the `*_text` form moved the least that reads 4.5:1 there (the `*_text` forms read on `base` and `deep` only: moving them to read on the layers too would grey onedarkpro's blue by 67 in a channel)|
+//!
+//! **A word is never drawn in a raw hue** (`success`, `warning`, `danger`, `info`, `accent`, `interactive`): the `leftovers` guardrail counts every call that does.
 //!
 //! Every text role reaches 4.5:1 on `base` and on `deep` (the muted ink on a surface on its own surface); `docs/design-system.md` ("Colour") says it in prose and `tests` below hold it for all 47 themes in both halves.
 
@@ -99,7 +102,7 @@ pub fn text_steps(p: &Pal) -> (Color, Color, Color) {
     (text, muted, faint)
 }
 
-/// `hue` as words in palette `p`: moved toward its `text` until it reads 4.5:1 on `base` and on `deep`.
+/// `hue` as words in palette `p`: moved toward its `text` until it reads 4.5:1 on `base` and on `deep`. On a raised layer or a wash it is [`Colors::words_on`].
 pub(crate) fn as_words(hue: Color, p: &Pal) -> Color {
     ensure_all(hue, p.text, &[p.bg_base, p.bg_deep].map(|g| (g, 4.5)))
 }
@@ -131,6 +134,55 @@ pub enum Ground {
 
 impl Ground {
     pub const ALL: [Ground; 3] = [Ground::Base, Ground::Deep, Ground::Layer1];
+}
+
+/// What a piece's dim words sit on, which the piece must know to choose their ink ([`Colors::dim`]): the plain card (`base`, `deep`), the default, or a [`Surface`] over a [`Ground`].
+/// A shared piece takes this as a parameter (`.on(On::LAYER1)`) and picks its own ink, so a caller never chooses the dim ink for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum On {
+    /// `base` or `deep`: the dim ink is `muted`.
+    #[default]
+    Card,
+    /// A wash or a raised layer, over what lies under it.
+    Surface(Surface, Ground),
+}
+
+impl On {
+    /// `layer1` on a card: a menu, a dialog, a toast, a settings group.
+    pub const LAYER1: On = On::Surface(Surface::Layer1, Ground::Base);
+    /// `layer2` on a card: the active panel tab, a selected segment.
+    pub const LAYER2: On = On::Surface(Surface::Layer2, Ground::Base);
+    /// A row under the pointer on a card.
+    pub const HOVER: On = On::Surface(Surface::Hover, Ground::Base);
+    /// The selected row on a card.
+    pub const PRESSED: On = On::Surface(Surface::Pressed, Ground::Base);
+    /// The keyboard-lit row of a list that sits on `layer1` (the palette, a menu).
+    pub const LIT: On = On::Surface(Surface::Lit, Ground::Layer1);
+
+    /// The surface one layer up from this one, for a piece that fills itself (a command block on a dialog's `layer1` is `layer2`). A card has `layer1` over it; `layer1` has `layer2`; a
+    /// wash or `layer2` has nothing above it and stays.
+    pub fn raised(self) -> On {
+        match self {
+            On::Card => On::LAYER1,
+            On::Surface(Surface::Layer1, g) => On::Surface(Surface::Layer2, g),
+            other => other,
+        }
+    }
+}
+
+/// The six hues words can be drawn in as `Colors::*_text`; [`Colors::words_on`] takes one for a surface that is not `base` or `deep`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hue {
+    Success,
+    Warning,
+    Danger,
+    Info,
+    Accent,
+    Interactive,
+}
+
+impl Hue {
+    pub const ALL: [Hue; 6] = [Hue::Success, Hue::Warning, Hue::Danger, Hue::Info, Hue::Accent, Hue::Interactive];
 }
 
 /// The muted-on ink on `surface`: `muted` moved toward `text` the least that reads 4.5:1 there, never brighter than `text` (where `text` itself does not read on the surface, `text`),
@@ -213,6 +265,8 @@ pub struct Colors {
     pub interactive_text: Color,
     /// Secondary words on a wash or a raised layer, by [`Colors::muted_on`]: `muted` moved the least it must to read 4.5:1 on that surface, never brighter than `text`.
     muted_over: [[Color; 3]; 5],
+    /// A hue's words on a wash or a raised layer, by [`Colors::words_on`].
+    words_over: [[[Color; 3]; 5]; 6],
 }
 
 impl Colors {
@@ -256,10 +310,16 @@ impl Colors {
             accent_text: words(p.accent),
             interactive_text: words(p.interactive),
             muted_over: [[p.muted; 3]; 5],
+            words_over: [[[p.text; 3]; 5]; 6],
         };
         for (i, surface) in Surface::ALL.into_iter().enumerate() {
             for (j, ground) in Ground::ALL.into_iter().enumerate() {
-                c.muted_over[i][j] = muted_ink(p.text, p.muted, c.surface(surface, ground));
+                let on = c.surface(surface, ground);
+                c.muted_over[i][j] = muted_ink(p.text, p.muted, on);
+                for hue in Hue::ALL {
+                    // From the words that read on `base` and `deep`, so it is never less readable than they are; where `text` itself does not read on the surface, `text`.
+                    c.words_over[hue as usize][i][j] = ensure(c.words(hue), on, 4.5, p.text);
+                }
             }
         }
         c
@@ -289,18 +349,45 @@ impl Colors {
     pub fn muted_on(&self, surface: Surface, ground: Ground) -> Color {
         self.muted_over[surface as usize][ground as usize]
     }
+
+    /// The dim ink for words on `on`: `muted` on a plain card, [`Colors::muted_on`] on a wash or a raised layer. What a shared piece calls with the `On` it was given.
+    pub fn dim(&self, on: On) -> Color {
+        match on {
+            On::Card => self.muted,
+            On::Surface(surface, ground) => self.muted_on(surface, ground),
+        }
+    }
+
+    /// `hue` as words on `base` and `deep`: `success_text` and the others.
+    pub fn words(&self, hue: Hue) -> Color {
+        match hue {
+            Hue::Success => self.success_text,
+            Hue::Warning => self.warning_text,
+            Hue::Danger => self.danger_text,
+            Hue::Info => self.info_text,
+            Hue::Accent => self.accent_text,
+            Hue::Interactive => self.interactive_text,
+        }
+    }
+
+    /// `hue` as words on `surface` laid over `ground` (an error line in a dialog, a "Live" in a menu): the least move of [`Colors::words`] toward `text` that reads 4.5:1 there. The `*_text`
+    /// forms read only on `base` and `deep`; on `layer1`, `layer2` or a wash take this. Where `text` itself does not read on the surface (a few dark themes on a pressed or lit row) it is `text`.
+    pub fn words_on(&self, hue: Hue, surface: Surface, ground: Ground) -> Color {
+        self.words_over[hue as usize][surface as usize][ground as usize]
+    }
 }
 
-/// The roles of the theme in force, in an appearance. Made once for each palette (they live for the run): the text forms and the wash inks are searched for, not read.
-pub fn colors(dark: bool) -> Colors {
-    static KEPT: Mutex<Vec<(usize, Colors)>> = Mutex::new(Vec::new());
+/// The roles of the theme in force, in an appearance. Made once for each palette and kept for the run (a reference, not a copy: a call costs a lock and a short scan, nothing is
+/// copied), because the text forms and the wash inks are searched for, not read.
+pub fn colors(dark: bool) -> &'static Colors {
+    static KEPT: Mutex<Vec<(usize, &'static Colors)>> = Mutex::new(Vec::new());
     let p = crate::theme::pal(dark);
     let key = std::ptr::from_ref(p) as usize;
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, c)) = kept.iter().find(|(k, _)| *k == key) {
-        return *c;
+        return c;
     }
-    let c = Colors::of(p);
+    let c: &'static Colors = Box::leak(Box::new(Colors::of(p)));
     kept.push((key, c));
     c
 }
@@ -382,6 +469,23 @@ mod tests {
                             worst.push((r, format!("{half} {name} on {surface}: {r:.2}")));
                             if r < 4.5 {
                                 failures.push(format!("{half} {name} on {surface}: {r:.2}"));
+                            }
+                        }
+                    }
+                    // The words of a hue on every surface read 4.5:1 through `words_on`, wherever `text` itself does (where it does not, the word is `text` and nothing reads better).
+                    for hue in Hue::ALL {
+                        for surface in Surface::ALL {
+                            for ground in Ground::ALL {
+                                let on = c.surface(surface, ground);
+                                let (ink, top) = (c.words_on(hue, surface, ground), contrast(c.text, on));
+                                let r = contrast(ink, on);
+                                worst.push((r, format!("{half} words_on {hue:?} {surface:?} over {ground:?}: {r:.2}")));
+                                if r < 4.5 && top >= 4.5 {
+                                    failures.push(format!("{half} words_on {hue:?} on {surface:?} over {ground:?}: {r:.2}"));
+                                }
+                                if contrast(c.words(hue), on) >= 4.5 && ink.hex() != c.words(hue).hex() {
+                                    failures.push(format!("{half} words_on {hue:?} on {surface:?} over {ground:?} moved though the text form reads"));
+                                }
                             }
                         }
                     }

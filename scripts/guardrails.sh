@@ -19,6 +19,8 @@
 #                   that looks like a machine is listed, and the bool flags in a phase's name (pending, loading, running, ...) are a ratchet that only shrinks
 #   contrast        every text role is readable on every surface it is used on, in all 47 themes dark and light, from the theme tokens (cargo run --example theme_tokens, no
 #                   rendering): body 4.5, muted 3, faint 2, status 3, diff inks, selection, the search-hit wash and the hairlines at stated least ratios; a ratchet
+#   leftovers       what the shared pieces of rundr-ui replaced and what still calls the old way (a word in a raw hue, own time words, own empty and failed states, own page header, own copy
+#                   of a command, an accent fill, widgets::keycaps(label), a state drawn by hand): a ratchet that only shrinks, with what replaces each (`leftovers -v` lists file and line)
 #   arch            the crate graph keeps its layers (cargo metadata): crates depend only downward, zero feature -> feature and feature -> app dependencies, forbid(unsafe_code) in
 #                   the kernel, ui and feature crates, scripts/lint.sh lints every workspace crate (only a vendored OpenCode crate may be left out of it), and app/src's root files,
 #                   lines and Rundr's fields are ratchets that only shrink, so is the number of methods of every host trait (a new one has at most 20), and every path
@@ -38,7 +40,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 dir=scripts/guardrails
-all=(file-size dialog-size tables-check theme-tokens tokens motion no-direct-spawn no-blocking-ui forbidden no-desk machines arch contrast)
+all=(file-size dialog-size tables-check theme-tokens tokens motion no-direct-spawn no-blocking-ui forbidden no-desk machines arch contrast leftovers)
 
 flags=()
 chosen=()

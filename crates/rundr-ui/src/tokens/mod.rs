@@ -21,5 +21,5 @@ pub mod radius;
 pub mod space;
 pub mod ty;
 
-pub use colors::{Colors, Ground, STEP, Surface, colors, ease_all, ensure, ensure_all, text_steps};
+pub use colors::{Colors, Ground, Hue, On, STEP, Surface, colors, ease_all, ensure, ensure_all, text_steps};
 pub(crate) use colors::as_words;

@@ -67,7 +67,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         col().key("queue-list").w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| queue_key(s, ev, tx)).children(rows)
     };
     let hint = format!("Sent one at a time, in this order, each when {} is idle. Nothing is sent until then.", q.agent);
-    let keys = rundr_ui::widgets::key_line(p, "queue-keys", &[("Alt+Up", "moves it up"), ("Alt+Down", "moves it down"), ("Enter", "edits"), ("S", "sends it now"), ("Delete", "removes")]);
+    let keys = rundr_ui::widgets::key_line(p, "queue-keys", &[("Alt+Up", "moves it up"), ("Alt+Down", "moves it down"), ("Enter", "edits"), ("S", "sends it now"), ("Delete", "removes")], rundr_ui::tokens::On::LAYER1);
     let title = format!("Queued for {}", q.agent);
     let spec = Spec::new("queue", title, DialogSize::Normal, |s: &mut Rundr| s.queue_close())
         .own_keys()

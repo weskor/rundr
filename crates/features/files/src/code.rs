@@ -135,7 +135,7 @@ fn goto_bar<H: FilesView>(pane: &FilesPane, p: &Pal, space: &str, top: f32) -> O
             .hover_motion(INSTANT, INSTANT)
             .child(icon(&ic::ARROW_DOWN_TO_LINE, 14.0).color(p.icon_muted))
             .child(input)
-            .child(rundr_ui::widgets::key_line(p, "files-goto-hint", &[("Enter", "goes")])),
+            .child(rundr_ui::widgets::key_line(p, "files-goto-hint", &[("Enter", "goes")], rundr_ui::tokens::On::LAYER1)),
     )
 }
 

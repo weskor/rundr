@@ -7,7 +7,7 @@
 //!
 //! The body is [`split`]: the list beside its detail (Automations), a wide list with an inspector of a given width at its end (the Board), or a nav column beside the section (Settings).
 
-use crate::tokens::{self, border, space, ty};
+use crate::tokens::{self, On, border, space, ty};
 use opencode_ui::widgets::LABEL;
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use rune::{El, TextEdit, col, el, row, text};
@@ -25,16 +25,21 @@ pub const DETAIL_W: f32 = 728.0;
 /// Under this window width a page shows its list or its detail, not both.
 pub const TWO_COLUMNS: f32 = 720.0;
 
-/// The back button of a page's header: 28 pt, the muted arrow, "Back to app (Escape)". The caller gives it the press (`.on_press(…)`).
+/// The back button of a page's header: 28 pt, the muted arrow, the tooltip "Back to app" and its key as a cap (Escape). The caller gives it the press (`.on_press(…)`).
 pub fn back(k: &Kit, key: &'static str) -> El {
+    crate::widgets::help_keys(back_to(k, key, "Back to app"), ["Escape"])
+}
+
+/// A 28 pt back button that says where it goes (`"Back to the list"`), with no key: the one-column detail of [`split`] has one. The caller gives it the press.
+pub fn back_to(k: &Kit, key: &'static str, label: &str) -> El {
     let c = tokens::colors(k.dark);
     row()
         .key(key)
         .role("button")
         .focusable(true)
         .preserve_focus_on_press(false)
-        .label("Back to app")
-        .help("Back to app (Escape)")
+        .label(label.to_owned())
+        .help(label.to_owned())
         .size(space::H_CONTROL, space::H_CONTROL)
         .center()
         .radius(tokens::radius::CONTROL)
@@ -116,7 +121,8 @@ pub struct Header<H> {
     key: String,
     title: El,
     back: Option<El>,
-    count: Option<String>,
+    count: Option<(usize, String, String)>,
+    on: On,
     search: Option<Search<H>>,
     status: Option<Status>,
     primary: Option<El>,
@@ -125,7 +131,7 @@ pub struct Header<H> {
 impl<H: 'static> Header<H> {
     /// `key`: the page's (`automations`): the bar is `<key>-header`, its rule `<key>-rule`, its title `<key>-title`.
     pub fn new(key: &str, title: &str) -> Header<H> {
-        Header { key: key.to_owned(), title: text(title.to_owned()).key(format!("{key}-title")).font(LABEL), back: None, count: None, search: None, status: None, primary: None }
+        Header { key: key.to_owned(), title: text(title.to_owned()).key(format!("{key}-title")).font(LABEL), back: None, count: None, on: On::Card, search: None, status: None, primary: None }
     }
 
     /// The back button ([`back`], with the press added).
@@ -134,9 +140,15 @@ impl<H: 'static> Header<H> {
         self
     }
 
-    /// How many there are, with its noun: "1 task", "11 tasks". Not shown for none.
+    /// How many there are, with its noun: "1 task", "11 tasks". None is not said ("0 tasks" says nothing a page does not), except while the search has a value: then 0 is the answer to it.
     pub fn count(mut self, n: usize, singular: &str, plural: &str) -> Header<H> {
-        self.count = (n > 0).then(|| format!("{n} {}", if n == 1 { singular } else { plural }));
+        self.count = Some((n, singular.to_owned(), plural.to_owned()));
+        self
+    }
+
+    /// What the header sits on, which its dim words (the count, the status) are chosen for: the plain card by default, [`On::LAYER1`] inside a dialog or a settings group.
+    pub fn on(mut self, on: On) -> Header<H> {
+        self.on = on;
         self
     }
 
@@ -161,17 +173,19 @@ impl<H: 'static> Header<H> {
     /// The header and its rule, one column.
     pub fn build(self, k: &Kit) -> El {
         let c = tokens::colors(k.dark);
+        let dim = c.dim(self.on);
+        let searched = self.search.as_ref().is_some_and(|s| !s.value.text.is_empty());
         let mut title = row().key(format!("{}-titles", self.key)).gap(space::S4).center_y().min_w(0.0).shrink().child(self.title.color(c.text).single_line());
-        if let Some(count) = self.count {
-            title = title.child(text(count).key(format!("{}-count", self.key)).font(ty::UI_SMALL_TNUM).color(c.muted).single_line());
+        if let Some((n, singular, plural)) = self.count.filter(|(n, ..)| *n > 0 || searched) {
+            title = title.child(text(format!("{n} {}", if n == 1 { singular } else { plural })).key(format!("{}-count", self.key)).font(ty::UI_SMALL_TNUM).color(dim).single_line());
         }
         let mut bar = row().key(format!("{}-header", self.key)).w_full().h(space::H_BAR).px(space::S5).gap(space::S4).center_y().window_drag().children(self.back).child(title).child(el().grow(1.0));
         if let Some(search) = self.search {
             bar = bar.child(search.build(k));
         }
         if let Some(status) = self.status {
-            let mark = agent_mark(k, status.kind.state(), MarkSize::Glyph);
-            let mut one = row().key(format!("{}-status", self.key)).gap(space::S3).center_y().child(mark).child(text(status.words).font(ty::UI_SMALL).color(c.muted).single_line());
+            let mark = agent_mark(k, &format!("{}-status", self.key), status.kind.state(), MarkSize::Glyph);
+            let mut one = row().key(format!("{}-status", self.key)).gap(space::S3).center_y().child(mark).child(text(status.words).font(ty::UI_SMALL).color(dim).single_line());
             if let Some(help) = status.help {
                 one = one.help(help);
             }
@@ -193,17 +207,26 @@ pub enum Side {
     NavFirst(f32),
 }
 
-/// The body of a page, for a window `window_w` wide: the list and the detail with the rule between them. Under [`TWO_COLUMNS`] it is one column, the detail when `detail_open` and the list when not.
+/// The width [`split`] assumes before its first layout: wide enough for two columns.
+const FIRST_W: f32 = NARROW_UNDER;
+
+/// The body of a page: the list and the detail with the rule between them. **It measures its own width** (the row keyed `key`, as the last frame laid it out: `memo::layout_size`, so a resize builds
+/// it again) and never takes one from the caller, so the breakpoints flip at the same place on every page: under [`TWO_COLUMNS`] it is one column, the detail when `detail_open` and the list when not;
+/// [`LIST_W_NARROW`] replaces [`LIST_W`] under [`NARROW_UNDER`]. **In one column the detail has the way back to the list**: a [`back_to`] strip above it that presses as `to_list` does (the caller builds it
+/// with its press: `page::back_to(k, "autos-to-list", "Back to the list").on_press(…)`); in two columns `to_list` is not drawn.
 /// The detail is the caller's `detail` content: split puts it in the scroller (`<key>-detail-scroll`) of a column at most [`DETAIL_W`] (the inspector, as wide as given, for [`Side::InspectorEnd`]), so a caller
 /// builds no scroller of its own. The list is `list` in a column with 12 pt padding.
-pub fn split(k: &Kit, key: &str, window_w: f32, side: Side, detail_open: bool, list: El, detail: El) -> El {
+pub fn split(k: &Kit, key: &str, side: Side, detail_open: bool, list: El, detail: El, to_list: El) -> El {
     use crate::scrolls::{Cue, area};
     let (c, p) = (tokens::colors(k.dark), crate::theme::pal(k.dark));
-    let two = window_w >= TWO_COLUMNS;
+    let own_w = rune::memo::layout_size(key).map_or(FIRST_W, |[w, _]| w);
+    let two = own_w >= TWO_COLUMNS;
     let scroll = |cap: f32| {
         let column = col().key(format!("{key}-detail")).w_full().max_w(cap).px(space::S7).pt(space::S7).pb(space::S8 + space::S7).child(detail);
         area(p, &format!("{key}-detail-scroll"), Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0).items_center(), column)
     };
+    // One column with the detail open: the way back to the list over it.
+    let alone = |scrolled: El| col().key(format!("{key}-detail-alone")).w_full().grow(1.0).min_h(0.0).child(row().w_full().h(space::H_BAR).px(space::S5).center_y().child(to_list)).child(scrolled);
     let list_pane = |w: Option<f32>| {
         let pane = col().key(format!("{key}-list")).h_full().min_h(0.0).px(space::S5).pt(space::S5);
         match w {
@@ -212,23 +235,24 @@ pub fn split(k: &Kit, key: &str, window_w: f32, side: Side, detail_open: bool, l
         }
         .child(list)
     };
+    let whole = || row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0);
     match side {
         Side::ListFirst | Side::NavFirst(_) => {
             let w = match side {
                 Side::NavFirst(w) => w,
-                _ if window_w < NARROW_UNDER => LIST_W_NARROW,
+                _ if own_w < NARROW_UNDER => LIST_W_NARROW,
                 _ => LIST_W,
             };
             match (two, detail_open) {
-                (true, _) => row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).child(border::line_end(list_pane(Some(w)), c.border)).child(scroll(DETAIL_W)),
-                (false, true) => row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).child(scroll(DETAIL_W)),
-                (false, false) => row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).child(list_pane(None)),
+                (true, _) => whole().child(border::line_end(list_pane(Some(w)), c.border)).child(scroll(DETAIL_W)),
+                (false, true) => whole().child(alone(scroll(DETAIL_W))),
+                (false, false) => whole().child(list_pane(None)),
             }
         }
         Side::InspectorEnd(w) => match (two, detail_open) {
-            (true, _) => row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).child(list_pane(None)).child(border::line_start(col().key(format!("{key}-inspector")).w(w).h_full().min_h(0.0).child(scroll(w)), c.border)),
-            (false, true) => row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).child(scroll(w)),
-            (false, false) => row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0).child(list_pane(None)),
+            (true, _) => whole().child(list_pane(None)).child(border::line_start(col().key(format!("{key}-inspector")).w(w).h_full().min_h(0.0).child(scroll(w)), c.border)),
+            (false, true) => whole().child(alone(scroll(w))),
+            (false, false) => whole().child(list_pane(None)),
         },
     }
 }

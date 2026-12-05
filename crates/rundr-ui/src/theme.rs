@@ -371,32 +371,6 @@ pub fn color_u32(v: u32) -> Color {
     rune::color::hex(&format!("#{:06x}", v & 0xff_ffff)).unwrap_or(Color::WHITE)
 }
 
-/// The colours the agents list and tabs mark states with, from the theme's status roles: working is its warning, blocked its danger, done its accent
-/// (readable as text on every theme's ground; the blue `interactive` of OpenCode's unread dot is 3:1 or less on some dark grounds), idle its faint text.
-#[derive(Clone, Copy)]
-pub struct Status {
-    pub working: Color,
-    pub blocked: Color,
-    pub done: Color,
-    pub idle: Color,
-}
-
-pub fn status(dark: bool) -> Status {
-    let p = pal(dark);
-    Status { working: p.warning, blocked: p.danger, done: p.accent, idle: p.faint }
-}
-
-impl Status {
-    pub fn of(&self, word: &str) -> Color {
-        match word {
-            "working" => self.working,
-            "blocked" => self.blocked,
-            "done" => self.done,
-            _ => self.idle,
-        }
-    }
-}
-
 /// `#rrggbb` as a colour (a program's tile).
 pub fn hex(s: &str) -> Option<Color> {
     rune::color::hex(s.trim())

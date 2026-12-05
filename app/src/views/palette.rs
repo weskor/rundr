@@ -216,7 +216,7 @@ fn entry(s: &Rundr, p: &Pal, e: &Entry, n: usize, lit: bool) -> El {
     let mut opt = Opt::new(row_key(n), e.title.clone()).role("option").active(lit);
     if lit && !e.about.is_empty() && recording.is_none() {
         // At most 280 wide, so the name is never what is squeezed: the description gives way to it.
-        opt = opt.after(text(e.about).key("about").font(UI).color(p.muted).shrink().min_w(0.0).max_w(280.0).truncate());
+        opt = opt.after(text(e.about).key("about").font(UI).color(rundr_ui::tokens::colors(p.dark).muted_on(rundr_ui::tokens::Surface::Lit, rundr_ui::tokens::Ground::Layer1)).shrink().min_w(0.0).max_w(280.0).truncate());
     }
     if let Some((_, _, strokes)) = recording {
         opt = opt.trailing(row().key("recording").gap(8.0).center_y().shrink().min_w(0.0).child(text(record_words(strokes)).font(UI).color(p.text).shrink().min_w(0.0).truncate()).child(key_hint(p, "Esc", KeySize::Md, tone)).child(text("to cancel").font(UI).color(p.muted).single_line()));
@@ -248,7 +248,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         .on_input_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx));
     // Only the rows in and near the view are built and laid out (`virtual_rows`): a list of thousands costs what a screenful does.
     let list = if rows.shown.is_empty() {
-        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(p.muted).key("empty-text")))
+        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).key("empty-text")))
     } else {
         let (keys, build) = (rows.clone(), rows.clone());
         rune::col()

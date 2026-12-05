@@ -10,22 +10,22 @@ const COMMANDS: &[Command] = &[
     // What exists.
     cmd("space.new", &[opt("name"), opt("folder"), opt("tab"), opt("argv"), opt("task"), opt("machine")],
         "Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name, optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default this one)."),
-    cmd("space.close", &[opt("id"), opt("confirmed")], "Close a space and end its terminals (asks first unless confirmed)."),
+    cmd("space.close", &[opt("id"), opt("confirmed")], "Close a space and end its terminals (asks first unless confirmed).").destroying(),
     cmd("space.rename", &[opt("id"), opt("name")], "Rename a space (asks when no name; an empty name: called after where its first terminal is again)."),
     internal("space.move", &[req("id"), req("target"), opt("before")], "Move a space (with the worktrees nested under it) before target's block, or after it with before: false. A checkout moves among the checkouts of its machine, a worktree among the worktrees of its checkout. What dropping a space's row between two rows does."),
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task")],
         "Make a tab in a space (default: the selected one) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task)."),
-    cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
+    cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals.").destroying(),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks when no name; an empty name: called by its number again)."),
     internal("tab.move", &[req("id"), req("index")], "Move a tab to a position in its space (1 = first)."),
     cmd("pane.split", &[req("direction"), opt("pane"), opt("argv")], "Split a pane (default: the focused one) \"right\" or \"down\" with a new terminal."),
-    cmd("pane.close", &[opt("pane")], "Close a pane and end its terminal."),
-    cmd("closed.reopen", &[], "Bring back what was closed last (a pane, a tab or a space) while its terminals are still running: the same terminals, in the same place."),
+    cmd("pane.close", &[opt("pane")], "Close a pane and end its terminal.").destroying(),
+    cmd("closed.reopen", &[], "Bring back what was closed last (a pane, a tab or a space) while its terminals are still running: the same terminals, in the same place.").keeping(),
     cmd("terminal.open", &[opt("argv"), opt("folder"), opt("place"), opt("name")], "Start a terminal: as a new tab (place \"tab\", default), or \"right\"/\"down\" of the focused pane."),
     internal("terminal.keep", &[req("terminal"), opt("place")], "Give a running terminal without a pane (a sub-agent) a pane: a new tab, or \"right\"/\"down\"."),
     internal("terminal.park", &[req("terminal")], "Take a terminal's pane away and disable core keep; it keeps running (a sub-agent shows under its parent again)."),
     cmd("terminal.right_click", &[req("to"), opt("terminal")], "Where right-clicks in a terminal (default: the focused one) go when its program takes the mouse: \"program\" or \"menu\"."),
-    internal("terminal.kill", &[req("terminal")], "End a terminal and its sub-agents."),
+    internal("terminal.kill", &[req("terminal")], "End a terminal and its sub-agents.").destroying(),
     cmd("space.shift", &[req("to"), opt("id")], "Move a space (default: the selected one) one place \"up\" or \"down\" the list, with the worktrees nested under it; a worktree moves among its checkout's. What dragging its row does, one place at a time."),
     // Arranging, from the keyboard: what the drags of tabs and panes do (`drag::commands`).
     cmd("tab.shift", &[req("to"), opt("id")], "Move a tab one place \"left\" or \"right\" in its space, or to the \"first\" or \"last\" place (default: the shown tab). What dragging it along the strip does."),
@@ -67,13 +67,13 @@ const COMMANDS: &[Command] = &[
     cmd("sidebar.toggle", &[], "Collapse the sidebar to its rail, or open it again."),
     // The Change view: what a space's branch has done, read in the window.
     cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one) in its side panel, beside the terminals: its commits not yet in the branch it merges into. The keyboard goes to it."),
-    cmd("change.close", &[], "Close the Change view of the selected space: its tab leaves the side panel, which shows the Files pane or closes."),
+    cmd("change.close", &[], "Close the Change view of the selected space: its tab leaves the side panel, which shows the Files pane or closes.").keeping(),
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
     // The side panel (`side`): the Changes view and the Files pane beside the terminals.
     cmd("side.toggle", &[req("panel")], "Toggle a panel of the side region, \"changes\" or \"files\": off, it opens beside the terminals with the keyboard; on and in front, the region closes; on behind the other, it comes forward."),
     cmd("side.focus", &[], "Move the keyboard between the terminals, the side panel and the floating pane: to the panel while a terminal has it, to the floating pane (when one is on screen) while the panel has it, back to the terminals from there (Escape at the top level of the panel does the same). The panel stays open."),
     cmd("side.maximize", &[], "Maximize the side panel over the terminals (they stay alive, hidden), or restore it beside them at the width the person gave them."),
-    cmd("side.close", &[], "Close the side region: every panel in it."),
+    cmd("side.close", &[], "Close the side region: every panel in it.").keeping(),
     // The window's tools (`toolbox`): search in files, the frame rewind of the developer, dictation.
     // Merge requests.
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
@@ -95,18 +95,18 @@ const COMMANDS: &[Command] = &[
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
     cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (Hold for me: nothing was sent). Everything held for it goes together as one message; a blocked agent refuses it."),
     cmd("automations.held_edit", &[], "Edit the message an automation holds for the terminal that has the keyboard in a small dialog; nothing is sent until the dialog's Send."),
-    cmd("automations.held_discard", &[], "Discard the message an automation holds for the terminal that has the keyboard; the history says it was discarded."),
+    cmd("automations.held_discard", &[], "Discard the message an automation holds for the terminal that has the keyboard; the history says it was discarded.").destroying(),
     cmd("app.machines", &[], "Show the machines the core knows and whether they are connected."),
     cmd("machine.add", &[], "Add a machine you reach over ssh (`hc machine add`): pick a host from ~/.ssh/config or type how ssh reaches it."),
-    cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen."),
+    cmd("app.reset", &[], "The escape hatch: set keys.json and the saved view aside, back to the default keys and screen.").destroying(),
     cmd("app.theme", &[req("name")], "Use a theme: dark, light or system."),
     cmd("app.color_theme", &[opt("name")], "Choose the colour theme (one of OpenCode's 47, by id: `oc-2`, `dracula`, `nord`, …) or, with no name, open the picker: a list to search, each theme shown on the window as it is lit, Escape puts the saved one back."),
     cmd("app.text_rendering", &[opt("name")], "Draw the window's own text with a renderer by name (default, windfoil, windfoil-chromium, slug, windfoil-rgb, chromium, cleartype, retina, hinted-gpu), or with no name the next one this machine can draw; each says which it is in a toast. The default draws without font smoothing's heavier stems on a Mac, as OpenCode does."),
     cmd("app.zoom_in", &[], "Draw the whole window bigger, terminals included."),
     cmd("app.zoom_out", &[], "Draw the whole window smaller."),
-    cmd("app.zoom_reset", &[], "Back to the normal size."),
+    cmd("app.zoom_reset", &[], "Back to the normal size.").keeping(),
     cmd("app.quit", &[], "Quit (the terminals keep running in the core, and so do the automations unless Settings › Automations › Keep automations running when rundr is closed is off)."),
-    cmd("window.close", &[], "Close the window (the app keeps running on macOS)."),
+    cmd("window.close", &[], "Close the window (the app keeps running on macOS).").keeping(),
     cmd("window.minimize", &[], "Minimize the window."),
     cmd("window.maximize", &[], "Maximize the window, or back."),
 ];
@@ -116,11 +116,10 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
     COMMANDS.iter().chain(crate::hosts::registry().commands())
 }
 
-/// The commands that destroy what runs or what a person made: their confirm is the destructive one (`views::dialogs::confirm`, `rundr_ui::dialog::Spec::destroys`). Regenerating replaces a walkthrough.
-const DESTROYS: &[&str] = &["space.close", "change.generate"];
-
+/// Whether a command destroys what runs or what a person made (a field of the command: `.destroying()`): its confirm is the destructive one (`views::dialogs::confirm`,
+/// `rundr_ui::dialog::Spec::destroys`), or it has an undo.
 pub fn destroys(name: &str) -> bool {
-    DESTROYS.contains(&name)
+    find(name).is_some_and(|c| c.destroys == Some(true))
 }
 
 pub fn find(name: &str) -> Option<&'static Command> {

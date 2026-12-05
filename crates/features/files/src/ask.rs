@@ -65,7 +65,7 @@ fn prompt<H: FilesView>(s: &H, p: &'static Pal, about: &About) -> Vec<El> {
     let queueing = files_front(s).is_some_and(|space| rundr_automations::ask::queueing(s.ask_agents(space)).is_some());
     let mut spec = Spec::new("files-ask", "Ask the agent", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
-        .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(ty::NOTE).color(p.muted).wrap().key("files-ask-help")).child(rundr_ui::widgets::key_line(p, "files-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")])))
+        .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(ty::NOTE).color(p.muted).wrap().key("files-ask-help")).child(rundr_ui::widgets::key_line(p, "files-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")], rundr_ui::tokens::On::LAYER1)))
         .button(cancel(p, "files-ask-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     if queueing {
         spec = spec.button(rundr_ui::buttons::ghost_button(p, "files-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| files_ask_send_now(s, tx)));
@@ -106,7 +106,7 @@ fn agents<H: FilesView>(s: &H, p: &'static Pal, pending: &Pending) -> Vec<El> {
     let spec = Spec::new("files-ask-agents", "Which agent?", DialogSize::Normal, |s: &mut H| files_ask_dismiss(s))
         .own_keys()
         .body(col().key("files-ask-agents-body").w_full().gap(8.0).child(text("This space has several. The one you used last is first.").font(ty::BODY).color(p.muted).wrap().key("files-ask-agents-help")).child(list).child(rune_kit::Checkbox::new(pending.always).label("Always use this agent for this workspace".to_owned()).on_toggle(|s: &mut H| files_ask_always(s)).build(rundr_ui::theme::kit(s.dark())).key("files-ask-always")))
-        .lead(rundr_ui::widgets::key_line(p, "files-ask-agents-keys", &[("j k", "move"), ("Enter", "sends it to that terminal"), ("Esc", "cancels")]))
+        .lead(rundr_ui::widgets::key_line(p, "files-ask-agents-keys", &[("j k", "move"), ("Enter", "sends it to that terminal"), ("Esc", "cancels")], rundr_ui::tokens::On::LAYER1))
         .button(cancel(p, "files-ask-agents-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     dialog::layer(s, p, s.window_size(), spec)
 }

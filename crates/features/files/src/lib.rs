@@ -361,19 +361,19 @@ const MODE: &[Arg] = &[opt("mode")];
 pub fn register<H: FilesHost + SceneHost + 'static>(r: &mut Registry<H>) {
     r.command(cmd("files.open", OPEN,
         "Open the Files pane of a space (default: the selected one) and bring it in front; with a path (relative to the space's folder, or an absolute one) and optionally a line, open that file in the pane (`dir`: the path is a folder, shown in the tree). An absolute path that leaves the folder is asked about first unless confirmed (`rel`: where the caller already found it under the folder, null for outside it)."));
-    r.command(cmd("files.close", &[], "Close the Files pane of the selected space: its tab leaves the strip and the tab that was shown before it is back."));
+    r.command(cmd("files.close", &[], "Close the Files pane of the selected space: its tab leaves the strip and the tab that was shown before it is back.").keeping());
     r.command(cmd("files.jump", &[], "In the Files pane: jump to any file of the folder by fuzzy name (also the files the tree leaves out: ignored ones and dotfiles, when they are shown)."));
     r.command(cmd("files.reload", &[], "In the Files pane: read the shown file again now (a file that changed on disk is read again by itself while the reader is near the top, else the \"Changed on disk\" chip offers it)."));
     r.command(cmd("files.refresh", &[], "In the Files pane: look at the disk again now: the open folders of the tree, git's letters and every open file."));
     r.command(cmd("files.reopen", &[], "In the Files pane: open the tab that was closed last (the last 20 are kept)."));
-    r.command(cmd("files.close_tab", PATH, "In the Files pane: close a file's tab (default: the shown one)."));
-    r.command(cmd("files.close_others", PATH, "In the Files pane: close every tab but one (default: the shown one)."));
+    r.command(cmd("files.close_tab", PATH, "In the Files pane: close a file's tab (default: the shown one).").keeping());
+    r.command(cmd("files.close_others", PATH, "In the Files pane: close every tab but one (default: the shown one).").keeping());
     r.command(cmd("files.preview", MODE, "In the Files pane: show the shown file as \"source\" or as its \"preview\" (Markdown, SVG, a table, a picture); default: the other one."));
     r.command(cmd("files.wrap", &[], "In the Files pane: wrap long lines of the code, or scroll them sideways again."));
     r.command(cmd("files.ignored", &[], "In the Files pane: show the files git ignores in the tree, or leave them out again."));
     r.command(cmd("files.hidden", &[], "In the Files pane: show the dotfiles in the tree, or leave them out again."));
     r.command(cmd("files.open_all_folders", &[], "In the Files pane: open every folder of the tree that is read (a very big tree opens its first folders only)."));
-    r.command(cmd("files.close_all_folders", &[], "In the Files pane: close every folder of the tree."));
+    r.command(cmd("files.close_all_folders", &[], "In the Files pane: close every folder of the tree.").keeping());
     r.command(cmd("files.copy_path", LINE, "In the Files pane: copy the shown file's path relative to the folder; with line (true), as path:line of the line the reader is on."));
     r.command(cmd("files.goto", LINE, "In the Files pane: go to a line of the shown file (default: ask for the number)."));
     r.command(cmd("files.find", &[], "In the Files pane: find in the shown file (a preview is shown as source first)."));

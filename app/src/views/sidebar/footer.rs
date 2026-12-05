@@ -24,7 +24,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
         let off = if n == 1 { rundr_feature_automations_ui::autos_engine_mark(s) } else { None };
         let mut row = Row::new(key, label).lead(lead).selected(open[n]).quiet(true);
         if off.is_some() {
-            row = row.mark(Mark::Dot(c.warning)).mark_key("footer-automations-mark");
+            row = row.mark(Mark::State(rundr_ui::agent_mark::AgentState::NeedsYou)).mark_key("footer-automations-mark");
         }
         let row = row.build(k).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
         let row = if let Some(words) = off { row.help(words) } else { row };

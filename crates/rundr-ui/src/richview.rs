@@ -32,7 +32,7 @@ pub fn theme(k: &Kit) -> PartsTheme {
         ring: c.border_base,
         bg: c.bg_base,
         bubble: c.layer_02,
-        done: c.success.fg,
+        done: c.text_accent,
         risk: c.danger.fg,
         proposal: c.text_muted,
         working: c.text_base,

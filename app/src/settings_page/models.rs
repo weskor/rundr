@@ -340,7 +340,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         Offer::NotAsked => {}
     }
     if let Some(why) = s.unavailable() {
-        rows.push(note("explain-unavailable", text(why).font(k.ty.small).color(rundr_ui::theme::status(k.dark).blocked).wrap()));
+        rows.push(note("explain-unavailable", text(why).font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap()));
     }
     rows
 }

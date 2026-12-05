@@ -87,8 +87,8 @@ fn outcome<H: AutosView>(s: &H, k: &Kit, r: &rundr_automations::preview::Preview
                     k,
                     "test-block",
                     "The event as data, labelled untrusted",
-                    row().key("test-block-box").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).box_shadow(rundr_ui::tokens::elevation::ring_in(k.c.border_muted)).child(el().w(3.0).h_full().fill(rundr_ui::theme::status(k.dark).working).a11y_hidden()).child(
-                        col().grow(1.0).shrink().min_w(0.0).padding(8.0).gap(4.0).child(text(label.to_owned()).font(k.ty.mono).color(rundr_ui::theme::status(k.dark).working).wrap()).child(text(body.trim().to_owned()).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().selectable(true)),
+                    row().key("test-block-box").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).box_shadow(rundr_ui::tokens::elevation::ring_in(k.c.border_muted)).child(el().w(3.0).h_full().fill(rundr_ui::tokens::colors(k.dark).warning).a11y_hidden()).child(
+                        col().grow(1.0).shrink().min_w(0.0).padding(8.0).gap(4.0).child(text(label.to_owned()).font(k.ty.mono).color(rundr_ui::tokens::colors(k.dark).warning_text).wrap()).child(text(body.trim().to_owned()).font(k.ty.mono).color(k.c.text_muted).wrap_anywhere().selectable(true)),
                     ),
                 ));
             }
@@ -99,9 +99,9 @@ fn outcome<H: AutosView>(s: &H, k: &Kit, r: &rundr_automations::preview::Preview
             c = c.child(block(k, "test-where", "Where it would go, and how", col().w_full().gap(2.0).child(text(to.clone()).font(k.ty.ui).color(k.c.text_base).wrap()).child(text(how).font(k.ty.text_xsmall).color(k.c.text_muted).wrap())));
         }
         Verdict::Nothing => c = c.child(text("The script sent nothing for this event: it would be ignored.").font(k.ty.ui).color(k.c.text_base).wrap().key("test-nothing")),
-        Verdict::Skipped(why) => c = c.child(text(format!("It would not be sent: {why}")).font(k.ty.ui).color(rundr_ui::theme::status(k.dark).working).wrap().key("test-skipped")),
+        Verdict::Skipped(why) => c = c.child(text(format!("It would not be sent: {why}")).font(k.ty.ui).color(rundr_ui::tokens::colors(k.dark).warning_text).wrap().key("test-skipped")),
         Verdict::Failed(why) => {
-            c = c.child(block(k, "test-failed", "The script failed: a real run would pause the automation after three of these, and never wake an agent", surface(k, "test-failed-text", why, rundr_ui::theme::status(k.dark).blocked)));
+            c = c.child(block(k, "test-failed", "The script failed: a real run would pause the automation after three of these, and never wake an agent", surface(k, "test-failed-text", why, rundr_ui::tokens::colors(k.dark).danger_text)));
         }
         Verdict::Shell(command) => c = c.child(block(k, "test-shell", "It would run this command in the workspace folder (a test never runs it)", surface(k, "test-shell-text", command, k.c.text_base))),
     }

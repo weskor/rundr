@@ -7,6 +7,7 @@
 //! - The seam is `SEAM` of the deep ground between two cards. At rest nothing is drawn in it (OpenCode removed its resize pill, `77eb24f`): the strip is the hit area and the resize
 //!   cursor, and while it is dragged a 1 pt `focus` line runs along it.
 
+use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use crate::tokens::{border::{self, Borders as _}, motion, radius, space, ty};
 use opencode_ui::palette::Pal;
 use rune::{Color, Cursor, El, col, el, row, text};
@@ -21,9 +22,6 @@ pub const TITLE_MIN: f32 = 64.0;
 pub fn chip_room(width: f32, actions: f32) -> f32 {
     width - 2.0 * space::S4 - space::ICON - TITLE_MIN - actions - 3.0 * space::S3
 }
-
-/// The size of the 7 by 7 status dot of a mark (OpenCode's `sections/row.rs`).
-const DOT: f32 = 7.0;
 
 /// The header: `lead` (the program's mark, 16 pt), the title, `marks` (the strip of a message an automation holds for this agent, [`held`], if there is one, and the chip of the ports its terminal listens on), and `actions` at the end. `id` is the pane's.
 pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Vec<El>, actions: El) -> El {
@@ -42,26 +40,26 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Ve
         .child(actions)
 }
 
-/// The strip of a message an automation holds for the agent (Hold for me: nothing was sent): a warning dot and its words, always shown, then `actions` (Send, Edit, Discard: [`held_action`]).
+/// The strip of a message an automation holds for the agent (Hold for me: nothing was sent): the needs-you mark and its words, always shown, then `actions` (Send, Edit, Discard: [`held_action`]).
 pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     let c = &k.c;
-    let dot = el().key(format!("header-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).fill(c.warning.fg).a11y_hidden();
+    let dot = agent_mark(k, &format!("header-dot-{id}"), AgentState::NeedsYou, MarkSize::Dot).a11y_hidden();
     let words = text(words.to_owned()).key(format!("header-auto-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
     row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
 }
 
-/// The strip of the person's own queue for the agent ("2 queued for Claude Code", and why it waits): a quiet hollow dot, the words, and `actions` ([`held_action`]: Show). Nothing here needs a decision.
+/// The strip of the person's own queue for the agent ("2 queued for Claude Code", and why it waits): the idle ring, the words, and `actions` ([`held_action`]: Show). Nothing here needs a decision.
 pub fn queued(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     let c = &k.c;
-    let dot = el().key(format!("header-queue-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).ring(c.text_faint).a11y_hidden();
+    let dot = agent_mark(k, &format!("header-queue-dot-{id}"), AgentState::Idle, MarkSize::Dot).a11y_hidden();
     let words = text(words.to_owned()).key(format!("header-queue-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
     row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
 }
 
-/// The brief mark of a send that reached this agent while its pane was in view ("Sent from the Changes view"): a success dot and its words, which go by themselves.
+/// The brief mark of a send that reached this agent while its pane was in view ("Sent from the Changes view"): the done check and its words, which go by themselves.
 pub fn sent(k: &Kit, id: &str, words: &str) -> El {
     let c = &k.c;
-    let dot = el().key(format!("header-sent-dot-{id}")).size(DOT, DOT).radius(radius::round(DOT)).fill(c.success.fg).a11y_hidden();
+    let dot = agent_mark(k, &format!("header-sent-dot-{id}"), AgentState::Done, MarkSize::Dot).a11y_hidden();
     let words = text(words.to_owned()).key(format!("header-sent-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
     row().key(format!("header-sent-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words)
 }

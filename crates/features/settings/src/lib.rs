@@ -562,10 +562,10 @@ pub fn build<H: PageView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) -
     let mut foot = col().key("settings-foot").w_full().gap(4.0).pt(4.0);
     foot = foot.child(text(format!("Saved in {}", rundr_settings::shown(&rundr_settings::file("settings.json")))).font(k.ty.small).color(c.text_faint).wrap());
     if let Some(e) = s.settings_error() {
-        foot = foot.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-error").font(k.ty.small).color(rundr_ui::theme::status(k.dark).blocked).wrap());
+        foot = foot.child(text(format!("settings.json has a problem and isn't changed from here: {e}")).key("settings-error").font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap());
     }
     if !s.keys_problems().is_empty() && s.page().section == Section::Shortcuts && query.is_empty() {
-        foot = foot.child(text(format!("keys.json: {}", s.keys_problems().join("; "))).key("keys-error").font(k.ty.small).color(rundr_ui::theme::status(k.dark).blocked).wrap());
+        foot = foot.child(text(format!("keys.json: {}", s.keys_problems().join("; "))).key("keys-error").font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).danger_text).wrap());
     }
     blocks.push(foot);
     // A key the page was asked to scroll to (`app.settings:walkthrough-model`) once it is laid out (`scroll`).

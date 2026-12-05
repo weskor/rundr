@@ -14,6 +14,7 @@ use rundr_ui::theme;
 use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
+use rundr_ui::agent_mark::AgentState;
 use rundr_ui::rows::{Head, Mark, Row, cell};
 use rundr_ui::tokens::{self, radius, space, ty};
 use serde_json::{Value, json};
@@ -126,9 +127,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
     // An automation typed into one of its agents' terminals and the line is not yet dealt with: a clock where nothing more urgent is (which and when are in the tooltip).
     let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| rundr_feature_automations_ui::autos_mark_words(s, &a.address)).collect();
     let mark = match top {
-        "blocked" => Mark::Dot(cx.st.blocked),
-        "done" => Mark::Dot(cx.st.done),
-        "working" => Mark::Busy,
+        "blocked" | "done" | "working" => Mark::State(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
         _ if !waiting.is_empty() => Mark::Glyph(&rundr_ui::icons::CLOCK, tokens::colors(k.dark).warning),
         _ => counts(&tail),
     };
@@ -185,7 +184,7 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         .hover(tokens::colors(k.dark).hover)
         .role("button")
         .label(label)
-        .child(rundr_ui::ring::progress(&tokens::colors(k.dark), share))
+        .child(rundr_ui::ring::progress(k, share))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     rundr_ui::widgets::tip(chip, &tip)
 }
@@ -227,7 +226,7 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
         head = head.action(small_action(k, &ic::PLUS, &label, &format!("{key}-add"), move |s: &mut Rundr, tx: &mut Tx| s.run("space.new", machine.as_ref().map_or(Value::Null, |m| json!({ "machine": m })), tx)));
     } else {
         why = name.and_then(|n| machine_state(s, n)).unwrap_or("asleep").replace('_', " ");
-        head = head.dot(tokens::colors(k.dark).faint);
+        head = head.state(AgentState::Idle);
     }
     let id = id.to_owned();
     let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
@@ -246,7 +245,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let Some(sp) = s.model.space(id) else { continue };
         let name = s.model.space_name(sp, cx.home);
         let word = cx.space_status.get(id).copied().unwrap_or_default();
-        let dot = matches!(word, "blocked" | "done" | "working").then(|| cx.st.of(word));
+        let dot = matches!(word, "blocked" | "done" | "working").then(|| AgentState::from_word(word).unwrap_or(AgentState::Idle));
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
         let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));

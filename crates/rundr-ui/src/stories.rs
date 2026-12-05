@@ -4,7 +4,7 @@
 
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use crate::story::{Ctx, Registry, Story, states};
-use crate::tokens::{self, border::Borders as _, radius, space, ty};
+use crate::tokens::{self, On, border::Borders as _, radius, space, ty};
 use crate::{buttons, card, command, page, problem, when, widgets};
 use opencode_ui::odometer::odometer;
 use opencode_ui::style::{UI, activity_ring_sized};
@@ -63,30 +63,11 @@ fn odometer_story<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
 
 fn rings<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let (k, p) = (ctx.k, ctx.p);
-    let progress = |share: f32| {
-        // As the spaces list draws its chip: a ring on `border_strong`, an arc from twelve o'clock in `success`, a filled dot when done.
-        let size = 14.0;
-        if share >= 1.0 {
-            return el().size(size, size).radius(size / 2.0).fill(k.c.success.fg);
-        }
-        let mut ring = el().size(size, size).radius(size / 2.0).ring(k.c.border_strong);
-        if share > 0.0 {
-            let r = size / 2.0 - 0.75;
-            let steps = ((share * 48.0).ceil() as usize).max(2);
-            let points: Vec<[f32; 2]> = (0..=steps)
-                .map(|i| {
-                    let a = -std::f32::consts::FRAC_PI_2 + share * std::f32::consts::TAU * i as f32 / steps as f32;
-                    [size / 2.0 + r * a.cos(), size / 2.0 + r * a.sin()]
-                })
-                .collect();
-            ring = ring.child(rune::canvas(rune::Shape::new().stroke(points, 1.5, k.c.success.fg)).absolute(-1.5, -1.5).size(size, size));
-        }
-        ring
-    };
+    // The sidebar's own ring (`ring::progress`), not a copy: the arc is `accent` and all of it seen is the done check (done, of reading, is the accent check).
     states(
         ctx,
         "story-rings",
-        vec![("activity", activity_ring_sized(p, 16.0)), ("progress: none", progress(0.0)), ("progress: a third", progress(0.33)), ("progress: most", progress(0.8)), ("progress: all seen", progress(1.0))],
+        vec![("activity", activity_ring_sized(p, 16.0)), ("progress: none", crate::ring::progress(k, 0.0)), ("progress: a third", crate::ring::progress(k, 0.33)), ("progress: most", crate::ring::progress(k, 0.8)), ("progress: all seen", crate::ring::progress(k, 1.0))],
     )
 }
 
@@ -117,17 +98,19 @@ fn pane<H>(ctx: &Ctx<H>, key: &str, w: f32, h: f32, content: El) -> El {
     card::raised(ctx.p).key(key.to_owned()).w(w).h(h).child(card::clipped(col()).child(content))
 }
 
-/// Every state at the three sizes, in cells exactly the mark's box (so any overflow shows), live and still (a saved window), then each on a 28 pt row's ground and as a row says it.
+/// Every state at the three sizes, in cells exactly the mark's box (so any overflow shows), live and still (a saved window), then each on a card and as a row says it. Every mark is keyed by where it
+/// stands, as a caller keys one among siblings.
 fn agent_states<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let (k, c) = (ctx.k, tokens::colors(ctx.dark));
-    let cell = |state: AgentState, size: MarkSize| row().key(format!("cell-{state:?}-{size:?}")).size(size.boxed(), size.boxed()).edge(c.border_strong).child(agent_mark(k, state, size));
+    let cell = |state: AgentState, size: MarkSize| row().key(format!("cell-{state:?}-{size:?}")).size(size.boxed(), size.boxed()).edge(c.border_strong).child(agent_mark(k, &format!("cell-{state:?}-{size:?}-mark"), state, size));
     let head = |words: &str, w: f32| text(words.to_owned()).font(ty::UI_SMALL).color(c.faint).w(w);
     let mut table = col().key("story-agent-states").gap(space::S4).child(
         row().gap(space::S6).child(head("", 80.0)).child(head("7", 24.0)).child(head("14", 24.0)).child(head("24", 32.0)).child(head("still", 90.0)).child(head("on a card", 56.0)).child(head("as a row says it", 220.0)),
     );
+    let on_row = c.dim(On::HOVER);
     for state in AgentState::ALL {
         crate::stale::set(true);
-        let still = row().gap(space::S4).center_y().child(agent_mark(k, state, MarkSize::Dot)).child(agent_mark(k, state, MarkSize::Glyph)).child(agent_mark(k, state, MarkSize::Badge));
+        let still = row().gap(space::S4).center_y().child(agent_mark(k, &format!("still-{state:?}-dot"), state, MarkSize::Dot)).child(agent_mark(k, &format!("still-{state:?}-glyph"), state, MarkSize::Glyph)).child(agent_mark(k, &format!("still-{state:?}-badge"), state, MarkSize::Badge));
         crate::stale::set(false);
         let line = row()
             .gap(space::S6)
@@ -137,8 +120,8 @@ fn agent_states<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
             .child(cell(state, MarkSize::Glyph))
             .child(cell(state, MarkSize::Badge))
             .child(still.w(90.0))
-            .child(row().w(56.0).h(28.0).gap(space::S4).center_y().px(space::S4).radius(radius::CARD_INNER).fill(c.layer1).child(agent_mark(k, state, MarkSize::Dot)).child(agent_mark(k, state, MarkSize::Glyph)))
-            .child(row().w(220.0).h(28.0).gap(space::S4).center_y().px(space::S4).radius(radius::CONTROL).hover(c.hover).child(text(format!("Fix the build \u{b7} {}", state.words().to_lowercase())).font(ty::UI).color(c.muted).truncate_fade().grow(1.0).min_w(0.0)).child(row().size(space::H_SLOT, space::H_SLOT).center().child(agent_mark(k, state, MarkSize::Glyph))));
+            .child(row().w(56.0).h(28.0).gap(space::S4).center_y().px(space::S4).radius(radius::CARD_INNER).fill(c.layer1).child(agent_mark(k, &format!("card-{state:?}-dot"), state, MarkSize::Dot)).child(agent_mark(k, &format!("card-{state:?}-glyph"), state, MarkSize::Glyph)))
+            .child(row().w(220.0).h(28.0).gap(space::S4).center_y().px(space::S4).radius(radius::CONTROL).hover(c.hover).child(text(format!("Fix the build \u{b7} {}", state.words().to_lowercase())).font(ty::UI).color(on_row).truncate_fade().grow(1.0).min_w(0.0)).child(row().size(space::H_SLOT, space::H_SLOT).center().child(agent_mark(k, &format!("row-{state:?}"), state, MarkSize::Glyph))));
         table = table.child(line);
     }
     table
@@ -160,16 +143,25 @@ fn problem_failed<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let model = problem::Failed::<H>::new("story-problem-model", "No agent to write the walkthrough", "rundr needs Claude Code or omp, signed in, to write one. Choose an agent to use.")
         .details_behind("omp: not signed in\nclaude: not found on this computer (looked in PATH and ~/.local/bin)", true, |b| b.on_press(|_: &mut H| {}))
         .fix("story-problem-model-choose", "Choose agent\u{2026}", |_, _| {})
-        .quiet("story-problem-model-again", "Try again", |_, _| {})
+        .quiet("story-problem-model-close", "Close walkthrough", |_, _| {})
         .build(k);
     let git = problem::Failed::<H>::new("story-problem-git", "Git is busy", "It is repacking this repository. Try again in a moment.")
         .detail("fatal: bad object 7f3c2a1 (the repository is being repacked)")
         .fix("story-problem-git-retry", "Try again", |_, _| {})
         .build(k);
+    // Inside a dialog: on `layer1`, so its sentence, its detail and its command block are drawn for that surface.
+    let dialog = problem::Failed::<H>::new("story-problem-dialog", "Couldn\u{2019}t reach the terminal service", "Run this to see why, then try again.")
+        .on(On::LAYER1)
+        .command("hc server status")
+        .detail("connecting to herdr-core: the socket is not there")
+        .fix("story-problem-dialog-retry", "Try again", |_, _| {})
+        .quiet("story-problem-dialog-close", "Quit", |_, _| {})
+        .build(k);
+    let on_dialog = card::raised(ctx.p).key("story-card-dialog").w(420.0).h(420.0).child(card::clipped(col().w_full().h_full().fill(tokens::colors(ctx.dark).layer1)).child(dialog));
     col()
         .key("story-problem-failed")
         .gap(20.0)
-        .child(row().gap(20.0).items_start().child(pane(ctx, "story-card-terminal", 200.0, 260.0, terminal)).child(pane(ctx, "story-card-boot", 300.0, 400.0, boot)).child(pane(ctx, "story-card-git", 300.0, 400.0, git)))
+        .child(row().gap(20.0).items_start().flex_wrap().child(pane(ctx, "story-card-terminal", 200.0, 380.0, terminal)).child(pane(ctx, "story-card-boot", 300.0, 400.0, boot)).child(pane(ctx, "story-card-git", 300.0, 400.0, git)).child(on_dialog))
         .child(pane(ctx, "story-card-model", 1000.0, 700.0, model))
 }
 
@@ -191,6 +183,7 @@ fn page_header<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let (k, c) = (ctx.k, tokens::colors(ctx.dark));
     let query = rune::TextEdit::default();
     let back = |key: &'static str| page::back(k, key).on_press(|_: &mut H| {});
+    let to_list = |key: &'static str| page::back_to(k, key, "Back to the list").on_press(|_: &mut H| {});
     let search = |key: &'static str, label: &'static str| page::Search::new(key, label, &query, story_edit::<H>);
     let primary = |key: &'static str, label: &str| page::primary(label).on_press(|_: &mut H| {}).build(k).key(key);
     let line = |key: String, name: &str, on: bool| row().key(key).w_full().h(space::H_LIST).px(space::S4).center_y().radius(radius::CONTROL).fill(if on { c.pressed } else { Color::TRANSPARENT }).child(text(name.to_owned()).font(ty::UI).color(c.text).single_line());
@@ -203,19 +196,22 @@ fn page_header<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         .status(page::Status::new(page::StatusKind::NeedsYou, "Engine stopped").help("Nothing sends until the engine runs."))
         .primary(primary("story-autos-new", "New automation"))
         .build(k);
-    let autos_body = page::split(k, "story-autos-split", w, page::Side::ListFirst, true, rows("story-autos", &["Tell the agent when checks fail", "Ask for a review", "Nudge a stale request"]), detail("story-autos-detail", "Tell the agent when checks fail", "Sends the failing check to the agent in the space when a pipeline fails."));
+    let autos_body = page::split(k, "story-autos-split", page::Side::ListFirst, true, rows("story-autos", &["Tell the agent when checks fail", "Ask for a review", "Nudge a stale request"]), detail("story-autos-detail", "Tell the agent when checks fail", "Sends the failing check to the agent in the space when a pipeline fails."), to_list("story-autos-to-list"));
     let board = page::Header::<H>::new("story-board", "Board").back(back("story-board-back")).count(11, "task", "tasks").search(search("story-board-search", "Search tasks")).build(k);
-    let board_body = page::split(k, "story-board-split", w, page::Side::InspectorEnd(420.0), true, rows("story-board", &["Check the migration", "Review !565", "Retry the deploy", "Write the notes"]), detail("story-board-detail", "Check the migration", "Claimed by Claude Code, 12 min left."));
+    let board_body = page::split(k, "story-board-split", page::Side::InspectorEnd(420.0), true, rows("story-board", &["Check the migration", "Review !565", "Retry the deploy", "Write the notes"]), detail("story-board-detail", "Check the migration", "Claimed by Claude Code, 12 min left."), to_list("story-board-to-list"));
     let settings = page::Header::<H>::new("story-settings", "Settings").back(back("story-settings-back")).search(search("story-settings-search", "Search settings")).build(k);
-    let settings_body = page::split(k, "story-settings-split", w, page::Side::NavFirst(200.0), true, rows("story-settings", &["Appearance", "Terminal", "Keyboard shortcuts", "Notifications"]), detail("story-settings-detail", "Appearance", "Theme, zoom and type."));
+    let settings_body = page::split(k, "story-settings-split", page::Side::NavFirst(200.0), true, rows("story-settings", &["Appearance", "Terminal", "Keyboard shortcuts", "Notifications"]), detail("story-settings-detail", "Appearance", "Theme, zoom and type."), to_list("story-settings-to-list"));
     let one = |i: usize, head: El, body: El| pane(ctx, &format!("story-page-{i}"), w, h, col().w_full().h_full().child(head).child(body));
-    let narrow = page::split(k, "story-narrow-split", 640.0, page::Side::ListFirst, false, rows("story-narrow", &["Tell the agent when checks fail", "Ask for a review"]), detail("story-narrow-detail", "Hidden", "Under 720 pt one column shows."));
-    col().key("story-page-header").gap(20.0).child(one(0, autos, autos_body)).child(one(1, board, board_body)).child(one(2, settings, settings_body)).child(pane(ctx, "story-page-narrow", 640.0, 160.0, narrow))
+    // The split measures its own width: 640 is one column, and with the detail open the way back to the list is over it.
+    let narrow = page::split(k, "story-narrow-split", page::Side::ListFirst, true, rows("story-narrow", &["Tell the agent when checks fail", "Ask for a review"]), detail("story-narrow-detail", "Tell the agent when checks fail", "Under 720 pt one column shows: the detail, with the way back."), to_list("story-narrow-to-list"));
+    col().key("story-page-header").gap(20.0).child(one(0, autos, autos_body)).child(one(1, board, board_body)).child(one(2, settings, settings_body)).child(pane(ctx, "story-page-narrow", 640.0, 220.0, narrow))
 }
 
 fn command_blocks<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
-    let block = |key: &'static str, body: &str, w: f32| col().w(w).child(command::command_block::<H>(k, key, body));
+    let block = |key: &'static str, body: &str, w: f32| col().w(w).child(command::command_block::<H>(k, key, body, On::Card));
+    // On a dialog's `layer1` the block is `layer2`: its fill would be its surface's and only its ring would be left.
+    let in_dialog = col().key("story-command-dialog-card").w(560.0).padding(space::S5).radius(radius::CONTROL).fill(tokens::colors(ctx.dark).layer1).child(command::command_block::<H>(k, "story-command-dialog", "hc server status", On::LAYER1));
     command::show_copied("story-command-copied");
     let long = "rundr board tasks create review \"Check the migration of the activity rows against the pinned revision and report every file that still names the old module\" --assignee claude --lease 30m --priority high";
     states(
@@ -226,6 +222,7 @@ fn command_blocks<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
             ("several lines", block("story-command-many", "rundr board tasks create review \"Check the migration\"\nrundr board tasks approve 15\nrundr board read 15\n", 560.0)),
             ("200 characters at 300 pt", block("story-command-long", long, 300.0)),
             ("just copied", block("story-command-copied", "rundr board tasks approve 14", 560.0)),
+            ("in a dialog", in_dialog),
         ],
     )
 }
@@ -246,11 +243,14 @@ fn time_words<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         cell("a clock a minute ahead", ago(-m)),
         cell("in 23 hours", plain(when::until(now + 23 * h + 10 * m, now)).help(when::full(now + 23 * h))),
         cell("already past, as until", plain(when::until(now - m, now))),
+        cell("a future time, with its stamp", when::stamp_until(ty::UI_TNUM, c.text, now + 23 * h + 10 * m, now)),
         cell("12 minutes left", plain(when::left(12 * m + 40 * s))),
+        cell("an hour and 59 minutes left", plain(when::left(h + 59 * m + 59 * s))),
         cell("under a minute left (plain)", plain(when::left(40 * s))),
         cell("standing alone", plain(when::capitalised(&when::ago(now, now)))),
         cell("a run that took", plain(when::duration((2 * h + 5 * m) as u64))),
         cell("a very short one", plain(when::duration(400))),
+        cell("just under two minutes", plain(when::duration((m + 59 * s) as u64))),
         cell("a longer one", plain(when::duration((2 * d + 3 * h) as u64))),
     ];
     col().key("story-time-words").gap(space::S3).children(rows)
@@ -259,7 +259,7 @@ fn time_words<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
 fn dialog_buttons<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let p = ctx.p;
     let footer = |key: &'static str, title: &str, body: &str, buttons: Vec<El>| {
-        col().key(key).w(480.0).radius(radius::CONTROL).fill(p.layer1).padding(16.0).gap(12.0).child(text(title.to_owned()).font(ty::TITLE).color(p.text)).child(text(body.to_owned()).font(ty::UI).color(p.muted).wrap()).child(row().gap(8.0).justify_end().child(el().grow(1.0)).children(buttons))
+        col().key(key).w(480.0).radius(radius::CONTROL).fill(p.layer1).padding(16.0).gap(12.0).child(text(title.to_owned()).font(ty::TITLE).color(p.text)).child(text(body.to_owned()).font(ty::UI).color(tokens::colors(p.dark).dim(On::LAYER1)).wrap()).child(row().gap(8.0).justify_end().child(el().grow(1.0)).children(buttons))
     };
     let cancel = |key: &'static str| crate::dialog::cancel::<H>(p, key, "Cancel", |_| {});
     let neutral = crate::dialog::primary::<H>(p, "story-dialog-ok", "Send to Claude Code", |_, _| {});

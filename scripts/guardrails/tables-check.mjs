@@ -4,6 +4,8 @@
 //              palette entry a key may run, and every command a shipped key is bound to), unless the table itself says otherwise: `internal(…)` is in neither
 //              (it needs a target only the control that runs it knows, or is a key of the Changes view), `unkeyed(…)` is in the palette only (never on a key).
 //              Nothing is listed in tables-exceptions.txt for these two tables: a command is flagged in its own line of the table, or it is listed.
+//   destroys   a command whose name says close, delete, discard, remove, forget, reset, replace or kill declares whether it destroys what runs or what a person made:
+//              `.destroying()` (yes) or `.keeping()` (no) after its `cmd(…)`, `unkeyed(…)` or `internal(…)`. Zero allowed: the declaration is the command's own, not a list that drifts.
 //   keys       app/assets/keys.json and keys.macos.json name the same commands; every command either names is one rundr has. The differences and the
 //              herdr-app leftovers `Keymap::defaults` drops are listed in tables-exceptions.txt (`keys:linux-only:<cmd>`, `keys:macos-only:<cmd>`, `keys:unknown:<cmd>`).
 //   settings   every `Settings` field has a row on the Settings page: `settings_page::tests::every_field_of_the_settings_has_a_row_…`, run with cargo
@@ -45,11 +47,25 @@ const keyFiles = { linux: "app/assets/keys.json", macos: "app/assets/keys.macos.
 
 // ---- commands and keys -------------------------------------------------------------------------------------------------------------------
 
-const commands = new Map(); // name -> { reach: "listed" (cmd), "unkeyed" or "internal" }
+const commands = new Map(); // name -> { reach: "listed" (cmd), "unkeyed" or "internal", destroys: "yes" | "no" | null }
+
+/** `.destroying()` or `.keeping()` right after the call that opens at `open` (the index of its `(` in `bare`, strings blanked): "yes", "no" or null. */
+function declared(bare, open) {
+  let depth = 0;
+  for (let k = open; k < bare.length; k++) {
+    if (bare[k] === "(") depth++;
+    else if (bare[k] === ")" && --depth === 0) {
+      const m = /^\s*\.(destroying|keeping)\(\)/.exec(bare.slice(k + 1, k + 40));
+      return m ? (m[1] === "destroying" ? "yes" : "no") : null;
+    }
+  }
+  return null;
+}
+const SAYS_DESTROY = /(close|delete|discard|remove|forget|reset|replace|kill)/;
 let palette = new Set();
 if (exists(cmdsRs)) {
-  const src = dropTests(text(cmdsRs)).code;
-  for (const m of src.matchAll(/^\s*(cmd|unkeyed|internal)\(\s*"([^"]+)"\s*,/gm)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1] });
+  const { code: src, bare: srcBare } = dropTests(text(cmdsRs));
+  for (const m of src.matchAll(/^\s*(cmd|unkeyed|internal)\(\s*"([^"]+)"\s*,/gm)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1], destroys: declared(srcBare, m.index + m[0].indexOf("(")) });
   const body = fnBody(text(cmdsRs), "palette_entries");
   if (!commands.size) report.error(`${cmdsRs}: no \`cmd("name", &[args], "about")\` (or \`unkeyed\`, \`internal\`) entries found; tables-check.mjs reads that shape`);
   if (!body) report.error(`${cmdsRs}: no fn palette_entries; tables-check.mjs reads it`);
@@ -62,7 +78,8 @@ if (exists(cmdsRs)) {
     if (!/^crates\/features\/[^/]+\/src\/.*\.rs$/.test(f) || isTestPath(f)) continue;
     const reg = fnBody(text(f), "register");
     if (!reg) continue;
-    for (const m of reg.code.matchAll(/\b(cmd|unkeyed|internal)\(\s*"([^"]+)"/g)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1] });
+    const regBare = reg.bare;
+    for (const m of reg.code.matchAll(/\b(cmd|unkeyed|internal)\(\s*"([^"]+)"/g)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1], destroys: declared(regBare, m.index + m[0].indexOf("(")) });
     for (const m of reg.code.matchAll(/\.palette\(\s*"[^"]*"\s*,\s*"([a-z][a-z_-]*\.[a-z_-]+)(?::[^"]*)?"/g)) palette.add(m[1]);
   }
 }
@@ -93,7 +110,8 @@ for (const [os, rel] of Object.entries(keyFiles)) if (exists(rel)) bound[os] = r
 const tableFound = new Map();
 const flag = (key, line) => tableFound.set(key, { count: 1, lines: [`  ${line}`] });
 
-for (const [name, { reach }] of commands) {
+for (const [name, { reach, destroys }] of commands) {
+  if (SAYS_DESTROY.test(name) && !destroys) report.error(`DESTROYS  ${name}: its name says it may destroy; declare \`.destroying()\` (it does: it has a confirm or an undo) or \`.keeping()\` (it does not) after its entry`);
   if (reach === "internal") {
     if (palette.has(name)) report.error(`${name} is internal in COMMANDS and has an entry in palette_entries: take the flag off, or the entry`);
     continue;
@@ -122,7 +140,7 @@ const tablesListed = ratchet(report, {
   unit: "table gaps",
   header: `# key | 1 | why: what the key tables leave out on purpose. Keys: keys:linux-only:<cmd> / keys:macos-only:<cmd> (one shipped key file has it), keys:unknown:<cmd> (a shipped key names a command rundr does not have).\n# A command the palette or the shortcut editor leaves out is flagged in its own line of COMMANDS (\`internal(…)\` or \`unkeyed(…)\`), never listed here: this file has no palette: or editor: line.\n# Refresh with scripts/guardrails.sh tables-check --update.`,
 });
-summary.push(`${commands.size} commands, ${palette.size} in the palette, ${tablesListed} listed gaps`);
+summary.push(`${commands.size} commands, ${palette.size} in the palette, ${[...commands.values()].filter((c) => c.destroys).length} declare what they destroy, ${tablesListed} listed gaps`);
 
 // ---- scenes ------------------------------------------------------------------------------------------------------------------------------
 

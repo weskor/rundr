@@ -8,9 +8,9 @@ automations/small-hit-kinds | 39 | kinds of pressable thing under 24 pt on a sid
 automations/text-runs:dark | 2496 | text runs measured: a floor, it may not fall without --update
 automations/text-runs:light | 2496 | text runs measured: a floor, it may not fall without --update
 automations/text-under-3:dark | 31 | text runs under 3:1
-automations/text-under-3:light | 16 | text runs under 3:1
+automations/text-under-3:light | 13 | text runs under 3:1
 automations/text-under-4.5:dark | 71 | text runs under 4.5:1 on what is under them
-automations/text-under-4.5:light | 81 | text runs under 4.5:1 on what is under them
+automations/text-under-4.5:light | 80 | text runs under 4.5:1 on what is under them
 automations/trees | 112 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 automations/type-styles | 14 | distinct type styles of the scenes' text
 automations/type-weights | 2 | distinct weights of the scenes' text
@@ -197,18 +197,18 @@ shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts
 shell/disabled-text:light | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 shell/small-hit-boxes | 577 | pressable boxes under 24 pt on a side
 shell/small-hit-kinds | 19 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2244 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2244 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2255 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2255 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 8 | text runs under 3:1
 shell/text-under-3:light | 57 | text runs under 3:1
-shell/text-under-4.5:dark | 86 | text runs under 4.5:1 on what is under them
-shell/text-under-4.5:light | 182 | text runs under 4.5:1 on what is under them
+shell/text-under-4.5:dark | 67 | text runs under 4.5:1 on what is under them
+shell/text-under-4.5:light | 163 | text runs under 4.5:1 on what is under them
 shell/trees | 184 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 shell/type-styles | 21 | distinct type styles of the scenes' text
 shell/type-weights | 4 | distinct weights of the scenes' text
 shell/unnamed-controls | 3 | pressable or editable controls with no accessible name
 shell/unnamed-kinds | 3 | kinds of pressable or editable thing with no accessible name
-shell/warnings | 27 | framework warnings
+shell/warnings | 12 | framework warnings
 terminal/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 terminal/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 terminal/small-hit-boxes | 94 | pressable boxes under 24 pt on a side
@@ -217,8 +217,8 @@ terminal/text-runs:dark | 312 | text runs measured: a floor, it may not fall wit
 terminal/text-runs:light | 312 | text runs measured: a floor, it may not fall without --update
 terminal/text-under-3:dark | 0 | text runs under 3:1
 terminal/text-under-3:light | 4 | text runs under 3:1
-terminal/text-under-4.5:dark | 6 | text runs under 4.5:1 on what is under them
-terminal/text-under-4.5:light | 16 | text runs under 4.5:1 on what is under them
+terminal/text-under-4.5:dark | 5 | text runs under 4.5:1 on what is under them
+terminal/text-under-4.5:light | 15 | text runs under 4.5:1 on what is under them
 terminal/trees | 40 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 terminal/type-styles | 17 | distinct type styles of the scenes' text
 terminal/type-weights | 3 | distinct weights of the scenes' text

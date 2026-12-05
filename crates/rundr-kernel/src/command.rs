@@ -25,9 +25,25 @@ pub struct Command {
     /// The command's reference help, for whoever runs it by name: its arguments, their defaults and the literal values they take. Never shown in the window: the palette
     /// says what a command does in its own words (`rundr_ui::palette_about`).
     pub about: &'static str,
+    /// Whether the command destroys what runs or what a person made (ends a terminal, deletes, discards, replaces): `Some(true)`; `Some(false)` is declared harmless; `None` is not said, which
+    /// `tables-check` refuses for a command whose name says close, delete, discard, remove, forget, reset, replace or kill. What destroys has the danger confirm (`rundr_ui::dialog::Spec::destroys`)
+    /// or its undo; the doc's table of confirms ("Buttons, keycaps, tooltips") has a line for each.
+    pub destroys: Option<bool>,
 }
 
 impl Command {
+    /// This command destroys what runs or what a person made: its confirm is the destructive one, or it has an undo (a pane's `closed.reopen`).
+    pub const fn destroying(mut self) -> Command {
+        self.destroys = Some(true);
+        self
+    }
+
+    /// This command is declared to destroy nothing, though its name says close or reset (the Changes view, a folder of the tree, the zoom).
+    pub const fn keeping(mut self) -> Command {
+        self.destroys = Some(false);
+        self
+    }
+
     /// Whether the shortcut editor lists the command from the palette's entries (a command that a shipped key is bound to is listed through its key either way).
     pub fn keyable(&self) -> bool {
         self.reach == Reach::Listed
@@ -46,17 +62,17 @@ pub const fn opt(name: &'static str) -> Arg {
 
 /// A command the palette and the shortcut editor list.
 pub const fn cmd(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, reach: Reach::Listed, about }
+    Command { name, args, reach: Reach::Listed, about, destroys: None }
 }
 
 /// A command in the palette that is never on a key.
 pub const fn unkeyed(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, reach: Reach::Unkeyed, about }
+    Command { name, args, reach: Reach::Unkeyed, about, destroys: None }
 }
 
 /// A command in neither the palette nor the shortcut editor.
 pub const fn internal(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, reach: Reach::Internal, about }
+    Command { name, args, reach: Reach::Internal, about, destroys: None }
 }
 
 /// A string argument of a command's JSON, if it is one.

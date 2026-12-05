@@ -5,6 +5,7 @@ use crate::state::Rundr;
 use rune::{El, Tx};
 use rune_kit::Kit;
 use rundr_ui::preview::{self, Line, Preview};
+use rundr_ui::agent_mark::AgentState;
 use rundr_ui::rows::Mark;
 use rundr_ui::tab_preview::{Effect, Event};
 
@@ -53,8 +54,6 @@ pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
     let space = s.model.space_of(id)?;
     let info = rundr_core::view_data::tab_infos(&s.model, space, &s.live).into_iter().find(|t| t.id == id)?;
     let tab = space.tabs.iter().find(|t| t.id == id)?;
-    let st = rundr_ui::theme::status(k.dark);
-    let c = rundr_ui::tokens::colors(k.dark);
     let kids = s.kids();
     let now = rundr_core::model::now_ms();
     let lines = tab
@@ -67,10 +66,8 @@ pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
             let agent = rec.is_some_and(|r| r["program"]["agent"] == true);
             let word = s.model.rollup(&[address.to_owned()]).unwrap_or("idle");
             let mark = match word {
-                "working" => Mark::Busy,
-                "blocked" => Mark::Dot(st.blocked),
-                "done" => Mark::Dot(st.done),
-                _ if agent => Mark::Ring(c.icon_faint),
+                "working" | "blocked" | "done" => Mark::State(AgentState::from_word(word).unwrap_or(AgentState::Idle)),
+                _ if agent => Mark::State(AgentState::Idle),
                 _ => Mark::None,
             };
             let since = s.tracker.since(address);

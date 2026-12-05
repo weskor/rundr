@@ -13,7 +13,6 @@ use crate::agents::{Agent, Kid};
 use crate::spaces::Request;
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
 use rundr_settings::space_colors;
-use rundr_ui::theme;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row};
 use rundr_ui::tokens::{self, space};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
@@ -24,7 +23,6 @@ use std::collections::HashMap;
 pub(super) struct Ctx<'a> {
     s: &'a Rundr,
     k: &'a Kit,
-    st: &'a theme::Status,
     agents: &'a [Agent],
     kids: &'a [Kid],
     /// Each space's colour (`space_colors::assign`) and the home folder, which names the spaces that have no name.
@@ -44,7 +42,6 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let rail = s.rail();
     s.drag.rows_begin();
     let width = s.sidebar_width();
-    let st = theme::status(k.dark);
     let home = s.home();
     let names: Vec<String> = s.model.spaces.iter().map(|sp| s.model.space_name(sp, &home)).collect();
     let named: Vec<(&str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str())).collect();
@@ -62,7 +59,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
         }
     }
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
-    let cx = Ctx { s, k, st: &st, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };
+    let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };
     let top = top(s, k, band, rail, lights);
     let body: Vec<El> = if rail { vec![spaces::rail_head(&cx, lights > 0.0), spaces::rail_list(&cx), footer::footer(&cx, true)] } else { vec![spaces::head(&cx), spaces::list(&cx), agents::section(&cx), footer::footer(&cx, false)] };
     let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(top).children(body);

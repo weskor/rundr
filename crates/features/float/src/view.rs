@@ -56,7 +56,7 @@ pub fn host<H: FloatHost>(main: El, layer: Option<El>) -> El {
 
 fn dot_of(k: &Kit, word: Option<&'static str>) -> Option<El> {
     let word = word?;
-    Some(el().size(7.0, 7.0).radius(radius::round(7.0)).fill(theme::status(k.dark).of(word)).a11y_hidden())
+    Some(rundr_ui::agent_mark::agent_mark(k, "float-state", rundr_ui::agent_mark::AgentState::from_word(word)?, rundr_ui::agent_mark::MarkSize::Dot).a11y_hidden())
 }
 
 fn words(word: &str) -> &'static str {

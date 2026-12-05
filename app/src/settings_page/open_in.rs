@@ -123,7 +123,7 @@ fn custom(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         let said = match rundr_feature_open_in::custom_argv(typed, &Target::File { path: "/path/to/file".to_owned(), line: Some(42) }) {
             Ok((program, args)) if !chosen => Some((format!("When Custom command is chosen above it runs: {}", shown(&program, &args)), k.c.text_muted)),
             Ok(_) => None,
-            Err(why) => Some((format!("{why}{}", if chosen { ". Until it is fixed Open in uses the first editor found" } else { "" }), rundr_ui::theme::status(k.dark).blocked)),
+            Err(why) => Some((format!("{why}{}", if chosen { ". Until it is fixed Open in uses the first editor found" } else { "" }), rundr_ui::tokens::colors(k.dark).danger_text)),
         };
         if let Some((words, ink)) = said {
             rows.push(note("open-in-custom-said", text(words).key("open-in-custom-said-text").font(k.ty.text_xsmall).color(ink).wrap().grow(1.0).shrink().min_w(0.0)));

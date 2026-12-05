@@ -1,7 +1,7 @@
 //! The small pieces every surface of the window and every feature is drawn with: keycaps, elevation, the scrim and the
 //! modal layer, whole-point centring, tooltips and the busy ring. None of them reads the window's state: they take the kit (`theme::kit`) or an element.
 
-use crate::tokens::{self, radius, space};
+use crate::tokens::{self, On, radius, space};
 use rune::{Chord, Cx, Direction, El, KeyPlatform, Shadow, Transition, col, el, icon, row, text};
 use opencode_ui::keycap;
 pub use opencode_ui::keycap::{Size as KeySize, Tone as KeyTone};
@@ -44,7 +44,7 @@ pub fn keycaps(label: &str) -> Vec<String> {
     let caps: Vec<String> = if page {
         // One key whose name has a space in it, not a sequence.
         vec![label.to_owned()]
-    } else if !label.contains('+') && label.contains(' ') {
+    } else if is_sequence(label) {
         // A sequence (`space u`) is one cap a key.
         label.split_whitespace().map(str::to_owned).collect()
     } else if !label.starts_with(mac) && label.contains('+') && label.chars().count() > 1 {
@@ -90,37 +90,46 @@ fn say(cap: &str) -> String {
     .to_owned()
 }
 
-/// The one place a key hint is made: OpenCode's caps, one square a key, as one group whose name is the keys said ("Control Shift N", "Enter", "Page Down") and whose caps are hidden
+/// The one place a key hint is made (every entry point below ends here): OpenCode's caps, one square a key, as one group whose name is the keys said ("Control Shift N", "Enter", "Page Down") and whose caps are hidden
 /// from the accessibility tree (the kit's old `Keybind` did the same), so a reader says the name and not each cap.
-fn hint<S: AsRef<str>>(p: &Pal, caps: &[S], size: KeySize, tone: KeyTone) -> El {
-    let name = caps.iter().map(|c| say(c.as_ref())).collect::<Vec<_>>().join(" ");
+/// A chord is its keys together ("Control Shift N"); a sequence is one after another, spoken so ("G, then G", "Space, then U").
+fn hint<S: AsRef<str>>(p: &Pal, caps: &[S], size: KeySize, tone: KeyTone, sequence: bool) -> El {
+    let name = caps.iter().map(|c| say(c.as_ref())).collect::<Vec<_>>().join(if sequence { ", then " } else { " " });
     caps.iter().fold(row().role("group").label(name).dir(Direction::Ltr).gap(size.gap()).center_y(), |r, c| r.child(keycap::cap(p, c.as_ref(), size, tone).a11y_hidden()))
 }
 
 /// A key hint: the keys of `label` (`Ctrl+Shift+T`, `space u`, `\u{2318}\u{23ce}`) as OpenCode's caps (`opencode_ui::keycap`), `tone` for the surface they sit on
 /// (a plain row, the lit row, a quiet one). Every key hint of the window is this, [`key_caps`] or [`help_keys`] for a tooltip: none writes a key as text or draws a cap of its own.
 pub fn key_hint(p: &Pal, label: &str, size: KeySize, tone: KeyTone) -> El {
-    hint(p, &keycaps(label), size, tone)
+    hint(p, &keycaps(label), size, tone, is_sequence(label))
 }
 
-/// The hints of `labels`, each a [`key_hint`], parted by a muted "or": two chords for one command with only a gap between them read as one chord.
-pub fn key_alternatives<'a>(p: &Pal, labels: impl IntoIterator<Item = &'a str>, size: KeySize, tone: KeyTone) -> El {
+/// Whether `label` is keys one after another (`g g`, `space u`) and not one chord (`Ctrl+K`) or one key with a space in its name (`Page Down`).
+fn is_sequence(label: &str) -> bool {
+    !label.contains('+') && label.contains(' ') && !matches!(label.to_ascii_lowercase().as_str(), "page up" | "page down")
+}
+
+/// The hints of `labels`, each a [`key_hint`], parted by a dim "or" (for the surface `on`): two chords for one command with only a gap between them read as one chord.
+pub fn key_alternatives<'a>(p: &Pal, labels: impl IntoIterator<Item = &'a str>, size: KeySize, tone: KeyTone, on: On) -> El {
+    let dim = tokens::colors(p.dark).dim(on);
     labels.into_iter().enumerate().fold(row().gap(8.0).center_y(), |r, (n, label)| {
-        let r = if n > 0 { r.child(text("or").font(crate::tokens::ty::UI).color(p.muted).single_line()) } else { r };
+        let r = if n > 0 { r.child(text("or").font(crate::tokens::ty::UI).color(dim).single_line()) } else { r };
         r.child(key_hint(p, label, size, tone))
     })
 }
 
 /// [`key_hint`] for keys already split (`["Shift", "Enter"]`, or a chord's [`chord_caps`]), each spelled by [`spell`].
 pub fn key_caps<S: AsRef<str>>(p: &Pal, caps: &[S], size: KeySize, tone: KeyTone) -> El {
-    hint(p, &caps.iter().map(|c| spell(c.as_ref())).collect::<Vec<_>>(), size, tone)
+    hint(p, &caps.iter().map(|c| spell(c.as_ref())).collect::<Vec<_>>(), size, tone, false)
 }
 
-/// A line of key hints in words (`j k` move, `Enter` sends it): each group the keys as small caps and what they do after them, muted, the groups 12 pt apart; wraps where the room is short.
-pub fn key_line(p: &Pal, key: &str, groups: &[(&str, &str)]) -> El {
+/// A line of key hints in words (`j k` move, `Enter` sends it): each group the keys as small caps and what they do after them, in the dim ink of the surface `on` ([`On::LAYER1`] in a dialog, [`On::Card`]
+/// on a page), the groups 12 pt apart; wraps where the room is short.
+pub fn key_line(p: &Pal, key: &str, groups: &[(&str, &str)], on: On) -> El {
+    let dim = tokens::colors(p.dark).dim(on);
     let line = row().key(key.to_owned()).gap(12.0).center_y().flex_wrap().shrink().min_w(0.0);
     groups.iter().enumerate().fold(line, |line, (n, (keys, what))| {
-        line.child(row().key(format!("{key}-{n}")).gap(6.0).center_y().child(key_hint(p, keys, KeySize::Sm, KeyTone::Row)).child(text((*what).to_owned()).font(crate::tokens::ty::UI_SMALL).color(p.muted).single_line()))
+        line.child(row().key(format!("{key}-{n}")).gap(6.0).center_y().child(key_hint(p, keys, KeySize::Sm, KeyTone::Row)).child(text((*what).to_owned()).font(crate::tokens::ty::UI_SMALL).color(dim).single_line()))
     })
 }
 
@@ -177,16 +186,12 @@ pub fn tooltips<S: 'static>(cx: &mut Cx<S>, k: &Kit) {
     cx.help_look(look);
 }
 
-/// The one busy ring of the app (OpenCode's `busy_glyph`: the kit's radar spinner at `size` in the kit's muted icon ink): every row, card and dialog that works draws
-/// this, so they all read alike at any size.
+/// The one busy form of the app, in the kit's muted icon ink: the working mark's (`agent_mark::busy`), so a loading row and a row whose agent works look alike at one size: the grid under 24 pt, the
+/// kit's radar from 24. Every row, card and dialog that works draws this.
 pub fn spinner(k: &Kit, size: f32) -> El {
-    // A saved window shows nothing that turns (`stale`): a still dot grid, faint, never a ring (a ring is Idle).
-    if crate::stale::is() {
-        return crate::agent_mark::grid(tokens::colors(k.dark).icon_muted, size, false).opacity(crate::stale::FAINT);
-    }
-    opencode_ui::style::busy_glyph(k, size)
+    let busy = crate::agent_mark::busy(k, size, tokens::colors(k.dark).icon_muted);
+    if crate::stale::is() { busy.opacity(crate::stale::FAINT) } else { busy }
 }
-
 
 /// A pressable thing drawn `w` (`None`: as wide as its words) by `h` that a person must be able to hit: the element that takes the press, at least `HIT` (24 pt) across each way, with `drawn` (the glyph or the words) centred in it,
 /// `wash` (the hover overlay) drawn on the `w` by `h` it always was, with `corner` radius, and `pressed` (the overlay while the pointer is down, on the whole 24 pt box: the person sees what they hit). The drawing is not changed and takes no more room (the 24 pt box has a negative margin of the 2 to 4 pt it adds

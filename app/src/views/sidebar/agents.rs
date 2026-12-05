@@ -9,6 +9,7 @@ use super::{Ctx, small_action};
 use crate::agents::{self, Agent, Sort};
 use crate::state::Rundr;
 use rune::{El, Tx, col, el, text};
+use rundr_ui::agent_mark::AgentState;
 use rundr_ui::rows::{Head, Mark, Row};
 use rundr_ui::tokens::{self, space, ty};
 use serde_json::json;
@@ -62,17 +63,13 @@ fn label_of(cx: &Ctx, a: &Agent) -> String {
 
 /// A group's head: its name in the one muted ink, how many (always in the priority list, else only folded), folding it; folded, the dot of its most urgent member.
 fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, words: &[&'static str]) -> El {
-    let (k, st) = (cx.k, cx.st);
+    let k = cx.k;
     let mut head = Head::new(format!("agents-group-{}", g.id), g.label.clone()).folded(folded).pressable().inset(space::S4);
     if by_priority || folded {
         head = head.count(g.members.len());
     }
-    if folded && !by_priority {
-        match agents::top_status(words.iter().copied()) {
-            Some("blocked") => head = head.dot(st.blocked),
-            Some("done") => head = head.dot(st.done),
-            _ => {}
-        }
+    if let (true, Some(word @ ("blocked" | "done"))) = (folded && !by_priority, agents::top_status(words.iter().copied())) {
+        head = head.state(AgentState::from_word(word).unwrap_or(AgentState::Idle));
     }
     let id = g.id.clone();
     head.build(k).label(format!("{} {}", g.label, g.members.len())).on_press(move |s: &mut Rundr| {
@@ -85,7 +82,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
 /// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. Without a space head above it (`full`: by priority,
 /// pinned) the name is its space's and the faint words after it say which program and what it is doing; under a space's head the space goes without saying, and the name is what it is doing.
 fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> Vec<El> {
-    let (s, k, st) = (cx.s, cx.k, cx.st);
+    let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
     let rec = s.live.get(&a.address);
     let program = rec.map(|r| &r["program"]);
@@ -106,12 +103,10 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let age = (since > 0).then(|| rundr_core::model::duration(rundr_core::model::now_ms().saturating_sub(since)));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
-        "working" => Mark::Busy,
-        "blocked" => Mark::Dot(st.blocked),
-        "done" => Mark::Dot(st.done),
+        "working" | "blocked" | "done" => Mark::State(AgentState::from_word(status).unwrap_or(AgentState::Idle)),
         // A message an automation holds for this agent (Hold for me): the mark, in the ring's place.
         "idle" if marked.is_some() => Mark::Glyph(&rundr_ui::icons::CLOCK, c.warning),
-        "idle" => Mark::Ring(c.icon_faint),
+        "idle" => Mark::State(AgentState::Idle),
         _ => Mark::None,
     };
     let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);

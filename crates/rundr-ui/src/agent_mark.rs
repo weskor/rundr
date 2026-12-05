@@ -7,13 +7,13 @@
 //! |---|---|---|---|
 //! | [`AgentState::Working`] | a 3×3 dot grid whose lit head turns (the kit's radar at 24 pt) | `icon` | yes: the only one |
 //! | [`AgentState::Idle`] | a hollow ring | `icon_faint` | no |
-//! | [`AgentState::Done`] | a check | `accent` | no |
+//! | [`AgentState::Done`] | a check: **done, of an agent or of reading, is this mark and no other** (`success` is "passed") | `accent` | no |
 //! | [`AgentState::NeedsYou`] | a solid triangle | `warning` | no |
 //! | [`AgentState::Failed`] | a cross | `danger` | no |
 //!
 //! A program that is *starting* is Working, with "Starting" as the tooltip and in the row's words; an agent *waiting on another* is Idle, with "Waiting on #8" as words ([`AgentState::from_word`]
 //! gives the state and [`status_words`] the tooltip). The solid disc is the unread dot and nothing else. `warning` is only ever "you are needed" and `danger` only ever "it failed".
-//! A saved window (`stale`) draws the mark at 45 % and still: Working is then a still grid, never a ring (a ring is Idle). The caller places the mark and keys it where it stands among siblings.
+//! A saved window (`stale`) draws the mark at 45 % and still: Working is then a still grid, never a ring (a ring is Idle). The caller's key says where the mark stands (`agent_mark(k, key, state, size)`); the state is the key's suffix.
 
 use crate::tokens::{self, border::Borders as _, radius};
 use rune::{Color, Cycle, El, Shape, canvas, el};
@@ -61,14 +61,14 @@ impl AgentState {
         }
     }
 
-    /// The key a mark of this state has (`agent-mark-working`): siblings of different states do not collide; two of one state in a row are the caller's to key.
-    const fn key(self) -> &'static str {
+    /// What a mark's key ends in (`<key>-working`): the caller's key says where the mark stands, the state says which it is.
+    const fn suffix(self) -> &'static str {
         match self {
-            AgentState::Working => "agent-mark-working",
-            AgentState::Idle => "agent-mark-idle",
-            AgentState::Done => "agent-mark-done",
-            AgentState::NeedsYou => "agent-mark-needs-you",
-            AgentState::Failed => "agent-mark-failed",
+            AgentState::Working => "working",
+            AgentState::Idle => "idle",
+            AgentState::Done => "done",
+            AgentState::NeedsYou => "needs-you",
+            AgentState::Failed => "failed",
         }
     }
 }
@@ -133,21 +133,38 @@ pub(crate) fn grid(ink: Color, e: f32, live: bool) -> El {
     grid
 }
 
-/// The mark of `state` at `size`: a `size`-square element, keyed for its state (`agent-mark-working`), named for it (`role img`). The caller places it (a row's slot centres it), keys it when it
-/// has siblings of one state, and gives its tooltip (`status_words`).
-pub fn agent_mark(k: &Kit, state: AgentState, size: MarkSize) -> El {
+/// The extent of the busy grid inside a `size` box: the shape a mark has at that size (the whole box at 7 pt, 10 of 14, 16 of 24 and over).
+fn extent(size: f32) -> f32 {
+    if size <= MarkSize::Dot.boxed() {
+        size
+    } else if size < MarkSize::Badge.boxed() {
+        size * MarkSize::Glyph.shape() / MarkSize::Glyph.boxed()
+    } else {
+        16.0
+    }
+}
+
+/// The one busy form, `size` square, in `ink`: the 3×3 grid whose lit head turns under 24 pt (the kit's radar is a 5×5 of dots under a pixel across at that size, and fainter than Idle), the kit's radar
+/// from 24. A saved window (`stale`) is a still grid at every size, never a ring (a ring is Idle). [`agent_mark`] draws Working with it in `icon`, [`crate::widgets::spinner`] in `icon_muted`: **there is
+/// one form per size**, whoever asks.
+pub(crate) fn busy(k: &Kit, size: f32, ink: Color) -> El {
+    let stale = crate::stale::is();
+    if size >= MarkSize::Badge.boxed() && !stale {
+        return rune_kit::Spinner::new().size(size).color(ink).build(k);
+    }
+    el().size(size, size).center().role("progressbar").label("Working").child(grid(ink, extent(size), !stale))
+}
+
+/// The mark of `state` at `size`: a `size`-square element, keyed `<key>-<state>` (`key` is where the caller puts it, so two marks of one state among siblings never collide), named for its state
+/// (`role img`). The caller places it (a row's slot centres it) and gives its tooltip (`status_words`). **A lead slot has one box size for every state** (a mark is its box, whatever the shape in it),
+/// so the words after it do not move when the state changes.
+pub fn agent_mark(k: &Kit, key: &str, state: AgentState, size: MarkSize) -> El {
     let c = tokens::colors(k.dark);
     let (boxed, e, stale) = (size.boxed(), size.shape(), crate::stale::is());
-    let frame = || el().key(state.key()).size(boxed, boxed).center().role("img").label(state.words());
+    let frame = || el().key(format!("{key}-{}", state.suffix())).size(boxed, boxed).center().role("img").label(state.words());
     let mark = if state == AgentState::Working {
-        // Its own form: the 3×3 grid at 7 and 14 (the kit's radar is a 5×5 of dots under a pixel across at that size, and fainter than Idle), the kit's radar at 24; for a saved window a still grid at every size.
         // In `icon`, so it is the strongest of the five at rest.
-        let busy = match size {
-            MarkSize::Badge if !stale => rune_kit::Spinner::new().size(boxed).color(c.icon).build(k).key("ring").a11y_hidden(),
-            MarkSize::Badge => grid(c.icon, 16.0, false),
-            _ => grid(c.icon, e, !stale),
-        };
-        frame().child(busy)
+        frame().child(busy(k, boxed, c.icon).a11y_hidden())
     } else {
         let ink = match state {
             AgentState::Idle => c.icon_faint,

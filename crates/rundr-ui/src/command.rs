@@ -5,7 +5,7 @@
 //! The kit owns the "copied" state: a block is keyed (`key`), the copy remembers its key for [`COPIED_FOR`] and the window's poll ([`tick`]) says when it is over, so a caller keeps no field and no
 //! timer. What is copied is the command without its trailing line break: a pasted line that ends in one runs in a terminal before the person has read it.
 
-use crate::tokens::{self, elevation::ring_in, radius, space, ty};
+use crate::tokens::{self, On, Surface, elevation::ring_in, radius, space, ty};
 use rune::{El, Tx, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
@@ -79,9 +79,11 @@ pub fn copy_button<H: 'static>(k: &Kit, key: &str, text_to_copy: &str) -> El {
         .child(if is_copied(key) { rune::icon(&ic::CHECK, 14.0).color(c.icon) } else { rune::icon(&ic::COPY, 14.0).color(c.icon) })
 }
 
-/// The block, keyed `key`: `command` as mono text on `layer1` (a command that is longer than the block wraps anywhere, a path or an id has no spaces) and the copy button at its end.
-pub fn command_block<H: 'static>(k: &Kit, key: &str, command: &str) -> El {
+/// The block, keyed `key`, sitting on `on` (`On::Card` for a page or a pane): `command` as mono text on the surface one layer up from it (`layer1` on a card, `layer2` on a dialog's `layer1`: a block
+/// whose fill is its surface's would lose it and keep only its ring), a command that is longer than the block wraps anywhere (a path or an id has no spaces), and the copy button at its end.
+pub fn command_block<H: 'static>(k: &Kit, key: &str, command: &str, on: On) -> El {
     let c = tokens::colors(k.dark);
+    let fill = if matches!(on.raised(), On::Surface(Surface::Layer2, _)) { c.layer2 } else { c.layer1 };
     let command = body(command);
     let words = text(command.to_owned()).key(format!("{key}-text")).font(ty::CODE).color(c.text).wrap_anywhere().selectable(true).grow(1.0).shrink().min_w(0.0);
     row()
@@ -91,7 +93,7 @@ pub fn command_block<H: 'static>(k: &Kit, key: &str, command: &str) -> El {
         .gap(space::S4)
         .padding(space::S4)
         .radius(radius::CONTROL)
-        .fill(c.layer1)
+        .fill(fill)
         .box_shadow(ring_in(c.border_muted))
         .child(row().grow(1.0).shrink().min_w(0.0).pl(space::S3).py(space::S2).child(words))
         .child(copy_button::<H>(k, key, command))

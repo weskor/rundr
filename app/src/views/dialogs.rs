@@ -32,14 +32,14 @@ pub fn confirm(s: &Rundr, p: &'static Pal, title: &str, detail: &str, action: &s
         s.run(&command, args.clone(), tx);
     };
     let spec = Spec::new("confirm", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))
-        .body(text(detail.to_owned()).font(ty::BODY).color(p.muted).wrap().w_full().key("confirm-detail"))
+        .body(text(detail.to_owned()).font(ty::BODY).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).wrap().w_full().key("confirm-detail"))
         .own_keys();
-    let spec = if destroys {
-        spec.destroys(("confirm-cancel", "confirm-ok"), "Cancel", action, run)
+    if destroys {
+        dialog::layer(s, p, window(s), spec.destroys(("confirm-cancel", "confirm-ok"), "Cancel", action, run))
     } else {
-        spec.button(focusable(p, cancel(p, "confirm-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))).autofocus()).button(focusable(p, primary(p, "confirm-ok", action, run)))
-    };
-    dialog::layer(s, p, window(s), spec)
+        let spec = spec.button(focusable(p, cancel(p, "confirm-cancel", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::Confirm))).autofocus()).button(focusable(p, primary(p, "confirm-ok", action, run)));
+        dialog::layer(s, p, window(s), spec)
+    }
 }
 
 /// The prompt (a rename of a space or a tab, a colour scheme to import): a field, what it means under it, Cancel and "Rename" ("Import"). Return in the field renames; Escape closes.
@@ -55,7 +55,7 @@ pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str
         .on_submit(move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&again.0, &again.1, tx))
         .build(kit(p))
         .key("prompt-input");
-    let body = col().key("prompt-body").w_full().gap(8.0).child(input).child(text(hint.to_owned()).font(ty::NOTE).color(p.faint).key("prompt-hint"));
+    let body = col().key("prompt-body").w_full().gap(8.0).child(input).child(text(hint.to_owned()).font(ty::NOTE).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).key("prompt-hint"));
     let spec = Spec::new("prompt", title, DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::Prompt))
         .body(body)
         .own_keys()
@@ -100,7 +100,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
             }
         }
         for (key, keys, about) in merged {
-            let caps = rundr_ui::widgets::key_alternatives(p, keys.iter().map(|k| k.as_str()), rundr_ui::widgets::KeySize::Md, rundr_ui::widgets::KeyTone::Row).key("keys");
+            let caps = rundr_ui::widgets::key_alternatives(p, keys.iter().map(|k| k.as_str()), rundr_ui::widgets::KeySize::Md, rundr_ui::widgets::KeyTone::Row, rundr_ui::tokens::On::Card).key("keys");
             rows.push(
                 row()
                     .key(key.clone())

@@ -2029,19 +2029,85 @@ for script in test.sh look.sh perf.sh; do grep -q '^tripwire_arm ' "$here/../$sc
 
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
+# ---- tables-check: a command that says it may destroy declares whether it does -------------------------------------------------------------
+
+clean_tree
+put app/src/commands.rs <<'EOF'
+pub const COMMANDS: &[Command] = &[
+    cmd("a.one", &[], "one"),
+    cmd("a.close", &[opt("id")], "Close it (a note with (parens) in it)."),
+];
+
+pub fn palette_entries() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |title: &str, action: &str| out.push((title.to_owned(), action.to_owned()));
+    add("One", "a.one");
+    add("Close", "a.close");
+    out
+}
+EOF
+put app/assets/keys.json <<'EOF'
+{ "global": { "ctrl-1": "a.one", "ctrl-2": "a.close" }, "terminal": {}, "change": {} }
+EOF
+put app/assets/keys.macos.json <<'EOF'
+{ "global": { "cmd-1": "a.one", "cmd-2": "a.close" }, "terminal": {}, "change": {} }
+EOF
+run tables-check
+fails "tables-check: a command whose name says close and that declares nothing fails" "DESTROYS  a.close"
+sed -i 's|(a note with (parens) in it)."),|(a note with (parens) in it).").destroying(),|' "$T/app/src/commands.rs"
+run tables-check
+passes "tables-check: .destroying() declares it"
+sed -i 's|\.destroying(),|.keeping(),|' "$T/app/src/commands.rs"
+run tables-check
+passes "tables-check: .keeping() declares it too"
+
+# ---- leftovers ---------------------------------------------------------------------------------------------------------------------------
+
+clean_tree
+put crates/features/demo/src/view.rs <<'EOF'
+pub fn ok(c: &Colors) -> El {
+    row().child(icon(&ic::CHECK, 14.0).color(c.success)).child(text("Live").font(UI).color(c.success_text)).child(el().fill(c.danger))
+}
+EOF
+run leftovers
+passes "leftovers: a hue on an icon and a fill, a *_text role on a word pass"
+put crates/features/demo/src/view.rs <<'EOF'
+pub fn bad(c: &Colors) -> El {
+    row().child(text(format!("+{}", 3)).font(COUNT).single_line().color(c.success)).child(text("x").color(k.c.text_accent))
+}
+fn ago(now: u64) -> String { String::new() }
+EOF
+run leftovers
+fails "leftovers: a word in a raw hue, found through the chain after text(..), fails" "word-hue:crates/features/demo/src/view.rs"
+fails "leftovers: a feature's own fn ago fails" "time-words:crates/features/demo/src/view.rs"
+printf 'word-hue:crates/features/demo/src/view.rs | 2 | a *_text role\ntime-words:crates/features/demo/src/view.rs | 1 | rundr_ui::when\n' >"$T/scripts/guardrails/leftovers-exceptions.txt"
+run leftovers
+passes "leftovers: listed, they pass"
+put crates/features/demo/src/view.rs <<'EOF'
+pub fn bad(c: &Colors) -> El {
+    row().child(text("x").color(c.success_text))
+}
+fn ago(now: u64) -> String { String::new() }
+EOF
+run leftovers
+fails "leftovers: one fewer than listed fails with 'ratchet can be lowered'" "ratchet can be lowered: word-hue"
+run leftovers --update
+run leftovers
+passes "leftovers: --update lowers it and the file only shrinks"
+
 arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
 passes "guardrails.sh: the clean tree passes"
-[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 13 ] && ok=ok || ok=fail
-verdict "guardrails.sh: one 'ok' line per check (13)" "$ok" "not thirteen ok lines"
+[ "$(printf '%s\n' "$out" | grep -c '^ok  ')" -eq 14 ] && ok=ok || ok=fail
+verdict "guardrails.sh: one 'ok' line per check (14)" "$ok" "not fourteen ok lines"
 
 put crates/demo/src/lib.rs <<'EOF'
 pub fn f() { todo!() }
 EOF
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?
-fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 13 failed: forbidden"
+fails "guardrails.sh: a planted violation makes it exit non-zero and name the check" "guardrails: 1 of 14 failed: forbidden"
 
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo no-such-check 2>&1)"
 rc=$?

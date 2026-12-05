@@ -158,7 +158,7 @@ fn machines(s: &Rundr, p: &'static Pal) -> Vec<El> {
 
 /// The right end of a host's row: where adding it stands.
 fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
-    let st = theme::status(p.dark);
+    let c = rundr_ui::tokens::colors(p.dark);
     let key = |what: &str| format!("add-{what}-{target}");
     // "Connecting" stays out its hold when the host is added a moment after it showed (`rundr_ui::loading`).
     let working = matches!(s.machine_add.targets.get(target), Some(State::Adding | State::Listing | State::Asking));
@@ -172,7 +172,7 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
     match s.machine_add.targets.get(target) {
         Some(State::Terminal { address }) => {
             let address = address.clone();
-            row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(st.blocked)).child(
+            row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(c.warning_text)).child(
                 ghost_button(p, "add-open", "Open").key(key("open")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)),
             )
         }
@@ -185,10 +185,10 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
 
 /// What went wrong with a target, under its row, and the note a Mac that was added gets.
 fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
-    let st = theme::status(p.dark);
+    let c = rundr_ui::tokens::colors(p.dark);
     let mut out = Vec::new();
     if let Some(State::Failed { why }) = s.machine_add.targets.get(target) {
-        out.push(col().key(format!("add-why-{target}")).w_full().px(34.0).pb(6.0).child(text(why.clone()).font(SMALL).color(st.blocked).wrap()));
+        out.push(col().key(format!("add-why-{target}")).w_full().px(34.0).pb(6.0).child(text(why.clone()).font(SMALL).color(c.danger_text).wrap()));
     }
     if let Some(mac) = s.machine_add.mac(target) {
         let opened = mac.setting_open;
@@ -201,7 +201,7 @@ fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
             .w_full()
             .padding(12.0)
             .gap(8.0).radius(rundr_ui::tokens::radius::CONTROL)
-            .fill(st.blocked.alpha(0.08))
+            .fill(c.danger.alpha(0.08))
             .child(text(format!("{} is a Mac: allow its folders once", mac.name)).font(UI_MED).color(p.text))
             .child(
                 text("macOS asks on the Mac\u{2019}s own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give herdr-core Full Disk Access there and it never asks again: in the list, press + and pick this file:")
@@ -274,7 +274,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .child(heading(p, "add-h-typed", "Or type how ssh reaches it", 12.0))
         .child(row().key("add-typed-row").w_full().gap(8.0).center_y().child(input.grow(1.0)).child(go))
         .children(match s.machine_add.targets.get(&typed) {
-            Some(State::Failed { why }) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(SMALL).color(theme::status(p.dark).blocked).wrap())),
+            Some(State::Failed { why }) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(SMALL).color(rundr_ui::tokens::colors(p.dark).danger_text).wrap())),
             Some(State::Adding | State::Terminal { .. } | State::Listing) if !typed.is_empty() => Some(row().key("add-typed-state").w_full().pt(8.0).justify_end().child(add_state(s, p, &typed))),
             _ => None,
         })
@@ -312,7 +312,6 @@ impl Rundr {
 /// keep it as a tab of the shown space), close.
 fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let c = &k.c;
-    let st = theme::status(k.dark);
     let rec = s.live.get(address);
     let prog = rec.map(|r| &r["program"]);
     let name = rec
@@ -367,9 +366,9 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
             None => el().size(16.0, 16.0),
         })
         .child(text(name).key("peek-name").font(k.ty.ui_medium).color(c.text_base).truncate_fade());
-    // The state is a 7×7 dot and a word in the faint ink, never coloured text (`SPEC.md` 2.10).
+    // The state is its mark (`agent_mark`) and a word in the faint ink, never coloured text (`SPEC.md` 2.10).
     if let Some(w) = word {
-        bar = bar.child(row().key("peek-state").gap(space::S3).center_y().child(el().size(7.0, 7.0).radius(radius::round(7.0)).fill(st.of(w)).a11y_hidden()).child(text(words(w).to_owned()).font(rundr_ui::tokens::ty::UI).color(c.text_faint)));
+        bar = bar.child(row().key("peek-state").gap(space::S3).center_y().child(rundr_ui::agent_mark::agent_mark(k, "peek-state", rundr_ui::agent_mark::AgentState::from_word(w).unwrap_or(rundr_ui::agent_mark::AgentState::Idle), rundr_ui::agent_mark::MarkSize::Dot).a11y_hidden()).child(text(words(w).to_owned()).font(rundr_ui::tokens::ty::UI).color(c.text_faint)));
     }
     if let Some(p) = parent {
         bar = bar.child(text(format!("from {p}")).font(rundr_ui::tokens::ty::UI).color(c.text_faint).truncate_fade());

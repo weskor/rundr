@@ -26,14 +26,15 @@ pub fn text_button(p: &Pal, key: &'static str, label: &str, primary: bool) -> El
     leaves_keys(b.hover_motion(INSTANT, INSTANT))
 }
 
-/// A 28 pt button that names a destructive confirmation ("Delete", "Close space", "Discard changes"): the neutral fill with the label in `danger`. 
+/// A 28 pt button that names a destructive confirmation ("Delete", "Close space", "Discard changes"): the neutral fill with the label in the words form of `danger` (4.5:1 on the grounds, as every word).
 pub(crate) fn danger_button(p: &Pal, key: &'static str, label: &str) -> El {
     filled(p, key, label, ButtonVariant::Danger)
 }
 
-/// The kit's 28 pt button of `variant`, keyed, that leaves the keys where they were.
+/// The kit's 28 pt button of `variant`, keyed, that leaves the keys where they were. Built with the window's own kit (`theme::kit`), not `palette::kit(p)`: only that one has the status inks as words,
+/// so the danger label is not the diff-delete hue.
 fn filled(p: &Pal, key: &'static str, label: &str, variant: ButtonVariant) -> El {
-    let b = Button::new(label.to_owned()).variant(variant).control_size(ControlSize::Large).build(opencode_ui::palette::kit(p)).key(key);
+    let b = Button::new(label.to_owned()).variant(variant).control_size(ControlSize::Large).build(crate::theme::kit(p.dark)).key(key);
     leaves_keys(b.hover_motion(INSTANT, INSTANT))
 }
 

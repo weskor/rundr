@@ -5,8 +5,9 @@
 //! Every unit is floored, never rounded up: "59 min ago" becomes "1 h ago" at 60 minutes, not before. A unit is a space and an abbreviation (`s`, `min`, `h`, `d`, `mo`, `y`), never "26m" or "26 minutes".
 //! The words are lowercase fragments of a sentence ("Started 26 min ago"); a time that stands alone in a cell or a title takes [`capitalised`] ("Just now", "Expired").
 //!
-//! **A list of times ages by the minute.** An idle window draws no frames, so nothing redraws "3 min ago" as time passes: the view that lists stamps asks its host for one redraw each [`AGES_EVERY`]
-//! (`tx.wake_after`, and its poll says it changed) while the list is on screen. The tooltip's text is made once per time and kept ([`full`]); the person's zone is read once.
+//! **A list of times wakes when a word changes.** An idle window draws no frames, so nothing redraws "3 min ago" as time passes: the view that lists stamps asks its host for one redraw at
+//! [`next_change`] of its soonest time (`tx.wake_after`, and its poll says it changed) while the list is on screen, so "just now" never shows a minute and a half and a list of old times sleeps for
+//! hours. The tooltip's text is made once per time and kept ([`full`]); the person's zone is read once.
 
 use rune::{Color, El, TextStyle, text};
 use std::cell::RefCell;
@@ -22,9 +23,6 @@ const MONTH: i64 = 30 * DAY;
 const YEAR: i64 = 12 * MONTH;
 /// A calendar year, what a count of years is made of.
 const CALENDAR_YEAR: i64 = 365 * DAY;
-
-/// How often a list of times is redrawn while it is on screen so that its words keep up.
-pub const AGES_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The words for `span` (positive milliseconds) as a count and its unit: "26 min", "1 h", "3 d", "2 mo", "1 y". Under a minute is `None`.
 fn units(span: i64) -> Option<String> {
@@ -54,15 +52,20 @@ pub fn until(at_ms: i64, now_ms: i64) -> String {
     units(ahead).map_or_else(|| "in under 1 min".to_owned(), |u| format!("in {u}"))
 }
 
-/// What is left of a lease, a timer or a wait, `remaining_ms` from now: "12 min left", "1 h left", "under 1 min left"; none left is "expired". Plain text, in no status colour: a time running out is not "you are needed".
+/// What is left of a lease, a timer or a wait, `remaining_ms` from now, in [`duration`]'s two units: "12 min left", "1 h 59 min left", "2 d 3 h left", "under 1 min left"; none left is "expired".
+/// Plain text, in no status colour: a time running out is not "you are needed". A person is told what is left, not half of it.
 pub fn left(remaining_ms: i64) -> String {
     if remaining_ms <= 0 {
         return "expired".to_owned();
     }
-    units(remaining_ms).map_or_else(|| "under 1 min left".to_owned(), |u| format!("{u} left"))
+    if remaining_ms < MINUTE {
+        return "under 1 min left".to_owned();
+    }
+    format!("{} left", duration(remaining_ms.unsigned_abs()))
 }
 
-/// How long something took or will take, `ms` milliseconds: "under 1 s", "45 s", "12 min", "1 h", "1 h 5 min", "2 d", "2 d 3 h". Two units at most, the second left out when it is nothing.
+/// How long something took or will take, `ms` milliseconds: "under 1 s", "45 s", "1 min 59 s", "12 min", "1 h", "1 h 5 min", "2 d", "2 d 3 h". Two units at most, the second left out when it is nothing, and
+/// seconds only under ten minutes (days run to 59, then "2 mo": a duration is not a month count).
 pub fn duration(ms: u64) -> String {
     let ms = i64::try_from(ms).unwrap_or(i64::MAX);
     let pair = |big: i64, big_unit: &str, rest: i64, small: i64, small_unit: &str| {
@@ -72,6 +75,7 @@ pub fn duration(ms: u64) -> String {
     match ms {
         m if m < SECOND => "under 1 s".to_owned(),
         m if m < MINUTE => format!("{} s", m / SECOND),
+        m if m < 10 * MINUTE => pair(m / MINUTE, "min", m % MINUTE, SECOND, "s"),
         m if m < HOUR => format!("{} min", m / MINUTE),
         m if m < DAY => pair(m / HOUR, "h", m % HOUR, MINUTE, "min"),
         m => pair(m / DAY, "d", m % DAY, HOUR, "h"),
@@ -113,9 +117,42 @@ fn full_in(at_ms: i64, zone: &jiff::tz::TimeZone) -> String {
     }
 }
 
-/// The time as a text element: [`ago`] in tabular figures in `font` and `ink`, and [`full`] as its tooltip. For a time in the future, `text(until(..))` and `.help(full(..))`.
+/// The time as a text element: [`ago`] in tabular figures in `font` and `ink`, and [`full`] as its tooltip. For a time that has not come, [`stamp_until`].
 pub fn stamp(font: TextStyle, ink: Color, at_ms: i64, now_ms: i64) -> El {
     text(ago(at_ms, now_ms)).font(font.features(crate::tokens::ty::TNUM)).color(ink).single_line().help(full(at_ms))
+}
+
+/// [`stamp`] for a time that has not come: [`until`] ("in 23 h"), the same tabular figures and the full date as its tooltip.
+pub fn stamp_until(font: TextStyle, ink: Color, at_ms: i64, now_ms: i64) -> El {
+    text(until(at_ms, now_ms)).font(font.features(crate::tokens::ty::TNUM)).color(ink).single_line().help(full(at_ms))
+}
+
+/// How long until the words of `at_ms` change: [`ago`] for a time at or before `now_ms`, [`until`] for one after it. A view that lists times asks its host for a redraw after the soonest
+/// of these (`tx.wake_after`): "just now" changes at the minute it turns one, "3 h ago" in the hour after, and a list of times a month old sleeps for a day.
+pub fn next_change(at_ms: i64, now_ms: i64) -> std::time::Duration {
+    // The size of the step the words move in at `span`, as `units` counts.
+    let step = |span: i64| match span {
+        s if s < HOUR => MINUTE,
+        s if s < DAY => HOUR,
+        s if s < 2 * MONTH => DAY,
+        s if s < YEAR => MONTH,
+        _ => CALENDAR_YEAR,
+    };
+    let ahead = at_ms.saturating_sub(now_ms);
+    let wait = if ahead > 0 {
+        // Counting down: "in under 1 min" until it is now, then one step lower each time the span drops under a multiple of its step.
+        if ahead < MINUTE { ahead } else { ahead % step(ahead) + 1 }
+    } else {
+        // Counting up: "just now" until a minute, then the next multiple of the step.
+        let span = now_ms.saturating_sub(at_ms);
+        if span < MINUTE { MINUTE - span } else if span < YEAR { step(span) - span % step(span) } else { (span / CALENDAR_YEAR).max(1).saturating_add(1).saturating_mul(CALENDAR_YEAR) - span }
+    };
+    std::time::Duration::from_millis(wait.max(1).unsigned_abs())
+}
+
+/// The soonest [`next_change`] of `times`: what a list of stamps asks to wake after. `None` for no times.
+pub fn soonest_change(times: impl IntoIterator<Item = i64>, now_ms: i64) -> Option<std::time::Duration> {
+    times.into_iter().map(|at| next_change(at, now_ms)).min()
 }
 
 #[cfg(test)]
@@ -162,16 +199,29 @@ mod tests {
 
     #[test]
     fn what_is_left_and_how_long_it_took_are_floored_and_say_their_unit() {
-        let table = [(i64::MIN, "expired"), (0, "expired"), (1, "under 1 min left"), (MINUTE - 1, "under 1 min left"), (12 * MINUTE + 40 * SECOND, "12 min left"), (HOUR, "1 h left"), (2 * DAY, "2 d left")];
+        let table = [
+            (i64::MIN, "expired"),
+            (0, "expired"),
+            (1, "under 1 min left"),
+            (MINUTE - 1, "under 1 min left"),
+            (MINUTE, "1 min left"),
+            (9 * MINUTE + 30 * SECOND, "9 min 30 s left"),
+            (12 * MINUTE + 40 * SECOND, "12 min left"),
+            (HOUR, "1 h left"),
+            (HOUR + 59 * MINUTE + 59 * SECOND, "1 h 59 min left"),
+            (2 * DAY, "2 d left"),
+        ];
         for (ms, want) in table {
             assert_eq!(left(ms), want, "{ms} ms left");
         }
-        let table: [(u64, &str); 10] = [
+        let table: [(u64, &str); 12] = [
             (0, "under 1 s"),
             (999, "under 1 s"),
             (SECOND as u64, "1 s"),
             (45 * SECOND as u64, "45 s"),
             (MINUTE as u64, "1 min"),
+            (119 * SECOND as u64, "1 min 59 s"),
+            (10 * MINUTE as u64 + 30 * SECOND as u64, "10 min"),
             (12 * MINUTE as u64 + 59 * SECOND as u64, "12 min"),
             (HOUR as u64, "1 h"),
             (HOUR as u64 + 5 * MINUTE as u64, "1 h 5 min"),
@@ -182,6 +232,27 @@ mod tests {
             assert_eq!(duration(ms), want, "{ms} ms");
         }
         assert!(!duration(u64::MAX).is_empty(), "the largest duration is written, not a panic");
+    }
+
+    /// A list that wakes at `next_change` shows the new words the moment it does, and never before: the words are the same one millisecond before and differ at it, past and future alike.
+    #[test]
+    fn a_list_wakes_when_a_word_changes_and_not_before() {
+        let pasts = [0, 1, 59 * SECOND, MINUTE, 90 * SECOND, HOUR - 1, HOUR + 5 * MINUTE, DAY + HOUR, 59 * DAY, 60 * DAY + 3 * DAY, YEAR - 1, YEAR, CALENDAR_YEAR + 5 * DAY];
+        for span in pasts {
+            let at = NOW - span;
+            let wait = next_change(at, NOW).as_millis() as i64;
+            assert_ne!(ago(at, NOW + wait), ago(at, NOW), "{span} ms ago: the words change at {wait} ms");
+            assert_eq!(ago(at, NOW + wait - 1), ago(at, NOW), "{span} ms ago: nothing changes before {wait} ms");
+        }
+        let futures = [1, 30 * SECOND, MINUTE - 1, MINUTE, 90 * SECOND, HOUR, 5 * HOUR + 7, 3 * DAY, 70 * DAY];
+        for ahead in futures {
+            let at = NOW + ahead;
+            let wait = next_change(at, NOW).as_millis() as i64;
+            assert_ne!(until(at, NOW + wait), until(at, NOW), "{ahead} ms ahead: the words change at {wait} ms");
+            assert_eq!(until(at, NOW + wait - 1), until(at, NOW), "{ahead} ms ahead: nothing changes before {wait} ms");
+        }
+        assert_eq!(soonest_change([NOW - 3 * DAY, NOW - 30 * SECOND], NOW), Some(next_change(NOW - 30 * SECOND, NOW)));
+        assert_eq!(soonest_change([], NOW), None);
     }
 
     #[test]

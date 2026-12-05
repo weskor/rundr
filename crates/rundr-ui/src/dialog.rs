@@ -58,6 +58,40 @@ pub struct Spec<H> {
     destroys: Option<Destroys<H>>,
 }
 
+/// A confirm that destroys ([`Spec::destroys`]): the dialog with its two buttons, which takes no further button (there is no `button` here: a second filled button, or a second Cancel, cannot be added).
+/// [`layer`] takes it as it takes a [`Spec`].
+pub struct Confirm<H>(Spec<H>);
+
+impl<H> Confirm<H> {
+    /// What stays under the title while the body scrolls.
+    pub fn pinned(mut self, e: El) -> Confirm<H> {
+        self.0.pinned.push(e);
+        self
+    }
+
+    pub fn body(mut self, e: El) -> Confirm<H> {
+        self.0.body.push(e);
+        self
+    }
+
+    pub fn lead(mut self, e: El) -> Confirm<H> {
+        self.0.lead = Some(e);
+        self
+    }
+
+    /// The body has a list or a field of its own that keeps those keys.
+    pub fn own_keys(mut self) -> Confirm<H> {
+        self.0.keys = false;
+        self
+    }
+}
+
+impl<H> From<Confirm<H>> for Spec<H> {
+    fn from(confirm: Confirm<H>) -> Spec<H> {
+        confirm.0
+    }
+}
+
 /// The two buttons of a confirm that destroys: their keys and words and what the second does.
 struct Destroys<H> {
     cancel_key: &'static str,
@@ -98,9 +132,10 @@ impl<H> Spec<H> {
     /// The footer of a confirm that **destroys** something (deletes, discards, closes what is running) or acts on what its own dialog calls risky (a link whose text is not its address, a paste
     /// with control characters): Cancel, which Enter and the first focus land on and which does what Escape does (`close`), then the one danger button, which `press` answers. This is the only way a
     /// danger button is made: a dialog that destroys cannot open on its action. Keys: `(cancel's, the action's)`. Every other confirm is [`primary`].
-    pub fn destroys(mut self, keys: (&'static str, &'static str), cancel: &str, action: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> Spec<H> {
+    pub fn destroys(mut self, keys: (&'static str, &'static str), cancel: &str, action: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> Confirm<H> {
+        debug_assert!(self.buttons.is_empty(), "a confirm that destroys has its buttons from `destroys` alone: Cancel, then the danger button");
         self.destroys = Some(Destroys { cancel_key: keys.0, cancel: cancel.to_owned(), action_key: keys.1, action: action.to_owned(), press: Box::new(press) });
-        self
+        Confirm(self)
     }
 
     /// The body has a list or a field of its own that keeps those keys.
@@ -128,7 +163,8 @@ pub fn focusable(p: &Pal, button: El) -> El {
 }
 
 /// The dialog `spec` in a window `win` big, as the layer's elements: the scrim and the dialog, or the drawer in a narrow window.
-pub fn layer<H: DialogHost>(s: &H, p: &'static Pal, win: [f32; 2], spec: Spec<H>) -> Vec<El> {
+pub fn layer<H: DialogHost>(s: &H, p: &'static Pal, win: [f32; 2], spec: impl Into<Spec<H>>) -> Vec<El> {
+    let spec = spec.into();
     let Spec { key, title, size, pinned, body, lead, mut buttons, close, keys, destroys } = spec;
     if let Some(Destroys { cancel_key, cancel: cancel_label, action_key, action, press }) = destroys {
         buttons.push(focusable(p, cancel::<H>(p, cancel_key, &cancel_label, move |s: &mut H| close(s))).autofocus());

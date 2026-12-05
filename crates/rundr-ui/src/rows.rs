@@ -6,8 +6,9 @@
 //!
 //! The section heads ([`Head`]) are the same row's neighbours: 28 pt, 16 in from the edge, `SECTION` type, one action revealed on hover.
 
+use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use crate::theme;
-use crate::tokens::{self, Colors, border::Borders as _, motion, radius, space, ty};
+use crate::tokens::{self, Colors, Ground, Surface, motion, radius, space, ty};
 use opencode_ui::focus::FocusExt as _;
 use rune::{Color, El, Span, el, icon, rich, row, text};
 use rune_kit::Kit;
@@ -18,12 +19,8 @@ use rune_theme_opencode::icons as ic;
 pub enum Mark {
     #[default]
     None,
-    /// A 7x7 dot in a status colour.
-    Dot(Color),
-    /// A 7x7 ring (idle).
-    Ring(Color),
-    /// The ring spinner: working.
-    Busy,
+    /// An agent's state: [`agent_mark`], the one drawing of a state (the busy grid, the idle ring, the check, the triangle, the cross), 14 pt in the slot.
+    State(AgentState),
     /// One short count or age (`↑3`, `12m`), in the faint ink, tabular.
     Count(String),
     /// A 14 pt glyph in an ink: what has no dot of its own (an automation's message waiting on an agent's input line).
@@ -44,11 +41,12 @@ pub struct Row {
     mark_key: Option<String>,
     action: Option<El>,
     chevron: Option<(El, bool)>,
+    ground: Ground,
 }
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, chevron: None }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, chevron: None, ground: Ground::Deep }
     }
 
     /// The faint words after the name, in the same run: what a program is called, what an agent is doing.
@@ -104,6 +102,12 @@ impl Row {
         self
     }
 
+    /// What the list sits on, which the dim words are chosen for: the sidebar's `deep` (the default), or a card's `base`.
+    pub fn ground(mut self, ground: Ground) -> Row {
+        self.ground = ground;
+        self
+    }
+
     /// A disclosure control before the mark: hidden until the row is hovered or focused, unless `open` (an open row says so).
     pub fn chevron(mut self, e: El, open: bool) -> Row {
         self.chevron = Some((e, open));
@@ -115,10 +119,12 @@ impl Row {
         let c = tokens::colors(k.dark);
         let h = if self.small { space::H_SMALL } else { space::H_CONTROL };
         let font = if self.selected { ty::UI_MED } else { ty::UI };
-        let ink = if self.quiet && !self.selected { c.muted } else { c.text };
-        let name = fade(&self.name, self.detail.as_deref(), font, ink, c.faint);
+        // What the row's dim words sit on is the row's to know: a selected row wears `pressed`, a quiet one is under `hover` when the pointer is on it, both over the list's ground.
+        let (quiet_ink, dim) = (c.muted_on(Surface::Hover, self.ground), if self.selected { c.muted_on(Surface::Pressed, self.ground) } else { c.faint });
+        let ink = if self.quiet && !self.selected { quiet_ink } else { c.text };
+        let name = fade(&self.name, self.detail.as_deref(), font, ink, dim);
         let mut r = row()
-            .key(self.key)
+            .key(self.key.clone())
             .w_full()
             .h(h)
             .pl(space::S4 + f32::from(self.depth) * space::INDENT)
@@ -132,7 +138,7 @@ impl Row {
             .focus_selected(self.selected);
         r = if self.selected { r } else { r.hover(c.hover) };
         if self.selected {
-            r = r.child(wash(&c));
+            r = r.child(wash(c));
         }
         if let Some(lead) = self.lead {
             r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
@@ -142,19 +148,20 @@ impl Row {
         if let Some((chevron, open)) = self.chevron {
             r = r.child(if open { chevron } else { motion::reveal(chevron) });
         }
-        r = r.child(slot(k, self.mark, self.mark_key, self.action));
+        r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action));
         if grouped { r.hover_group_focus() } else { r }
     }
 }
 
 /// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.
-pub fn cell(k: &Kit, key: impl Into<String>, lead: El, dot: Option<Color>, selected: bool) -> El {
+pub fn cell(k: &Kit, key: impl Into<String>, lead: El, state: Option<AgentState>, selected: bool) -> El {
     let c = tokens::colors(k.dark);
-    let mut r = el().key(key.into()).size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).role("button").focusable(true).focus_inset(theme::pal(k.dark)).focus_selected(selected);
-    r = if selected { r.child(wash(&c)) } else { r.hover(c.hover) };
+    let key = key.into();
+    let mut r = el().key(key.clone()).size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).role("button").focusable(true).focus_inset(theme::pal(k.dark)).focus_selected(selected);
+    r = if selected { r.child(wash(c)) } else { r.hover(c.hover) };
     r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
-    match dot {
-        Some(color) => r.child(el().key("dot").pin(None, Some(space::S2), Some(space::S2), None).size(7.0, 7.0).radius(radius::round(7.0)).fill(color).a11y_hidden()),
+    match state {
+        Some(state) => r.child(agent_mark(k, &key, state, MarkSize::Dot).pin(None, Some(space::S2), Some(space::S2), None).a11y_hidden()),
         None => r,
     }
 }
@@ -176,22 +183,19 @@ fn wash(c: &Colors) -> El {
     el().key("wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::CONTROL).fill(c.pressed).a11y_hidden()
 }
 
-/// A mark as an element: the dot, the ring, the spinner or the count; nothing for [`Mark::None`].
-pub fn mark_el(k: &Kit, mark: Mark) -> Option<El> {
-    let c = tokens::colors(k.dark);
+/// A mark as an element: an agent's state, a count or a glyph; nothing for [`Mark::None`]. `key` is where it stands (a state's key is `<key>-<state>`).
+pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
     match mark {
         Mark::None => None,
-        Mark::Dot(color) => Some(el().key("dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(color).opacity(if crate::stale::is() { crate::stale::FAINT } else { 1.0 })),
-        Mark::Ring(color) => Some(el().key("ring").size(7.0, 7.0).radius(radius::round(7.0)).ring(color).opacity(if crate::stale::is() { crate::stale::FAINT } else { 1.0 })),
-        Mark::Busy => Some(crate::widgets::spinner(k, 14.0)),
-        Mark::Count(words) => Some(text(words).key("count").font(ty::COUNT).color(c.faint).single_line()),
+        Mark::State(state) => Some(agent_mark(k, key, state, MarkSize::Glyph)),
+        Mark::Count(words) => Some(text(words).key("count").font(ty::COUNT).color(dim).single_line()),
         Mark::Glyph(glyph, ink) => Some(icon(glyph, space::ICON_ROW).key("glyph").color(ink)),
     }
 }
 
 /// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover.
-fn slot(k: &Kit, mark: Mark, mark_key: Option<String>, action: Option<El>) -> El {
-    let shown = mark_el(k, mark).map(|e| match mark_key {
+fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>) -> El {
+    let shown = mark_el(k, &format!("{key}-mark"), mark, dim).map(|e| match mark_key {
         Some(key) => e.key(key),
         None => e,
     });
@@ -213,7 +217,7 @@ pub struct Head {
     count: Option<usize>,
     folded: Option<bool>,
     faint: bool,
-    dot: Option<Color>,
+    state: Option<AgentState>,
     action: Option<El>,
     pressable: bool,
     inset: f32,
@@ -221,7 +225,7 @@ pub struct Head {
 
 impl Head {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Head {
-        Head { key: key.into(), label: label.into(), count: None, folded: None, faint: false, dot: None, action: None, pressable: false, inset: space::S6 }
+        Head { key: key.into(), label: label.into(), count: None, folded: None, faint: false, state: None, action: None, pressable: false, inset: space::S6 }
     }
 
     pub fn count(mut self, n: usize) -> Head {
@@ -241,9 +245,9 @@ impl Head {
         self
     }
 
-    /// A 7x7 dot at the end (a machine that is asleep or not connected): its words are the head's tooltip.
-    pub fn dot(mut self, color: Color) -> Head {
-        self.dot = Some(color);
+    /// An agent's state at the end, 7 pt (the most urgent member of a folded group): its words are the head's tooltip.
+    pub fn state(mut self, state: AgentState) -> Head {
+        self.state = Some(state);
         self
     }
 
@@ -268,6 +272,7 @@ impl Head {
     pub fn build(self, k: &Kit) -> El {
         let c = tokens::colors(k.dark);
         let ink = if self.faint { c.faint } else { c.muted };
+        let key = self.key.clone();
         let mut r = row().key(self.key).w_full().h(space::H_CONTROL).pl(self.inset).pr(space::S2).gap(space::S3).center_y().radius(radius::CONTROL).hover_group_focus();
         if self.pressable {
             r = r.role("button").focusable(true).hover(c.hover).focus_inset(theme::pal(k.dark));
@@ -290,8 +295,8 @@ impl Head {
             r = r.child(if folded { chevron } else { motion::reveal(chevron) });
         }
         r = r.child(el().grow(1.0));
-        if let Some(color) = self.dot {
-            r = r.child(el().key("dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(color).a11y_hidden());
+        if let Some(state) = self.state {
+            r = r.child(agent_mark(k, &key, state, MarkSize::Dot).a11y_hidden());
         }
         if let Some(action) = self.action {
             r = r.child(el().size(space::H_SLOT, space::H_SLOT).center().child(motion::reveal(action)));
