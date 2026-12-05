@@ -22,9 +22,11 @@ pub mod rows;
 pub mod scheme;
 pub mod seq;
 pub mod space_colors;
+pub mod teach;
 
 use rundr_explain::generator::env::{is_env_name, is_reserved};
 use rundr_kernel::host::ShellHost;
+pub use rundr_skills::launch::Mode as AgentSkills;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -460,6 +462,8 @@ pub struct Settings {
     pub terminal_paste_warning: bool,
     /// How long a closed pane, tab or space can be brought back, its programs running meanwhile: `off`, `10s` (default), `30s` or `1m`. Settings › Terminal.
     pub terminal_keep_closed: KeepClosed,
+    /// What rundr does about its skills (`rundr skill`, docs/skills.md): `off`, `started` (default: an agent rundr starts is told in one sentence) or `installed` (also written into the skills folder of each agent on this machine). Settings › Terminal › Agents.
+    pub agent_skills: AgentSkills,
     /// The colours of code and diffs: Pierre's (default) or the colour theme's own. Appearance › Code colours.
     pub code_colors: CodeColors,
     /// The font of the code and every other monospace text of the windows, by name (`code_font`): `OpenMono` (the default, with its icons), `IBM Plex Mono`,
@@ -586,6 +590,7 @@ impl Default for Settings {
             terminal_line_height: LineHeight::Comfortable,
             terminal_paste_warning: true,
             terminal_keep_closed: KeepClosed::default(),
+            agent_skills: AgentSkills::default(),
             code_font: code_font::OPEN_MONO.to_owned(),
             code_colors: CodeColors::Pierre,
             text_renderer: rendering::TextRenderer::Default,

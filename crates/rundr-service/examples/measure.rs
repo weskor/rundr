@@ -191,6 +191,7 @@ fn main() {
             known: || vec![("claude".to_owned(), "Claude Code".to_owned())],
             // The engine starts nothing in this run; if it did, the fake core would run a harmless `sleep`, never an agent.
             run_argv: |_| Some(vec!["sleep".to_owned(), "30".to_owned()]),
+            finish: |argv| argv,
         },
         probes,
         timing: Timing::default(),

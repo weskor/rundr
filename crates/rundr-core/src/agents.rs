@@ -41,6 +41,64 @@ pub struct Kid {
     pub status: Option<String>,
 }
 
+/// What the agents list shows: terminals with a status that sit in a pane (herdr-app's `agents()`).
+pub fn rows(m: &crate::model::Model, home: &str) -> Vec<Agent> {
+    let focused = m.focused_pane();
+    let mut out = Vec::new();
+    for space in &m.spaces {
+        for tab in &space.tabs {
+            for p in tab.root.panes() {
+                let Some(addr) = p.terminal() else { continue };
+                let Some(status) = m.status(addr) else { continue };
+                out.push(Agent {
+                    address: addr.to_owned(),
+                    pane: p.id.clone(),
+                    space: space.id.clone(),
+                    space_name: m.space_name(space, home),
+                    tab: tab.id.clone(),
+                    status: status.to_owned(),
+                    seq: m.agents.get(addr).map_or(0, |a| a.seq),
+                    focused: m.active.as_deref() == Some(space.id.as_str()) && focused.as_deref() == Some(p.id.as_str()),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Every terminal core lists (`live`, by address), for the sub-agent trees.
+pub fn kids(live: &HashMap<String, serde_json::Value>) -> Vec<Kid> {
+    let mut kids: Vec<Kid> = live
+        .iter()
+        .map(|(addr, rec)| Kid {
+            address: addr.clone(),
+            parent: rec.get("parent").and_then(|p| p.as_str()).filter(|p| !p.is_empty()).map(str::to_owned),
+            live: rec["state"] == "live",
+            status: rec.get("status").and_then(|s| s.as_str()).map(str::to_owned),
+        })
+        .collect();
+    kids.sort_by(|a, b| a.address.cmp(&b.address));
+    kids
+}
+
+/// The terminals to end for `addresses`: themselves and the sub-agents under them, all the way down (one kept in a pane of its own stays).
+pub fn doomed(live: &HashMap<String, serde_json::Value>, addresses: &[String]) -> Vec<String> {
+    let mut doomed: Vec<String> = addresses.to_vec();
+    let mut i = 0;
+    while i < doomed.len() {
+        let parent = doomed[i].clone();
+        for (addr, rec) in live {
+            let child = rec.get("parent").and_then(|p| p.as_str()) == Some(parent.as_str());
+            let kept = rec.get("labels").and_then(|l| l.get("herdr.space")).and_then(|w| w.as_str()).is_some_and(|w| !w.is_empty());
+            if child && !kept && !doomed.contains(addr) {
+                doomed.push(addr.clone());
+            }
+        }
+        i += 1;
+    }
+    doomed
+}
+
 /// How the agents list is ordered (herdr-app's `agents.sort`): by priority (Needs you, Done, Working, Idle), or grouped
 /// by space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]

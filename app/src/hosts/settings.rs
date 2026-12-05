@@ -35,6 +35,7 @@ impl Rundr {
         self.write_settings();
         self.change_apply_options();
         self.instructions_read_all();
+        self.skills_follow();
     }
 
     /// This computer first, then the machines of the layout documents, then the ones core lists that have none.

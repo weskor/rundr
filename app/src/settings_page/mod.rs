@@ -91,6 +91,7 @@ pub fn registry() -> Vec<Entry<Rundr>> {
         automations::ENTRIES.to_vec(),
         machines::entries(),
         tools::ENTRIES.to_vec(),
+        crate::toolbox::skills::ENTRIES.to_vec(),
     ]
     .into_iter()
     .flatten()

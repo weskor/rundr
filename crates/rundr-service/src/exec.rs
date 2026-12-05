@@ -337,12 +337,12 @@ impl Host {
         let labels = [("herdr.space".to_owned(), found.space.id.clone()), ("herdr.tab".to_owned(), tab), ("rundr.automation".to_owned(), automation.clone())].into();
         let start = Start { cwd: Some(found.ws.directory.clone()).filter(|c| !c.is_empty()), labels, no_notify: !tell_parent, parent, keep: true, ..Start::default() };
         let (tx, log) = (self.tx.clone(), self.cfg.log.clone());
-        let wname = found.ws.name.clone();
+        let (wname, finish) = (found.ws.name.clone(), self.programs().finish);
         self.calls += 1;
         let _ = std::thread::Builder::new().name("rundr-spawn".into()).spawn(move || {
             let started = match (&template, &task) {
                 (Some(t), Some(task)) => core.run_template(t, task, start.clone()),
-                _ => core.start(&Start { argv, ..start.clone() }),
+                _ => core.start(&Start { argv: finish(argv), ..start.clone() }),
             };
             let result = started.map_err(|e| e.to_string()).map(|s| {
                 let first = reach::first_of(template.is_some(), task.is_some(), s.first_message);

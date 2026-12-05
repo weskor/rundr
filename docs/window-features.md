@@ -913,6 +913,15 @@ Closing a pane, a tab or a space (`pane.close`, `tab.close`, `space.close`, afte
 
 **The machine** (`crates/rundr-core/src/closed.rs`, in the machines table): pending (until a time), ended (time, quit, lost connection), restored (Undo); one list (`Closed`, in the model) of pending closes, newest last, and closing the same terminals twice is one pending close. The window wakes at the next whole second only while a notice is up: an idle window with nothing pending draws no frames. The Changes view's coverage and the side region's state of a closed space are let go of when it ends, not when it closes. A space's own automations, overrides and history are forgotten when its close ends (as its question says), not when it is closed: Undo brings the space back with them, and its float state is kept until then too.
 
+### rundr's skills for agents (Settings › Terminal › Agents)
+
+One row (`agent_skills` in `settings.json`; `app/src/toolbox/skills.rs`, the rules in `docs/skills.md`): its first sentence says what a skill is ("Skills are short instructions that teach an agent a tool; rundr's teach it the board."), then a
+segmented control under the words: **Off** (agents are told nothing), **Agents rundr starts** (the default: an agent started from rundr is told, in a short note added to its instructions, that `rundr skill` exists; nothing is written outside
+rundr) and **Install for my agents** (also writes the skills, once, into the skills folders the agents on this machine read, so an agent started by hand knows them; rundr only touches the files it wrote). Under it the row says what is true now,
+from what the last look found: which agents are told at launch (and, in one line, what to do if one stops at once with "unknown option": choose Off), each skills folder with the agents it is written for and where it stands (current, outdated,
+not written, yours and left alone, not read while `CLAUDE_CONFIG_DIR` is set), what is still on disk when the setting is Off, "Writing…" or "Removing…" while a job runs, and which agent rundr cannot teach. A failure is said on the row, not in a
+dialog, and what was done is one line in the log. The scene `settings-agents` (`scripts/look.sh settings`) shows the row.
+
 ### Narrow windows, back and forward, and dragging tabs and panes
 
 **Narrow** is a window under OpenCode's 768 pt (`app/src/narrow.rs`; the Changes tree sheet, the Files pane and the app all read `narrow::BREAKPOINT`). It is

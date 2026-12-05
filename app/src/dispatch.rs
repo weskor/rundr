@@ -9,24 +9,13 @@ use rundr_settings::seq::Act;
 use crate::state::{Overlay, Rundr};
 use crate::starts::New;
 use rundr_core::launch;
+use rundr_kernel::command::{arg, argv, owned};
 use crate::{agents, commands, titles};
 use rundr_core::starts::Place;
 use rundr_core::layout::Axis;
 use rundr_core::model::{self, Tab};
 use rune::Tx;
 use serde_json::{Value, json};
-
-fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
-    args.get(k).and_then(Value::as_str)
-}
-
-fn owned(args: &Value, k: &str) -> Option<String> {
-    arg(args, k).map(str::to_owned)
-}
-
-fn argv(args: &Value) -> Option<Vec<String>> {
-    args.get("argv").and_then(|v| serde_json::from_value(v.clone()).ok())
-}
 
 /// A terminal that ended is a failure to report only when it was just started.
 pub enum TerminalChange {
@@ -207,7 +196,7 @@ impl Rundr {
         let (space, ctx, pane) = (self.model.fresh_id_on("sp", on), self.model.fresh_id_on("tb", on), self.model.fresh_id_on("p", on));
         let ctx_name = ctx_name.map(str::trim).unwrap_or_default();
         let place = Place::Space { space: space.clone(), tab: ctx.clone(), name: name.trim().to_owned(), folder: folder.clone(), machine: machine.clone(), tab_name: ctx_name.to_owned() };
-        let run = launch::agent_argv(argv.clone(), task, on).or(argv.clone());
+        let run = launch::agent_argv(self.taught(&argv, on), task, on).or(argv.clone());
         self.start_terminal(New { pane: &pane, place, asked: argv, run, name: ctx_name, cwd: folder, space: &space, ctx: &ctx, on }, json!({}), tx)?;
         Ok(json!({ "space": space, "tab": ctx, "pane": pane, "pending": true }))
     }
@@ -222,7 +211,7 @@ impl Rundr {
         let on = self.machine_of(&space);
         let (ctx, pane) = (self.model.fresh_id_on("tb", on.as_deref()), self.model.fresh_id_on("p", on.as_deref()));
         let place = Place::Tab { space: space.clone(), tab: ctx.clone(), tab_name: name.trim().to_owned() };
-        let run = launch::agent_argv(argv.clone(), task, on.as_deref()).or(argv.clone());
+        let run = launch::agent_argv(self.taught(&argv, on.as_deref()), task, on.as_deref()).or(argv.clone());
         self.start_terminal(New { pane: &pane, place, asked: argv, run, name: name.trim(), cwd: folder, space: &space, ctx: &ctx, on: on.as_deref() }, json!({}), tx)?;
         Ok(json!({ "space": space, "tab": ctx, "pane": pane, "pending": true }))
     }
@@ -389,65 +378,19 @@ impl Rundr {
 
     /// The terminals to end for `addresses`: themselves and the sub-agents under them, all the way down.
     pub(crate) fn doomed(&self, addresses: &[String]) -> Vec<String> {
-        let mut doomed: Vec<String> = addresses.to_vec();
-        let mut i = 0;
-        while i < doomed.len() {
-            let parent = doomed[i].clone();
-            for (addr, rec) in &self.live {
-                let child = rec.get("parent").and_then(Value::as_str) == Some(parent.as_str());
-                let kept = rec.get("labels").and_then(|l| l.get("herdr.space")).and_then(Value::as_str).is_some_and(|w| !w.is_empty());
-                if child && !kept && !doomed.contains(addr) {
-                    doomed.push(addr.clone());
-                }
-            }
-            i += 1;
-        }
-        doomed
+        agents::doomed(&self.live, addresses)
     }
 
     // ---- the agent list's order ---------------------------------------------
 
     /// What the agents list shows: terminals with a status that sit in a pane.
     pub fn agent_rows(&self) -> Vec<agents::Agent> {
-        let m = &self.model;
-        let home = self.home();
-        let focused = m.focused_pane();
-        let mut out = Vec::new();
-        for space in &m.spaces {
-            for tab in &space.tabs {
-                for p in tab.root.panes() {
-                    let Some(addr) = p.terminal() else { continue };
-                    let Some(status) = m.status(addr) else { continue };
-                    out.push(agents::Agent {
-                        address: addr.to_owned(),
-                        pane: p.id.clone(),
-                        space: space.id.clone(),
-                        space_name: m.space_name(space, &home),
-                        tab: tab.id.clone(),
-                        status: status.to_owned(),
-                        seq: m.agents.get(addr).map_or(0, |a| a.seq),
-                        focused: m.active.as_deref() == Some(space.id.as_str()) && focused.as_deref() == Some(p.id.as_str()),
-                    });
-                }
-            }
-        }
-        out
+        agents::rows(&self.model, &self.home())
     }
 
     /// Every terminal core lists, for the sub-agent trees.
     pub fn kids(&self) -> Vec<agents::Kid> {
-        let mut kids: Vec<agents::Kid> = self
-            .live
-            .iter()
-            .map(|(addr, rec)| agents::Kid {
-                address: addr.clone(),
-                parent: rec.get("parent").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_owned),
-                live: rec["state"] == "live",
-                status: rec.get("status").and_then(Value::as_str).map(str::to_owned),
-            })
-            .collect();
-        kids.sort_by(|a, b| a.address.cmp(&b.address));
-        kids
+        agents::kids(&self.live)
     }
 
     /// The order agent.next and agent.prev walk: the list as shown.
@@ -1273,16 +1216,6 @@ impl Rundr {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn arguments_come_out_of_json_as_the_commands_ask() {
-        let a = json!({"name": "api", "argv": ["claude", "--x"], "folder": 3});
-        assert_eq!(arg(&a, "name"), Some("api"));
-        assert_eq!(arg(&a, "folder"), None);
-        assert_eq!(owned(&a, "name"), Some("api".into()));
-        assert_eq!(argv(&a), Some(vec!["claude".to_owned(), "--x".to_owned()]));
-        assert_eq!(argv(&json!({})), None);
-    }
 
     /// A state with no core and its files in a folder of its own, as a headless test needs; the folder goes when the guard does.
     fn state(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {

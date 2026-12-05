@@ -10,6 +10,8 @@
 use crate::state::Rundr;
 use rune::{KeyEvent, Tx};
 
+pub mod skills;
+
 /// What the tools keep.
 #[derive(Default)]
 pub struct Toolbox {
@@ -18,6 +20,8 @@ pub struct Toolbox {
     pub find: rundr_feature_find_files::search::Find,
     pub dictation: rundr_feature_dictation::Dictation,
     pub ports: rundr_feature_ports::Ports,
+    /// What the window does about rundr's skills (`skills`).
+    pub skills: rundr_skills::wire::Wire,
     /// The story the window shows instead of itself (`--story NAME`, `stories`), by its name; none in a normal window.
     pub story: Option<&'static str>,
 }

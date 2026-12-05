@@ -75,7 +75,7 @@ const TAKEN: i32 = 3;
 
 impl Outcome {
     /// What `rundr automation serve` says on stderr, and its exit code: 0 it ran, 3 another engine holds the lease, 1 it could not start.
-    pub fn exit_code(self) -> i32 {
+    pub fn report_and_exit_code(self) -> i32 {
         match self {
             Outcome::Ran(_) => 0,
             Outcome::Taken(record) => {

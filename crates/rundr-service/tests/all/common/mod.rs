@@ -151,7 +151,7 @@ fn drive(fake: &Fake, address: &str) -> Arc<Mutex<SceneAgent>> {
 }
 
 pub fn programs() -> Programs {
-    Programs { shape, known: || vec![("claude".to_owned(), "Claude Code".to_owned())], run_argv: |key| (key == "claude").then(|| vec!["claude".to_owned()]) }
+    Programs { shape, known: || vec![("claude".to_owned(), "Claude Code".to_owned())], run_argv: |key| (key == "claude").then(|| vec!["claude".to_owned()]), finish: |argv| argv }
 }
 
 impl Lab {

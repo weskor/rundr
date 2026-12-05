@@ -8,10 +8,13 @@ publish.workspace = true
 # The skills rundr carries (`skills/<name>/SKILL.md`, embedded at build time), the agents it can teach them to and how (docs/skills.md), `rundr skill …`'s grammar and lines, and the plan that installs
 # them into an agent's own skills folder. Pure but for `RealFs` (the install's disk) and `cli::main` (stdout, `$HOME`): no window, no socket, no process. Layer `domain`: it depends on nothing of rundr's.
 [dependencies]
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
+rundr-testkit.workspace = true
 tempfile.workspace = true
 
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").

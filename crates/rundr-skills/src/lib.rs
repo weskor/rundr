@@ -1,10 +1,12 @@
 //! The skills rundr carries: the folders under `skills/` at the repository's root, embedded in the binary, so an agent can be taught them without a file to paste (docs/skills.md).
-//! `all` and `find` are the table; `agents` says which agents rundr can teach and how; `install` plans and applies the copy into an agent's skills folder; `cli` is `rundr skill …`.
+//! `all` and `find` are the table; `agents` says which agents rundr can teach, how, and which skills folders they read; `install` plans and applies the copy into the skills folders; `cli` is `rundr skill …`; `launch` decides what an agent rundr starts is told; `wire` keeps the folders as the setting says.
 
 pub mod agents;
 pub mod cli;
 pub mod exe;
 pub mod install;
+pub mod launch;
+pub mod wire;
 
 /// One skill: a `SKILL.md` with a front matter (`name`, `description`) and the instructions after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

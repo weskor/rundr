@@ -58,3 +58,34 @@ pub const fn unkeyed(name: &'static str, args: &'static [Arg], about: &'static s
 pub const fn internal(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
     Command { name, args, reach: Reach::Internal, about }
 }
+
+/// A string argument of a command's JSON, if it is one.
+pub fn arg<'a>(args: &'a serde_json::Value, k: &str) -> Option<&'a str> {
+    args.get(k).and_then(serde_json::Value::as_str)
+}
+
+/// A string argument, owned.
+pub fn owned(args: &serde_json::Value, k: &str) -> Option<String> {
+    arg(args, k).map(str::to_owned)
+}
+
+/// The `argv` argument: the program and its arguments.
+pub fn argv(args: &serde_json::Value) -> Option<Vec<String>> {
+    args.get("argv").and_then(|v| serde_json::from_value(v.clone()).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn arguments_come_out_of_json_as_the_commands_ask() {
+        let a = json!({"name": "api", "argv": ["claude", "--x"], "folder": 3});
+        assert_eq!(arg(&a, "name"), Some("api"));
+        assert_eq!(arg(&a, "folder"), None);
+        assert_eq!(owned(&a, "name"), Some("api".into()));
+        assert_eq!(argv(&a), Some(vec!["claude".to_owned(), "--x".to_owned()]));
+        assert_eq!(argv(&json!({})), None);
+    }
+}

@@ -63,6 +63,9 @@ pub struct Programs {
     pub known: fn() -> Vec<(String, String)>,
     /// The command that starts a program by key.
     pub run_argv: fn(&str) -> Option<Vec<String>>,
+    /// The command as it is started, from the one `run_argv` gave: what the person's settings add to it (the skills text of an agent) and the shell that stays. It reads settings and the disk, so it is
+    /// called in the thread that starts the agent, and only when no template starts it.
+    pub finish: fn(Vec<String>) -> Vec<String>,
 }
 
 /// How the engine finds and connects to a core. The real one probes the core's socket first and connects only when something listens ([`link`]); a test gives a fake core.

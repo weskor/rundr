@@ -101,6 +101,7 @@ impl Rundr {
                     self.instructions_read_all();
                     self.page.sync_edits(&self.settings);
                     self.page.app.sync_edits(&self.settings);
+                    self.skills_follow();
                 }
             }
             Err(e) => {

@@ -67,7 +67,7 @@ fn hooks() -> Hooks {
         obj.insert("program".into(), json!({ "key": p.key, "name": p.name, "icon": p.icon, "tint": p.tint, "shell": p.shell, "agent": p.agent }));
         obj.insert("report".into(), report);
     }
-    Hooks { programs: Programs { shape, known: rundr_core::programs::startable, run_argv: rundr_core::programs::run_argv }, engine: || (true, "running in the test".to_owned()) }
+    Hooks { programs: Programs { shape, known: rundr_core::programs::startable, run_argv: rundr_core::programs::run_argv, finish: |argv| argv }, engine: || (true, "running in the test".to_owned()) }
 }
 
 /// A core that is not there: a command that needs none must not ask for one.

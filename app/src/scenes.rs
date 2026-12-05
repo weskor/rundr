@@ -63,6 +63,7 @@ const SCENES: &[Scene] = &[
     ("settings", settings::appearance),
     ("settings-appearance", settings::appearance),
     ("settings-terminal", settings::terminal),
+    ("settings-agents", settings::agents),
     ("settings-changes", settings::changes),
     ("settings-requests", settings::requests),
     ("settings-walkthrough", settings::walkthrough),

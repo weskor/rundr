@@ -11,6 +11,7 @@ publish.workspace = true
 rundr-core.workspace = true
 rundr-explain.workspace = true
 rundr-kernel.workspace = true
+rundr-skills.workspace = true
 rundr-ui.workspace = true
 opencode-ui.workspace = true
 rune.workspace = true

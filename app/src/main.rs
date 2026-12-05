@@ -64,6 +64,7 @@ fn init() -> Rundr {
         rundr_feature_settings::colours::sync(&mut s);
         s.connect(0.0);
         s.automations_open();
+        s.skills_follow();
     } else if scenes::seam("RUNDR_AUTOMATIONS").is_some() {
         // A scene that proves Automations opens the engine under its own (temporary) config folder.
         s.automations_open();
@@ -184,7 +185,7 @@ fn main() {
             let rest: Vec<String> = args.collect();
             std::process::exit(rundr_service::board_cli::run(&rest, &mut rundr_automations::cli::Io::from_process()));
         }
-        Some("skill" | "skills") => std::process::exit(rundr_skills::cli::main(&args.collect::<Vec<_>>())),
+        Some("skill" | "skills") => std::process::exit(rundr_skills::cli::main(&args.collect::<Vec<_>>(), &rundr_settings::home_dir())),
         _ => {}
     }
     // `--list-stories` lists the story playground's components and leaves; `--story NAME` is `--scene story` for that story (`stories`).
