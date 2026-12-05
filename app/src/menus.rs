@@ -96,10 +96,11 @@ pub fn pane_at(s: &mut Rundr, pane: &str, at: [f32; 2], tx: &mut Tx) {
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
 }
 
-/// The header's ⋯: the same menu under the button (`menu-<pane>`).
+/// The header's ⋯: the same menu under the button (`menu-<pane>`). The pane's group stays built while it is open, however it closes (`rundr_ui::pane_lit`), and the keyboard goes back to the focused terminal.
 pub fn pane_under(s: &mut Rundr, pane: &str, tx: &mut Tx) {
-    let (menu, anchor, pane) = (pane_menu(s, pane), format!("menu-{pane}"), pane.to_owned());
-    s.show_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
+    let (menu, anchor, owned) = (pane_menu(s, pane), format!("menu-{pane}"), pane.to_owned());
+    s.show_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| { rundr_ui::pane_lit::step(&mut s.drag.lit, rundr_ui::pane_lit::Event::MenuClosed(owned.clone())); s.focus_element(tx); pane_pick(s, &owned, picked, tx) });
+    rundr_ui::pane_lit::step(&mut s.drag.lit, rundr_ui::pane_lit::Event::MenuOpened(pane.to_owned()));
 }
 
 /// The place a path link of the terminal at `address` is: the file or folder itself, and, where it is in the folder of the terminal's space, its row in the Files pane

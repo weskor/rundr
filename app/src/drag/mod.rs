@@ -35,8 +35,8 @@ pub struct Drags {
     pub divider: Option<crate::state::DividerDrag>,
     /// The sidebar's width when its edge was pressed, while it is dragged.
     pub sidebar_from: Option<f32>,
-    /// The pane headers the pointer or the keyboard is in: only those build the buttons they reveal (`rundr_ui::pane::Lit`).
-    pub lit: rundr_ui::pane::Lit,
+    /// The pane headers the pointer or the keyboard is in: only those build the buttons they reveal (`rundr_ui::pane_lit`).
+    pub lit: rundr_ui::pane_lit::State,
     rects: HashMap<String, Rect>,
     /// The spaces' rows the last build of the sidebar made (a folded machine's rows are not built, and their rects, from before, are not a target).
     rows: RefCell<HashSet<String>>,

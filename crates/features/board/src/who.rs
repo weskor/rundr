@@ -4,7 +4,7 @@
 //! help carries the whole id. Two actors the words would not tell apart are told apart by their ids ([`apart`]).
 
 use rundr_board::plain::plain;
-use rundr_board::{Actor, ActorKind, TaskRow};
+use rundr_board::{Actor, ActorKind, Ms, TaskRow};
 
 use crate::{BoardHost, Seat};
 
@@ -46,23 +46,35 @@ pub fn apart(a: &Actor) -> String {
     }
 }
 
-/// What the agent in the actor's terminal is doing, cut short: only when that terminal is live here and runs the actor's program. An address is reused after the core restarts, so what is at it now may be
-/// another program, or another agent's; then the actor is told by its program and the number its id carries.
-fn label_of(s: &dyn BoardHost, a: &Actor) -> Option<String> {
+/// What the agent in the actor's terminal is doing, cut short: only when that terminal is live here, runs the actor's program and is the terminal the actor wrote from. An address is reused after the core
+/// restarts, so what is at it now may be another program, or another session of the same program: it is the actor's only when the core created it no later than `at`, the time the actor wrote or claimed
+/// (a terminal made since is not the one it wrote from). Where that cannot be told the actor is told by its program and the number its id carries.
+fn label_of(s: &dyn BoardHost, a: &Actor, at: Ms) -> Option<String> {
     let seat = s.terminal_seat(a.terminal.as_deref()?)?;
-    label_in(&seat, a)
+    label_in(&seat, a, at)
 }
 
 /// [`label_of`] for the seat of the actor's terminal.
-fn label_in(seat: &Seat, a: &Actor) -> Option<String> {
+fn label_in(seat: &Seat, a: &Actor, at: Ms) -> Option<String> {
     let profile = a.profile().unwrap_or(&a.name);
     let runs = seat.program.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&agent_name(profile)));
-    runs.then(|| rundr_core::titles::safe(&seat.label, LABEL_CAP))
+    (runs && seat.created.is_some_and(|created| created <= at)).then(|| rundr_core::titles::safe(&seat.label, LABEL_CAP))
 }
 
-/// The actor as the window names it: [`words`] with what its terminal is doing.
-pub fn of(s: &dyn BoardHost, a: &Actor) -> String {
-    words(a, label_of(s, a).as_deref())
+/// The actor as the window names it: [`words`] with what its terminal is doing, `at` being the time it wrote (the terminal must be no newer).
+pub fn of(s: &dyn BoardHost, a: &Actor, at: Ms) -> String {
+    words(a, label_of(s, a, at).as_deref())
+}
+
+/// When the holder of a claimed task made the claim, as far as its terminal's title may be lent to it: only a claim the engine recorded as made from a live terminal of this machine (`rundr.folder`, which it
+/// writes for no other) has a time, `changed_at`. The actor carries no machine, so for a claim with no such record an unqualified address may be another machine's.
+fn claim_time(task: &TaskRow) -> Option<Ms> {
+    task.labels.contains_key("rundr.folder").then_some(task.changed_at)
+}
+
+/// The holder of a claimed task as the window names it: [`words`] with what its terminal is doing where [`claim_time`] says it may be told.
+pub fn holder_of(s: &dyn BoardHost, task: &TaskRow, holder: &Actor) -> String {
+    words(holder, claim_time(task).and_then(|at| label_of(s, holder, at)).as_deref())
 }
 
 /// Two actors' names for one sentence: never the same words for two actors.
@@ -81,7 +93,7 @@ pub fn proposed_help(task: &TaskRow) -> String {
 
 /// `Proposed by claude-t1`, or `Proposed by claude-t2, text by claude-t1` when the task was made of a message another actor wrote: whose act and whose text the person lets through.
 pub fn proposed_words(s: &dyn BoardHost, task: &TaskRow) -> String {
-    let label = |a: &Actor| label_of(s, a);
+    let label = |a: &Actor| label_of(s, a, task.created_at);
     proposed_with(task, label(&task.owner).as_deref(), task.text_by.as_ref().and_then(label).as_deref())
 }
 
@@ -125,17 +137,27 @@ mod tests {
         assert_eq!(said, "Proposed by Claude Code (ann), text by Claude Code (bob)");
     }
 
-    /// An address is reused after a core restart: the terminal at an actor's address may run another program, or none, and its title is then not the actor's.
+    /// An address is reused after a core restart: the terminal at an actor's address may run another program, or none, or another session of the same program, and its title is then not the actor's.
     #[test]
-    fn a_terminal_that_does_not_run_the_actors_program_never_lends_its_title() {
+    fn a_terminal_that_is_not_the_one_the_actor_wrote_from_never_lends_its_title() {
         let actor = agent("claude-t3", "t3");
-        let seat = |program: Option<&str>| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: program.map(str::to_owned) };
-        assert_eq!(label_in(&seat(Some("Claude Code")), &actor).as_deref(), Some("Reading my bank statements"));
-        for other in [Some("Codex"), Some("zsh"), None] {
-            let label = label_in(&seat(other), &actor);
-            assert_eq!(label, None, "{other:?}");
+        let wrote = 1_000;
+        let seat = |program: Option<&str>, created: Option<Ms>| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: program.map(str::to_owned), created };
+        assert_eq!(label_in(&seat(Some("Claude Code"), Some(wrote - 1)), &actor, wrote).as_deref(), Some("Reading my bank statements"));
+        // Another program, none, another session of the same program (made after the actor wrote), and a record that does not say when it was made.
+        for other in [seat(Some("Codex"), Some(1)), seat(Some("zsh"), Some(1)), seat(None, Some(1)), seat(Some("Claude Code"), Some(wrote + 1)), seat(Some("Claude Code"), None)] {
+            let label = label_in(&other, &actor, wrote);
+            assert_eq!(label, None, "{other:?}", other = (other.program, other.created));
             assert_eq!(words(&actor, label.as_deref()), "Claude Code (t3)");
         }
+    }
+
+    /// A claim lends its terminal's title only when the engine recorded the terminal as one of this machine's: an actor from another machine has an address that means nothing here.
+    #[test]
+    fn only_a_claim_recorded_from_a_terminal_of_this_machine_has_a_time_to_lend_by() {
+        let (here, elsewhere) = (crate::fixtures::labelled(claimed("1", "A", agent("claude-t3", "t3"), HOUR, MIN), &[("rundr.folder", "/work")]), claimed("2", "B", agent("claude-t3", "t3"), HOUR, MIN));
+        assert_eq!(claim_time(&here), Some(here.changed_at));
+        assert_eq!(claim_time(&elsewhere), None);
     }
 
     #[test]

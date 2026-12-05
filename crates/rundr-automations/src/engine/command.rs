@@ -129,6 +129,7 @@ impl Engine {
             Command::DeliverNow { workspace } => done(self.deliver_now(&workspace, now)),
             Command::SkipWaiting { id, workspace } => done(self.skip_waiting(&id, &workspace, now)?),
             Command::ForgetWorkspace { workspace } => done(self.forget_workspace(&workspace, now)?),
+            Command::Held { workspace, terminal, action } if action.editing_words().is_some() && self.held_is_edited(&workspace, &terminal) => return Err(action.editing_words().unwrap_or_default().to_owned()),
             Command::Held { workspace, terminal, action } if action.asked().is_some_and(|asked| !self.held_is(&workspace, &terminal, asked)) => return Err(action.changed_words().to_owned()),
             Command::Held { workspace, terminal, action } => done(self.handle(Input::Held { workspace, terminal, now, action })),
             Command::Queue { workspace, terminal, text, origin, record } => done(self.handle(Input::Queue { workspace, terminal, now, text, origin, record })),

@@ -8,4 +8,5 @@ mod slow {
     mod change;
     mod idle;
     mod keys;
+    mod pane_menu;
 }

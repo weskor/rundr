@@ -1,30 +1,26 @@
 //! The one switch the window draws (`docs/design-system.md`, "Rules"): the kit's [`Switch`], on in the `text` ink with a `bg_base` knob, as [`crate::checkbox`] is on. The kit's own on-state is the accent
 //! fill, which the window keeps for the unread dot. Every switch is built through [`build`]; none calls `Switch::build` itself.
 
-use rune::{Color, El};
+use rune::El;
 use rune_kit::{Kit, Switch};
 use std::cell::RefCell;
 
-/// What a kit's neutral switch depends on: its dark flag and the three inks (the accent that is replaced too, so a new accent is a new kit).
-type Key = (bool, [Color; 3]);
-
 thread_local! {
-    /// The kits made so far on this (the window's) thread, for what they differ by. A few: one for each theme and accent the run has used.
-    static KEPT: RefCell<Vec<(Key, &'static Kit)>> = const { RefCell::new(Vec::new()) };
+    /// The neutral kits made so far on this (the window's) thread, for the kit each was made from, found by its address. A few: one for each theme, contrast and accent the run has used.
+    static KEPT: RefCell<Vec<(*const Kit, &'static Kit)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// `k` with the switch's on-state neutral: the track in `text_base`, the knob in `bg_base`. Built once for each theme and accent and kept for the run (a kit is `&'static` in the window). A switch is drawn every
-/// frame: finding the kit compares three colours, and takes no lock and makes no string.
+/// `k` with the switch's on-state neutral: the track in `text_base`, the knob in `bg_base`. Built once for each kit and kept for the run. Every kit the window draws with is `&'static` and made once for each configuration (`theme::kit`), so
+/// a new theme, contrast or accent is a new address and never finds the neutral kit of another configuration's inks. A switch is drawn every frame: finding the kit compares addresses, and takes no lock and makes no string.
 fn neutral(k: &Kit) -> &'static Kit {
-    let key = (k.dark, [k.c.text_base, k.c.bg_base, k.c.bg_accent]);
     KEPT.with_borrow_mut(|kept| {
-        if let Some((_, made)) = kept.iter().find(|(have, _)| *have == key) {
+        if let Some((_, made)) = kept.iter().find(|(have, _)| std::ptr::eq(*have, k)) {
             return *made;
         }
         let mut made = k.clone();
         (made.c.bg_accent, made.c.knob_on) = (k.c.text_base, k.c.bg_base);
         let made: &'static Kit = Box::leak(Box::new(made));
-        kept.push((key, made));
+        kept.push((std::ptr::from_ref(k), made));
         made
     })
 }
@@ -32,4 +28,24 @@ fn neutral(k: &Kit) -> &'static Kit {
 /// `switch`, drawn with the neutral on-state.
 pub fn build(k: &Kit, switch: Switch) -> El {
     switch.build(neutral(k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two kits that share the inks the neutral kit replaces (`text_base`, `bg_base`, `bg_accent`) and differ in another (a contrast or a theme that moves `border_base` only) are two neutral kits: a switch never
+    /// draws with the other's inks.
+    #[test]
+    fn a_kit_that_differs_in_an_ink_the_switch_keeps_gets_its_own_neutral_kit() {
+        let a = crate::theme::kit(true);
+        let mut other = a.clone();
+        other.c.border_base = a.c.text_faint;
+        let b: &'static Kit = Box::leak(Box::new(other));
+        assert_eq!((a.c.text_base.hex(), a.c.bg_base.hex(), a.c.bg_accent.hex()), (b.c.text_base.hex(), b.c.bg_base.hex(), b.c.bg_accent.hex()));
+        assert_ne!(a.c.border_base.hex(), b.c.border_base.hex());
+        assert_eq!(neutral(a).c.border_base.hex(), a.c.border_base.hex());
+        assert_eq!(neutral(b).c.border_base.hex(), b.c.border_base.hex(), "the second kit's own border, not the first's");
+        assert!(std::ptr::eq(neutral(a), neutral(a)), "one neutral kit for a kit, made once");
+    }
 }

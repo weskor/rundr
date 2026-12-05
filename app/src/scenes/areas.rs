@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn every_scene_and_every_story_is_in_an_area_and_every_pattern_names_something() {
         for (scene, _) in crate::scenes::table().iter().filter(|(s, _)| *s != "story") {
-            assert!(area_of_scene(areas(), scene).is_some(), "scene {scene} is in no area: add it to app/src/scenes/areas.rs");
+            assert!(area_of_scene(areas(), scene).is_some(), "scene {scene} is in no area: add it to an area in app/src/scenes/areas.rs or, for terminal, dialogs, settings, automations and shell, to FIRST or LAST in crates/rundr-kernel/src/areas.rs");
         }
         for story in crate::stories::all() {
             assert!(area_of_story(areas(), story.group).is_some(), "story {} (group {}) is in no area", story.name, story.group);

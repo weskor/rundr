@@ -72,6 +72,9 @@ pub struct Seat {
     /// The program the terminal runs now, as the core's live record says it ("Claude Code"); none when the terminal is not live or runs on another machine. An address is reused after a core restart, so
     /// what a terminal says of itself is the actor's only when this is the actor's program.
     pub program: Option<String>,
+    /// When the core created the terminal (its live record's `created_ms`), on the board's clock; none where the record has none. A terminal created after what an actor wrote or claimed is not the one that did: the
+    /// address is another session's.
+    pub created: Option<rundr_board::Ms>,
 }
 
 /// What the page keeps.

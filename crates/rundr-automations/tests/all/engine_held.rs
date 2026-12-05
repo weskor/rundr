@@ -114,6 +114,27 @@ fn a_message_that_arrives_between_the_strip_and_the_press_is_not_sent_or_opened_
     assert_eq!(h.engine.held_for("t1").map(|v| v.phase), Some(HeldPhase::Editing));
 }
 
+/// While the Edit dialog is open, a message that arrives waits behind it, so the window's copy shows more than the engine's stamp holds: a Send or a Discard from the palette or a key says the messages are being edited,
+/// not that they "changed since you were shown them", and nothing is sent or dropped.
+#[test]
+fn a_send_or_discard_while_the_edit_dialog_is_open_says_so_and_does_nothing() {
+    use rundr_automations::engine::{By, Command, HeldPhase, stamp};
+    let (mut h, a, _) = setup("wait");
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    act(&mut h, &a, HeldAction::Edit);
+    h.forge(&a, vec![failed_event("unit", "test", "e2")]);
+    // The engine's own view is what the dialog opened with; the window's copy (`saved_holds`: held and queued together) has the message that arrived too, so its stamp is longer.
+    let engine_stamp = stamp(&h.engine.held_for("t1").expect("held").items);
+    let shown = format!("{engine_stamp}|9:unit:0:0");
+    let press = |action: HeldAction| Command::Held { workspace: a.key.clone(), terminal: "t1".into(), action };
+    for (action, words) in [(HeldAction::SendAsked(shown.clone()), "so nothing was sent"), (HeldAction::DiscardAsked(shown.clone()), "so nothing was discarded"), (HeldAction::SendAsked(engine_stamp.clone()), "so nothing was sent")] {
+        let why = h.engine.command(By::Window, press(action), h.now).expect_err("the dialog is open");
+        assert!(why.contains("open in the Edit dialog") && why.contains(words) && !why.contains("changed since"), "{why}");
+        assert_eq!(h.engine.held_for("t1").map(|v| (v.phase, v.items.len())), Some((HeldPhase::Editing, 1)), "still being edited, still held");
+        assert!(h.held_sent.is_empty() && h.typed.is_empty(), "nothing was sent");
+    }
+}
+
 #[test]
 fn a_message_held_past_its_time_expires_and_is_recorded_as_expired_and_never_sent() {
     let (mut h, a, _) = setup("wait");

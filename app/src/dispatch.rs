@@ -163,12 +163,12 @@ impl Rundr {
         }
         let (title, hint, current) = if name == "space.rename" {
             let id = owned(&args, "id").or_else(|| self.model.active.clone());
-            let current = id.as_deref().and_then(|i| self.model.space(i)).map(|p| p.name());
+            let current = id.as_deref().and_then(|i| self.model.space(i)).map(|p| p.field_text());
             args["id"] = json!(id);
             ("Rename space", "empty: named after its folder", current)
         } else {
             let id = owned(&args, "id").or_else(|| self.model.active_tab().map(|c| c.id.clone()));
-            let current = id.as_deref().and_then(|i| self.model.tab(i)).map(|c| c.name());
+            let current = id.as_deref().and_then(|i| self.model.tab(i)).map(|c| c.field_text());
             args["id"] = json!(id);
             ("Rename tab", "empty: its number", current)
         };

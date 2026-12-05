@@ -244,7 +244,7 @@ fn holder_line<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
     if let Some(mark) = s.program_mark(profile, 14.0, p.icon_muted) {
         line = line.child(mark);
     }
-    line = line.child(name(&who::of(s, holder), ty::UI_SMALL, p.text).help(holder.id.clone()));
+    line = line.child(name(&who::holder_of(s, task, holder), ty::UI_SMALL, p.text).help(holder.id.clone()));
     match terminal_of(task) {
         Some(address) => match s.terminal_seat(address) {
             Some(seat) => line.child(text(format!("\u{b7} {}", plain(&seat.space))).font(ty::UI_SMALL).color(dim).truncate_fade().shrink().min_w(0.0)),
@@ -271,7 +271,7 @@ fn summary<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, on: On) -> El {
         TaskState::Blocked => plain_line(hold_words(task), words_on(p, Hue::Warning, on)),
         TaskState::Waiting => plain_line(waits_words(&task.waiting_on, tasks(s)), dim),
         TaskState::Ready => match &task.assigned {
-            Some(a) => plain_line(format!("For {}", who::of(s, a)), dim).help(a.id.clone()),
+            Some(a) => plain_line(format!("For {}", who::of(s, a, task.changed_at)), dim).help(a.id.clone()),
             None => plain_line("Ready for agents told to take your tasks".to_owned(), dim),
         },
         TaskState::Completed | TaskState::Failed | TaskState::Canceled => {

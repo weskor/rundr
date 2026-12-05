@@ -54,6 +54,7 @@ pub mod motion;
 mod mermaid_tests;
 pub mod page;
 pub mod pane;
+pub mod pane_lit;
 pub mod post;
 pub mod preview;
 pub mod problem;

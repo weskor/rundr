@@ -80,6 +80,15 @@ impl HeldAction {
         }
     }
 
+    /// What the engine says when a Send or a Discard that carries a stamp meets a hold whose Edit dialog is open: the messages are being edited, and nothing was done. An Edit has no words (a second Edit changes nothing).
+    pub fn editing_words(&self) -> Option<&'static str> {
+        match self {
+            HeldAction::SendAsked(_) => Some(SEND_EDITING),
+            HeldAction::DiscardAsked(_) => Some(DISCARD_EDITING),
+            _ => None,
+        }
+    }
+
     /// What the engine says when this action was asked about messages that are no longer what is held: nothing was done.
     pub fn changed_words(&self) -> &'static str {
         match self {
@@ -90,6 +99,10 @@ impl HeldAction {
     }
 }
 
+/// What the engine says when a Send is asked of messages whose Edit dialog is open (the dialog's own Send sends what is edited).
+pub const SEND_EDITING: &str = "These messages are open in the Edit dialog, so nothing was sent. Close the dialog first, or send them from it.";
+/// What the engine says when a Discard is asked of messages whose Edit dialog is open.
+pub const DISCARD_EDITING: &str = "These messages are open in the Edit dialog, so nothing was discarded. Close the dialog first.";
 /// What the engine says when a Discard was asked about messages that are no longer what is held.
 pub const DISCARD_CHANGED: &str = "What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.";
 /// What the engine says when a Send was asked about messages that are no longer what is held.
@@ -148,6 +161,11 @@ impl Engine {
             .collect();
         out.sort_by_key(|v| v.items.first().map(|i| i.at));
         out
+    }
+
+    /// Whether the messages held for `terminal` are open in the Edit dialog: their window's copy shows what arrived since among them, which the engine's stamp does not hold until the dialog closes.
+    pub(crate) fn held_is_edited(&self, workspace: &str, terminal: &str) -> bool {
+        self.slots.get(workspace).and_then(|slot| slot.holds.get(terminal)).is_some_and(|state| matches!(state, held::State::Editing { .. }))
     }
 
     /// Whether what is held for `terminal` is what `asked` names ([`stamp`]): the one check a Discard that was asked about messages goes by, made on the engine's own state.

@@ -47,10 +47,15 @@ impl Space {
         crate::titles::safe(&self.name, crate::titles::ROW)
     }
 
+    /// What the rename field starts with (see [`Tab::field_text`]).
+    pub fn field_text(&self) -> String {
+        crate::titles::strip(&self.name)
+    }
+
     /// A person renamed it (see [`Tab::rename`]).
     pub fn rename(&mut self, text: &str) {
         let text = text.trim();
-        if text != self.name() {
+        if text != self.name {
             self.name = text.to_owned();
         }
     }
@@ -137,10 +142,16 @@ impl Tab {
         crate::titles::safe(&self.name, crate::titles::ROW)
     }
 
-    /// A person renamed it. Text equal to what is drawn of the current name changes nothing, so confirming an unchanged field never rewrites a name that holds what the safe form hides.
+    /// What the rename field starts with: the name made safe ([`titles::strip`](crate::titles::strip): what a person sees of it, with nothing a name must not hold) and not cut, so a long name is edited whole.
+    pub fn field_text(&self) -> String {
+        crate::titles::strip(&self.name)
+    }
+
+    /// A person (or a script) renamed it: the name becomes the text, as the field held it, trimmed. Text equal to the stored name changes nothing; one that only looks the same as a name that holds
+    /// what the safe form hides is a rename (it cleans the name).
     pub fn rename(&mut self, text: &str) {
         let text = text.trim();
-        if text != self.name() {
+        if text != self.name {
             self.name = text.to_owned();
         }
     }
@@ -631,12 +642,34 @@ mod tests {
         assert_eq!(m.recent.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["other"]);
         // Drawn it is cut; stored it is not.
         assert_eq!(m.spaces[0].name().chars().count(), crate::titles::ROW);
-        // Confirming a rename field that shows the drawn name changes nothing; a new text is stored as typed.
-        let shown = m.spaces[0].name();
-        m.spaces[0].rename(&shown);
-        assert_eq!(m.spaces[0].name, long);
+        // The rename field holds the name whole and safe, and what it holds is what a rename stores.
+        let field = m.spaces[0].field_text();
+        assert_eq!(field.chars().count(), long.chars().count() - 1, "the double space is one, nothing is cut");
+        m.spaces[0].rename(&field);
+        assert_eq!(m.spaces[0].name, field);
         m.spaces[0].rename("  \u{1f469}\u{200d}\u{1f4bb} ");
         assert_eq!(m.spaces[0].name, "\u{1f469}\u{200d}\u{1f4bb}");
+    }
+
+    /// Fixing one letter of a long name keeps the other 119 (the field was the name cut at 80 with an ellipsis, and what was typed was stored), and a rename whose text only looks like the name is a rename.
+    #[test]
+    fn fixing_one_letter_of_a_long_name_keeps_the_rest() {
+        let long: String = (0..120).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+        let mut m = Model::default();
+        m.add_space("s", &long, "/f", Tab::new("t", &long, "p", "t1"));
+        let fixed = long.replacen('a', "A", 1);
+        assert_eq!(m.spaces[0].field_text(), long, "a long name is in the field whole");
+        assert_eq!(m.spaces[0].tabs[0].field_text(), long);
+        m.spaces[0].rename(&fixed);
+        m.spaces[0].tabs[0].rename(&fixed);
+        assert_eq!((m.spaces[0].name.as_str(), m.spaces[0].tabs[0].name.as_str()), (fixed.as_str(), fixed.as_str()));
+        assert_eq!(m.spaces[0].name.chars().count(), 120);
+        // A name that holds a hidden character, renamed to what it looks like.
+        let mut hidden = Model::default();
+        hidden.add_space("s", "ab\u{200b}c", "/f", Tab::new("t", "ab\u{200b}c", "p", "t1"));
+        hidden.spaces[0].rename("abc");
+        hidden.spaces[0].tabs[0].rename("abc");
+        assert_eq!((hidden.spaces[0].name.as_str(), hidden.spaces[0].tabs[0].name.as_str()), ("abc", "abc"));
     }
 
     #[test]

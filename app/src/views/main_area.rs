@@ -11,7 +11,7 @@ use rune::{Cursor, Cx, Drag, El, Live, Phase, Transition, Tx, col, el, row, text
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::tokens::{border::Borders as _, motion, radius, space};
-use rundr_ui::{card, pane, theme};
+use rundr_ui::{card, pane, pane_lit as lit, theme};
 use serde_json::{Value, json};
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, right: f32) -> El {
@@ -322,8 +322,8 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), if alone { "" } else { &title }, focused, marked.into_iter().chain(ports).collect(), actions)
         // Named by the pane's title even where the switcher's lit chip is what draws it.
         .label(title.clone())
-        .on_hover_change(move |s: &mut Rundr, inside, _: &mut Tx| s.drag.lit.pointer(&hover_id, inside))
-        .on_focus_within_change(move |s: &mut Rundr, inside, _: &mut Tx| s.drag.lit.keys(&focus_id, inside))
+        .on_hover_change(move |s: &mut Rundr, inside, _: &mut Tx| lit::step(&mut s.drag.lit, lit::Event::Pointer { pane: hover_id.clone(), inside }))
+        .on_focus_within_change(move |s: &mut Rundr, inside, _: &mut Tx| lit::step(&mut s.drag.lit, lit::Event::Keys { pane: focus_id.clone(), inside }))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
     // A live microphone is unmistakable: the rule under the header of the pane that is heard is `danger` while it records.

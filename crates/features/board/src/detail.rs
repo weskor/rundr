@@ -35,10 +35,10 @@ fn time_of(k: &Kit, at: i64, now: i64) -> El {
 }
 
 /// An actor as a person says it: an agent by its program and what tells it apart ("Claude Code (t3) via wes"), a person as written; the whole id is the tooltip's.
-fn actor_words(s: &dyn BoardHost, a: &Actor) -> String {
+fn actor_words(a: &Actor, said: String) -> String {
     match (a.kind, a.name.split_once(" via ")) {
-        (rundr_board::ActorKind::Agent, Some((_, login))) => format!("{} via {}", who::of(s, a), plain(login)),
-        _ => who::of(s, a),
+        (rundr_board::ActorKind::Agent, Some((_, login))) => format!("{said} via {}", plain(login)),
+        _ => said,
     }
 }
 
@@ -61,14 +61,14 @@ pub fn pane<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> El {
     let p = theme::pal(k.dark);
     let (now, watching, c) = (s.now_ms(), watching(s), tokens::colors(k.dark));
     let mut facts = col().key("board-facts").w_full().gap(space::S4);
-    facts = facts.child(fact(k, "Owner", words_of(k, actor_words(s, &task.owner)).help(task.owner.id.clone())));
+    facts = facts.child(fact(k, "Owner", words_of(k, actor_words(&task.owner, who::of(s, &task.owner, task.created_at))).help(task.owner.id.clone())));
     facts = facts.child(fact(k, "Assigned to", match &task.assigned {
-        Some(a) => words_of(k, actor_words(s, a)).help(a.id.clone()),
+        Some(a) => words_of(k, actor_words(a, who::of(s, a, task.changed_at))).help(a.id.clone()),
         None if task.proposed => quiet(k, "No agent, until you let it through"),
         None => quiet(k, "Agents told to take your tasks"),
     }));
     if let Some(holder) = &task.holder {
-        let mut said = actor_words(s, holder);
+        let mut said = actor_words(holder, who::holder_of(s, task, holder));
         if let Some(address) = terminal_of(task) {
             match s.terminal_seat(address) {
                 Some(seat) => said.push_str(&format!(" in {}", plain(&seat.space))),
