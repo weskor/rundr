@@ -238,10 +238,11 @@ pub fn file_marks(dark: bool) -> FileMarks {
     if code_pierre() { pierre::marks(dark) } else { FileMarks { added: p.success, modified: p.info, deleted: p.danger } }
 }
 
-/// The colours a file's NAME is tinted in, in the Review tree (Pierre tints the name as well as the letter): the same [`file_marks`], only with Pierre's code
-/// colours; from the theme a name keeps the tree's own ink.
+/// The colours a file's NAME and its status letter are tinted in, in the Review tree (Pierre tints the name as well as the letter), only with Pierre's code colours;
+/// from the theme a name keeps the tree's own ink. Dark: Pierre's [`file_marks`] as they are. Light: a darker shade of each, Pierre's own being too pale for text on
+/// white (`pierre::name_light`).
 pub fn name_marks(dark: bool) -> Option<FileMarks> {
-    code_pierre().then(|| file_marks(dark))
+    code_pierre().then(|| if dark { file_marks(dark) } else { pierre::name_light() })
 }
 
 /// The accent as text and as a ring on the theme's ground: itself where it reads at 4.5:1, else mixed towards the theme's ink until it does.
@@ -475,6 +476,21 @@ mod pierre {
         mix_lab(ground, hue, if dark { ROW.0 } else { ROW.1 })
     }
 
+    /// Light only: the status colours of a file's name and letter in the Review tree. Pierre's own light marks (below) read 2.4 to 4.2:1 as text on the tree's
+    /// grounds; each is Pierre's colour with its OKLCH lightness lowered, hue and chroma kept as far as sRGB allows, until the lower of the two ratios is 4.5:1.
+    /// The ratios are on white (the row) and on `#ebebeb` (the selected row: the kit's pressed wash, black at 8 %, over white). Dark keeps Pierre's own.
+    // from added `#18a46c`: 5.39:1 on white, 4.52:1 selected
+    const NAME_ADDED_LIGHT: u32 = 0x017a4e;
+    // from modified `#009fff`: 5.41:1 on white, 4.54:1 selected
+    const NAME_MODIFIED_LIGHT: u32 = 0x016eb3;
+    // from deleted `#d52c36`: 5.37:1 on white, 4.51:1 selected
+    const NAME_DELETED_LIGHT: u32 = 0xce2330;
+
+    pub(super) fn name_light() -> super::FileMarks {
+        let c = color_u32;
+        super::FileMarks { added: c(NAME_ADDED_LIGHT), modified: c(NAME_MODIFIED_LIGHT), deleted: c(NAME_DELETED_LIGHT) }
+    }
+
     pub(super) fn marks(dark: bool) -> super::FileMarks {
         let c = color_u32;
         if dark {
@@ -614,9 +630,17 @@ mod tests {
             assert_eq!(p.diff.del_row.hex(), mix_lab(b.ground, b.del, share).hex(), "removed, dark {dark}");
             assert!(p.diff.word_syntax, "Pierre's changed word keeps its syntax colour, dark {dark}");
             // A file's name in the Review tree is tinted with the marks the letter has.
+            // Dark: Pierre's marks untouched. Light: the darker shades that read 4.5:1 on white and on the selected row (Pierre's own stay the code's).
             let names = name_marks(dark).expect("Pierre tints the name");
             let marks = file_marks(dark);
-            assert_eq!((names.added.hex(), names.modified.hex(), names.deleted.hex()), (marks.added.hex(), marks.modified.hex(), marks.deleted.hex()), "dark {dark}");
+            let hexes = |m: FileMarks| (m.added.hex(), m.modified.hex(), m.deleted.hex());
+            if dark {
+                assert_eq!(hexes(names), hexes(marks));
+                assert_eq!(hexes(marks), (color_u32(0x07c480).hex(), color_u32(0x009fff).hex(), color_u32(0xff2e3f).hex()));
+            } else {
+                assert_eq!(hexes(names), (color_u32(0x017a4e).hex(), color_u32(0x016eb3).hex(), color_u32(0xce2330).hex()));
+                assert_eq!(hexes(marks), (color_u32(0x18a46c).hex(), color_u32(0x009fff).hex(), color_u32(0xd52c36).hex()), "the code colours stay Pierre's");
+            }
         }
         set_code_colors(false);
         assert_eq!(pal(true).code_bg.hex(), palette::pal(true).code_bg.hex(), "from the theme: its own ground");

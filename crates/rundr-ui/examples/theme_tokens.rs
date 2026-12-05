@@ -77,7 +77,7 @@ fn main() {
                     ("syn_operator", s.operator),
                     ("syn_regexp", s.regexp),
                 ]);
-                let marks = theme::file_marks(dark);
+                let marks = theme::name_marks(dark).expect("Pierre tints the name");
                 colours.extend([("mark_added", marks.added), ("mark_modified", marks.modified), ("mark_deleted", marks.deleted), ("tree_pressed", c.pressed)]);
             }
             let body: Vec<String> = colours.iter().map(|(name, c)| format!("\"{name}\":\"{}\"", hex(*c))).collect();

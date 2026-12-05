@@ -41,13 +41,13 @@ struct Decor {
     faint: rune::Color,
     success: rune::Color,
     warning: rune::Color,
-    /// The status letters' colours and the counts' (Pierre's, or the theme's), each made legible on the tree's ground.
-    added: rune::Color,
+    /// The folder dot's colour and the counts' (Pierre's, or the theme's), each made legible on the tree's ground.
     modified: rune::Color,
-    deleted: rune::Color,
+    /// The status letters' colours: the same, except that Pierre's light ones are the darker shades of the name.
+    letters: rundr_ui::theme::FileMarks,
     adds: rune::Color,
     dels: rune::Color,
-    /// The colours a file's name is tinted in by its status (Pierre's code colours only), as they are: the name is not made legible, as the letter is.
+    /// The colours a file's name is tinted in by its status (Pierre's code colours only), as they are (Pierre's in dark, the darker shades in light).
     names: Option<rundr_ui::theme::FileMarks>,
     muted: rune::Color,
     ticks: HashMap<String, Tick>,
@@ -174,17 +174,22 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
         }
     }
     let (marks, on) = (rundr_ui::theme::file_marks(p.dark), |c| rundr_ui::theme::legible(c, p.bg_base, p.dark, 3.0));
+    // The letter is Pierre's colour made legible, except in the light appearance, where it is the name's darker shade (the same hue, 4.5:1 on the row and the selected row).
+    let names = rundr_ui::theme::name_marks(p.dark);
+    let letters = match names {
+        Some(n) if !p.dark => n,
+        _ => rundr_ui::theme::FileMarks { added: on(marks.added), modified: on(marks.modified), deleted: on(marks.deleted) },
+    };
     let decor = Rc::new(Decor {
         dark: p.dark,
         faint: p.faint,
         success: p.success,
         warning: p.warning,
-        added: on(marks.added),
         modified: on(marks.modified),
-        deleted: on(marks.deleted),
+        letters,
         adds: on(p.diff.add_text),
         dels: on(p.diff.del_text),
-        names: rundr_ui::theme::name_marks(p.dark),
+        names,
         muted: p.muted,
         ticks,
         query: v.browse.tree.query.clone(),
@@ -240,9 +245,9 @@ fn item(d: &Decor, n: &Node) -> TreeItem {
     }
     let counts = format!("+{} \u{2212}{}", e.added, e.removed);
     let (letter, ink) = match e.mark {
-        Some(Mark::Added) => (Some("A"), d.added),
-        Some(Mark::Modified) => (Some("M"), d.modified),
-        Some(Mark::Deleted) => (Some("D"), d.deleted),
+        Some(Mark::Added) => (Some("A"), d.letters.added),
+        Some(Mark::Modified) => (Some("M"), d.letters.modified),
+        Some(Mark::Deleted) => (Some("D"), d.letters.deleted),
         Some(Mark::Renamed) => (Some("R"), d.muted),
         _ => (None, d.muted),
     };
