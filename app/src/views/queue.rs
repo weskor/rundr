@@ -62,7 +62,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         })
         .collect();
     let list = if rows.is_empty() {
-        col().key("queue-list").w_full().child(text("Nothing is queued.".to_owned()).font(UI).color(p.muted).key("queue-empty"))
+        col().key("queue-list").w_full().child(text("Nothing is queued.".to_owned()).font(UI).color(p.muted).key("queue-none"))
     } else {
         col().key("queue-list").w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| queue_key(s, ev, tx)).children(rows)
     };

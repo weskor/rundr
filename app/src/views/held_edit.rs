@@ -29,7 +29,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let key = rundr_feature_automations_ui::calls::keys::held_send(&edit.terminal);
     let sending = s.autos.calls.is_pending(&key);
     let body = match s.autos.calls.failure(&key) {
-        Some(why) => body.child(text(format!("Not sent: {why}")).font(ty::NOTE).color(p.danger).wrap().w_full().key("held-edit-failed")),
+        Some(why) => body.child(text(format!("Not sent: {why}")).font(ty::NOTE).color(rundr_ui::tokens::colors(p.dark).danger_text).wrap().w_full().key("held-edit-why")),
         None => body,
     };
     let spec = Spec::new("held-edit", title, DialogSize::Normal, |s: &mut Rundr| s.held_edit_cancel())

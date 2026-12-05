@@ -148,8 +148,8 @@ pub fn tabs_many(s: &mut Rundr) {
     }
     s.model.set_word("t8", Some("idle".into()), Some("claude-code".into()), false);
     repo(s, "t1", "/work/rundr", "/work/rundr", "design-system-kit");
-    s.model.select_tab("tab6");
-    s.model.focus_pane("p6");
+    s.model.select_tab("tab4");
+    s.model.focus_pane("p4");
     for n in 1..=titles.len() {
         screen(s, &format!("p{n}"), &format!("t{n}"), TESTS);
     }

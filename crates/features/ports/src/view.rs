@@ -2,7 +2,7 @@
 
 use crate::{Port, PortsHost};
 use opencode_ui::popup::{Item, Menu};
-use rundr_ui::tokens::{radius, space, ty};
+use rundr_ui::tokens::{self, border::Borders as _, radius, space, ty};
 use rune::{El, Tx, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
@@ -32,7 +32,7 @@ fn words(ports: &[Port]) -> (String, String) {
 }
 
 fn measure(words: &str) -> f32 {
-    rune::text::measure(words, &[], ty::UI, None).0 + 2.0 * space::S3
+    rune::text::measure(words, &[], ty::COUNT, None).0 + 2.0 * space::S3
 }
 
 /// The chip of the pane `pane` that shows the terminal at `address`, in a header with `room` for it ([`rundr_ui::pane::chip_room`]; None: not laid out yet): its first port and "+n" for the rest, shortened to ":port" where the whole does not fit. None while the terminal listens on nothing shown, or where not even the short one fits.
@@ -40,6 +40,7 @@ pub fn chip<H: PortsHost>(s: &H, k: &Kit, pane: &str, address: &str, room: Optio
     let ports = s.ports().shown(address);
     let first = ports.first()?;
     let c = &k.c;
+    let edge = tokens::colors(k.dark).border;
     let (full, short) = words(ports);
     let words = match form(room, measure(&full), measure(&short)) {
         Form::Full => full,
@@ -48,18 +49,14 @@ pub fn chip<H: PortsHost>(s: &H, k: &Kit, pane: &str, address: &str, room: Optio
     };
     let tip = if ports.len() == 1 { format!("{} ({}): open in the browser", first.address(), first.process) } else { ports.iter().map(|p| format!("{} ({})", p.address(), p.process)).collect::<Vec<_>>().join("\n") };
     let (press_pane, press_address, context_pane, context_address) = (pane.to_owned(), address.to_owned(), pane.to_owned(), address.to_owned());
-    let chip = row()
+    // 16 pt drawn, 24 to hit (`widgets::hit_box`).
+    let drawn = row().px(space::S3).h(space::ICON).radius(radius::MARK).edge(edge).center().child(text(words.clone()).font(ty::COUNT).color(c.text_muted).single_line());
+    let chip = rundr_ui::widgets::hit_box(drawn, None, space::ICON, c.hover, c.pressed, radius::MARK)
         .key(anchor(pane))
         .role("button")
         .focusable(true)
         .preserve_focus_on_press(false)
         .label(format!("Ports: {words}"))
-        .px(space::S3)
-        .h(space::ICON)
-        .radius(radius::CONTROL)
-        .center()
-        .hover(c.hover)
-        .child(text(words).font(ty::UI).color(c.text_muted).single_line())
         .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &press_pane, &press_address, tx))
         .on_secondary_press(move |s: &mut H, _at, tx: &mut Tx| context(s, &context_pane, &context_address, tx));
     Some(rundr_ui::widgets::tip(chip, &tip))

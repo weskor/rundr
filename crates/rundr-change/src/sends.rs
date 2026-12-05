@@ -52,6 +52,15 @@ pub struct Queued {
 }
 
 impl Queued {
+    /// What the count in a pane's strip is followed by: "queued for Claude Code", then why it waits.
+    pub fn detail(&self) -> String {
+        let base = format!("queued for {}", self.agent);
+        match &self.waiting {
+            Some(why) => format!("{base} \u{b7} {why}"),
+            None => base,
+        }
+    }
+
     /// "2 queued for Claude Code", then why it waits.
     pub fn words(&self) -> String {
         let base = format!("{} queued for {}", self.count, self.agent);

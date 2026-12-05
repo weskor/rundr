@@ -5,6 +5,7 @@
 //! The ranking is OpenCode's: `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2, the matcher Desktop's lists filter with, ported line for line), so a query finds
 //! what OpenCode's finds and ranks it the same. Before anything is typed the commands last run come first, under "Recent".
 
+use crate::agents;
 use rundr_ui::widgets::{KeySize, KeyTone, key_caps, key_hint};
 use rundr_ui::palette_list::{Entry, Line, List, Pick, rows_for};
 use rundr_ui::quick_open::{LIST_MAX, SEARCH_ROW, WIDTH, place};
@@ -60,19 +61,19 @@ fn live(s: &Rundr) -> Vec<Entry> {
     let home = s.home();
     // The automations run by hand first: their group comes right after the commands'.
     let mut out: Vec<Entry> = by_hand_entries(s);
+    // A space, a tab and an agent are found by their names; an agent by its task, then its space (the sidebar's row), with its state on the lit row.
     for sp in &s.model.spaces {
-        out.push(Entry { title: format!("Go to space {}", s.model.space_name(sp, &home)), kind: "Space", about: "", pick: Pick::Space(sp.id.clone()) });
+        out.push(Entry { title: s.model.space_name(sp, &home), kind: "Space", about: "", pick: Pick::Space(sp.id.clone()) });
     }
     if let Some(sp) = s.model.active_space() {
         for t in &sp.tabs {
-            let name = rundr_core::model::Model::tab_name(sp, t);
-            out.push(Entry { title: format!("Go to tab {name}"), kind: "Tab", about: "", pick: Pick::Tab(t.id.clone()) });
+            out.push(Entry { title: rundr_core::model::Model::tab_name(sp, t), kind: "Tab", about: "", pick: Pick::Tab(t.id.clone()) });
         }
     }
-    for a in s.agent_order() {
-        let name = s.live.get(&a).and_then(|r| r["program"]["name"].as_str()).unwrap_or("agent");
-        let space = s.model.pane_of(&a).and_then(|p| s.model.space_of(&p)).map(|sp| s.model.space_name(sp, &home)).unwrap_or_default();
-        out.push(Entry { title: format!("Agent {name} \u{b7} {space}"), kind: "Agent", about: "", pick: Pick::Agent(a) });
+    let kids = s.kids();
+    for a in agents::arrange(&s.tracker, &s.agent_rows(), &kids).list {
+        let about = rundr_ui::agent_mark::status_words(&a.status).unwrap_or_default();
+        out.push(Entry { title: format!("{} \u{b7} {}", super::sidebar::label_of(s, &a), a.space_name), kind: "Agent", about, pick: Pick::Agent(a.address) });
     }
     out
 }
@@ -207,8 +208,8 @@ fn row_key(n: usize) -> String {
     format!("palette-row-{n}")
 }
 
-/// One row: the command's name, what it does after it (muted, on the lit row only, so the list stays as quiet as OpenCode's), its keys as caps at the end. A command's lit row has
-/// "Set shortcut" before its keys; while its key is being recorded the keys give way to what is typed and how to stop.
+/// One row: the command's name, what it does after it (muted, on the lit row only, so the list stays as quiet as OpenCode's), its keys as caps at the end (Ctrl+Enter, in the foot, sets the lit
+/// command's shortcut); while its key is being recorded the keys give way to what is typed and how to stop.
 fn entry(s: &Rundr, p: &Pal, e: &Entry, n: usize, lit: bool) -> El {
     let action = command_of(e);
     let recording = action.and_then(|a| s.page.shortcuts.rebind.recording().filter(|(id, _, _)| *id == a));
@@ -220,14 +221,8 @@ fn entry(s: &Rundr, p: &Pal, e: &Entry, n: usize, lit: bool) -> El {
     }
     if let Some((_, _, strokes)) = recording {
         opt = opt.trailing(row().key("recording").gap(8.0).center_y().shrink().min_w(0.0).child(text(record_words(strokes)).font(UI).color(p.text).shrink().min_w(0.0).truncate()).child(key_hint(p, "Esc", KeySize::Md, tone)).child(text("to cancel").font(UI).color(p.muted).single_line()));
-    } else {
-        if let (true, Some(a)) = (lit, action) {
-            let a = a.to_owned();
-            opt = opt.trailing(rundr_ui::buttons::text_button(p, "set-shortcut", "Set shortcut", false).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rebind::rebind_start(s, &a, tx)));
-        }
-        if let Some(caps) = action.and_then(|a| s.keymap.caps_for(a)) {
-            opt = opt.trailing(key_caps(p, &caps, KeySize::Md, tone).key("keys"));
-        }
+    } else if let Some(caps) = action.and_then(|a| s.keymap.caps_for(a)) {
+        opt = opt.trailing(key_caps(p, &caps, KeySize::Md, tone).key("keys"));
     }
     let pick = e.pick.clone();
     popover::option_tx::<Rundr>(p, LIST, opt, move |s: &mut Rundr, _tx: &mut Tx| s.palette.active = n, move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx))
@@ -241,14 +236,14 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     }
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
     let rows = rows_for(entries(s), &s.palette.edit.text, &s.ui.recent);
-    let field = popover::search_field(p, "palette-input", &s.palette.edit, "Type a command\u{2026}")
+    let field = popover::search_field(p, "palette-input", &s.palette.edit, "Search commands, spaces and agents\u{2026}")
         .label("Command palette")
         .on_edit(|s: &mut Rundr| &mut s.palette.edit)
         .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.palette.active = 0)
         .on_input_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx));
     // Only the rows in and near the view are built and laid out (`virtual_rows`): a list of thousands costs what a screenful does.
     let list = if rows.shown.is_empty() {
-        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-empty").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).key("empty-text")))
+        rune::col().key("palette-rows").w_full().padding(LIST.inset).child(row().key("palette-none").h(LIST.row_h).px(LIST.pad_l).center_y().child(text("Nothing matches.").font(UI).color(rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1)).key("empty-text")))
     } else {
         let (keys, build) = (rows.clone(), rows.clone());
         rune::col()
@@ -409,7 +404,7 @@ mod tests {
             ("a tab added", |s| assert!(s.model.add_tab("sp1", rundr_core::model::Tab::new("tab9", "extra", "p9", "t9"))), true),
             ("a tab closed", |s| assert!(!s.model.remove_tab("tab9").0.is_empty()), true),
             ("an agent appears", |s| assert!(s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true)), true),
-            ("an agent's program is named otherwise", |s| s.live.get_mut("t1").expect("t1 is listed")["program"]["name"] = "omp".into(), true),
+            ("an agent's tab renamed", |s| s.model.spaces[0].tabs[0].name = "Renamed task".into(), true),
             ("an agent goes", |s| assert!(s.model.set_word("t2", None, None, true)), true),
             ("a second space", |s| s.model.add_space("sp2", "other", "/work/other", rundr_core::model::Tab::new("tab5", "main", "p5", "t5")), true),
         ];

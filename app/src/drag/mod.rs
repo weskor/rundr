@@ -238,7 +238,7 @@ impl Rundr {
         if let Some(error) = self.run_as(name, args, true, tx).get("error").and_then(|e| e.as_str()) {
             // What a drop could not do (the model refused it) is said as any command's failure is.
             let error = error.to_owned();
-            self.toast(format!("{name} failed"), error, true, None);
+            self.toast(rundr_settings::keyedit::failed_words(name), error, true, None);
             return;
         }
         // A tab put in a place is the one the person carried: it is the shown one.

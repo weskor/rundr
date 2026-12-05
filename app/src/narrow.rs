@@ -15,7 +15,6 @@
 //! weights of `layout::Node`) are not touched, so widening the window shows the panes as they were and each is resized once, as any window resize does.
 
 use crate::state::Rundr;
-use rundr_core::layout::{Axis, Kind, Node, Size};
 use rundr_core::model::Tab;
 use rune::{Cx, El, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::Kit;
@@ -28,9 +27,9 @@ mod window_tests;
 
 /// Under this many points of window width the layout is narrow (OpenCode's 768, `features/narrow/src/machine.rs`).
 pub const BREAKPOINT: f32 = rundr_ui::dialog::BREAKPOINT;
-/// The least width a pane gets while panes share the window: 360 points are about 44 columns of the 13 pt terminal font, where a shell's prompt and an agent's
-/// lines still fit. Panes that would get less are shown one at a time.
-pub const PANE_MIN_W: f32 = 360.0;
+/// The least width a pane gets while panes share the window, **at any window width**: 320 points are about 39 columns of the 13 pt terminal font, where a shell's prompt and an agent's
+/// lines still fit. Panes that would get less are shown one at a time under the switcher.
+pub const PANE_MIN_W: f32 = 320.0;
 /// The drawer's width: the sidebar's own default.
 pub const DRAWER_W: f32 = rundr_ui::tokens::space::W_SIDEBAR;
 /// The seam a divider leaves between panes (`views::main_area`) and the main area's margins, left and right (`card::area`).
@@ -106,55 +105,15 @@ impl Rundr {
     }
 }
 
-/// The width each pane of `root` gets in `width` points, left to right: the weights share what the fixed sizes and the dividers leave, a column gives every
-/// pane its whole width. The pane `skip` is not there (the floating one: its card draws it, not the tree).
-pub fn pane_widths(root: &Node, width: f32, skip: Option<&str>) -> Vec<(String, f32)> {
-    let mut out = Vec::new();
-    widths(root, width, skip, &mut out);
-    out
-}
-
-fn widths(n: &Node, w: f32, skip: Option<&str>, out: &mut Vec<(String, f32)>) {
-    if n.hidden || skip == Some(n.id.as_str()) {
-        return;
-    }
-    match &n.kind {
-        Kind::Block { .. } => out.push((n.id.clone(), w)),
-        Kind::Stack { .. } => {
-            if let Some(c) = n.active_child() {
-                widths(c, w, skip, out);
-            }
-        }
-        Kind::Row { .. } | Kind::Column { .. } => {
-            let shown: Vec<&Node> = n.children().iter().filter(|c| !c.hidden && skip != Some(c.id.as_str())).collect();
-            if n.axis() == Some(Axis::Column) {
-                for c in shown {
-                    widths(c, w, skip, out);
-                }
-                return;
-            }
-            let fixed: f32 = shown.iter().filter_map(|c| if let Some(Size::Px { px }) = c.size { Some(px) } else { None }).sum();
-            let weight = |c: &Node| match c.size {
-                Some(Size::Weight { weight }) => weight,
-                _ => 1.0,
-            };
-            let total: f32 = shown.iter().filter(|c| !matches!(c.size, Some(Size::Px { .. }))).map(|c| weight(c)).sum::<f32>().max(f32::EPSILON);
-            let room = (w - shown.len().saturating_sub(1) as f32 * GAP - fixed).max(0.0);
-            for c in shown {
-                let cw = if let Some(Size::Px { px }) = c.size { px } else { room * weight(c) / total };
-                widths(c, cw, skip, out);
-            }
-        }
-    }
-}
-
-/// The pane of `tab` a narrow window shows alone: its focused one, when the window is narrow and some pane would get under [`PANE_MIN_W`] of the width.
-/// Panes that fit side by side stay side by side. The floating pane is not one of them: when it has the tab's focus, the first pane the tree draws is shown.
+/// The pane of `tab` that is shown alone: its focused one, when some pane would get under [`PANE_MIN_W`] of the room the terminals have (the window less the sidebar, or what the side
+/// region leaves them), whatever the window's width. Panes that fit side by side stay side by side. The floating pane is not one of them: when it has the tab's focus, the first pane the
+/// tree draws is shown.
 pub fn one_pane(s: &Rundr, tab: &Tab) -> Option<String> {
-    if !s.narrow.is_narrow() || (tab.zoomed.is_some() && s.tree_root(tab).id != tab.root.id) {
+    if s.narrow.width() <= 0.0 || (tab.zoomed.is_some() && s.tree_root(tab).id != tab.root.id) {
         return None;
     }
-    let widths = pane_widths(&tab.root, s.narrow.width() - MARGIN, s.float_pane());
+    let room = if s.side_state().is_open() && !s.narrow.is_narrow() { s.side_widths().terminal } else { s.narrow.width() - s.sidebar_taken() - MARGIN };
+    let widths = rundr_core::narrow::pane_widths(&tab.root, room, s.float_pane(), GAP);
     if widths.len() < 2 {
         return None;
     }

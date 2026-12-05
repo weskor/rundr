@@ -213,10 +213,34 @@ pub fn machine_groups(items: &[Item], rows: Vec<Placed>, known: &[&str]) -> Opti
     Some(groups)
 }
 
+/// What tells two spaces of one name apart: the folder's parent (`Billing` in `~/acme/billing` and `~/personal/billing` read `acme` and `personal`), for each id whose name another space has
+/// too (case aside). `spaces` is `(id, name, folder)`. A space whose twin has the same parent gets none: there is nothing to tell them by that a row can say.
+pub fn twin_notes(spaces: &[(&str, &str, &str)]) -> HashMap<String, String> {
+    let parent = |folder: &str| std::path::Path::new(folder).parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+    let mut out = HashMap::new();
+    for (id, name, folder) in spaces {
+        let note = parent(folder);
+        let twins: Vec<&(&str, &str, &str)> = spaces.iter().filter(|(other, n, _)| other != id && n.eq_ignore_ascii_case(name)).collect();
+        if !note.is_empty() && !twins.is_empty() && twins.iter().all(|(_, _, f)| parent(f) != note) {
+            out.insert((*id).to_owned(), note);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn two_spaces_of_one_name_are_told_apart_by_their_parent_folder_and_a_lone_name_gets_nothing() {
+        let notes = twin_notes(&[("a", "Billing", "/w/acme/billing"), ("b", "billing", "/w/personal/billing"), ("c", "rundr", "/w/rundr"), ("d", "docs", "/w/x/docs"), ("e", "docs", "/w/x/docs")]);
+        assert_eq!(notes.get("a").map(String::as_str), Some("acme"));
+        assert_eq!(notes.get("b").map(String::as_str), Some("personal"));
+        assert!(!notes.contains_key("c"), "a name no other space has says nothing more");
+        assert!(!notes.contains_key("d") && !notes.contains_key("e"), "twins in one parent have nothing to tell them apart by");
+    }
 
     fn info(name: &str, branch: Option<&str>, repo: &str, linked: bool) -> FolderInfo {
         FolderInfo { name: name.into(), branch: branch.map(str::to_owned), repo: repo.into(), linked, ..Default::default() }

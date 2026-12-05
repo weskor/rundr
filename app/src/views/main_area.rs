@@ -10,7 +10,7 @@ use rundr_core::model::Tab;
 use rune::{Cursor, Cx, Drag, El, Live, Phase, Transition, Tx, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
-use rundr_ui::tokens::{motion, radius, space};
+use rundr_ui::tokens::{border::Borders as _, motion, radius, space};
 use rundr_ui::{card, pane, theme};
 use serde_json::{Value, json};
 
@@ -253,7 +253,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
             f.clone()
         };
         let mut inner = rundr_ui::motion::instant(col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay)));
-        inner = inner.child(header(s, k, n, content, tab, focused));
+        inner = inner.child(header(s, k, n, content, tab, focused, fill));
         // The element that has the keyboard for the pane: its terminal, or, while it starts, the placeholder.
         let holder = s.terms.get(&s.pane_key(&n.id)).map(|slot| slot.term.key().to_owned()).or_else(|| s.starts.get(&n.id).map(|_| crate::starts::element_key(&n.id)));
         let ring = holder.filter(|_| multi).map(|holder| {
@@ -281,7 +281,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
     tracked(frame, &format!("{}#frame", n.id))
 }
 
-fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool) -> El {
+fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool, fill: rune::Color) -> El {
     /// One of the header's 24 pt icon buttons; `keys` is the command whose keys its tooltip shows (they act on the focused pane, so only its header passes one).
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
         rundr_settings::keys::tip_keys(&s.keymap, IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key), label, keys)
@@ -294,13 +294,20 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
     let mic = rundr_feature_dictation::mic(s, k, focused);
+    // What the pointer reveals (zoom, split, the menu) takes no room at rest: it is laid over the title's end, on the pane's own ground, and fades in with the hover; the title has the width.
+    let revealed = row()
+        .key(format!("reveal-{id}"))
+        .center_y()
+        .fill(fill)
+        .pin(None, Some(0.0), Some(space::HIT), Some(0.0))
+        .child(action(s, k, zoom_icon, zoom_label, format!("zoom-{id}"), focused.then_some("pane.zoom"), move |s, tx| s.run("pane.zoom", json!({ "pane": zoom_id }), tx)))
+        .child(action(s, k, &ic::SPLIT, "Split right", format!("split-{id}"), focused.then_some("pane.split:right"), move |s, tx| s.run("pane.split", json!({ "direction": "right", "pane": split_id }), tx)))
+        .child(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx)));
     let actions = row().key(format!("actions-{id}"))
         .gap(0.0)
         .center_y()
         .children(mic)
-        .child(motion::reveal(action(s, k, zoom_icon, zoom_label, format!("zoom-{id}"), focused.then_some("pane.zoom"), move |s, tx| s.run("pane.zoom", json!({ "pane": zoom_id }), tx))))
-        .child(motion::reveal(action(s, k, &ic::SPLIT, "Split right", format!("split-{id}"), focused.then_some("pane.split:right"), move |s, tx| s.run("pane.split", json!({ "direction": "right", "pane": split_id }), tx))))
-        .child(motion::reveal(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx))))
+        .child(motion::reveal(revealed))
         .child(action(s, k, &ic::XMARK_SMALL, "Close pane", format!("close-{id}"), focused.then_some("pane.close"), move |s, tx| s.run("pane.close", json!({ "pane": close_id }), tx)));
     let dragging = s.drag.state.dragging_pane() == Some(id.as_str());
     // Panes move by their header; the grip takes the icon's place on hover (and while it's being dragged), so it never covers the title.
@@ -314,6 +321,8 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let header = pane::header(k, &id, pane::lead(k, &id, program, movable, dragging), &title, focused, marked.into_iter().chain(ports).collect(), actions)
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
+    // A live microphone is unmistakable: the rule under the header of the pane that is heard is `danger` while it records.
+    let header = if focused && rundr_feature_dictation::recording(s) { header.rule_bottom(rundr_ui::tokens::colors(k.dark).danger) } else { header };
     if movable { crate::drag::pane(header.cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab }), &drag_id) } else { header }
 }
 
@@ -332,7 +341,11 @@ fn face(s: &Rundr, n: &Node, content: &Content) -> (String, Option<(String, bool
             (title, prog.and_then(|p| p["icon"].as_str()).map(|i| (i.to_owned(), prog.is_none_or(|p| p["tint"] != false))))
         }
         Content::Mod { name, .. } => (format!("mod: {name}"), Some(("program".to_owned(), true))),
-        Content::Starting { starting } => (starting.clone(), None),
+        // The program it will be, from the first frame: the header has its lead, and what replaces it later does not move.
+        Content::Starting { starting } => {
+            let program = s.starts.get(&n.id).map(|i| rundr_core::programs::of(None, &i.request.argv));
+            (starting.clone(), program.and_then(|p| p.icon.map(|icon| (icon, p.tint))))
+        }
         _ => ("layout block".into(), Some(("program".to_owned(), true))),
     }
 }
@@ -367,7 +380,7 @@ fn terminal_body(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, own: &str) ->
     let address = s.swapped.get(&n.id).map(String::as_str).unwrap_or(own);
     let Some(slot) = slot else {
         // The terminal is on its way: the mark and one faint line, sitting high (OpenCode's empty pane).
-        return rundr_ui::empty::note(k, "Attaching\u{2026}");
+        return rundr_ui::empty::note(k, s.pane_wait());
     };
     let view = s.terminal_element(&key, cx, Some(&n.id));
     let mut body = col().key(format!("body-{}", n.id)).w_full().grow(1.0).min_h(0.0);
@@ -414,11 +427,11 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     // The person's own queue has its strip; what an automation holds for them has this one.
     let queue = client.queued_for(address).and_then(|held| s.queued_for(&held).map(|q| (held, q))).map(|(held, q)| {
         let (workspace, terminal) = (held.workspace.clone(), held.terminal.clone());
-        let show = pane::held_action(k, &format!("queue-{id}"), "Show").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_open(&workspace, &terminal, tx));
+        let show = pane::queue_show(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_open(&workspace, &terminal, tx));
         match held.phase {
-            HeldPhase::Sending => pane::queued(k, id, "Sending the next queued message\u{2026}", Vec::new()),
-            HeldPhase::Editing => pane::queued(k, id, "Editing a queued message\u{2026}", Vec::new()),
-            _ => pane::queued(k, id, &q.words(), vec![show]),
+            HeldPhase::Sending => pane::queued(k, id, None, "Sending the next queued message\u{2026}", Vec::new()),
+            HeldPhase::Editing => pane::queued(k, id, None, "Editing a queued message\u{2026}", Vec::new()),
+            _ => pane::queued(k, id, Some(q.count), &q.detail(), vec![show]),
         }
     });
     let Some(held) = client.held_for(address) else { return queue };

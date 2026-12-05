@@ -7,7 +7,7 @@ use crate::state::Rundr;
 use rune::Tx;
 
 /// What a toast shows and where a press on it goes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ToastView {
     pub title: String,
     pub body: String,
@@ -20,6 +20,8 @@ pub struct ToastView {
     pub open: Option<String>,
     /// A send's record (its space and id) the toast's "Show changes" button shows the changes since.
     pub changes: Option<(String, String)>,
+    /// The glyph in the card's lead slot: an agent's toast says which kind it is (a failure always has its own).
+    pub lead: Option<&'static rune::Icon>,
 }
 
 /// How long a toast stays: failures longer, so they can be read.
@@ -45,18 +47,23 @@ impl Toasts {
 
 impl Rundr {
     pub fn toast(&mut self, title: impl Into<String>, body: impl Into<String>, error: bool, agent: Option<String>) {
-        self.toasts.show(ToastView { title: title.into(), body: body.into(), error, agent, show: None, open: None, changes: None });
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error, agent, show: None, open: None, changes: None, lead: None });
+    }
+
+    /// A toast about an agent, with "Show agent" and `lead` before its words.
+    pub fn toast_agent(&mut self, title: impl Into<String>, body: impl Into<String>, agent: String, lead: &'static rune::Icon) {
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: Some(agent), show: None, open: None, changes: None, lead: Some(lead) });
     }
 
     /// A toast with one button, "Show terminal", that shows the terminal at `address`: its tab is selected (the space, if it is another), and the
     /// Change view, if it was in front, goes behind it.
     pub fn toast_show(&mut self, title: impl Into<String>, address: &str) {
-        self.toasts.show(ToastView { title: title.into(), body: String::new(), error: false, agent: None, show: Some(address.to_owned()), open: None, changes: None });
+        self.toasts.show(ToastView { title: title.into(), body: String::new(), error: false, agent: None, show: Some(address.to_owned()), open: None, changes: None, lead: None });
     }
 
     /// A toast with one button, "Open request", that opens the request's page where it has an address.
     pub fn toast_open(&mut self, title: impl Into<String>, body: impl Into<String>, address: Option<String>) {
-        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: None, show: None, open: address, changes: None });
+        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: None, show: None, open: address, changes: None, lead: None });
     }
 
     /// The poll's turn for toasts: queued ones show, timed ones close. True when they changed.

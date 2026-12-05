@@ -31,15 +31,20 @@ impl Rundr {
     pub fn run_action(&mut self, action: &str, tx: &mut Tx) {
         match commands::parse_action(action) {
             Ok((c, args)) => self.run(c.name, args, tx),
-            Err(e) => self.toast(format!("{action} failed"), e, true, None),
+            Err(e) => self.toast(rundr_settings::keyedit::failed_words(action), e, true, None),
         }
     }
 
     /// Runs a command for the person (keys, clicks, menus): a missing name is asked for, a
     /// failure shown as a toast.
     pub fn run(&mut self, name: &str, args: Value, tx: &mut Tx) {
+        let before = self.model.active_tab().map(|t| t.id.clone());
         if let Some(error) = self.run_as(name, args, true, tx).get("error").and_then(Value::as_str) {
-            self.toast(format!("{name} failed"), error, true, None);
+            self.toast(rundr_settings::keyedit::failed_words(name), error, true, None);
+        }
+        // The tab that is shown is in view in a strip that scrolls: whichever way it was chosen (a key, the palette, an agent's row).
+        if let Some(tab) = self.model.active_tab().map(|t| t.id.clone()).filter(|t| Some(t) != before.as_ref()) {
+            tx.scroll_into_view_in("tabs-scroll", format!("t-{tab}"));
         }
     }
 

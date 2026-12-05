@@ -6,6 +6,7 @@
 //! row's wash is under the row. Whatever else a row said is revealed on hover in the mark's place, or is in its tooltip and menu.
 
 mod agents;
+pub(super) use agents::label_of;
 mod footer;
 mod spaces;
 
@@ -32,9 +33,14 @@ pub(super) struct Ctx<'a> {
     requests: &'a HashMap<String, Request>,
     /// The most urgent state of each space's agents, by space id.
     space_status: &'a HashMap<String, &'static str>,
-    /// How tall the agents' part is: just under half the window (at its zoom), the spaces have the rest.
-    agents_height: f32,
+    /// The most the spaces take of the column: 45 % of what is under the strip and over the footer. They are as tall as their rows up to it; the agents have the rest and scroll.
+    spaces_cap: f32,
+    /// What tells two spaces of one name apart (`rundr_core::spaces::twin_notes`), by space id.
+    twins: &'a HashMap<String, String>,
 }
+
+/// What the footer takes: three 28 pt rows and the rule over them.
+const FOOTER_H: f32 = 3.0 * space::H_CONTROL + space::S5;
 
 /// The sidebar: its top strip (`band` points tall, like the tab strip beside it, with `lights` points of the
 /// window's controls at its leading edge), then the spaces, the agents and the footer, or the rail.
@@ -46,6 +52,8 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let names: Vec<String> = s.model.spaces.iter().map(|sp| s.model.space_name(sp, &home)).collect();
     let named: Vec<(&str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str())).collect();
     let colors = space_colors::assign(&s.space_colors.kept, &named);
+    let folders: Vec<(&str, &str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str(), sp.folder.as_str())).collect();
+    let twins = rundr_core::spaces::twin_notes(&folders);
     let agents = s.agent_rows();
     let kids = s.kids();
     let requests = crate::spaces::requests(&s.live, &s.requests.found, &s.request_events());
@@ -59,7 +67,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
         }
     }
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
-    let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, agents_height: (window_height * 0.46).clamp(180.0, 560.0) };
+    let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, spaces_cap: ((window_height - band - FOOTER_H) * 0.45).max(2.0 * space::H_CONTROL), twins: &twins };
     let top = top(s, k, band, rail, lights);
     let body: Vec<El> = if rail { vec![spaces::rail_head(&cx, lights > 0.0), spaces::rail_list(&cx), footer::footer(&cx, true)] } else { vec![spaces::head(&cx), spaces::list(&cx), agents::section(&cx), footer::footer(&cx, false)] };
     let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(top).children(body);

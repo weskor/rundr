@@ -37,8 +37,8 @@ pub fn names(s: &mut Rundr) {
         ("sp2", "", "/work/payments-api-wt-refunds", "/work/payments-api", "pay-392-refund-worker-deploy"),
         ("sp3", "Storefront Toolkit", "/work/storefront-toolkit-wt-checkout", "/work/storefront-toolkit", "web-379-checkout-runtime"),
         ("sp4", "", "/work/rundr", "/work/rundr", "main"),
-        ("sp5", "Billing", "/work/api", "/work/api", "main"),
-        ("sp6", "Billing", "/work/billing-api", "/work/billing-api", "main"),
+        ("sp5", "Billing", "/work/acme/billing", "/work/acme/billing", "main"),
+        ("sp6", "Billing", "/work/personal/billing", "/work/personal/billing", "main"),
     ];
     let mut terminals: Vec<serde_json::Value> = spaces.iter().enumerate().map(|(n, _)| json!({ "address": format!("t{}", n + 1), "argv": ["/bin/zsh"], "title": "zsh", "state": "live", "status": if n == 1 { json!({ "state": "working", "app": "claude-code" }) } else { json!("idle") } })).collect();
     terminals.extend(["Office", "Herdr App"].iter().enumerate().map(|(n, name)| json!({ "address": format!("t{}", n + 7), "argv": ["/bin/zsh"], "title": name, "state": "live", "status": "idle" })));

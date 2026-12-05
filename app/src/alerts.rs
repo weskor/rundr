@@ -5,6 +5,7 @@
 use crate::state::Rundr;
 use rundr_settings::alerts::Kind;
 use crate::titles;
+use rune_theme_opencode::icons as ic;
 use rundr_core::model::{Alert, Model};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -229,12 +230,12 @@ impl Rundr {
             let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
             Some(format!("{} / {}", self.model.space_name(p, &self.home()), Model::tab_name(p, c)))
         });
-        let (title, error) = words(alert, &name);
+        let (title, _) = words(alert, &name);
         let body = place.unwrap_or_default();
         if self.settings.notifications && choice.notify {
             notify(&format!("agent-{addr}"), &title, &body, addr);
         }
-        self.toast(title, body, error, Some(addr.to_owned()));
+        self.toast_agent(title, body, addr.to_owned(), if alert == Alert::Blocked { &ic::WARNING } else { &ic::CIRCLE_CHECK });
     }
 }
 

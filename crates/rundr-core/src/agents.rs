@@ -372,16 +372,6 @@ pub fn details(rows: &[(&str, &str)]) -> Vec<Option<String>> {
     out
 }
 
-/// The dim words after a row's name: the program, then `>` and what it is doing (its tab's name or its own title) unless that is
-/// the program's name again.
-pub fn detail_line(program: Option<&str>, detail: Option<&str>) -> Option<String> {
-    match (program.filter(|p| !p.is_empty()), detail.filter(|d| !d.is_empty())) {
-        (Some(p), Some(d)) if !p.eq_ignore_ascii_case(d) => Some(format!("{p} > {d}")),
-        (Some(p), _) => Some(p.to_owned()),
-        (None, d) => d.map(str::to_owned),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

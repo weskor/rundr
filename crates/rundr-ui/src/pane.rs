@@ -26,7 +26,8 @@ pub fn chip_room(width: f32, actions: f32) -> f32 {
 /// The header: `lead` (the program's mark, 16 pt), the title, `marks` (the strip of a message an automation holds for this agent, [`held`], if there is one, and the chip of the ports its terminal listens on), and `actions` at the end. `id` is the pane's.
 pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Vec<El>, actions: El) -> El {
     let c = &k.c;
-    let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else { (ty::UI, c.text_faint) };
+    // An unfocused title is `faint` on dark and `muted` on light, where `faint` is under 4.5:1 on the card.
+    let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else if k.dark { (ty::UI, c.text_faint) } else { (ty::UI, c.text_muted) };
     motion::fade_group(row().key(format!("header-{id}")))
         .w_full()
         .h(HEADER)
@@ -48,12 +49,21 @@ pub fn held(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
     row().key(format!("header-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
 }
 
-/// The strip of the person's own queue for the agent ("2 queued for Claude Code", and why it waits): the idle ring, the words, and `actions` ([`held_action`]: Show). Nothing here needs a decision.
-pub fn queued(k: &Kit, id: &str, words: &str, actions: Vec<El>) -> El {
+/// The strip of the person's own queue for the agent ("queued for Claude Code, waiting for it to finish"): the count of what is queued in a small badge (a ring is Idle's, in the sidebar), the words, and
+/// `actions` ([`queue_show`]). Nothing here needs a decision. `count`: none while a queued message is being sent or edited.
+pub fn queued(k: &Kit, id: &str, count: Option<usize>, words: &str, actions: Vec<El>) -> El {
     let c = &k.c;
-    let dot = agent_mark(k, &format!("header-queue-dot-{id}"), AgentState::Idle, MarkSize::Dot).a11y_hidden();
+    let badge = count.map(|n| row().key(format!("header-queue-count-{id}")).h(space::ICON).min_w(space::ICON).px(space::S2).center().radius(radius::MARK).edge(crate::tokens::colors(k.dark).border).a11y_hidden().child(text(n.to_string()).font(ty::COUNT).color(c.text_muted).single_line()));
     let words = text(words.to_owned()).key(format!("header-queue-{id}")).font(ty::UI).color(c.text_muted).single_line().truncate_fade().shrink().min_w(0.0);
-    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words).children(actions)
+    row().key(format!("header-queue-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).children(badge).child(words).children(actions)
+}
+
+/// The queue strip's "Show": a ghost button, an edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`); the caller gives it its press.
+pub fn queue_show(k: &Kit, id: &str) -> El {
+    let c = &k.c;
+    let words = text("Show".to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
+    let drawn = row().px(space::S4).h(space::ICON + space::S2).center().radius(radius::CONTROL).edge(crate::tokens::colors(k.dark).border).child(words);
+    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(format!("held-show-queue-{id}")).role("button").focusable(true).preserve_focus_on_press(false).label("Show")
 }
 
 /// The brief mark of a send that reached this agent while its pane was in view ("Sent from the Changes view"): the done check and its words, which go by themselves.

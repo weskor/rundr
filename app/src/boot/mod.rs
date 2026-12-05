@@ -106,4 +106,14 @@ impl Rundr {
     pub fn boot_marked(&self) -> bool {
         matches!(self.boot.state, State::Marked)
     }
+
+    /// What a pane without its terminal says: while the saved window is drawn before the core answers, nothing for 300 ms and then the one status of the wait (the same words as the window's own
+    /// first-launch card); with the core there, that the terminal is attaching.
+    pub fn pane_wait(&self) -> &'static str {
+        match (self.boot.state.is_live(), self.boot_marked()) {
+            (true, _) => "Attaching\u{2026}",
+            (false, true) => "Connecting to the terminal service\u{2026}",
+            (false, false) => "",
+        }
+    }
 }

@@ -189,6 +189,12 @@ pub fn stroke_of(ev: &KeyEvent, tx: &Tx) -> Option<Stroke> {
     Some(Stroke { chord, token: crate::seq::token_of(ev) })
 }
 
+/// What a toast says when `action` did not work, in a person's words: "Split right didn\u{2019}t work"; a command the palette has no title for is "That didn\u{2019}t work".
+pub fn failed_words(action: &str) -> String {
+    let title = title_of(action);
+    if title.is_empty() || title.contains(['.', ':']) { "That didn\u{2019}t work".to_owned() } else { format!("{title} didn\u{2019}t work") }
+}
+
 /// The shipped title of a command, in the palette's words; the fallbacks say what a key does when the palette has no entry for it.
 pub fn title_of(action: &str) -> String {
     if let Some(act) = action.strip_prefix("seq:").and_then(Act::from_name) {
@@ -241,7 +247,7 @@ pub fn title_of(action: &str) -> String {
         ("change.select", "start") => "Start a selection of lines".to_owned(),
         ("change.ask", _) => "Ask the agent about this selection".to_owned(),
         ("change.walk", to) => walk_title(to),
-        ("app.help", _) => "Show the keys".to_owned(),
+        ("app.help", _) => "Keyboard shortcuts".to_owned(),
         #[cfg(feature = "dev")]
         ("app.frame_times", _) => "Developer: frame times".to_owned(),
         // The palette does not list itself.

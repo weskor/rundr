@@ -212,8 +212,8 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     rt.poll = Some(crate::poll);
     frames(&mut rt, 60);
     let text = |rt: &Runtime<Rundr>, key: &str| find(rt, key).text.unwrap_or_default();
-    assert_eq!(text(&rt, "sub-time-t11"), "2m 05s", "the sub-agent's run time is on the screen");
-    assert_eq!(text(&rt, "act-time-t1"), "3m 05s", "and the agent's line says how long ago it changed");
+    assert_eq!(text(&rt, "sub-time-t11"), "2 min 5 s", "the sub-agent's run time is on the screen");
+    assert_eq!(text(&rt, "act-time-t1"), "3 min 5 s", "and the agent's line says how long ago it changed");
     assert!(has(&rt, "files-content"), "with the Files tab in front");
     // What starting up needed settles first.
     quiet(&mut rt, 3);
@@ -230,7 +230,7 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     let (built, rolling) = quiet(&mut rt, 1);
     assert_eq!(built, 1, "one frame built for the new words");
     assert_eq!(rolling, 0, "the time changes in place: nothing rolls, so nothing is left to settle");
-    assert_eq!(text(&rt, "sub-time-t11"), "2m 06s");
+    assert_eq!(text(&rt, "sub-time-t11"), "2 min 6 s");
     assert_eq!(quiet(&mut rt, 3), (0, 0), "and nothing after");
 
     // A change on the disk is seen by the next pass, and is quiet again once shown.

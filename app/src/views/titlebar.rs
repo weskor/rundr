@@ -4,13 +4,15 @@
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 //!
 //! Tabs are the kit's (OpenCode's title-bar tab: 28 pt, the avatar and the title that fades at its cut, the status mark that gives its place to the close button on hover, 1.5 pt
-//! separators); they share the strip from 224 pt down to 28 and then the strip scrolls, 24 pt fades at both edges. OpenCode has no menu of the tabs that did not fit: while the strip
+//! separators); they share the strip from 224 pt down to [`TAB_MIN`] (96: the kit's tabs share one width, and under about 90 the title of the selected one is cut to two letters) and then the strip scrolls, 24 pt fades at both edges.
+//! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. At 1100 pt and over the Changes and Files buttons say their words. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
 use rundr_core::view_data::{self as data, TabInfo};
 use crate::state::Rundr;
+use opencode_ui::focus::FocusExt as _;
 use opencode_ui::popup::{Indicator, Item, Menu};
-use rune::{Cx, El, Tx, icon, row, text};
+use rune::{Cx, El, Tx, icon, row};
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabOverflow, TabStrip, TabWords, WindowTitlebar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
@@ -34,6 +36,11 @@ pub const HEIGHT: f32 = 44.0;
 
 /// The gap the strip leaves between tabs (the kit's), and between the controls at the titlebar's end.
 const TAB_GAP: f32 = 6.0;
+/// The narrowest a tab gets before the strip scrolls: wide enough for the title of the selected tab to show past its icon and its status slot (the kit gives every tab one width).
+const TAB_MIN: f32 = 96.0;
+const TABS: TabOverflow = TabOverflow::ShrinkThenScroll { min_width: TAB_MIN, max_width: 224.0, pinned_width: 36.0, fade_width: 24.0 };
+/// The window width from which the Changes and Files buttons say their words (OpenCode's titlebar does).
+const WORDS_FROM: f32 = 1100.0;
 const END_GAP: f32 = space::S1;
 
 /// Where the traffic lights' last edge is from the window's leading edge on macOS: 16 points in, 14 wide, 23
@@ -78,8 +85,7 @@ pub fn tabs_room(lights: f32, sidebar_width: f32) -> f32 {
 
 /// Whether `count` tabs at the strip's narrowest do not fit `room` points (the strip's width less its new-tab button): the strip then scrolls.
 pub fn overflows(count: usize, room: f32) -> bool {
-    let TabOverflow::ShrinkThenScroll { min_width, .. } = TabOverflow::HORIZONTAL_DEFAULT else { return false };
-    count > 1 && count as f32 * min_width + (count as f32 - 1.0) * TAB_GAP > room
+    count > 1 && count as f32 * TAB_MIN + (count as f32 - 1.0) * TAB_GAP > room
 }
 
 fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
@@ -100,7 +106,9 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, k: &Kit) -> TabItem<'a, Rundr> {
         None => item.icon(&ic::EDIT),
     };
     let lifted = s.drag.state.dragging_tab() == Some(id.as_str());
+    let ring = tokens::elevation::ring_out(tokens::colors(k.dark).border);
     item.decorate(move |e, _| {
+        let e = if selected { e.box_shadow(ring) } else { e };
         let e = crate::drag::tab(e, &id, lifted);
         e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
             s.preview_dismiss(tx);
@@ -118,6 +126,30 @@ fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'s
     if on { built.fill(tokens::colors(k.dark).layer2) } else { built }
 }
 
+/// The Changes and Files toggles: the icon and, from [`WORDS_FROM`] points of window, the label beside it (`UI`, `muted`; 28 pt, the ghost button's hover wash), as OpenCode's titlebar has them; the same fill while on.
+fn panel_toggle(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    if s.narrow.width() < WORDS_FROM {
+        return end_button(k, key, glyph, label, on, press);
+    }
+    let c = tokens::colors(k.dark);
+    let built = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .h(space::H_CONTROL)
+        .px(space::S4)
+        .gap(space::S3)
+        .center_y()
+        .radius(radius::CONTROL)
+        .hover(c.hover)
+        .focus_inset(rundr_ui::theme::pal(k.dark))
+        .child(icon(glyph, space::ICON).color(c.icon_muted).a11y_hidden())
+        .child(rune::text(label).font(tokens::ty::UI).color(c.muted).single_line())
+        .on_press_tx(press);
+    if on { built.fill(c.layer2) } else { built }
+}
+
 /// [`end_button`] that runs `command`, with its tooltip's label and key.
 fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, command: &'static str) -> El {
     let button = end_button(k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
@@ -130,7 +162,7 @@ fn panel_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Ico
     let state = s.side_state();
     let on = state.has(panel);
     let label = if !on { labels[0] } else if state.front() == Some(panel) { labels[1] } else { labels[2] };
-    let button = end_button(k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run("side.toggle", json!({ "panel": panel.word() }), tx));
+    let button = panel_toggle(s, k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run("side.toggle", json!({ "panel": panel.word() }), tx));
     rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command))
 }
 
@@ -167,11 +199,6 @@ impl Rundr {
     }
 }
 
-/// The one quiet note of the saved window: it is not live yet (`boot`). Shown after the connection has taken 300 ms, or at once when a key was typed that nothing could take; a quicker connection shows nothing.
-fn connecting_mark(s: &Rundr, k: &Kit) -> Option<El> {
-    s.boot_marked().then(|| text("Connecting\u{2026}").key("titlebar-connecting").font(k.ty.ui).color(k.c.text_faint).single_line().role("status").label("Connecting to herdr-core"))
-}
-
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
     let active = infos.iter().find(|t| t.active).map(|t| t.id.as_str());
@@ -180,6 +207,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .tabs(infos.iter().map(|i| item_of(s, i, k)))
         .active(active)
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
+        .overflow(TABS)
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL)
         .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed" })
@@ -212,7 +240,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let all = scrolls.then(|| end_button(k, "tabs-all", &ic::MENU, "All tabs", false, |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)));
     let buttons: Vec<El> = [all, Some(panel_button(s, k, "titlebar-changes", &rundr_ui::icons::CHANGES, Panel::Changes, ["Open changes", "Hide changes", "Show changes"], "change.open")), Some(files_button(s, k))].into_iter().flatten().collect();
     let built = match s.model.active_space() {
-        Some(_) => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(connecting_mark(s, k)).children(buttons)).build(k),
+        Some(_) => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons)).build(k),
         _ => bar.build(k),
     };
     // The band is where a tab or a pane header dragged onto it lands among the tabs (`drag`).

@@ -6,6 +6,8 @@
 //! the keyboard back to the terminal and animates, whoever closed it (the scrim, Escape, the toggle, a choice, the window growing past the breakpoint); the callers used to
 //! decide that each for themselves and two of five did not.
 
+use crate::layout::{Axis, Kind, Node, Size};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     #[default]
@@ -64,6 +66,49 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
         _ => Vec::new(),
     }
 }
+
+/// The width each pane of `root` gets in `width` points, left to right (`gap` between panes, a divider's width): the weights share what the fixed sizes and the dividers leave, a column gives every
+/// pane its whole width. The pane `skip` is not there (the floating one: its card draws it, not the tree).
+pub fn pane_widths(root: &Node, width: f32, skip: Option<&str>, gap: f32) -> Vec<(String, f32)> {
+    let mut out = Vec::new();
+    widths(root, width, skip, gap, &mut out);
+    out
+}
+
+fn widths(n: &Node, w: f32, skip: Option<&str>, gap: f32, out: &mut Vec<(String, f32)>) {
+    if n.hidden || skip == Some(n.id.as_str()) {
+        return;
+    }
+    match &n.kind {
+        Kind::Block { .. } => out.push((n.id.clone(), w)),
+        Kind::Stack { .. } => {
+            if let Some(c) = n.active_child() {
+                widths(c, w, skip, gap, out);
+            }
+        }
+        Kind::Row { .. } | Kind::Column { .. } => {
+            let shown: Vec<&Node> = n.children().iter().filter(|c| !c.hidden && skip != Some(c.id.as_str())).collect();
+            if n.axis() == Some(Axis::Column) {
+                for c in shown {
+                    widths(c, w, skip, gap, out);
+                }
+                return;
+            }
+            let fixed: f32 = shown.iter().filter_map(|c| if let Some(Size::Px { px }) = c.size { Some(px) } else { None }).sum();
+            let weight = |c: &Node| match c.size {
+                Some(Size::Weight { weight }) => weight,
+                _ => 1.0,
+            };
+            let total: f32 = shown.iter().filter(|c| !matches!(c.size, Some(Size::Px { .. }))).map(|c| weight(c)).sum::<f32>().max(f32::EPSILON);
+            let room = (w - shown.len().saturating_sub(1) as f32 * gap - fixed).max(0.0);
+            for c in shown {
+                let cw = if let Some(Size::Px { px }) = c.size { px } else { room * weight(c) / total };
+                widths(c, cw, skip, gap, out);
+            }
+        }
+    }
+}
+
 
 #[cfg(test)]
 #[path = "narrow_tests.rs"]

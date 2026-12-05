@@ -70,6 +70,8 @@ pub struct HelpGroup {
 pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
     let mut listing = s.keymap.listing();
     listing.sort_by(|a, b| (a.0, a.2.as_str()).cmp(&(b.0, b.2.as_str())));
+    // The frame rewind is the developer's: it is in a person's list only once they turned it on.
+    listing.retain(|(_, _, action)| action != "app.rewind" || s.settings.dev_rewind);
     // The help says what a key does in the shortcut editor's words (`keyedit::title_of`: the palette's "Next agent", "Go to tab 3", "Paste an image"), never a command's name.
     let about_of = |action: &str| rundr_settings::keyedit::title_of(action);
     let groups = rundr_settings::grammar::groups(&rundr_settings::grammar::rows(&s.keymap));
@@ -167,7 +169,7 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
         return rundr_ui::motion::loading(row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 14.0)).child(text("Connecting").font(SMALL).color(p.muted)));
     }
     if crate::machine_add::is_added(&s.machines, target) {
-        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(p.success));
+        return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.success)).child(text("Added").font(SMALL).color(rundr_ui::tokens::colors(p.dark).success_text));
     }
     match s.machine_add.targets.get(target) {
         Some(State::Terminal { address }) => {
@@ -330,12 +332,16 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         "done" => "finished",
         _ => "idle",
     };
-    let parent = rec.and_then(|r| r["parent"].as_str()).filter(|p| !p.is_empty()).and_then(|p| s.live.get(p).map(|r| r["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(p).to_owned()));
+    // Who it belongs to, as a person knows it: the tab its parent is in, else the parent's own name or program, never an id.
+    let parent = rec.and_then(|r| r["parent"].as_str()).filter(|p| !p.is_empty()).and_then(|p| {
+        let in_tab = s.model.pane_of(p).and_then(|pane| s.model.space_of(&pane).zip(s.model.tab_of(&pane))).map(|(sp, t)| format!("tab {}", rundr_core::model::Model::tab_name(sp, t)));
+        in_tab.or_else(|| s.live.get(p).and_then(|r| r["name"].as_str().or_else(|| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned)))
+    });
     let home = s.model.pane_of(address).is_some();
     let addr = address.to_owned();
     let go = {
         let addr = addr.clone();
-        Button::new(if home { "\u{2197} go to" } else { "\u{2197} keep as tab" })
+        Button::new(if home { "Go to pane" } else { "Keep as tab" })
             .variant(ButtonVariant::Neutral)
             // A second press while the tab is being made would ask for a second one.
             .disabled(!home && s.keeping.contains_key(address))

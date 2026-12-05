@@ -473,14 +473,14 @@ fn add_machine(s: &mut Rundr) {
 
 fn toast(s: &mut Rundr) {
     two_panes(s);
-    s.toast("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", false, Some("t2".into()));
+    s.toast_agent("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", "t2".into(), &rune_theme_opencode::icons::WARNING);
 }
 
 fn toasts(s: &mut Rundr) {
     two_panes(s);
     s.toast("Layout changed elsewhere", "The other screen\u{2019}s layout is shown.", false, None);
-    s.toast("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", false, Some("t2".into()));
-    s.toast("split failed", "No terminal could be started on this machine.", true, None);
+    s.toast_agent("Claude Code needs you", "Remove the old toast code \u{b7} herdr-core", "t2".into(), &rune_theme_opencode::icons::WARNING);
+    s.toast("Couldn\u{2019}t split the pane", "No terminal could be started on this machine. Is the terminal service running?", true, None);
 }
 
 fn needs_you(s: &mut Rundr) {

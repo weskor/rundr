@@ -23,6 +23,8 @@ pub fn card(k: &Kit, title: &str, body: &str, launchers: Vec<El>) -> El {
     let words = col().key("empty").w_full().max_w(space::W_EMPTY).items_center().gap(space::S3).child(text(title.to_owned()).key("empty-title").font(ty::TITLE).color(c.text)).child(
         text(body.to_owned()).key("empty-body").font(ty::BODY).color(c.muted).wrap().max_w(space::W_EMPTY * 0.8),
     );
+    // The first launcher is the one most people want: it rests on `layer2`, as the others do under the pointer.
+    let launchers = launchers.into_iter().enumerate().map(|(n, l)| if n == 0 { l.fill(c.layer2) } else { l });
     let list = col().key("launchers").w_full().gap(space::S2).mt(space::S6).children(launchers);
     let column = col().w_full().max_w(space::W_EMPTY).items_center().px(space::S6).pt(space::TOP_EMPTY).gap(space::S6).child(mark(k)).child(words).child(list);
     frame::raised(theme::pal(k.dark)).key("empty-card").w_full().h_full().child(frame::clipped(col().items_center()).child(column))
@@ -45,7 +47,7 @@ pub fn launcher(k: &Kit, key: &str, glyph: &'static Icon, title: &str, detail: &
         .role("button")
         .label(title.to_owned())
         .child(icon(glyph, space::ICON).color(c.icon_muted).a11y_hidden())
-        .child(text(title.to_owned()).key("title").font(ty::UI).color(c.text).single_line())
+        .child(text(title.to_owned()).key("title").font(ty::UI).color(c.text).single_line().w(space::W_LAUNCHER_TITLE))
         .child(text(detail.to_owned()).key("detail").font(ty::UI).color(c.muted).truncate_fade().grow(1.0).min_w(0.0));
     if !keys.is_empty() {
         r = r.child(el().key("keys").child(crate::widgets::key_caps(crate::theme::pal(k.dark), keys, crate::widgets::KeySize::Md, crate::widgets::KeyTone::Row)));
@@ -66,27 +68,13 @@ pub fn note(k: &Kit, words: &str) -> El {
         .gap(space::S5)
         .pb(space::PB_NOTE)
         .child(mark(k))
-        .child(text(words.to_owned()).key("empty-pane-words").font(ty::MD).color(c.faint).wrap().max_w(space::W_NOTE))
+        .children((!words.is_empty()).then(|| text(words.to_owned()).key("empty-pane-words").font(ty::MD).color(c.faint).wrap().max_w(space::W_NOTE)))
 }
 
-/// The empty pane of a terminal that is being started: the mark, then what the start has to say, sitting high as [`note`] does. `busy`: the one busy ring (it mounts invisible and fades in after the loading
-/// delay, so a start that is done in a quarter of a second shows none); `line`: "Still starting…", or why it failed; `notice`: one smaller faint line (what typed text did not do); `actions`: the buttons.
-pub fn starting(k: &Kit, busy: bool, line: Option<&str>, notice: Option<&str>, actions: Vec<El>) -> El {
-    let c = tokens::colors(k.dark);
-    let mut pane = col().key("empty-pane").w_full().grow(1.0).min_h(0.0).items_center().justify_center().gap(space::S5).pb(space::PB_NOTE).child(mark(k));
-    if busy {
-        pane = pane.child(crate::motion::loading(crate::widgets::spinner(k, space::ICON)).key("starting-busy"));
-    }
-    if let Some(line) = line {
-        pane = pane.child(text(line.to_owned()).key("empty-pane-words").font(ty::MD).color(c.faint).wrap().max_w(space::W_NOTE));
-    }
-    if let Some(notice) = notice {
-        pane = pane.child(text(notice.to_owned()).key("empty-pane-notice").font(ty::UI_SMALL).color(c.faint).wrap().max_w(space::W_NOTE));
-    }
-    if !actions.is_empty() {
-        pane = pane.child(row().key("empty-pane-actions").gap(space::S4).children(actions));
-    }
-    pane
+/// The empty pane of a terminal that is being started: the mark, then the one busy ring, sitting high as [`note`] does. The ring mounts invisible and fades in after the loading delay, so a start that is
+/// done in a quarter of a second shows none. What a start has to say after two seconds is `problem::Waiting` and `problem::Failed`.
+pub fn starting(k: &Kit) -> El {
+    col().key("empty-pane").w_full().grow(1.0).min_h(0.0).items_center().justify_center().gap(space::S5).pb(space::PB_NOTE).child(mark(k)).child(crate::motion::loading(crate::widgets::spinner(k, space::ICON)).key("starting-busy"))
 }
 
 /// A state with nothing to read: a title and a line under it, sitting high in the pane, and what can be done about it. OpenCode's empties: 13/530,

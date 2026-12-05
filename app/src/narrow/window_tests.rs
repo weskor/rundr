@@ -25,7 +25,8 @@ fn panes_shown(rt: &Runtime<Rundr>) -> Vec<String> {
 
 #[test]
 fn the_switcher_shows_another_pane_and_the_focus_follows_it_without_closing_or_resizing_any_in_the_core() {
-    let mut rt = window("split-three", (1280.0, 800.0));
+    // Wide enough for 320 pt each in a split whose second half is halved again (the sidebar takes 240).
+    let mut rt = window("split-three", (1600.0, 800.0));
     let size = |rt: &Runtime<Rundr>, pane: &str| rt.state.terms[pane].term.size();
     let wide: Vec<(u16, u16)> = ["p1", "p2", "p3"].iter().map(|p| size(&rt, p)).collect();
     let terminals = rt.state.model.all_addresses().len();
@@ -43,7 +44,7 @@ fn the_switcher_shows_another_pane_and_the_focus_follows_it_without_closing_or_r
     assert_eq!(rt.state.model.all_addresses().len(), terminals, "no pane was closed");
     assert_eq!(rt.state.model.active_tab().unwrap().root.panes().len(), 3, "and the split is as it was");
     // Back to wide: the panes are side by side again, each laid out at its own width (what the window's resize does).
-    rt.set_viewport((1280.0, 800.0), 1.0);
+    rt.set_viewport((1600.0, 800.0), 1.0);
     settle(&mut rt);
     assert_eq!(panes_shown(&rt).len(), 3);
     assert!(!has(&rt, "pane-switcher"));

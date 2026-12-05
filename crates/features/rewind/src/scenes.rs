@@ -13,10 +13,10 @@ pub trait Scene: RewindHost + SceneHost {}
 
 impl<T: RewindHost + SceneHost> Scene for T {}
 
-/// The window, recording its frames (Developer: Frame rewind on). A script presses `ctrl-alt-shift-r` after something moved.
+/// The window with the scrubber open (Developer: Frame rewind on, `app.rewind` pressed): over a clip that is the story's own, since a scene has recorded nothing.
 pub fn rewind<H: Scene>(s: &mut H) {
     s.scene_from("split");
-    s.settings_mut().dev_rewind = true;
+    open_rewind(s);
 }
 
 /// The window the stretch was recorded in.

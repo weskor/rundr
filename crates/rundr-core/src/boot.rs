@@ -26,8 +26,12 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Failure {
     pub title: String,
+    /// The raw error or the facts (`muted` mono, behind the sentence).
     pub detail: String,
+    /// What to do, one sentence with a full stop.
     pub hint: String,
+    /// The command whose running is the fix, shown as a block with a copy button.
+    pub command: Option<String>,
 }
 
 /// How long the connection may take before the titlebar says so: a quicker one shows nothing (OpenCode shows its "slow" note only after a patience of its own, `FIRST_PATIENCE`).

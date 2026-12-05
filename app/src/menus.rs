@@ -115,7 +115,7 @@ fn file_link_place(s: &Rundr, address: &str, link: &rundr_term::PathLink) -> run
 
 /// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Open request in browser"), rename and close.
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
-    let mut menu = Menu::new("Space").min_width(280.0).item(Item::new("tab", "New tab here")).item(Item::new("change", "Open change"));
+    let mut menu = Menu::new("Space").min_width(280.0).item(Item::new("tab", "New tab here")).item(Item::new("change", "Open changes"));
     // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
     menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
     // Only for a space whose repository is on this computer: the instructions are kept per repository.
@@ -144,7 +144,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
         .item(keyed(s, "up", "Move space up", "space.shift:up").enabled(up))
         .item(keyed(s, "down", "Move space down", "space.shift:down").enabled(down))
         .separator()
-        .item(Item::new("automations", "Automations for this workspace\u{2026}"))
+        .item(Item::new("automations", "Automations for this space\u{2026}"))
         .item(Item::new("rename", "Rename"))
         .separator()
         .item(Item::new("close", "Close space").danger(true));

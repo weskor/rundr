@@ -64,20 +64,10 @@ impl Activity {
         self.line.is_none() && self.subs.is_empty()
     }
 
-    /// The run times it shows, as they read: what the sidebar draws at the row's end (the line's time since its state changed, each sub-agent's run time).
-    /// A time that reads the same as before is nothing for the window to redraw, so a change in these words is what a tick asks for.
-    pub fn times(&self) -> Vec<String> {
-        self.line.iter().filter_map(|l| l.since_ms).chain(self.subs.iter().filter_map(|s| s.elapsed_ms)).map(elapsed).collect()
-    }
-}
-
-/// "12s", "3m 05s", "1h 02m"; under a second is "0s".
-pub fn elapsed(ms: u64) -> String {
-    let t = ms / 1000;
-    match t {
-        0..60 => format!("{t}s"),
-        60..3600 => format!("{}m {:02}s", t / 60, t % 60),
-        _ => format!("{}h {:02}m", t / 3600, t / 60 % 60),
+    /// The run times it shows, in milliseconds: what the sidebar draws at the row's end (the line's time since its state changed, each sub-agent's run time). The window words them
+    /// (`rundr_ui::when::duration`); a time that reads the same as before is nothing to redraw, so a change in the words is what a tick asks for.
+    pub fn times(&self) -> Vec<u64> {
+        self.line.iter().filter_map(|l| l.since_ms).chain(self.subs.iter().filter_map(|s| s.elapsed_ms)).collect()
     }
 }
 
@@ -168,19 +158,6 @@ mod tests {
 
     fn world(records: &[(&str, Value)]) -> HashMap<String, Value> {
         records.iter().map(|(a, r)| ((*a).to_owned(), r.clone())).collect()
-    }
-
-    #[test]
-    fn elapsed_reads_seconds_minutes_with_two_digit_seconds_and_hours_with_two_digit_minutes() {
-        assert_eq!(elapsed(0), "0s");
-        assert_eq!(elapsed(999), "0s", "under a second is zero, not one");
-        assert_eq!(elapsed(12_000), "12s");
-        assert_eq!(elapsed(59_999), "59s");
-        assert_eq!(elapsed(60_000), "1m 00s");
-        assert_eq!(elapsed(185_000), "3m 05s");
-        assert_eq!(elapsed(3_599_999), "59m 59s");
-        assert_eq!(elapsed(3_600_000), "1h 00m");
-        assert_eq!(elapsed(3_600_000 * 26 + 61_000), "26h 01m");
     }
 
     #[test]

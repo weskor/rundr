@@ -1,9 +1,9 @@
 //! The agents under a rule, with a scroll of their own: a head with the sort (shown on hover), a head per status group (neutral: a count, no colour on the words, and for a folded group
 //! the dot of its most urgent member) and a row each.
 //!
-//! An agent's row is the space's anatomy: the program's icon, the name (the space's, with the program and what it is doing faint after it in the same run, or, under a space's head, what it
-//! is doing), and at the end its state: a danger dot for needs you, the ring spinner for working, an accent dot for done, a faint ring for idle. The age is the row's action on hover (and
-//! in the tooltip), the chevron shows on hover and while the activity is open, and the `Needs you` pill is the danger dot and the group's place.
+//! An agent's row is the space's anatomy: the program's icon, the name (what the agent is doing: its tab's name or its own title, else its program's; the space is the faint span after it
+//! unless the row is under that space's head), and at the end its state, always `agent_mark`. The age is the row's action on hover (and in the tooltip), the chevron shows on hover and
+//! while the activity is open.
 
 use super::{Ctx, small_action};
 use crate::agents::{self, Agent, Sort};
@@ -11,7 +11,7 @@ use crate::state::Rundr;
 use rune::{El, Tx, col, el, text};
 use rundr_ui::agent_mark::AgentState;
 use rundr_ui::rows::{Head, Mark, Row};
-use rundr_ui::tokens::{self, space, ty};
+use rundr_ui::tokens::{self, Ground, Surface, space, ty};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -29,7 +29,7 @@ pub(super) fn section(cx: &Ctx) -> El {
     let head = Head::new("agents-head", "Agents").action(sort).build(k);
     let arranged = agents::arrange(&s.tracker, cx.agents, cx.kids);
     let listed: HashMap<&str, &str> = cx.agents.iter().map(|a| (a.address.as_str(), a.status.as_str())).collect();
-    let labels: Vec<String> = arranged.list.iter().map(|a| label_of(cx, a)).collect();
+    let labels: Vec<String> = arranged.list.iter().map(|a| label_of(cx.s, a)).collect();
     let spaces_and_labels: Vec<(&str, &str)> = arranged.list.iter().zip(&labels).map(|(a, l)| (a.space_name.as_str(), l.as_str())).collect();
     let details = agents::details(&spaces_and_labels);
     let mut rows: Vec<El> = Vec::new();
@@ -48,12 +48,16 @@ pub(super) fn section(cx: &Ctx) -> El {
         }
     }
     let rule = col().key("agents-rule").w_full().px(space::INSET).py(space::S3).child(tokens::border::line_h(c.border_muted).key("agents-divider"));
-    col().key("agents").w_full().h(cx.agents_height).min_h(0.0).child(rule).child(head).child(super::scroll_list(k, "agents-list", space::INSET, false, rows))
+    let section = col().key("agents").w_full().min_h(0.0).child(rule).child(head);
+    // Nothing running: the head and one faint line, as tall as they are. Otherwise the agents have what the spaces leave and scroll.
+    if rows.is_empty() {
+        return section.child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running")).child(el().grow(1.0));
+    }
+    section.grow(1.0).child(super::scroll_list(k, "agents-list", space::INSET, false, rows))
 }
 
 /// What the agent is doing, as its tab says: the tab's name, or (when that is only the program's) the terminal's own title.
-fn label_of(cx: &Ctx, a: &Agent) -> String {
-    let s = cx.s;
+pub(in crate::views) fn label_of(s: &Rundr, a: &Agent) -> String {
     let tab_name = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| rundr_core::model::Model::tab_name(sp, t))).unwrap_or_default();
     let rec = s.live.get(&a.address);
     let program = rec.map(|r| &r["program"]);
@@ -64,7 +68,7 @@ fn label_of(cx: &Ctx, a: &Agent) -> String {
 /// A group's head: its name in the one muted ink, how many (always in the priority list, else only folded), folding it; folded, the dot of its most urgent member.
 fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, words: &[&'static str]) -> El {
     let k = cx.k;
-    let mut head = Head::new(format!("agents-group-{}", g.id), g.label.clone()).folded(folded).pressable().inset(space::S4);
+    let mut head = Head::new(format!("agents-group-{}", g.id), g.label.clone()).folded(folded).sub().pressable().inset(space::S4);
     if by_priority || folded {
         head = head.count(g.members.len());
     }
@@ -79,8 +83,8 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
     })
 }
 
-/// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. Without a space head above it (`full`: by priority,
-/// pinned) the name is its space's and the faint words after it say which program and what it is doing; under a space's head the space goes without saying, and the name is what it is doing.
+/// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. The name is what the agent is doing (its tab's name or its own
+/// title, else its program), so two agents of one space read differently; without a space head above it (`full`: by priority, pinned) the space is the faint span after it.
 fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> Vec<El> {
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
@@ -93,14 +97,12 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let status = agents::family_status(&s.tracker, a, cx.kids, listed);
     let idle = a.status == "idle" && !a.focused;
     let program_name = program.and_then(|p| p["name"].as_str());
-    // The row is the name and the faint program, nothing else; what the tab says it is doing is in the tooltip.
-    let (name, said_words, row_words) = if full {
-        (a.space_name.clone(), agents::detail_line(program_name, detail), program_name.filter(|p| !p.is_empty()).map(str::to_owned))
-    } else {
-        (detail.map(str::to_owned).or_else(|| program_name.filter(|p| !p.is_empty()).map(str::to_owned)).unwrap_or_else(|| label.to_owned()), None, None)
-    };
+    // The row is the task and, outside a space's head, the faint space; the program is in the tooltip.
+    let name = detail.map(str::to_owned).or_else(|| program_name.filter(|p| !p.is_empty()).map(str::to_owned)).unwrap_or_else(|| label.to_owned());
+    let row_words = full.then(|| a.space_name.clone());
+    let said_words = [Some(a.space_name.as_str()), program_name.filter(|p| !p.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let since = s.tracker.since(&a.address);
-    let age = (since > 0).then(|| rundr_core::model::duration(rundr_core::model::now_ms().saturating_sub(since)));
+    let age = (since > 0).then(|| rundr_ui::when::duration(rundr_core::model::now_ms().saturating_sub(since)));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
         "working" | "blocked" | "done" => Mark::State(AgentState::from_word(status).unwrap_or(AgentState::Idle)),
@@ -109,13 +111,13 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         "idle" => Mark::State(AgentState::Idle),
         _ => Mark::None,
     };
-    let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
+    let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane, AgentState::from_word(status).unwrap_or(AgentState::Idle));
     let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark);
     if let Some(words) = &row_words {
         r = r.detail(words.clone());
     }
     if let Some(age) = &age {
-        r = r.action(text(age.clone()).key("age").font(ty::COUNT).color(c.faint).single_line());
+        r = r.action(text(age.clone()).key("age").font(ty::UI_SMALL_TNUM).color(c.muted_on(Surface::Hover, Ground::Deep)).single_line());
     }
     let mut card = None;
     if let Some(u) = unfold {
@@ -126,7 +128,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let machine = a.address.split_once('/').map(|(m, _)| m.to_owned());
 
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
-    let tip = [Some(name.clone()), said_words, Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let tip = [Some(name.clone()), Some(said_words), Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let e = r.build(k).label(format!("{name} {status}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
     let mut out = vec![agent_menu(rundr_ui::widgets::tip(e, &tip), a.address.clone())];
     out.extend(card);

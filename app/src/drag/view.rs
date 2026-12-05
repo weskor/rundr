@@ -35,8 +35,8 @@ fn target(k: &Kit, indicator: &Indicator, zoom: f32) -> rune::El {
         el().key(key.to_owned()).absolute(r[0] / zoom, r[1] / zoom).size(r[2] / zoom, r[3] / zoom).radius(radius::CONTROL).fill(c.accent.alpha(0.14)).box_shadow(tokens::elevation::ring_in(c.accent)).inert().a11y_hidden().motion(k.motion.control)
     };
     match indicator {
-        Indicator::Line { x, y, h } => el().key("drag-line").absolute(x / zoom - 1.0, y / zoom).size(space::S1, h / zoom).radius(radius::round(space::S1)).fill(c.interactive).inert().a11y_hidden().motion(k.motion.control),
-        Indicator::RowLine { x, y, w } => el().key("drag-row-line").absolute(x / zoom, y / zoom - 1.0).size(w / zoom, space::S1).radius(radius::round(space::S1)).fill(c.interactive).inert().a11y_hidden().motion(k.motion.control),
+        Indicator::Line { x, y, h } => el().key("drag-line").absolute(x / zoom - 1.0, y / zoom).size(space::S1, h / zoom).radius(radius::round(space::S1)).fill(c.focus).inert().a11y_hidden().motion(k.motion.control),
+        Indicator::RowLine { x, y, w } => el().key("drag-row-line").absolute(x / zoom, y / zoom - 1.0).size(w / zoom, space::S1).radius(radius::round(space::S1)).fill(c.focus).inert().a11y_hidden().motion(k.motion.control),
         Indicator::CombineTab { rect, .. } => wash("drag-combine", *rect),
         Indicator::JoinSpace { rect, .. } => wash("drag-join", *rect),
         Indicator::Zone { rect, .. } => wash("drop-preview", *rect),

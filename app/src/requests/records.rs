@@ -233,7 +233,7 @@ impl Rundr {
         }
         for effect in effects {
             match (effect, panel_shown) {
-                (Effect::Answered, false) => self.toasts.show(crate::toasts::ToastView { title: format!("{agent} answered your {}", if noted { "note" } else { "question" }), body: String::new(), error: false, agent: None, show: None, open: None, changes: Some((space.to_owned(), id.to_owned())) }),
+                (Effect::Answered, false) => self.toasts.show(crate::toasts::ToastView { title: format!("{agent} answered your {}", if noted { "note" } else { "question" }), body: String::new(), error: false, agent: None, show: None, open: None, changes: Some((space.to_owned(), id.to_owned())), lead: None }),
                 (Effect::NeedsYou, false) => self.toast_show(format!("{agent} needs you in the terminal"), &terminal),
                 _ => {}
             }

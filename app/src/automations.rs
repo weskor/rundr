@@ -365,7 +365,7 @@ impl Rundr {
         if front {
             return false;
         }
-        self.toasts.show(crate::toasts::ToastView { title, body, error: false, agent: None, show, open: None, changes: None });
+        self.toasts.show(crate::toasts::ToastView { title, body, error: false, agent: None, show, open: None, changes: None, lead: None });
         true
     }
 

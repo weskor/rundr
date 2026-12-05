@@ -10,7 +10,7 @@ use rundr_ui::window::Panel::Changes;
 fn put(s: &mut Rundr, side: State, then: impl FnOnce(&mut Rundr)) {
     // The sidebar is 240 wide beside the terminals and a 52 wide rail over the panel; the main area is 8 in from it.
     let rail = if side == State::Closed { 240.0 } else { 52.0 };
-    side::put(s, "change-review", side);
+    // `split` builds the window (once: building it twice lists every space and tab twice).
     side::split(s);
     s.side_put("sp1", side);
     let size = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.split_once('x').and_then(|(w, h)| Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?]))).unwrap_or([1280.0, 800.0]);

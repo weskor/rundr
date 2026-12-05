@@ -79,7 +79,7 @@ const COMMANDS: &[Command] = &[
     cmd("request.open", &[opt("space")], "Open the pull or merge request of a space (default: the selected one) in the browser."),
     cmd("requests.refresh", &[], "Look for the pull or merge request of every space now, and ask again a forge that was given up on (its CLI is missing or not logged in). With the Change view's Overview in front it also reads that request's description and checks again, which it does even while Watch merge requests is off."),
     // The app.
-    cmd("app.help", &[], "Show the keys."),
+    cmd("app.help", &[], "Open the list of every key rundr answers to, with what each does."),
     #[cfg(feature = "dev")]
     cmd("app.frame_times", &[], "Developer: show or hide the frame-time overlay (what the last second of frames cost on the CPU, how many built the view, what animated). With RUNDR_DEVELOPER=1, in a build with the `dev` feature."),
     internal("app.palette", &[], "Open the command palette: every command by name, with its key."),
@@ -272,7 +272,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Open request in browser", "request.open");
     add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
-    add("Show the keys", "app.help");
+    add("Keyboard shortcuts", "app.help");
     #[cfg(feature = "dev")]
     add("Developer: frame times", "app.frame_times");
     add("Settings", "app.settings");

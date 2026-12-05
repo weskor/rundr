@@ -22,19 +22,19 @@ pub const OUTER: f64 = 10.0;
 pub const HOLD_MAX: usize = 256;
 
 /// What the pane says when the core did not answer within [`OUTER`].
-pub const TIMED_OUT: &str = "cannot start a terminal: herdr-core did not answer in 10 seconds";
+pub const TIMED_OUT: &str = "The terminal service did not answer in 10 seconds.";
 
 /// What the person is told when what they typed while a terminal started was not sent.
-pub const NOT_SENT: &str = "What you typed while it was starting was not sent";
+pub const NOT_SENT: &str = "What you typed while it was starting was not sent.";
 
 /// What the person is told when more than [`HOLD_MAX`] bytes were typed or pasted into a pane that is starting.
-pub const TOO_MUCH: &str = "That was too much to hold while the terminal starts: it was not sent";
+pub const TOO_MUCH: &str = "That was too much to hold while the terminal starts, so it was not sent.";
 
 /// What the person is told when a paste has line breaks or other control characters: the paste rule asks about those, and a pane that is not a terminal yet cannot.
-pub const PASTE_NOT_HELD: &str = "A paste with line breaks is not held while the terminal starts: it was not sent";
+pub const PASTE_NOT_HELD: &str = "A paste with line breaks is not held while the terminal starts, so it was not sent.";
 
 /// What the person is told for a key that is not text (an arrow, a chord of the program's): it is not held.
-pub const KEY_NOT_HELD: &str = "The terminal is still starting: that key was not sent";
+pub const KEY_NOT_HELD: &str = "The terminal is still starting, so that key was not sent.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {

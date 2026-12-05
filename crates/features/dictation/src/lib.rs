@@ -29,7 +29,7 @@ use rundr_kernel::registry::Area;
 use rundr_settings::SettingsHost;
 use rundr_ui::post::{Post, Work};
 use rundr_ui::story::{Registry, Story};
-use rune::{El, Key, KeyEvent, TextEdit, Tx, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use std::sync::Arc;
@@ -518,15 +518,32 @@ pub fn mic<H: DictationHost + 'static>(s: &H, k: &Kit, focused: bool) -> Option<
         return None;
     }
     let mic = mic_in(s, k, &d.machine.phase);
-    Some(if d.machine.busy() { mic } else { rundr_ui::tokens::motion::reveal(mic) })
+    // What is on, or went wrong, stays in view: only the idle mic waits for the pointer.
+    Some(if d.machine.busy() || matches!(d.machine.phase, Phase::Failed(_)) { mic } else { rundr_ui::tokens::motion::reveal(mic) })
 }
 
-/// The mic as it is in `phase` (what a story draws side by side).
+/// Whether the microphone is on: the pane that has it draws a `danger` rule under its header while it is.
+pub fn recording<H: DictationHost>(s: &H) -> bool {
+    s.dictation().is_recording()
+}
+
+/// The mic as it is in `phase` (what a story draws side by side). A live microphone is a `danger` dot before "Recording…"; a failure says so in `danger` words, with what Hex said.
 pub fn mic_in<H: DictationHost + 'static>(s: &H, k: &Kit, phase: &Phase) -> El {
     let c = &k.c;
-    let words = status(phase).map(|w| {
-        let ink = if matches!(phase, Phase::Failed(_)) { c.danger.fg } else { c.text_muted };
-        text(w).key("dictate-status").font(ty::UI_SMALL).color(ink).single_line().truncate().max_w(160.0)
+    let ink = rundr_ui::tokens::colors(k.dark);
+    let words = status(phase).map(|w| match phase {
+        Phase::Failed(_) => {
+            let said = format!("Dictation failed \u{b7} {w}");
+            let words = text(said.clone()).key("dictate-status").font(ty::UI_SMALL).color(ink.danger_text).single_line().truncate().max_w(220.0);
+            rundr_ui::widgets::tip(words, &said)
+        }
+        Phase::Listening { .. } => row()
+            .key("dictate-status")
+            .gap(rundr_ui::tokens::space::S3)
+            .center_y()
+            .child(el().key("dictate-dot").size(rundr_ui::tokens::space::REC_DOT, rundr_ui::tokens::space::REC_DOT).radius(rundr_ui::tokens::radius::round(rundr_ui::tokens::space::REC_DOT)).fill(ink.danger).a11y_hidden())
+            .child(text(w).font(ty::UI_SMALL).color(ink.text).single_line()),
+        _ => text(w).key("dictate-status").font(ty::UI_SMALL).color(c.text_muted).single_line().truncate().max_w(160.0),
     });
     let button = match phase {
         Phase::Transcribing { .. } | Phase::Inserting { .. } => row().key("dictate-mic").size(28.0, 28.0).center().child(rundr_ui::widgets::spinner(k, 14.0)),

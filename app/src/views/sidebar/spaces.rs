@@ -53,14 +53,20 @@ pub(super) fn list(cx: &Ctx) -> El {
     let placed = spaces::ordered(&items);
     let groups = spaces::machine_groups(&items, placed.clone(), &s.machine_names());
     let mut rows: Vec<El> = Vec::new();
+    // How tall the rows are, which is how tall the list is (up to the cap): the spaces are not half the column when they are three rows.
+    let mut used = 0.0;
     match groups {
-        None => rows.extend(group_rows(cx, &placed)),
+        None => {
+            used += space::H_CONTROL * placed.len() as f32;
+            rows.extend(group_rows(cx, &placed));
+        }
         Some(groups) => {
             for g in groups {
                 let name = g.machine.as_deref();
                 let id = format!("machine:{}", name.unwrap_or_default());
                 let folded = s.folded(&id);
                 rows.push(machine_header(s, k, name, g.rows.len(), folded, &id));
+                used += space::H_SMALL;
                 if folded {
                     continue;
                 }
@@ -70,16 +76,22 @@ pub(super) fn list(cx: &Ctx) -> El {
                 // A skeleton that showed stays its hold when the rows land a moment later (`rundr_ui::loading`).
                 let held = rundr_ui::loading::held(&loading_key, working);
                 if held || working {
+                    used += space::H_CONTROL;
                     rows.push(rundr_ui::motion::loading(rundr_ui::skeleton::line(theme::pal(k.dark), loading_key, 0, space::H_CONTROL, space::S4, false)));
                 }
                 if !held {
+                    used += space::H_CONTROL * g.rows.len() as f32;
                     rows.extend(group_rows(cx, &g.rows));
                 }
             }
         }
     }
-    // The spaces take what the agents leave (a share of the window), each list with a scroll of its own.
-    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::INSET, false, rows))
+    if rows.is_empty() {
+        used += space::H_CONTROL;
+        rows.push(rundr_ui::rows::empty_line(k, "spaces-none", "No spaces yet"));
+    }
+    // As tall as the rows, up to the cap; the agents have the rest, and each list scrolls on its own.
+    col().key("spaces").w_full().h((used + space::S4).min(cx.spaces_cap)).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::INSET, false, rows))
 }
 
 /// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the
@@ -146,6 +158,11 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
     tip.extend(waiting);
     let lead = if p.tree { branch_mark(k, selected) } else { avatar(cx, &id, &name) };
     let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).quiet(true).mark(mark);
+    // Two spaces of one name: the folder's parent after it, faint.
+    if let Some(note) = cx.twins.get(&id) {
+        r = r.detail(note.clone());
+        tip.push(note.clone());
+    }
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
     }
@@ -213,12 +230,12 @@ fn machine_state<'a>(s: &'a Rundr, name: &str) -> Option<&'a str> {
     s.machines.iter().find(|m| m["name"] == name).and_then(|m| m["state"].as_str())
 }
 
-/// A machine's head (`None`: this computer): its name and how many spaces, folding it; one that is connected has its own New space on hover, one that is not has a dot and says why
-/// (asleep, not connected) in a tooltip.
+/// A machine's head (`None`: this computer): its name and how many spaces, folding it; one that is connected has its own New space on hover, one that is not says "not connected" or
+/// "asleep" after its name, and why in a tooltip.
 fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: bool, id: &str) -> El {
     let connected = name.is_none_or(|n| machine_state(s, n) == Some("connected"));
     let key = format!("machine-{}", name.unwrap_or("local"));
-    let mut head = Head::new(key.clone(), name.unwrap_or("This computer").to_owned()).faint().count(count).folded(folded).pressable().inset(space::S4);
+    let mut head = Head::new(key.clone(), name.unwrap_or("This computer").to_owned()).sub().count(count).folded(folded).pressable().inset(space::S4);
     let mut why = String::new();
     if connected {
         let machine = name.map(str::to_owned);
@@ -226,7 +243,8 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
         head = head.action(small_action(k, &ic::PLUS, &label, &format!("{key}-add"), move |s: &mut Rundr, tx: &mut Tx| s.run("space.new", machine.as_ref().map_or(Value::Null, |m| json!({ "machine": m })), tx)));
     } else {
         why = name.and_then(|n| machine_state(s, n)).unwrap_or("asleep").replace('_', " ");
-        head = head.state(AgentState::Idle);
+        // The word is in the head, after the name: a 0 and a grey dot said nothing.
+        head = head.note(if why == "asleep" { "asleep" } else { "not connected" });
     }
     let id = id.to_owned();
     let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));

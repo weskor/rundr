@@ -114,21 +114,21 @@ impl Tip {
     pub fn body(self, key: &dyn Fn(&str) -> Option<String>) -> String {
         let with = |action: &str, then: &str, none: &str| key(action).map_or_else(|| none.to_owned(), |k| format!("{k} {then}"));
         match self {
-            Tip::Keys => "Every key rundr answers to, in one list, in the Changes view too. In the Changes view the key is ?; anywhere else it is the Show the keys command in the palette.".to_owned(),
-            Tip::SpaceMenu => "Its menu opens the folder in your editor or the Files pane, makes a worktree, renames or closes the space.".to_owned(),
-            Tip::Requests => "rundr looks for the pull or merge request of each space's branch and shows it under the space. Turn that off, or have the agent told about it, in Settings.".to_owned(),
-            Tip::Files => "The Files pane shows a space's folder as a tree, with previews of Markdown, pictures and tables, and lets you ask the agent about a line.".to_owned(),
-            Tip::SearchFiles => with("files.search", "searches every file of the space: results by file, with the line, case, whole-word and regular-expression switches.", "Searches every file of the space: the palette has Search in files."),
-            Tip::TermFind => with("terminal.find", "searches a terminal's screen and everything that scrolled off it.", "The palette has Find in terminal: it searches the screen and everything that scrolled off it."),
-            Tip::AskAgent => "In the Changes view, a asks the agent about the lines you are on, and c writes a note on them. The question is sent to its agent; nothing is sent until you press Enter in the box.".to_owned(),
-            Tip::Themes => "OpenCode's themes, each with a light and a dark half. The terminal follows the one you choose.".to_owned(),
+            Tip::Keys => "Every key rundr answers to, in one list: ? in the Changes view, the palette elsewhere.".to_owned(),
+            Tip::SpaceMenu => "Open its folder, make a worktree, rename or close it.".to_owned(),
+            Tip::Requests => "rundr shows the request of each space's branch under the space.".to_owned(),
+            Tip::Files => "A space's folder as a tree, with previews of Markdown, pictures and tables.".to_owned(),
+            Tip::SearchFiles => with("files.search", "searches every file of the space, grouped by file.", "Search every file of the space, grouped by file."),
+            Tip::TermFind => with("terminal.find", "searches a terminal's screen and what scrolled off it.", "Search a terminal's screen and what scrolled off it."),
+            Tip::AskAgent => "In the Changes view, a asks about the lines you are on, c writes a note.".to_owned(),
+            Tip::Themes => "Each has a light and a dark half; the terminal follows.".to_owned(),
         }
     }
 
     /// The card's one button: its label and the action it runs (a command), if the tip has one.
     pub fn action(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Tip::Keys => Some(("Show the keys", "app.help")),
+            Tip::Keys => Some(("Keyboard shortcuts", "app.help")),
             Tip::SpaceMenu => None,
             Tip::Requests => Some(("Open Settings", "app.settings:requests")),
             Tip::Files => Some(("Open files", "files.open")),

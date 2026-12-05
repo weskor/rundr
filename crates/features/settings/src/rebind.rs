@@ -117,14 +117,13 @@ pub fn foot<H: PageView>(s: &H, p: &Pal, lit: Lit<'_>) -> El {
                 .child(cap("Backspace")).child(said("foot-said-last", "takes the last off.")),
         );
     }
-    let [set, remove] = set_keys();
-    let hint = |key: &'static str, caps: &[&str], what: &str| row().key(key).gap(6.0).center_y().child(key_caps(p, caps, KeySize::Sm, KeyTone::Row)).child(text(what.to_owned()).font(UI).color(p.muted));
+    let [set, _] = set_keys();
+    // Running is the foot's one line; setting a shortcut is there for who looks for it, in the ink that reads on the card (Ctrl+Shift+Enter, which takes it off, is in the Settings page's words).
+    let dim = rundr_ui::tokens::colors(p.dark).dim(rundr_ui::tokens::On::LAYER1);
+    let hint = |key: &'static str, caps: &[&str], what: &str, ink: Color| row().key(key).gap(6.0).center_y().child(key_caps(p, caps, KeySize::Sm, KeyTone::Row)).child(text(what.to_owned()).font(UI).color(ink));
     match lit {
-        Lit::Command(a) => {
-            let bar = bar.child(hint("foot-run", &["Enter"], "Run")).child(hint("foot-set", set, "Set shortcut"));
-            if s.keymap().label_for(a).is_some() { bar.child(hint("foot-remove", remove, "Remove shortcut")) } else { bar }
-        }
-        Lit::Other => bar.child(hint("foot-run", &["Enter"], "Go")),
+        Lit::Command(_) => bar.child(hint("foot-run", &["Enter"], "Run", p.muted)).child(hint("foot-set", set, "Shortcut\u{2026}", dim)),
+        Lit::Other => bar.child(hint("foot-run", &["Enter"], "Go", p.muted)),
     }
 }
 

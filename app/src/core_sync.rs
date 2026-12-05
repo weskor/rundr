@@ -48,19 +48,22 @@ pub fn recheck(last: Option<&FolderCheck>, cwd: &str, busy: bool, active: bool) 
 pub fn mismatch_failure(m: &Mismatch) -> Failure {
     match m {
         Mismatch::TooOld { have, need } => Failure {
-            title: "herdr-core is too old".into(),
-            detail: format!("The core on this machine is {have}; rundr needs {need} or newer."),
+            title: "The terminal service is too old".into(),
+            detail: format!("herdr-core {have} is running; rundr needs {need} or newer."),
             hint: "Update herdr-core, then try again. Your terminals keep running.".into(),
+            command: None,
         },
         Mismatch::Newer { generation } => Failure {
-            title: "rundr is too old for this core".into(),
-            detail: format!("The core speaks API generation {generation}; this rundr speaks {}.", hc::GENERATION),
+            title: "rundr is too old for the terminal service".into(),
+            detail: format!("The service speaks API generation {generation}; this rundr speaks {}.", hc::GENERATION),
             hint: "Update rundr, then try again.".into(),
+            command: None,
         },
         Mismatch::Missing(methods) => Failure {
-            title: "This herdr-core lacks what rundr needs".into(),
+            title: "The terminal service lacks what rundr needs".into(),
             detail: format!("It has no {}.", methods.join(", ")),
             hint: "Update herdr-core to a regular release, then try again.".into(),
+            command: None,
         },
     }
 }
@@ -70,13 +73,14 @@ pub fn connect_failure(error: &anyhow::Error) -> Failure {
     let detail = format!("{error:#}");
     let missing = detail.contains("is herdr-core installed") || detail.contains("No such file");
     Failure {
-        title: if missing { "herdr-core isn't installed".into() } else { "Can't reach herdr-core".to_owned() },
+        title: if missing { "The terminal service isn't installed".into() } else { "Couldn\u{2019}t reach the terminal service".to_owned() },
         detail,
         hint: if missing {
-            "rundr is a client of herdr-core (the `hc` program). Install it, or put its folder in HERDR_CORE_DIRS, then try again.".into()
+            "rundr needs herdr-core to run terminals. Install it, or add its folder to HERDR_CORE_DIRS, then try again.".into()
         } else {
-            "Is another core of a different session or version in the way? Check `hc server status`, then try again.".into()
+            "One of another session or version may be in the way. Run this to see, then try again.".into()
         },
+        command: (!missing).then(|| "hc server status".to_owned()),
     }
 }
 

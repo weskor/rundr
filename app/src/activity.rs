@@ -38,7 +38,7 @@ impl Rundr {
         }
         self.activity_clock.second = second;
         let kids = self.kids();
-        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| self.activity(&kids, a).times()).collect();
+        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| self.activity(&kids, a).times()).map(rundr_ui::when::duration).collect();
         if shown == self.activity_clock.shown {
             return false;
         }

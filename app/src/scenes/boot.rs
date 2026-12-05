@@ -1,7 +1,6 @@
 //! The start of the window (`boot`): the saved window drawn before the core answers, and the same window live; `boot-connecting` against `boot-live` is the swap.
 
 use super::*;
-use crate::state::Failure;
 use rundr_core::boot::{Snapshot, State};
 
 pub const SCENES: &[super::Scene] = &[
@@ -43,6 +42,6 @@ pub fn connecting(s: &mut Rundr) {
 
 /// The core could not be used: its card over the saved window, which it dims.
 pub fn failed(s: &mut Rundr) {
-    let failure = Failure { title: "Can't reach herdr-core".to_owned(), detail: "connecting to herdr-core: the socket is not there".to_owned(), hint: "Is another core of a different session or version in the way? Check `hc server status`, then try again.".to_owned() };
+    let failure = crate::core_sync::connect_failure(&anyhow::anyhow!("connecting to herdr-core: the socket is not there"));
     restored(s, State::Failed { failure, behind: true });
 }

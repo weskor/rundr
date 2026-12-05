@@ -8,7 +8,7 @@
 
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use crate::theme;
-use crate::tokens::{self, Colors, Ground, Surface, motion, radius, space, ty};
+use crate::tokens::{self, Colors, Ground, On, Surface, motion, radius, space, ty};
 use opencode_ui::focus::FocusExt as _;
 use rune::{Color, El, Span, el, icon, rich, row, text};
 use rune_kit::Kit;
@@ -25,7 +25,12 @@ pub enum Mark {
     Count(String),
     /// A 14 pt glyph in an ink: what has no dot of its own (an automation's message waiting on an agent's input line).
     Glyph(&'static rune::Icon, Color),
+    /// A time (`when::duration`) in a column of its own: `UI_SMALL_TNUM`, as wide as the longest time ("1 min 59 s"), right-aligned, so the times of a card's rows stand under each other.
+    Time(String),
 }
+
+/// How wide the column of a [`Mark::Time`] is: "10 min 59 s" and "23 h 59 min" in `UI_SMALL_TNUM`.
+const TIME_W: f32 = 64.0;
 
 /// A row of a list. `key` is the row's own key, and `name` what it is called.
 pub struct Row {
@@ -102,7 +107,7 @@ impl Row {
         self
     }
 
-    /// What the list sits on, which the dim words are chosen for: the sidebar's `deep` (the default), or a card's `base`.
+    /// What the list sits on, which the dim words are chosen for: the sidebar's `deep` (the default), a card's `base`, or the activity card's `layer1`.
     pub fn ground(mut self, ground: Ground) -> Row {
         self.ground = ground;
         self
@@ -120,7 +125,9 @@ impl Row {
         let h = if self.small { space::H_SMALL } else { space::H_CONTROL };
         let font = if self.selected { ty::UI_MED } else { ty::UI };
         // What the row's dim words sit on is the row's to know: a selected row wears `pressed`, a quiet one is under `hover` when the pointer is on it, both over the list's ground.
-        let (quiet_ink, dim) = (c.muted_on(Surface::Hover, self.ground), if self.selected { c.muted_on(Surface::Pressed, self.ground) } else { c.faint });
+        let quiet_ink = c.muted_on(Surface::Hover, self.ground);
+        // On a card's own `layer1` (the activity card) nothing is `faint`: the dim ink is the one that reads there.
+        let dim = if self.selected { c.muted_on(Surface::Pressed, self.ground) } else if self.ground == Ground::Layer1 { c.dim(On::LAYER1) } else { c.faint };
         let ink = if self.quiet && !self.selected { quiet_ink } else { c.text };
         let name = fade(&self.name, self.detail.as_deref(), font, ink, dim);
         let mut r = row()
@@ -190,6 +197,7 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
         Mark::State(state) => Some(agent_mark(k, key, state, MarkSize::Glyph)),
         Mark::Count(words) => Some(text(words).key("count").font(ty::COUNT).color(dim).single_line()),
         Mark::Glyph(glyph, ink) => Some(icon(glyph, space::ICON_ROW).key("glyph").color(ink)),
+        Mark::Time(words) => Some(text(words).key("count").font(ty::UI_SMALL_TNUM).color(dim).single_line().w(TIME_W).align(rune::Align::End)),
     }
 }
 
@@ -209,14 +217,20 @@ fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, ac
     slot
 }
 
-/// A section's head (`Spaces`, `Agents`, a machine, a status group): 28 pt, 16 in, the label in `SECTION`, a count, a disclosure chevron or a status dot, and one action
+/// What an empty section says under its head, so a head with nothing under it does not look like a load that failed: one `faint` line ("No agents running"), where a head's label starts.
+pub fn empty_line(k: &Kit, key: impl Into<String>, words: &str) -> El {
+    row().key(key).w_full().h(space::H_CONTROL).pl(space::S6).center_y().child(text(words.to_owned()).font(ty::UI_SMALL).color(tokens::colors(k.dark).faint).single_line())
+}
+
+/// A section's head (`Spaces`, `Agents`; a machine's and a status group's are [`Head::sub`]): 28 pt, 16 in, the label in `SECTION`, a count, a disclosure chevron or a status dot, and one action
 /// revealed on hover.
 pub struct Head {
     key: String,
     label: String,
     count: Option<usize>,
+    note: Option<String>,
     folded: Option<bool>,
-    faint: bool,
+    sub: bool,
     state: Option<AgentState>,
     action: Option<El>,
     pressable: bool,
@@ -225,7 +239,7 @@ pub struct Head {
 
 impl Head {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Head {
-        Head { key: key.into(), label: label.into(), count: None, folded: None, faint: false, state: None, action: None, pressable: false, inset: space::S6 }
+        Head { key: key.into(), label: label.into(), count: None, note: None, folded: None, sub: false, state: None, action: None, pressable: false, inset: space::S6 }
     }
 
     pub fn count(mut self, n: usize) -> Head {
@@ -239,9 +253,15 @@ impl Head {
         self
     }
 
-    /// A machine's head: its label in the faint ink.
-    pub fn faint(mut self) -> Head {
-        self.faint = true;
+    /// A caption of the list under it, not a section: a machine's head, a status group's. `UI_SMALL` in `faint`, 24 pt tall (4 less above it), so it reads a step below "Spaces" and "Agents".
+    pub fn sub(mut self) -> Head {
+        self.sub = true;
+        self
+    }
+
+    /// Words after the label in the same run, `muted` (a machine that is not connected says so here); they take the count's place.
+    pub fn note(mut self, words: impl Into<String>) -> Head {
+        self.note = Some(words.into());
         self
     }
 
@@ -271,23 +291,29 @@ impl Head {
 
     pub fn build(self, k: &Kit) -> El {
         let c = tokens::colors(k.dark);
-        let ink = if self.faint { c.faint } else { c.muted };
+        let (ink, font, h) = if self.sub { (c.faint, ty::UI_SMALL, space::H_SMALL) } else { (c.muted, ty::SECTION, space::H_CONTROL) };
         let key = self.key.clone();
-        let mut r = row().key(self.key).w_full().h(space::H_CONTROL).pl(self.inset).pr(space::S2).gap(space::S3).center_y().radius(radius::CONTROL).hover_group_focus();
+        let mut r = row().key(self.key).w_full().h(h).pl(self.inset).pr(space::S2).gap(space::S3).center_y().radius(radius::CONTROL).hover_group_focus();
         if self.pressable {
             r = r.role("button").focusable(true).hover(c.hover).focus_inset(theme::pal(k.dark));
         }
         // The label and the count are one run: the count in the small figures' type.
-        let label = match self.count {
-            Some(n) => {
+        let label = match (&self.note, self.count) {
+            (Some(note), _) => {
+                let words = format!("{} \u{b7} {note}", self.label);
+                let from = self.label.len() + 1;
+                rich(words.clone(), vec![Span::new(from, words.len()).color(c.muted).weight(ty::UI_SMALL.weight)])
+            }
+            // A count is `muted`, never `faint` (design system, "Colour").
+            (None, Some(n)) => {
                 let words = format!("{} {n}", self.label);
                 let from = self.label.len() + 1;
                 let to = words.len();
-                rich(words, vec![Span::new(from, to).color(c.faint).weight(ty::COUNT.weight).size(ty::COUNT.size)])
+                rich(words, vec![Span::new(from, to).color(c.muted).weight(ty::COUNT.weight).size(ty::COUNT.size)])
             }
-            None => text(self.label),
+            (None, None) => text(self.label),
         };
-        r = r.child(label.font(ty::SECTION).color(ink).truncate_fade().shrink().min_w(0.0));
+        r = r.child(label.font(font).color(ink).truncate_fade().shrink().min_w(0.0));
         if let Some(folded) = self.folded {
             let turn: &'static rune::Icon = if folded { &ic::CHEVRON_RIGHT } else { &ic::CHEVRON_DOWN };
             let chevron = icon(turn, space::ICON_ROW).key("chevron").color(c.icon_faint).a11y_hidden();

@@ -205,10 +205,14 @@ The tokens are named here; **what moves, why and how long is one table, "Motion 
 | Part | Anatomy |
 |---|---|
 | Lead (`lead-<pane>`) | the program or agent mark, 16 pt (`ICON`); the grip (two rows of three 2 pt dots, `grip-<pane>`) takes its place while the pointer is in the header and while the pane is dragged. The header drags the pane |
-| Title (`title-<pane>`) | the terminal's own title, else the name the core knows it by, else its program. `UI_MED` 13/530 in `text` on the focused pane, `UI` 13/440 in `faint` on the others; it fades out at the cut (`truncate_fade`) |
+| Title (`title-<pane>`) | the terminal's own title, else the name the core knows it by, else its program. `UI_MED` 13/530 in `text` on the focused pane, `UI` 13/440 in `faint` on the others (**`muted` in the light theme**, where `faint` is under 4.5:1 on the card); it fades out at the cut (`truncate_fade`) |
 | Held message strip (`header-mark-<pane>`) | while an automation holds a message for the agent (Hold for me: nothing was sent): the needs-you mark (`agent_mark`, 7 pt) and the words ("An automation has a message for this agent") in `muted`, always shown, then the small text buttons Send, Edit and Discard (`held-send-<pane>`, `held-edit-<pane>`, `held-discard-<pane>`) |
-| Actions (`zoom-`, `split-`, `menu-`, `close-<pane>`; the dictation's `dictate-mic`) | 24 pt ghost icon buttons. Close is always visible. Zoom, split right, the pane menu (⋯) and the mic **fade in on `HOVER_FADE`** while the pointer or the keyboard is in the header (`motion::reveal` over `fade_group`); a recording that is on stays in view |
+| Port chip (`ports-<pane>`) | after the title: `COUNT` in `muted` in a chip (`border` edge, `radius::MARK`), never centred and never louder than the title |
+| Queue strip (`header-queue-mark-<pane>`) | a count badge (`COUNT`, `border` edge: a ring is the sidebar's Idle), the words "queued for Claude Code · …", and a ghost **Show** button (edge at rest, `hover` wash) |
+| Actions (`zoom-`, `split-`, `menu-`, `close-<pane>`; the dictation's `dictate-mic`) | 24 pt ghost icon buttons. Close is always visible. Zoom, split right and the pane menu (⋯) **take no room at rest**: they are laid over the title's end on the pane's ground and **fade in on `HOVER_FADE`** while the pointer or the keyboard is in the header (`motion::reveal` over `fade_group`). **A microphone that is on is unmistakable**: a `danger` dot before "Recording…" and a `danger` rule under the header while it records; a failure is "Dictation failed · why" in `danger` words, in view until the next press |
 | Context menu | a right-click on the header, and ⋯, open the pane's menu (`menus::pane_at`, `pane_under`): Split right, Split down, Zoom pane / Show all panes, Close pane, each acting on **that** pane whichever has the keyboard. The same commands have their keys (`pane.split`, `pane.zoom`, `pane.close`), the palette and the terminal's own context menu, so nothing is reachable only by hover |
+
+**Width.** A pane keeps its minimum (`PANE_MIN_W`, 320 pt: about 39 columns) **at any window width**: when the terminals' room would give a pane less, panes are shown one at a time under the switcher, as in a narrow window.
 
 **Focus.** The focused pane is told by its title (weight and ink), not by a border or a band. While the keyboard put focus in a split, the focused card also carries OpenCode's keyboard ring: 2 pt `focus`, inset in the card's
 corners (`focus_visible_within_ring`; a click does not draw it). A single pane has no ring.
@@ -257,36 +261,36 @@ Breakpoints are measured on the **panel**, never the window: under 768 the Chang
 
 ### Titlebar (44; controls 28 at y 8)
 
-The kit's `WindowTitlebar` and `TabStrip`: the sidebar's toggle, the tabs, `+` (new tab), then at the trailing edge **Changes** and **Files** as 28×28 ghost icon buttons (`titlebar-changes`, `titlebar-files`), 8 pt from the window's edge. They are
+The kit's `WindowTitlebar` and `TabStrip`: the sidebar's toggle, the tabs, `+` (new tab), then at the trailing edge **Changes** and **Files** as 28 pt ghost buttons (`titlebar-changes`, `titlebar-files`), 8 pt from the window's edge: the icon alone under 1,100 pt of window, **the icon and its label (`GhostMuted`) from 1,100 pt up** (OpenCode's titlebar says "Open changes" in words). They are
 always there (on the empty window there is nothing to open, so they are not drawn), with a tooltip of the label and the key (`Open changes`, `Open files`); while their view is in front a button is **on**: its glyph `icon` on the `layer2` fill the
 active panel tab has, and pressing it toggles that panel of the side region: off it opens it beside the terminals, on and in front it closes the region, on behind the other it brings it forward. For a space on another machine Files is there and off, with the reason in its tooltip. The band is a window drag region; a double press zooms.
 
 ### Tabs
 
 The kit tab: 28 high, `radius::CONTROL`, padding 6, gap 6, a 16 pt avatar and a `UI_MED` title that fades at the cut; the selected tab is opaque `layer2`, the others clear, a hover is a `hover` wash. The end slot (20×20) is the status
-(`agent_mark`: the busy grid working, the triangle for needs you; the solid accent disc when it holds something unread); on hover the × replaces it. Separators are 1.5×12 `layer2` between unselected neighbours. Tabs share the strip from 224 pt down to 28 and then scroll with 24 pt edge fades and a
+(`agent_mark`: the busy grid working, the triangle for needs you; the solid accent disc when it holds something unread); on hover the × replaces it. Separators are 1.5×12 `layer2` between unselected neighbours. **The selected tab wears a 0.5 pt `border` ring**, so it reads on a light ground too. Tabs share the strip from 224 pt down to **96** (`TAB_MIN`: the kit gives every tab one width, and under about 90 pt the selected tab's title is cut to two letters; at 96 it shows) and then scroll with 24 pt edge fades and a
 `tabs-all` menu button. **The hover card** (`rundr_ui::preview`, the machine `rundr_ui::tab_preview`): resting `TAB_PREVIEW_DELAY` (0.75 s) on a real tab shows a `floating` `layer1` `CARD_INNER` card 8 pt under it, at most 320 wide: the space's
 name, the tab's title and a line per pane. It is never a target, draws no transition, goes on any key, press, menu or drag, and a window with a card up draws nothing more. 
 
 ### Sidebar (240; 136 to 640; under 136 a 52 pt rail)
 
 - **Top strip** (44): the toggle, 28×28, at its end.
-- **Sections**: a 28 pt head (`SECTION` `muted`, its count in the same run) with its one action (`+`, sort) as a 20×20 ghost shown on hover; sections are separated by a 1 pt `border_muted` rule inset 8 (OpenCode's `opencode-rune:apps/desktop/src/shell/view/sidebar/auto_sections.rs`: `mx(8)`, `h(1.0)`).
+- **Sections**: a 28 pt head (`SECTION` `muted`, its count in `muted` in the same run) with its one action (`+`, sort) as a 20×20 ghost shown on hover. **A machine's head and a status group's head are captions, not sections** (`Head::sub`): `UI_SMALL` `faint`, 24 pt, so they read a step below "Spaces" and "Agents"; a machine that is not connected says so after its name ("nas · not connected", "asleep") and has no count. **Height by content**: Spaces is as tall as its rows up to 45 % of the column, Agents takes the rest and scrolls (a 24 pt fade at the cut); a section with nothing in it is its head and one `faint` line ("No agents running", "No spaces yet"), so a head never stands over nothing; sections are separated by a 1 pt `border_muted` rule inset 8 (OpenCode's `opencode-rune:apps/desktop/src/shell/view/sidebar/auto_sections.rs`: `mx(8)`, `h(1.0)`).
 - **Row** (`rundr_ui::rows::Row`): 28 high, `radius::CONTROL`, padding 8, gap 8; a 16 pt lead (the space's avatar, a program icon, or the branch glyph on a nested worktree); the name `UI` (`UI_MED` in `text` on the shown row, `muted`
-  otherwise) that fades at the cut, then the program or what an agent does as a faint span in the same run **and nothing else** (the row is a name and a faint program); and ONE trailing mark in a 20 pt slot: an agent's state (`agent_mark`, "An agent's state"), else an automation's waiting clock, else the ahead/behind count (`↑3`). The where-words, request, age, "asleep" and "Not connected" are the row's tooltip; the change chip, the age and the
+  otherwise) that fades at the cut, then a faint span in the same run **and nothing else**. **An agent's row is named by its task** (what its tab or its own title says, else its program), and the space is the faint span only where the row is not under that space's head (by priority, pinned); two spaces of one name take the folder's parent as the faint span ("Billing · acme"); and ONE trailing mark in a 20 pt slot: an agent's state (`agent_mark`, "An agent's state"), else an automation's waiting clock, else the ahead/behind count (`↑3`). The where-words, request, age, "asleep" and "Not connected" are the row's tooltip; the change chip, the age and the
   head's actions are revealed on hover.
 - **Selection** is one `pressed` wash on the selected row, there in the frame the selection moves: a key, a press or the core's answer all land at once (OpenCode's sidebar glides it, 0.26 s; rundr's selection moves when the core confirms it, a commit
   no input caused, so there is nothing to carry the press across; see "Motion policy").
-- **Agent activity**: a disclosure chevron (hover/focus, and while open) unfolds a `layer1` `CARD_INNER` card of 24 pt `UI` `muted` rows (the last activity and sub-agents).
+- **Agent activity**: a disclosure chevron (hover/focus, and while open) unfolds a `layer1` `CARD_INNER` card of 24 pt `UI` `muted` rows (the last activity and sub-agents). Every row has a 20 pt lead slot (the agent's own mark on the first row, the sub-agent's on the others) and a time in its own tabular column (`Mark::Time`); a sub-agent's row is its name and its status word, the sentence of what it does is its tooltip.
 - **Avatar**: a 16 pt tile, `radius::SMALL`, the space's colour (`Pal::avatars`, herdr's six hue names map onto six of them) with its initial in `COUNT`; black or white by whichever reads 4.5:1.
 - **Footer**: Automations, Settings and Add machine as three 28 pt rows after a 0.5 pt `border_muted` rule (a footer under a scrolling list). **Collapsed rail**: a 28×28 `rows::cell` per space with its avatar and a top-end dot; the pointer on the rail's edge (a 15 pt corridor) peeks the
-  sidebar after 0.08 s (`PEEK_*`). With nothing to show a list shows nothing: the empty window's card says it.
+  sidebar after 0.08 s (`PEEK_*`). A section with nothing to show says so in one `faint` line under its head (`rows::empty_line`); the empty window's card says the rest.
 
 ### Empty window and new tab
 
 The card (`rundr_ui::empty`): a column at most 560 wide starting 96 pt under the card's top, a faint 56 pt mark at 10 %, a `TITLE`, one `BODY` `muted` sentence and launcher rows (41 high, padding 14, gap 16, `layer1`, a 0.5 `edge`, `layer2` on hover,
 a 16 pt `icon_muted` glyph, the title `UI`, the detail `UI` `muted` fading, the keys as caps). Each launcher is a real command: no spaces: New space, Add machine, Automations; a space with no tab: New terminal, Open changes, Open files, New space,
-Automations. There is no filled button. An empty pane (a terminal attaching) is the mark and one faint line, sitting high.
+Automations. There is no filled button; **the first launcher rests on `layer2`** (the one most people want), and the titles share a 120 pt column so the details start at one place. An empty pane (a terminal attaching) is the mark and one line, sitting high: while the saved window is drawn before the core answers, nothing for 300 ms and then "Connecting to the terminal service…" (the one status of the wait, never in the titlebar); with the core there, "Attaching…".
 
 ### Peek
 
@@ -295,11 +299,11 @@ parent" faded; Keep and ×). It opens and closes at once.
 
 ### Palette, menus, dialogs, toasts
 
-- **Palette** (`opencode-ui`'s list look): a `POPOVER` `layer1` surface under the window's top, a 36 pt search row over a half-point rule, group heads, 32 pt rows 2 apart with the lit row's one-line sentence muted and the keys as caps at the end.
+- **Palette** (`opencode-ui`'s list look): a `POPOVER` `layer1` surface under the window's top, a 36 pt search row ("Search commands, spaces and agents…") over a half-point rule, group heads, 32 pt rows 2 apart with the lit row's one-line sentence muted and the keys as caps at the end, **on every row, the lit one too** (`Selected` tone: a stronger cap; no button sits on a row: Ctrl+Enter sets the lit command's shortcut and the foot says so, "Enter Run" and a dim "Ctrl Enter Shortcut…"). After the commands come the **Spaces**, the shown space's **Tabs** and the **Agents** by name: an agent is its task and its space, with its state word on the lit row.
 - **Menus** are drawn on every platform by `opencode-ui`'s popup (`Rundr::context_menu`, `next_menu`): `floating`, `CONTROL` surface, `SMALL` rows; destructive rows `danger`.
 - **Dialogs** are `DialogSize` presets (`rundr_ui::dialog`): Normal 480 wide on `layer1`, Large 680 on `base` with `POPOVER` corners, Tall; `overlay`; a `TITLE`, a ghost button for what leaves things as they were and the one filled
   button naming what it does; under 768 pt each is a sheet (`SHEET` top corners). The add-machine dialog's hosts are 32 pt list rows (`UI_MED` host, `UI` `faint` address) that show skeleton rows while the ssh config is read.
-- **Toasts** are `opencode-ui`'s stack (at most 3, `floating`, `CARD_INNER`), with "Copy details" on a failure.
+- **Toasts** are `opencode-ui`'s stack (at most 3, `floating`, `CARD_INNER`), with "Copy details" on a failure. One anatomy: a lead glyph (a failure's circle, an agent's warning or check), the title, one sentence, the primary action outlined and the secondary ghost. A failure's title says what did not work in a person's words ("Couldn't split the pane", `keyedit::failed_words`), never a command's name; the keys of a tip are in its sentence, not a command's name.
 
 ### Buttons, keycaps, tooltips
 
@@ -459,26 +463,24 @@ layout then replaces it in one frame, with no motion (the window's content is in
   that is attaching has: its mark and one faint line.
 - **Statuses are faint and still** (`rundr_ui::stale`, 0.45 of their ink): a working ring does not turn, a busy tab does not pulse, a dot is a dot at half strength. A status is the one thing in the preview that may
   no longer be true, so it is the one thing that is drawn as a memory. Nothing else is dimmed (OpenCode's own preview is not either).
-- **Quiet for 300 ms, then one mark.** A connection quicker than that shows nothing. After it, the titlebar's views row says `Connecting…` once (`titlebar-connecting`, the faint text role, no spinner); a key typed
+- **Quiet for 300 ms, then one mark.** A connection quicker than that shows nothing. After it, the empty pane of a terminal says "Connecting to the terminal service…" once (`Rundr::pane_wait`, no spinner, nothing in the titlebar); a key typed
   before the core answers shows it at once, as a refused command says why in a toast. Nothing else changes when the core answers: the mark goes, the statuses take their ink and turn.
 - **A refused connection** shows the failure card (the same words, Try again) over the preview, which is dimmed behind it (`failure::over`). The first launch has no preview and shows the card that says it is
   connecting.
 - **Safe while it is a copy.** No terminal is attached, nothing is written to the core or the disk, a key is dropped (never held), and only the window's own commands run (Settings, the palette, the sidebar toggle;
   a command that would act on a terminal answers "Still connecting to herdr-core").
 
-The pair `boot-connecting` and `boot-live` (`scripts/look.sh`, the `perf` area; `rundr --scene boot-connecting`) is the swap: they differ in the titlebar's mark and the four statuses, nothing else.
+The pair `boot-connecting` and `boot-live` (`scripts/look.sh`, the `perf` area; `rundr --scene boot-connecting`) is the swap: they differ in the panes' line and the four statuses, nothing else.
 
 ## A terminal that is starting
 
 A terminal that is being asked for is an empty pane (`rundr_ui::empty::starting`: the same card as the terminal that replaces it, the same size, in the same place, instant): its **header carries the title it will have**, and the body is the mark. The one busy ring (`widgets::spinner`)
-mounts with the pane and fades in only after `LOADING_DELAY` (0.25 s), so a terminal that comes in a few milliseconds shows nothing but its title; `LOADING_HOLD` is not used (a ring held over a terminal that is ready would delay the terminal). After 2 s: "Still starting…" (`MD`, `faint`), what typed text did not do
-in one smaller faint line, and a small neutral **Cancel**; failed: the reason in the same line, with **Try again** and **Close**. Nothing animates but the ring. Scenes `term-starting`, `term-still-starting`, `term-start-failed` (`scripts/look.sh terminal`).
+mounts with the pane and fades in only after `LOADING_DELAY` (0.25 s), so a terminal that comes in a few milliseconds shows nothing but its title; `LOADING_HOLD` is not used (a ring held over a terminal that is ready would delay the terminal). After 2 s it is a wait (`problem::Waiting`): "Still starting…", what typed text did not do (a sentence), and a quiet **Cancel**; failed it is a failure (`problem::Failed`): "Couldn't start the terminal", "Try again, or close the pane.", the reason as the detail, **Try again** and **Close pane**. Nothing animates but the ring. Scenes `term-starting`, `term-still-starting`, `term-start-failed` (`scripts/look.sh terminal`).
 
 ## What is hover-only
 
 On `HOVER_FADE`, shown by the pointer or the keyboard being in the group: a pane header's zoom, split, ⋯, the automation's words and the dictation mic; a tab's ×; a sidebar head's `+` and sort; a space row's change chip; an agent row's age and
-chevron. **What moved to a tooltip or a menu**: the words "Open changes" and "Open files" (the buttons' tooltips and the palette), the "Needs you" pill (the dot), "asleep" and "Not connected" (the machine
-head's dot), ahead and behind in words and the request line (the row's tooltip and menu), placeholder sentences (the empty card). **Never hover-only**: close on a pane, a recording that is on, a warning dot for a message waiting on a terminal.
+chevron. **What moved to a tooltip or a menu**: the words "Open changes" and "Open files" under 1,100 pt (the buttons' tooltips and the palette), the "Needs you" pill (the mark), ahead and behind in words and the request line (the row's tooltip and menu), placeholder sentences (the empty card). **Never hover-only**: close on a pane, a recording that is on, a warning dot for a message waiting on a terminal.
 
 ## The terminal's exceptions
 

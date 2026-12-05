@@ -78,7 +78,7 @@ fn search(p: &Pal, key: &'static str, edit: &rune::TextEdit, placeholder: &str) 
 /// typing (what a row does, or its keys). The rows are the keymap's real bindings and the table the view's dispatch is built on (`views::overlays::help_groups`).
 pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let query = s.help_search.text.trim().to_lowercase();
-    let (shell, field) = search(p, "help-search", &s.help_search, "Search the keys");
+    let (shell, field) = search(p, "help-search", &s.help_search, "Search keyboard shortcuts\u{2026}");
     let field = field.on_edit(|s: &mut Rundr| &mut s.help_search).autofocus();
     let mut rows: Vec<El> = Vec::new();
     for group in crate::views::overlays::help_groups(s) {
@@ -122,7 +122,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let small = ty::NOTE;
     let mut notes = col().key("help-notes").w_full().pt(12.0).gap(6.0);
     if !s.keys_problems.is_empty() {
-        notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(p.danger).wrap());
+        notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(rundr_ui::tokens::colors(p.dark).danger_text).wrap());
     }
     notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(small).color(p.muted).wrap());
     // Not a key, so not in the lists above: the one thing of the change view that asks a model and can replace a file.
@@ -130,7 +130,6 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
     let spec = Spec::new("help", "Keyboard shortcuts", DialogSize::Large, |s: &mut Rundr| s.cancel_overlay(Kind::Help))
         .pinned(shell.child(field))
         .own_keys()
-        .body(col().key("help-list").w_full().children(rows).child(notes))
-        .button(focusable(p, cancel(p, "help-close", "Close", |s: &mut Rundr| s.cancel_overlay(Kind::Help))));
+        .body(col().key("help-list").w_full().children(rows).child(notes));
     dialog::layer(s, p, window(s), spec)
 }
