@@ -468,9 +468,23 @@ pub(crate) fn autos_skip_waiting(s: &mut dyn AutosHost, id: &str, workspace: &st
     autos_send(s, calls::keys::skip(id, workspace), Command::SkipWaiting { id: id.to_owned(), workspace: workspace.to_owned() });
 }
 
+/// "Run now" on a row, after its dialog chose the sample and the workspace (`workspace` none: the one the engine has in front).
 pub fn autos_run_now(s: &mut dyn AutosHost, id: &str, sample: usize, workspace: Option<String>) {
     let event = s.autos().run_samples.get(sample).map(|(_, e)| e.clone());
     let Some(ws) = workspace.or_else(|| autos_workspaces(s).into_iter().next().map(|(k, _)| k)) else { return autos_say(s, "There is no workspace to run it in") };
+    autos_run(s, id, ws, event);
+}
+
+/// "Run: <name>" from the palette or a key: no event (nothing a dialog loaded for another automation) in `workspace`, the workspace of the space in front; none in front says so.
+pub fn autos_run_by_hand(s: &mut dyn AutosHost, id: &str, workspace: Option<String>) {
+    let Some(ws) = workspace else { return autos_say(s, "There is no workspace in front to run it in: open a space first") };
+    autos_run(s, id, ws, None);
+}
+
+/// Asks the engine to run `id` in `ws` for the person at this window: its question, if the script asks one, opens here at once ([`crate::ask::WAITED_FOR`]).
+fn autos_run(s: &mut dyn AutosHost, id: &str, ws: String, event: Option<Event>) {
+    let now = s.now_ms();
+    s.autos_mut().started = Some((id.to_owned(), now));
     autos_send(s, calls::keys::run_now(id), Command::RunNow { id: id.to_owned(), workspace: ws, event });
 }
 

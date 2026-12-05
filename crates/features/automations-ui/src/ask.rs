@@ -1,17 +1,18 @@
 //! A question a script of an automation asks (`ui.pick`, `ui.input`), shown in the window's palette: the engine holds it while its run waits, every window shows it, the first answer wins. A pick is a list to
-//! filter with Enter to choose (Tab ticks one of several); an input is the field. Enter answers, Escape cancels (the script gets `null`). The window opens the palette over this state
-//! ([`sync`] says when) and closes it with the internal command `automation.ask_done`.
+//! filter with Enter to choose (Tab ticks one of several); an input is the field. Enter answers; Escape only hides it in this window (the question stays), and "Cancel run" answers `null` for everyone (the
+//! script gets `null`). A question never takes the keyboard by itself ([`sync`] says when the window opens the palette over this state) and the window closes it with the internal command `automation.ask_done`.
 
 use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self, LIST, Opt};
 use opencode_ui::style::UI;
 use rundr_automations::asking::{Form, Item, Waiting};
 use rundr_automations::engine::Command;
+use rundr_automations::model::Ms;
 use rundr_ui::quick_open::{EDGE, LIST_MAX, SEARCH_ROW, WIDTH, place};
 use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, row, text};
 use serde_json::{Value, json};
 
-use crate::{AutosHost, AutosView, autos_send};
+use crate::{AutosHost, AutosView, Page, autos_send};
 
 /// The question the palette shows: what the engine holds, the choices ticked so far (a pick of several) and the row the keys are on.
 pub struct Ask {
@@ -31,33 +32,91 @@ fn row_key(n: usize) -> String {
     format!("palette-row-{n}")
 }
 
-/// Keeps the question what the engine says waits: one is shown when one waits and none is shown (the oldest first), and one that is gone (answered in another window, timed out, its run ended) is
-/// dropped. `Some(true)`: a question is shown now and was not; `Some(false)`: one was shown and is gone (the window closes the palette); none: nothing changed.
-pub fn sync(s: &mut dyn AutosHost) -> Option<bool> {
-    let waiting = s.engine().map(|c| c.asking()).unwrap_or_default();
-    let shown = s.autos().ask.as_ref().map(|a| a.waiting.id.clone());
-    match shown {
-        Some(id) if waiting.iter().any(|w| w.id == id) => None,
-        Some(_) => {
-            s.autos_mut().ask = None;
-            Some(false)
-        }
-        None => {
-            let w = waiting.into_iter().next()?;
-            let start = if let Form::Input { value } = &w.prompt.form { value.clone() } else { String::new() };
-            let page = s.autos_mut();
-            page.ask_edit = TextEdit::new(&start);
-            page.ask_edit.focused = true;
-            page.ask = Some(Ask { waiting: w, ticked: Vec::new(), active: 0 });
-            Some(true)
-        }
-    }
+/// How long after a person started a run in this window its question may open by itself: they are waiting for it. Later, or over another overlay, or in any other window, it is only told of.
+pub const WAITED_FOR: Ms = 10_000;
+
+/// What [`sync`] found for the window to do.
+#[derive(Debug, PartialEq)]
+pub enum Arrived {
+    /// The question the person waits for is shown now: the window opens the palette over it.
+    Open,
+    /// A question waits that did not open: the window says so in a quiet notice with an Answer button (nothing takes the keyboard).
+    Notice(String),
+    /// The question that was shown is gone (answered in another window, timed out, its run ended, or the palette was closed by something else): the window closes the palette.
+    Gone,
 }
 
-/// The question is answered (`None`: cancelled): the engine is told once (the request id is the question's, so a second Enter is the same answer, not another) and the window closes the palette.
+fn show(page: &mut Page, w: Waiting) {
+    let start = if let Form::Input { value } = &w.prompt.form { value.clone() } else { String::new() };
+    page.noticed.insert(w.id.clone());
+    page.ask_edit = TextEdit::new(&start);
+    page.ask_edit.focused = true;
+    page.ask = Some(Ask { waiting: w, ticked: Vec::new(), active: 0 });
+}
+
+/// **A question never takes the keyboard by itself.** What the engine says waits, as the window sees it: a question is shown at once only in the window where the person started its run a few
+/// seconds ago ([`WAITED_FOR`]) and nothing else is open; every other time it is told of once ([`Arrived::Notice`]) and opens when the person asks ([`open`]). One that was answered or cancelled here
+/// is not shown again while the engine still lists it. One that is gone is dropped. `overlays`: whether any overlay is open, and whether the palette is.
+pub(crate) fn sync_with(page: &mut Page, waiting: &[Waiting], now: Ms, (overlay, palette): (bool, bool)) -> Option<Arrived> {
+    let listed = |id: &str| waiting.iter().any(|w| w.id == id);
+    page.answered.retain(|id| listed(id));
+    page.noticed.retain(|id| listed(id));
+    if let Some(shown) = page.ask.as_ref().map(|a| a.waiting.id.clone()) {
+        if listed(&shown) && palette {
+            return None;
+        }
+        page.ask = None;
+        page.noticed.remove(&shown);
+        return Some(Arrived::Gone);
+    }
+    let w = waiting.iter().find(|w| !page.answered.contains(&w.id) && !page.noticed.contains(&w.id))?.clone();
+    let here = page.started.as_ref().is_some_and(|(id, at)| *id == w.automation && now.saturating_sub(*at) <= WAITED_FOR);
+    if here && !overlay {
+        page.started = None;
+        show(page, w);
+        return Some(Arrived::Open);
+    }
+    page.noticed.insert(w.id.clone());
+    let name = if w.name.is_empty() { &w.automation } else { &w.name };
+    Some(Arrived::Notice(format!("{name} asks: {}", w.prompt.title)))
+}
+
+pub fn sync(s: &mut dyn AutosHost, overlays: (bool, bool)) -> Option<Arrived> {
+    let waiting = s.engine().map(|c| c.asking()).unwrap_or_default();
+    let now = s.now_ms();
+    sync_with(s.autos_mut(), &waiting, now, overlays)
+}
+
+/// "Answer": the oldest question that waits and was not answered here is shown (the window opens the palette over it). False when none waits.
+pub fn open(s: &mut dyn AutosHost) -> bool {
+    let waiting = s.engine().map(|c| c.asking()).unwrap_or_default();
+    open_waiting(s.autos_mut(), &waiting)
+}
+
+pub(crate) fn open_waiting(page: &mut Page, waiting: &[Waiting]) -> bool {
+    if page.ask.is_some() {
+        return true;
+    }
+    let Some(w) = waiting.iter().find(|w| !page.answered.contains(&w.id)) else { return false };
+    show(page, w.clone());
+    true
+}
+
+/// The question is answered (`None`: cancelled): the engine is told once (the request id is the question's, so a second Enter is the same answer, not another), the question is not shown again
+/// while the engine still lists it, and the window closes the palette.
 fn send<H: AutosView>(s: &mut H, value: Option<Value>, tx: &mut Tx) {
     let Some(ask) = s.autos_mut().ask.take() else { return };
+    s.autos_mut().answered.insert(ask.waiting.id.clone());
     autos_send(s, format!("answer:{}", ask.waiting.id), Command::Answer { prompt: ask.waiting.id.clone(), value });
+    s.run("automation.ask_done", Value::Null, tx);
+}
+
+/// Escape, or a press outside: the question is hidden **in this window only**. Nothing is sent, the run keeps waiting, and the window tells of the question again.
+fn hide(s: &mut dyn AutosHost, tx: &mut Tx) {
+    let Some(ask) = s.autos_mut().ask.take() else { return };
+    let page = s.autos_mut();
+    page.noticed.remove(&ask.waiting.id);
+    page.started = None;
     s.run("automation.ask_done", Value::Null, tx);
 }
 
@@ -68,7 +127,7 @@ pub fn key<H: AutosView>(s: &mut H, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let Some(ask) = s.autos().ask.as_ref() else { return false };
     if ev.key == Key::Escape {
-        send(s, None, tx);
+        hide(s, tx);
         return true;
     }
     let Form::Pick { many, .. } = &ask.waiting.prompt.form else {
@@ -171,7 +230,7 @@ pub fn content<H: AutosView>(p: &'static Pal, ask: &Ask, edit: &TextEdit, room: 
         .on_input_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| key(s, ev, tx));
     let title = popover::group_header(p, LIST, "palette-ask-title", &prompt.title, LIST.head - LIST.inset);
     let content = rune::col().key("palette-content").w_full().shrink().min_h(0.0).child(title).child(popover::search_row(p, "palette-search", field, Vec::new()));
-    let Form::Pick { many, .. } = &prompt.form else { return content };
+    let Form::Pick { many, .. } = &prompt.form else { return content.child(foot::<H>(p)) };
     let items = shown(ask, &edit.text);
     let active = ask.active.min(items.len().saturating_sub(1));
     let list = if items.is_empty() {
@@ -181,13 +240,21 @@ pub fn content<H: AutosView>(p: &'static Pal, ask: &Ask, edit: &TextEdit, room: 
         rune::col().key("palette-rows").w_full().padding(LIST.inset).gap(LIST.row_gap).children(rows)
     };
     let height = items.len().max(1) as f32 * (LIST.row_h + LIST.row_gap) + 2.0 * LIST.inset;
-    content.child(rundr_ui::scrolls::bar(
-        p,
-        opencode_ui::scroller::scroller("palette-list").hidden(rune::col().w_full().h(height.min(room.clamp(LIST.row_h, LIST_MAX))).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(8.0)), list),
-    ))
+    content
+        .child(rundr_ui::scrolls::bar(
+            p,
+            opencode_ui::scroller::scroller("palette-list").hidden(rune::col().w_full().h(height.min(room.clamp(LIST.row_h, LIST_MAX))).shrink().min_h(0.0).scroll_fade(rune::ScrollFade::strength(8.0)), list),
+        ))
+        .child(foot::<H>(p))
 }
 
-/// The palette over the window as the question: a sheet from the bottom edge in a narrow window, else the card under the top edge. A press outside cancels (the script gets `null`).
+/// Under the question: "Cancel run" is the one way to answer `null` (Escape only hides the question here).
+fn foot<H: AutosView>(p: &'static Pal) -> El {
+    let cancel = rundr_ui::buttons::ghost_button(p, "ask-cancel-run", "Cancel run").on_press_tx(|s: &mut H, tx: &mut Tx| send(s, None, tx));
+    row().key("palette-ask-foot").w_full().px(LIST.pad_l).py(LIST.inset).justify_end().child(cancel)
+}
+
+/// The palette over the window as the question: a sheet from the bottom edge in a narrow window, else the card under the top edge. A press outside hides it here.
 pub fn build<H: AutosView>(s: &H, dark: bool, layer: &mut Vec<El>) {
     let Some(ask) = s.autos().ask.as_ref() else { return };
     let p: &'static Pal = rundr_ui::theme::pal(dark);
@@ -198,7 +265,7 @@ pub fn build<H: AutosView>(s: &H, dark: bool, layer: &mut Vec<El>) {
     let narrow = s.is_narrow();
     let room = if narrow { (win[1] * 0.75).min(win[1] - 16.0) - 40.0 - SEARCH_ROW } else { max_h - SEARCH_ROW };
     let content = content::<H>(p, ask, &s.autos().ask_edit, room);
-    let cancel = |s: &mut H, tx: &mut Tx| send(s, None, tx);
+    let cancel = |s: &mut H, tx: &mut Tx| hide(s, tx);
     if narrow {
         layer.extend(opencode_ui::sheet::sheet::<H>(p, "palette-sheet", false, 0.0, win[1], content, cancel));
         return;
@@ -208,7 +275,7 @@ pub fn build<H: AutosView>(s: &H, dark: bool, layer: &mut Vec<El>) {
         .max_h(max_h)
         .shrink()
         .clip_rounded(LIST.radius())
-        .modal(true, |s: &mut H| send(s, None, &mut Tx::default()))
+        .modal(true, |s: &mut H| hide(s, &mut Tx::default()))
         .child(content);
     layer.extend(opencode_ui::widgets::modal("palette", p, surface, Some(top)));
 }

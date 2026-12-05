@@ -32,6 +32,8 @@ pub mod words;
 pub use actions::*;
 
 #[cfg(test)]
+mod ask_tests;
+#[cfg(test)]
 mod calls_tests;
 #[cfg(test)]
 mod draft_tests;
@@ -165,6 +167,12 @@ pub struct Page {
     /// The question a script asks, shown in the window's palette, and what the person has typed in its field ([`ask`]).
     pub ask: Option<ask::Ask>,
     pub ask_edit: TextEdit,
+    /// The questions this window answered or cancelled that the engine still lists (live.json is a moment behind): not shown again, dropped once they leave the list ([`ask::sync`]).
+    pub answered: HashSet<String>,
+    /// The questions this window has already shown or told of: one is told of once, and a hidden one is told of again ([`ask::hide`]).
+    pub noticed: HashSet<String>,
+    /// The run a person started in this window last, `(automation id, when)`: its question may open at once, because they wait for it ([`ask::WAITED_FOR`]).
+    pub started: Option<(String, Ms)>,
     /// When the page was last in front, in ms (the window keeps it in `ui.json`); 0: never. "Since you were last here" counts from it.
     pub last_here: Ms,
     /// Starting the engine from the page (and at launch): [`start`].
@@ -223,6 +231,9 @@ impl Default for Page {
         Page {
             ask: None,
             ask_edit: TextEdit::new(""),
+            answered: HashSet::new(),
+            noticed: HashSet::new(),
+            started: None,
             last_here: 0,
             start: start::State::Idle,
             calls: calls::Calls::default(),

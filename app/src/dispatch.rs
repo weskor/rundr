@@ -1130,10 +1130,15 @@ impl Rundr {
                 self.finish_overlay(crate::overlay::machine::Kind::Palette);
                 return;
             }
+            "automation.answer" => {
+                self.ask_answer();
+                return;
+            }
             "automation.run" => {
-                // The workspace in front, as the palette's "Run: <name>" says; its key was the automation's id.
+                // The workspace of the space in front, and no event: what the Run now dialog of the page last loaded is for the page's run.
                 let id = arg(a, "id").unwrap_or_default().to_owned();
-                rundr_feature_automations_ui::autos_run_now(self, &id, 0, None);
+                let workspace = self.model.active_space().and_then(|sp| self.automations.as_ref()?.workspace_key(&sp.id));
+                rundr_feature_automations_ui::autos_run_by_hand(self, &id, workspace);
                 return;
             }
             "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {

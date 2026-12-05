@@ -246,17 +246,23 @@ impl Rundr {
         if notice {
             self.keep_launch();
         }
-        // What is run by hand is a command each, and a question a script asks is shown in the palette.
+        // What is run by hand is a command each (the ones the engine would run: active, not awaiting review), and a question a script asks is told of, or opened where the person waits for it.
         if let Some(a) = self.automations.as_ref() {
-            let by_hand: Vec<(String, String)> = a.client.definitions().iter().filter(|d| d.trigger == rundr_automations::model::Trigger::Manual).map(|d| (d.id.clone(), d.name.clone())).collect();
+            let by_hand: Vec<(String, String)> = a.client.definitions().iter().filter(|d| d.trigger == rundr_automations::model::Trigger::Manual && d.status == rundr_automations::model::Status::Active && d.approval.is_none()).map(|d| (d.id.clone(), d.name.clone())).collect();
             changed |= crate::commands::set_by_hand(by_hand);
         }
-        match rundr_feature_automations_ui::ask::sync(self) {
-            Some(true) => {
+        use rundr_feature_automations_ui::ask::Arrived;
+        let overlays = (!self.overlays.is_empty(), self.overlays.iter().any(|o| matches!(o, crate::state::Overlay::Palette)));
+        match rundr_feature_automations_ui::ask::sync(self, overlays) {
+            Some(Arrived::Open) => {
                 self.open_overlay(crate::state::Overlay::Palette);
                 changed = true;
             }
-            Some(false) => {
+            Some(Arrived::Notice(title)) => {
+                self.ask_notice(title);
+                changed = true;
+            }
+            Some(Arrived::Gone) => {
                 self.finish_overlay(crate::overlay::machine::Kind::Palette);
                 changed = true;
             }
@@ -270,6 +276,22 @@ impl Rundr {
             changed = true;
         }
         changed
+    }
+
+    /// A question waits that did not open by itself: a quiet notice with an Answer button (and the command "Answer the waiting question"). It takes nothing from the keyboard.
+    fn ask_notice(&mut self, title: String) {
+        use opencode_ui::toast::{self, Entry, ToastAction};
+        let entry = Entry { action: Some(ToastAction::Custom(crate::change::host::ToastAct::Answer)), ..Entry::new(title, Some("The run waits for your answer.".to_owned()), false) };
+        toast::show(self, entry, Some(20.0));
+    }
+
+    /// "Answer the waiting question": the oldest question that waits is opened in the palette; a toast says so when none does.
+    pub(crate) fn ask_answer(&mut self) {
+        if rundr_feature_automations_ui::ask::open(self) {
+            self.open_overlay(crate::state::Overlay::Palette);
+        } else {
+            self.toast("No question is waiting", "No script of an automation is asking anything now.", false, None);
+        }
     }
 
     /// Sends `command` to the engine **off the UI thread**, as command `ticket` of the control `key`: a worker waits for the engine (two seconds at most) and posts the answer back

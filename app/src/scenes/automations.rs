@@ -865,20 +865,20 @@ pub fn by_hand_palette(s: &mut Rundr) {
     s.open_overlay(crate::state::Overlay::Palette);
 }
 
-/// `ui.pick`: the palette is the question, a list to choose from.
+/// `ui.pick`: the palette is the question, a list to choose from, and "Cancel run" under it (what pressing Answer on the notice shows).
 pub fn ask_pick(s: &mut Rundr) {
     asking(s, "ask-pick", ASK_PICK, serde_json::json!({ "title": "Summarise what changed", "placeholder": "Since when?", "items": [{ "id": "yesterday", "title": "Since yesterday" }, { "id": "week", "title": "In the last week", "subtitle": "seven days" }, { "id": "branch", "title": "On this branch", "subtitle": "since it left its target" }] }), "pick");
+    s.ask_answer();
 }
 
 /// `ui.input`: the palette is the question, a field.
 pub fn ask_input(s: &mut Rundr) {
     asking(s, "ask-input", ASK_INPUT, serde_json::json!({ "title": "Send to the agent", "placeholder": "What should it do?" }), "input");
+    s.ask_answer();
     s.autos.ask_edit = TextEdit::new("Add a test for the parser");
 }
 
-/// The row of an automation whose run waits for an answer, with the question closed in this window (it is still asked, in any window that opens): "Waiting for your answer".
+/// A window that did not start the run: the row of the automation whose run waits for an answer says "Waiting for your answer", and the notice (an Answer button) tells of the question; the palette is not opened.
 pub fn asking_row(s: &mut Rundr) {
     asking(s, "asking-row", ASK_INPUT, serde_json::json!({ "title": "Send to the agent", "placeholder": "What should it do?" }), "input");
-    s.autos.ask = None;
-    s.finish_overlay(crate::overlay::machine::Kind::Palette);
 }

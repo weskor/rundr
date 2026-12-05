@@ -329,6 +329,13 @@ impl Host {
             self.start_polls(now);
             self.run_inputs(inputs);
         } else if self.phase.exit().is_none() {
+            // A run that waits for a person's answer is not one the drain waits for: the question fails ("the engine restarted"), the script ends with it, and the run is settled before the engine goes.
+            if let life::Phase::Draining { handover, .. } = self.phase {
+                let outs = self.engine.end_asks(if handover { "the engine restarted before the question was answered" } else { "the engine stopped before the question was answered" }, now);
+                if !outs.is_empty() {
+                    self.run_outputs(outs);
+                }
+            }
             let effects = life::step(&mut self.phase, life::Event::Tick { now, in_flight: self.calls });
             self.phase_effects(effects, now);
         }

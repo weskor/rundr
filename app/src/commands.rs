@@ -88,7 +88,8 @@ const COMMANDS: &[Command] = &[
     cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones sending are stopped. Resume all undoes it."),
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
     cmd("automations.start_engine", &[], "Start the automation engine, the process that runs the automations whether or not this window is open (a terminal in herdr-core), or hand over to this build if an older one runs. It never starts herdr-core."),
-    cmd("automation.run", &[req("id")], "Run an automation that is set to \"When I run it\" (by its id) in the workspace in front, as Run now on its row does: nothing runs by itself. Its script may ask you something (`ui.pick`, `ui.input`): the palette shows the question and Enter answers it. The palette lists one \"Run: <name>\" for each, and each can have a key of its own."),
+    cmd("automation.run", &[req("id")], "Run an automation that is set to \"When I run it\" (by its id) in the workspace of the space in front (with no event), as Run now on its row does: nothing runs by itself. Its script may ask you something (`ui.pick`, `ui.input`): the question opens in the palette of this window at once and is a notice with an Answer button in the others. The palette lists one \"Run: <name>\" for each active one, and each can have a key of its own."),
+    cmd("automation.answer", &[], "Answer the question a script of an automation asks and that waits (its notice has an Answer button too): it opens in the palette. A question never opens by itself over what has the keyboard, except in the window where you started its run a moment ago."),
     internal("automation.ask_done", &[], "A question a script asked was answered or cancelled: the palette that showed it closes."),
     cmd("automations.why", &[], "Show what rundr sees in the terminal that has the keyboard: whether it is an agent, its last status report, what its screen says and whether rundr would send to it now. The window's own `rundr automation why`."),
     cmd("automations.held_send", &[], "Send the message an automation holds for the terminal that has the keyboard (Hold for me: nothing was sent). Everything held for it goes together as one message; a blocked agent refuses it."),
@@ -272,6 +273,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Pause all automations", "automations.pause_all");
     add("Resume all automations", "automations.resume_all");
     add("Start the automation engine", "automations.start_engine");
+    add("Answer the waiting question", "automation.answer");
     add("Automations: what rundr sees in this terminal", "automations.why");
     add("Automations: send the held message", "automations.held_send");
     add("Automations: edit the held message", "automations.held_edit");

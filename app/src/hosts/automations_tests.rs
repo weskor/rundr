@@ -603,3 +603,55 @@ fn with_the_engine_down_or_older_no_surface_says_an_automation_is_listening() {
         assert!(rt.elements().iter().filter(|e| e.key.as_deref() == Some("auto-dot")).count() > 0);
     }
 }
+
+// ---- a script's question -----------------------------------------------------------------------------------------------------------------
+
+fn asking_now(rt: &mut Runtime<Rundr>) -> usize {
+    engine(&mut rt.state).asking().len()
+}
+
+/// A question of a run this window did not start is told of and never opens over the keyboard; Answer shows it, Escape only hides it here (nothing is sent: the run still waits), and "Cancel run" is the one
+/// way that answers `null` for everyone.
+#[test]
+fn a_question_does_not_open_by_itself_escape_only_hides_it_and_only_cancel_run_answers_it() {
+    let (mut rt, _home) = window("automations-asking", (1280.0, 800.0));
+    assert!(rt.state.overlays.is_empty() && rt.state.autos.ask.is_none(), "no overlay opened by itself");
+    assert_eq!(asking_now(&mut rt), 1);
+    rt.update(|s, tx| s.run("automation.answer", json!({}), tx));
+    frames(&mut rt, 3);
+    assert!(rt.state.autos.ask.is_some() && has(&rt, "ask-cancel-run"), "Answer opens it");
+    // Escape in the question's field (the field's own key handler: the page behind would take it elsewhere).
+    let mut taken = false;
+    rt.update(|s, tx| taken = rundr_feature_automations_ui::ask::key(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx));
+    assert!(taken);
+    pump(&mut rt);
+    frames(&mut rt, 3);
+    assert!(rt.state.autos.ask.is_none() && rt.state.overlays.is_empty(), "Escape hides it in this window");
+    assert_eq!(asking_now(&mut rt), 1, "and sent no answer: the question is still the run's");
+    assert!(rt.state.overlays.is_empty(), "it is not opened again by itself");
+    rt.update(|s, tx| s.run("automation.answer", json!({}), tx));
+    frames(&mut rt, 3);
+    tap(&mut rt, "ask-cancel-run");
+    pump(&mut rt);
+    assert_eq!(asking_now(&mut rt), 0, "Cancel run answered it");
+    assert!(rt.state.autos.ask.is_none() && rt.state.overlays.is_empty());
+}
+
+/// "Run: <name>" is listed only for what the engine would run, and a run from it needs the space in front: with none, nothing is sent and the window says so (it does not pick a workspace for the person).
+#[test]
+fn the_palette_lists_run_only_for_an_active_automation_and_a_run_by_hand_needs_the_space_in_front() {
+    let (mut s, _home) = state("automations-by-hand");
+    let listed = |s: &mut Rundr| {
+        s.poll_automations();
+        crate::commands::by_hand().into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+    };
+    let both = listed(&mut s);
+    assert_eq!(both.len(), 2);
+    engine(&mut s).pause(&both[0], None, 0).expect("paused");
+    s.poll_automations();
+    assert_eq!(listed(&mut s), vec![both[1].clone()], "a paused one has no row that always fails");
+    s.model.spaces.clear();
+    let mut tx = rune::Tx::default();
+    s.run("automation.run", json!({ "id": both[1] }), &mut tx);
+    assert!(s.autos.started.is_none(), "nothing was asked of the engine: there is no space in front");
+}

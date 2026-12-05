@@ -67,6 +67,19 @@ impl Engine {
                 }
             })
             .collect();
+        self.fail_asks(gone, now, out);
+    }
+
+    /// Every question that waits is answered with `why` (an error: the script fails with it): the engine is going away (a handover or a stop), and a run waiting for a person must not hold that up, nor be
+    /// cut off in silence when the process ends.
+    pub fn end_asks(&mut self, why: &str, now: Ms) -> Vec<Output> {
+        let mut out = Vec::new();
+        let all = self.asks.keys().map(|id| (id.clone(), why.to_owned())).collect();
+        self.fail_asks(all, now, &mut out);
+        out
+    }
+
+    fn fail_asks(&mut self, gone: Vec<(String, String)>, now: Ms, out: &mut Vec<Output>) {
         for (id, why) in gone {
             let Some(p) = self.asks.remove(&id) else { continue };
             out.push(Output::Answered { prompt: id, result: Err(why) });
