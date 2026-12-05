@@ -3253,6 +3253,7 @@ dependencies = [
  "rundr-perf",
  "rundr-service",
  "rundr-settings",
+ "rundr-skills",
  "rundr-term",
  "rundr-testkit",
  "rundr-ui",
@@ -3672,6 +3673,15 @@ dependencies = [
  "rune-kit",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "rundr-skills"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

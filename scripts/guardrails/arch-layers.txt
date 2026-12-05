@@ -7,6 +7,7 @@ opencode-kit | vendor | the two modules of opencode-kit rundr uses
 opencode-code-view | vendor | OpenCode's diff and code viewer
 rundr-term | domain | terminal grid and renderer
 rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
+rundr-skills | domain | the skills rundr carries (`skills/`, embedded), the agents it can teach them to and how (each way with its source), `rundr skill …`'s grammar and lines, and the plan that installs them into an agent's skills folder (pure over a file-system trait; no window, no socket)
 rundr-explain | domain | walkthrough model, generator, store, coverage
 rundr-power | domain | the machine's wake from the system (IOKit on macOS, by hand): no dependencies; `unsafe` for the system's calls
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners

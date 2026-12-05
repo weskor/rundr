@@ -70,6 +70,26 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// The process exit code of a `serve` that found another engine running.
+const TAKEN: i32 = 3;
+
+impl Outcome {
+    /// What `rundr automation serve` says on stderr, and its exit code: 0 it ran, 3 another engine holds the lease, 1 it could not start.
+    pub fn exit_code(self) -> i32 {
+        match self {
+            Outcome::Ran(_) => 0,
+            Outcome::Taken(record) => {
+                eprintln!("another automation engine runs: pid {} ({}), since {}", record.pid, record.version.words(), rundr_automations::model::iso(record.started));
+                TAKEN
+            }
+            Outcome::Failed(why) => {
+                eprintln!("the automation engine could not start: {why}");
+                1
+            }
+        }
+    }
+}
+
 pub(crate) struct Host {
     pub(crate) cfg: Config,
     pub(crate) tx: Sender<Msg>,

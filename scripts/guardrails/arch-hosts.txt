@@ -74,6 +74,7 @@ rundr-service::Notifier | 1
 rundr-service::Source | 3
 rundr-settings::Catalog | 4
 rundr-settings::SettingsHost | 4
+rundr-skills::Fs | 8 | the disk as install needs it: a fake in the tests, `RealFs` in the process
 rundr-term::Atlas | 3
 rundr-settings::Table | 2
 rundr-ui::Borders | 8

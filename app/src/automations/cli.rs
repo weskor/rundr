@@ -11,10 +11,7 @@ use std::sync::atomic::AtomicBool;
 use rundr_automations::lease;
 use rundr_core::hc::Core;
 use rundr_service::ensure::Ensured;
-use rundr_service::{Config, Outcome, Programs, RealCore, Stdout, Timing, notify, process};
-
-/// The process exit code of a `serve` that found another engine running.
-const TAKEN: i32 = 3;
+use rundr_service::{Config, Programs, RealCore, Stdout, Timing, notify, process};
 
 /// The words and exit code of `rundr automation <rest>` for `serve` and `engine`, or none when `rest` is something else.
 pub fn main(rest: &[String]) -> Option<i32> {
@@ -78,17 +75,7 @@ fn serve(args: &[String]) -> i32 {
         timing: Timing::default(),
         stop,
     };
-    match rundr_service::run(config) {
-        Outcome::Ran(_) => 0,
-        Outcome::Taken(record) => {
-            eprintln!("another automation engine runs: pid {} ({}), since {}", record.pid, record.version.words(), rundr_automations::model::iso(record.started));
-            TAKEN
-        }
-        Outcome::Failed(why) => {
-            eprintln!("the automation engine could not start: {why}");
-            1
-        }
-    }
+    rundr_service::run(config).exit_code()
 }
 
 /// `ensure` over a core already connected (the window's worker has one).

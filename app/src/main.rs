@@ -184,6 +184,7 @@ fn main() {
             let rest: Vec<String> = args.collect();
             std::process::exit(rundr_service::board_cli::run(&rest, &mut rundr_automations::cli::Io::from_process()));
         }
+        Some("skill" | "skills") => std::process::exit(rundr_skills::cli::main(&args.collect::<Vec<_>>())),
         _ => {}
     }
     // `--list-stories` lists the story playground's components and leaves; `--story NAME` is `--scene story` for that story (`stories`).

@@ -15,6 +15,7 @@ rundr-term.workspace = true
 rundr-explain.workspace = true
 rundr-automations.workspace = true
 rundr-service.workspace = true
+rundr-skills.workspace = true
 rundr-kernel.workspace = true
 # What the window is measured with (`--measure`, `--measure-startup`, the frame-time overlay, a fake core to start against): optional, only in a developer build (`dev`).
 rundr-perf = { workspace = true, optional = true }
