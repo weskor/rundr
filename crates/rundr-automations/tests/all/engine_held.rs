@@ -130,6 +130,8 @@ fn a_send_or_discard_while_the_edit_dialog_is_open_says_so_and_does_nothing() {
     for (action, words) in [(HeldAction::SendAsked(shown.clone()), "so nothing was sent"), (HeldAction::DiscardAsked(shown.clone()), "so nothing was discarded"), (HeldAction::SendAsked(engine_stamp.clone()), "so nothing was sent")] {
         let why = h.engine.command(By::Window, press(action), h.now).expect_err("the dialog is open");
         assert!(why.contains("open in the Edit dialog") && why.contains(words) && !why.contains("changed since"), "{why}");
+        // A dialog that is gone (its window closed with it open) leaves the hold here: the words say how to get it back, not to close what is not there.
+        assert!(why.contains("choose Edit to open it again") && !why.contains("Close the dialog"), "{why}");
         assert_eq!(h.engine.held_for("t1").map(|v| (v.phase, v.items.len())), Some((HeldPhase::Editing, 1)), "still being edited, still held");
         assert!(h.held_sent.is_empty() && h.typed.is_empty(), "nothing was sent");
     }

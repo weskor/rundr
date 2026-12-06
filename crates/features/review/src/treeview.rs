@@ -155,14 +155,13 @@ fn filter<H: ReviewHost>(s: &H, p: &Pal) -> El {
 
 /// The tree, or what stands in for it while there is none to show.
 fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> El {
-    let said = |words: &str| col().key("change-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().px(10.0).pt(8.0).child(text(words.to_owned()).font(opencode_ui::style::UI_SMALL).color(p.muted).wrap().key("tree-said"));
     let reading = v.browse.tree.scope == rundr_change::tree::Scope::All && v.browse.tree.model.is_empty();
     // The tree that landed a moment after its skeleton showed waits out the skeleton's hold (`rundr_ui::loading`).
     if rundr_ui::loading::held(&format!("change-tree-{}", v.subject.load_id), reading) || reading {
         return rundr_ui::skeleton::list(p, "change-tree-loading", 7, 28.0, 10.0, true);
     }
     if v.browse.tree.model.visible_len() == 0 {
-        return said("No file matches");
+        return rundr_ui::empty::state(p, "change-tree-empty", "No file matches", "Nothing in the tree matches the filter.", false, None);
     }
     let mut ticks = HashMap::new();
     for (f, file) in v.body.diff.files().iter().enumerate() {

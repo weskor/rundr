@@ -1,11 +1,1 @@
 
-by-hand:crates/features/side/src/view.rs | 1 | `rundr_ui::agent_mark::agent_mark` (a state) or, for the unread dot, the one solid accent disc
-keycaps-label:crates/rundr-ui/src/menu.rs | 1 | `widgets::chord_caps` + `key_caps` where a chord exists, `key_hint` for a literal sequence
-own-command:crates/features/review/src/cards.rs | 1 | `rundr_ui::command::command_block` or `copy_button` (a copy of text the person selected is the terminal's own)
-own-command:crates/features/review/src/layers.rs | 1 | `rundr_ui::command::command_block` or `copy_button` (a copy of text the person selected is the terminal's own)
-own-state:crates/features/files/src/treeview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/overview/src/view.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/review/src/pop.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/review/src/sendview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-own-state:crates/features/review/src/treeview.rs | 1 | `rundr_ui::empty` (nothing to show) or `rundr_ui::problem::Failed`/`Waiting`
-page-header:app/src/change/header.rs | 1 | `rundr_ui::page::Header` and `page::split`

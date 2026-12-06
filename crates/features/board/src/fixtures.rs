@@ -37,6 +37,7 @@ pub fn task(id: &str, title: &str, state: TaskState, created: Ms, changed: Ms) -
         labels: BTreeMap::new(),
         created_at: NOW - created,
         changed_at: NOW - changed,
+        claimed_at: None,
         last_post_at: NOW - changed,
         replies: 0,
         epoch: 0,
@@ -46,7 +47,7 @@ pub fn task(id: &str, title: &str, state: TaskState, created: Ms, changed: Ms) -
 }
 
 pub fn claimed(id: &str, title: &str, by: Actor, left: Ms, changed: Ms) -> TaskRow {
-    TaskRow { holder: Some(by), until: Some(NOW + left), ..task(id, title, TaskState::Claimed, 3 * HOUR, changed) }
+    TaskRow { holder: Some(by), until: Some(NOW + left), claimed_at: Some(NOW - 2 * HOUR), ..task(id, title, TaskState::Claimed, 3 * HOUR, changed) }
 }
 
 pub fn labelled(mut t: TaskRow, labels: &[(&str, &str)]) -> TaskRow {
@@ -66,6 +67,15 @@ pub fn snapshot(tasks: Vec<TaskRow>) -> Snapshot {
 fn files(snapshot: Snapshot, places: Option<Places>) -> BoardFiles {
     BoardFiles { snapshot: Some(Arc::new(snapshot)), places: places.map(Arc::new), ..Default::default() }
 }
+
+/// The core's list of the two terminals the holders write from (`t1` in rundr, `t2` in herdr-core), made hours before the claims, as a live core says them.
+pub fn terminals() -> serde_json::Value {
+    let live = |address: &str, app: &str, title: &str| serde_json::json!({ "address": address, "argv": [app], "title": title, "state": "live", "status": { "state": "working", "app": app }, "created_ms": NOW - 5 * HOUR });
+    serde_json::json!([live("t1", "claude-code", "Fix the failing palette test"), live("t2", "omp", "Remove the old toast code")])
+}
+
+/// When the engine was last seen, in a scene where it is gone.
+pub const ENGINE_LAST_SEEN: Ms = NOW - 2 * HOUR;
 
 /// A board with nothing on it.
 pub fn empty() -> BoardFiles {

@@ -63,14 +63,14 @@ pub fn pane<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> El {
     let mut facts = col().key("board-facts").w_full().gap(space::S4);
     facts = facts.child(fact(k, "Owner", words_of(k, actor_words(&task.owner, who::of(s, &task.owner, task.created_at))).help(task.owner.id.clone())));
     facts = facts.child(fact(k, "Assigned to", match &task.assigned {
-        Some(a) => words_of(k, actor_words(a, who::of(s, a, task.changed_at))).help(a.id.clone()),
+        Some(a) => words_of(k, actor_words(a, who::assigned(a))).help(a.id.clone()),
         None if task.proposed => quiet(k, "No agent, until you let it through"),
         None => quiet(k, "Agents told to take your tasks"),
     }));
     if let Some(holder) = &task.holder {
         let mut said = actor_words(holder, who::holder_of(s, task, holder));
-        if let Some(address) = terminal_of(task) {
-            match s.terminal_seat(address) {
+        if terminal_of(task).is_some() {
+            match who::holder_seat(s, task) {
                 Some(seat) => said.push_str(&format!(" in {}", plain(&seat.space))),
                 None => said.push_str(", terminal gone"),
             }

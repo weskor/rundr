@@ -197,17 +197,15 @@ pub fn terminal_of(task: &TaskRow) -> Option<&str> {
     task.holder.as_ref().and_then(|h| h.terminal.as_deref())
 }
 
-/// Whether the task's holder has a terminal on this machine, in a space of this window: where "Go to terminal" can go.
+/// Whether the task's holder has its terminal on this machine, in a space of this window, the one the claim was made from ([`who::holder_seat`]): where "Go to terminal" can go.
 pub fn has_terminal(s: &dyn BoardHost, task: &TaskRow) -> bool {
-    terminal_of(task).is_some_and(|address| s.terminal_seat(address).is_some())
+    who::holder_seat(s, task).is_some()
 }
 
 /// Goes to the terminal of the task's holder when it is in a space; true when it did. The window's own command does it (it shows the space, the tab and the pane).
 pub fn go_to(s: &mut dyn BoardHost, id: &str, tx: &mut Tx) -> bool {
-    let Some(address) = tasks(s).iter().find(|t| t.id == id).and_then(terminal_of).map(str::to_owned) else { return false };
-    if s.terminal_seat(&address).is_none() {
-        return false;
-    }
+    let Some(task) = tasks(s).iter().find(|t| t.id == id) else { return false };
+    let Some(address) = terminal_of(task).filter(|_| who::holder_seat(s, task).is_some()).map(str::to_owned) else { return false };
     s.run("agent.focus", serde_json::json!({ "terminal": address }), tx);
     true
 }

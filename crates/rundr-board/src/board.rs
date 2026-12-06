@@ -44,6 +44,8 @@ pub(crate) struct Task {
     pub approved: bool,
     pub created_at: Ms,
     pub changed_at: Ms,
+    /// When the live claim was made (its `task.claimed`): a renewal, an assignment or any other change does not move it. Meaningful only while the task is claimed.
+    pub claimed_at: Ms,
 }
 
 pub(crate) fn parse_all(ids: &[Id]) -> Vec<u64> {
@@ -61,6 +63,7 @@ impl Task {
             approved: false,
             created_at: at,
             changed_at: at,
+            claimed_at: at,
         }
     }
 
@@ -104,11 +107,12 @@ impl Task {
                 effects = machine::step(&mut self.state, machine::Event::Needs { waits });
             }
             Event::TaskReady { .. } => effects = machine::step(&mut self.state, machine::Event::Satisfied),
-            Event::TaskClaimed { epoch, until, token_hash, by, request, .. } => {
+            Event::TaskClaimed { at, epoch, until, token_hash, by, request, .. } => {
                 let claim = ClaimRec { by: by.clone(), until: *until, hash: token_hash.clone(), request: request.clone() };
                 effects = machine::step(&mut self.state, machine::Event::Claim { claim });
                 if before != TaskState::Claimed && self.state.kind() == TaskState::Claimed {
                     self.epoch = *epoch;
+                    self.claimed_at = *at;
                 }
             }
             Event::TaskRenewed { at, epoch, until, .. } if self.live(*epoch) => {
@@ -363,6 +367,7 @@ impl Board {
             labels,
             created_at: t.created_at,
             changed_at: t.changed_at,
+            claimed_at: claim.map(|_| t.claimed_at),
             last_post_at: replies.and_then(|r| r.last()).and_then(|r| self.msgs.get(r)).map_or(m.at, |r| r.at),
             replies: replies.map_or(0, |r| r.len() as u32),
             epoch: t.epoch,

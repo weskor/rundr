@@ -80,11 +80,14 @@ impl HeldAction {
         }
     }
 
-    /// What the engine says when a Send or a Discard that carries a stamp meets a hold whose Edit dialog is open: the messages are being edited, and nothing was done. An Edit has no words (a second Edit changes nothing).
-    pub fn editing_words(&self) -> Option<&'static str> {
-        match self {
-            HeldAction::SendAsked(_) => Some(SEND_EDITING),
-            HeldAction::DiscardAsked(_) => Some(DISCARD_EDITING),
+    /// What the engine says when a Send or a Discard that carries a stamp meets a hold whose Edit dialog is open: the messages are being edited, and nothing was done. `one` says the dialog holds one queued
+    /// message, not the held ones. An Edit has no words (a second Edit changes nothing, and opens the dialog again where it is not on screen).
+    pub fn editing_words(&self, one: bool) -> Option<&'static str> {
+        match (self, one) {
+            (HeldAction::SendAsked(_), false) => Some(SEND_EDITING),
+            (HeldAction::DiscardAsked(_), false) => Some(DISCARD_EDITING),
+            (HeldAction::SendAsked(_), true) => Some(SEND_EDITING_ONE),
+            (HeldAction::DiscardAsked(_), true) => Some(DISCARD_EDITING_ONE),
             _ => None,
         }
     }
@@ -100,9 +103,14 @@ impl HeldAction {
 }
 
 /// What the engine says when a Send is asked of messages whose Edit dialog is open (the dialog's own Send sends what is edited).
-pub const SEND_EDITING: &str = "These messages are open in the Edit dialog, so nothing was sent. Close the dialog first, or send them from it.";
+/// A dialog that is not on screen (its window closed) leaves the hold as it was: Edit opens it again, and the words say so.
+pub const SEND_EDITING: &str = "These messages are open in the Edit dialog, so nothing was sent. Send them from the dialog, or cancel it. If it is not on screen, choose Edit to open it again.";
 /// What the engine says when a Discard is asked of messages whose Edit dialog is open.
-pub const DISCARD_EDITING: &str = "These messages are open in the Edit dialog, so nothing was discarded. Close the dialog first.";
+pub const DISCARD_EDITING: &str = "These messages are open in the Edit dialog, so nothing was discarded. Cancel the dialog first. If it is not on screen, choose Edit to open it again.";
+/// What the engine says when a Send is asked of messages while the Edit dialog holds one queued message: the held ones are not what the dialog has.
+pub const SEND_EDITING_ONE: &str = "A queued message is open in the Edit dialog, so nothing was sent. Finish or cancel it there first. If the dialog is not on screen, choose Edit on that message to open it again.";
+/// What the engine says when a Discard is asked of messages while the Edit dialog holds one queued message.
+pub const DISCARD_EDITING_ONE: &str = "A queued message is open in the Edit dialog, so nothing was discarded. Finish or cancel it there first. If the dialog is not on screen, choose Edit on that message to open it again.";
 /// What the engine says when a Discard was asked about messages that are no longer what is held.
 pub const DISCARD_CHANGED: &str = "What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.";
 /// What the engine says when a Send was asked about messages that are no longer what is held.
@@ -163,9 +171,13 @@ impl Engine {
         out
     }
 
-    /// Whether the messages held for `terminal` are open in the Edit dialog: their window's copy shows what arrived since among them, which the engine's stamp does not hold until the dialog closes.
-    pub(crate) fn held_is_edited(&self, workspace: &str, terminal: &str) -> bool {
-        self.slots.get(workspace).and_then(|slot| slot.holds.get(terminal)).is_some_and(|state| matches!(state, held::State::Editing { .. }))
+    /// What the engine says to a Send or a Discard of the messages held for `terminal` while they are open in the Edit dialog (their window's copy shows what arrived since among them, which the engine's stamp does
+    /// not hold until the dialog closes): none when no dialog is open for them.
+    pub(crate) fn editing_refusal(&self, workspace: &str, terminal: &str, action: &HeldAction) -> Option<&'static str> {
+        match self.slots.get(workspace)?.holds.get(terminal)? {
+            held::State::Editing { only, .. } => action.editing_words(only.is_some()),
+            _ => None,
+        }
     }
 
     /// Whether what is held for `terminal` is what `asked` names ([`stamp`]): the one check a Discard that was asked about messages goes by, made on the engine's own state.

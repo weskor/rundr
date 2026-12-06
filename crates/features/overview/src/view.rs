@@ -12,7 +12,6 @@
 //!   the commits and the uncommitted files.
 
 use crate::checks::{check_key, commit_key, group_of, is_quiet, summary, took, visible};
-use rundr_ui::tokens::ty;
 use crate::keys::{press, toggle_checks, toggle_description, toggle_resolved};
 use crate::layout::{self, Layout};
 use crate::parts::{COMPACT_ESTIMATE, List, MONO, Part, ROOMY_ESTIMATE, disclosure, gone, muted, plain, pressable, section, shell, with_rule};
@@ -113,15 +112,11 @@ fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
     match fetch {
         // A request that could not be read: what the forge CLI said (not installed, not signed in, not reachable, not found), and the one next action. "Try again"
         // reads the request once more and spends no model run.
-        Some(Fetch::Failed(error)) => col()
-            .key("overview-error")
-            .w_full()
-            .px(16.0)
-            .py(12.0)
-            .gap(2.0)
-            .child(text("Could not read the request").font(UI_MED).color(p.text))
-            .child(text(error.to_string()).font(ty::BODY).color(p.muted).key("detail").wrap())
-            .child(row().key("overview-error-actions").pt(8.0).child(rundr_ui::buttons::ghost_button(p, "overview-try-again", "Try again").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("requests.refresh", serde_json::Value::Null, tx)))),
+        Some(Fetch::Failed(error)) => rundr_ui::problem::Failed::<H>::new("overview-error", "Couldn\u{2019}t read the request", "Try again once the forge answers.")
+            .detail(&error.to_string())
+            .fix("overview-try-again", "Try again", |s: &mut H, tx: &mut Tx| s.run("requests.refresh", serde_json::Value::Null, tx))
+            .hugging(12.0)
+            .build(kit(p)),
         _ => rundr_ui::motion::loading(row().key("overview-reading").w_full().px(16.0).py(12.0).gap(8.0).center_y().child(rundr_ui::widgets::spinner(opencode_ui::palette::kit(p), 14.0)).child(text("Reading the request\u{2026}").font(UI).color(p.muted))),
     }
 }

@@ -73,7 +73,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
     let title = if count == 1 { "1 note".to_owned() } else { format!("{count} notes") };
     let head = row().key("notes-head").w_full().h(36.0).px(14.0).center_y().child(text(title).font(UI_MED).color(p.text).single_line().key("notes-count"));
     let list = if rows.is_empty() {
-        col().key("notes-empty").w_full().px(14.0).pb(14.0).child(text("No notes yet. Press c on a line to write one.").font(UI).color(p.muted))
+        rundr_ui::rows::empty_line(nk, "notes-empty", "No notes yet. Press c on a line to write one.")
     } else {
         rundr_ui::scrolls::area(p, "notes-list", rundr_ui::scrolls::Cue::List, keyed::<H>(col().w_full().max_h(LIST_MAX).min_h(0.0)), col().w_full().padding(6.0).gap(2.0).children(rows))
     };

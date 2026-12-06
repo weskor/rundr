@@ -50,6 +50,7 @@ fn row(id: &str, state: TaskState, folder: Option<&str>) -> TaskRow {
         labels,
         created_at: 0,
         changed_at: 0,
+        claimed_at: None,
         last_post_at: 0,
         replies: 0,
         epoch: 0,

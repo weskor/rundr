@@ -20,11 +20,16 @@ const AWAY: &str = r#"{"t": 1.6, "type": "move", "x": 600.0, "y": 400.0}"#;
 struct Ended(Value);
 
 fn run(name: &str, events: &str, at: f64) -> Ended {
+    run_in("split", name, events, at)
+}
+
+/// [`run`] in the scene `scene`.
+fn run_in(scene: &str, name: &str, events: &str, at: f64) -> Ended {
     let dir = common::tmp::Tmp::new(&format!("pane-menu-{name}"));
     let (events_file, tree) = (dir.join("events.json"), dir.join("tree.json"));
     std::fs::write(&events_file, events).unwrap();
     let at = at.to_string();
-    common::run("split", "dark", &[&"--size", &"1280x800", &"--script", &events_file, &"--at", &at, &"--tree", &tree]);
+    common::run(scene, "dark", &[&"--size", &"1280x800", &"--script", &events_file, &"--at", &at, &"--tree", &tree]);
     Ended(serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap())
 }
 
@@ -87,4 +92,13 @@ fn escape_closes_the_menu_and_leaves_the_header_as_it_was_with_the_keyboard_in_t
     let by_key = run("keys-escape", &script(&format!("{FOCUS_THE_BUTTON}, {OPEN_BY_KEY}, {escape}, {AWAY}")), 2.5);
     assert!(!by_key.has("popup-menu") && !by_key.has("menu-p2"), "the menu is closed and neither the pointer nor the keyboard is in the header");
     assert!(by_key.focused().is_some_and(|k| k.starts_with("rundr-term-")), "the keyboard is in a terminal: {:?}", by_key.focused());
+}
+
+#[test]
+fn escape_on_a_pane_menu_gives_the_keyboard_to_the_terminal_with_the_changes_view_beside_the_panes() {
+    // The Changes view in the side region has a place for the keyboard of its own (it takes no key); a menu that is not the view's must not leave the keyboard there.
+    let events = r#"[{"t": 0.3, "type": "move", "key": "header-p1"}, {"t": 0.6, "type": "tap", "key": "menu-p1"}, {"t": 1.2, "type": "key", "name": "Escape"}, {"t": 1.6, "type": "move", "x": 300.0, "y": 600.0}]"#;
+    let ended = run_in("side-changes-terminal", "side-escape", events, 2.5);
+    assert!(!ended.has("popup-menu"), "the menu is closed");
+    assert!(ended.focused().is_some_and(|k| k.starts_with("rundr-term-")), "the keyboard is in a terminal: {:?}", ended.focused());
 }

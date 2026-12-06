@@ -166,7 +166,7 @@ fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit
     if pane.tree.model.visible_len() == 0 {
         let loading = pane.tree.filtering() && matches!(pane.tree.index, Index::Loading(_));
         if loading {
-            return rundr_ui::motion::loading(col().key("files-tree-empty").w_full().grow(1.0).min_h(0.0).items_center().justify_center().child(rundr_ui::widgets::spinner(nk, 16.0)));
+            return rundr_ui::problem::Waiting::<H>::new("files-tree-wait", "Looking through the folder\u{2026}").build(nk);
         }
         return if pane.tree.filtering() { said("No file matches", "Nothing in this folder matches the filter.") } else { said("This folder is empty", "There is nothing in it to open.") };
     }

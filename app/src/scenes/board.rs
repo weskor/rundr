@@ -8,13 +8,13 @@ use rundr_automations::engine::live::{EngineState, NotRunning};
 /// The window, an engine of the scene's own, the board's files, and the page in front.
 pub(crate) fn adopt(s: &mut Rundr, files: BoardFiles, engine_down: bool) {
     super::waiting(s);
+    super::listing(s, rundr_feature_board::fixtures::terminals());
     s.activity_clock.pin(rundr_feature_board::fixtures::NOW as u64);
     super::automations::attach_engine(s, "board", false);
     if let Some(a) = s.automations.as_mut() {
         a.client.pretend_board(files);
         if engine_down {
-            let last_seen = rundr_feature_board::fixtures::NOW - 2 * rundr_feature_board::fixtures::HOUR;
-            a.client.pretend(EngineState::NotRunning(NotRunning::Gone { pid: 4242, last_seen }));
+            a.client.pretend(EngineState::NotRunning(NotRunning::Gone { pid: 4242, last_seen: rundr_feature_board::fixtures::ENGINE_LAST_SEEN }));
         }
     }
     s.poll_automations();

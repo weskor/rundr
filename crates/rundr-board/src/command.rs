@@ -284,6 +284,9 @@ pub struct TaskRow {
     pub created_at: Ms,
     #[serde(default)]
     pub changed_at: Ms,
+    /// When the live claim was made, while the task is claimed: its renewals and every other change leave it. None for a task that is not claimed, and in a snapshot that did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_at: Option<Ms>,
     #[serde(default)]
     pub last_post_at: Ms,
     #[serde(default)]

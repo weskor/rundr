@@ -600,6 +600,29 @@ fn claim_ready_takes_a_lapsed_task(w: &mut World) {
     assert!(matches!(w.log[before], Event::TaskExpired { .. }) && matches!(w.log[before + 1], Event::TaskClaimed { .. }));
 }
 
+/// What the window may lend a holder (its terminal's title) is told by when the claim was made: a renewal, the engine's extend and an assignment move `changed_at` and leave this.
+fn a_claims_time_is_when_it_was_made_whatever_renews_or_changes_the_task_after(w: &mut World) {
+    let (o, a, e) = (julian(), claude(), Actor::engine());
+    let id = w.make(&o, "worked");
+    let made = w.now;
+    let c = w.claim(&a, &id);
+    assert_eq!(w.row(&id).claimed_at, Some(made));
+    w.now += 5 * MIN;
+    w.ok(Command::Extend { id: id.clone(), epoch: c.epoch, lease_ms: Some(10 * MIN) }, &e);
+    w.now += 5 * MIN;
+    w.ok(Command::Renew { id: id.clone(), epoch: c.epoch, token: c.token.clone(), lease_ms: None }, &a);
+    let row = w.row(&id);
+    assert_eq!(row.changed_at, w.now, "the renewal is the last change");
+    assert_eq!(row.claimed_at, Some(made), "and is not the claim");
+    // A task nobody holds has no claim time; the next claim has its own.
+    w.ok(Command::End { id: id.clone(), epoch: c.epoch, reason: "gone".into() }, &e);
+    assert_eq!(w.row(&id).claimed_at, None);
+    w.now += MIN;
+    let again = w.now;
+    w.claim(&a, &id);
+    assert_eq!(w.row(&id).claimed_at, Some(again));
+}
+
 fn only_the_engine_extends_or_ends_a_claim_without_its_token(w: &mut World) {
     let (o, a, e) = (julian(), claude(), Actor::engine());
     let id = w.make(&o, "worked");
@@ -1084,6 +1107,7 @@ fn the_tasks_table() {
         ("a retried claim --ready", a_retried_claim_ready_answers_the_claim_never_a_second_task),
         ("expiry is written by the write that sees it", every_write_that_sees_a_lapsed_claim_writes_the_expiry_first),
         ("claim --ready takes a lapsed task", claim_ready_takes_a_lapsed_task),
+        ("a claim's own time", a_claims_time_is_when_it_was_made_whatever_renews_or_changes_the_task_after),
         ("the engine's extend and end", only_the_engine_extends_or_ends_a_claim_without_its_token),
         ("a claim belongs to its actor; extending a lapsed claim", a_claim_is_settled_by_the_actor_that_made_it_and_the_engine_extends_a_lapsed_one_nobody_took),
         ("a person and the engine's tasks", a_person_acts_for_what_the_engine_made),

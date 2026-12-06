@@ -2129,6 +2129,47 @@ run leftovers --update
 run leftovers
 passes "leftovers: --update lowers it and the file only shrinks"
 
+# What a kind must not match (a shape that is not the old thing), and what it must still match.
+clean_tree
+put crates/features/review/src/view.rs <<'EOF'
+pub fn fine(c: &Colors, p: &Pal) -> El {
+    // A word keyed like a failure is one line of text; a toolbar at BAR_H is a view's own; a command that copies its result says so in a toast; the one solid accent disc is unread.
+    let note = text(error.explain()).font(BODY).key("send-failure");
+    let bar = row().key("change-header").w_full().h(BAR_H);
+    let dot = el().key("side-tab-dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(p.accent);
+    row().child(note).child(bar).child(dot)
+}
+fn note_copy(&mut self, tx: &mut Tx) {
+    tx.copy(text.clone());
+    self.toast("Reference copied", &text, false);
+}
+EOF
+put crates/rundr-ui/src/menu.rs <<'EOF'
+pub fn cmd(keys: &str) -> Vec<String> { crate::widgets::keycaps(keys) }
+EOF
+run leftovers
+passes "leftovers: a keyed word, a toolbar, a copy by command, the unread dot and rundr-ui's own keycaps pass"
+put crates/features/review/src/view.rs <<'EOF'
+pub fn bad(c: &Colors, k: &Kit) -> El {
+    let failed = col().w_full().key("thing-failed").child(text("Could not"));
+    let empty = row().key(format!("tree-empty-{n}")).child(text("Nothing"));
+    let dot = el().size(7.0, 7.0).fill(c.success);
+    let copy = row().key("copy").on_press_tx(move |_: &mut H, tx: &mut Tx| tx.copy(body.clone()));
+    let caps = rundr_ui::widgets::keycaps("space w");
+    row().child(failed).child(empty).child(dot).child(copy)
+}
+EOF
+put app/src/change/header.rs <<'EOF'
+const TOP: f32 = H_BAR;
+pub fn bar() -> El { row().key("page-header").w_full().h(H_BAR) }
+EOF
+run leftovers
+fails "leftovers: a column keyed -failed or -empty is an own state" "own-state:crates/features/review/src/view.rs"
+fails "leftovers: a 7 by 7 disc that is not the accent is by hand" "by-hand:crates/features/review/src/view.rs"
+fails "leftovers: a press that copies is an own command" "own-command:crates/features/review/src/view.rs"
+fails "leftovers: keycaps outside rundr-ui is a label split" "keycaps-label:crates/features/review/src/view.rs"
+fails "leftovers: a header keyed -header in a file that sets H_BAR is a page header" "page-header:app/src/change/header.rs"
+
 arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"
 rc=$?

@@ -115,6 +115,23 @@ fn one_queued_message_can_be_sent_now_moved_edited_or_removed_by_its_name() {
     assert!(rows.iter().any(|r| r.starts_with("Queued note on src/a.rs:12 removed by you")), "{rows:?}");
 }
 
+/// A queued message open in the Edit dialog is not what a Send or a Discard of the held messages would touch: the words say a queued message is being edited, not that "these messages" are.
+#[test]
+fn a_send_or_discard_while_one_queued_message_is_in_the_dialog_says_which_is() {
+    use rundr_automations::engine::{By, Command};
+    let (mut h, a) = setup();
+    look(&mut h, &a, "working");
+    queue(&mut h, &a, "one");
+    let uid = h.engine.queued_for("t1").map(|v| v.items[0].uid.clone()).expect("held");
+    h.feed(Input::Held { workspace: a.key.clone(), terminal: "t1".into(), now: h.now, action: HeldAction::EditOne(uid) });
+    for (action, nothing) in [(HeldAction::SendAsked(String::new()), "nothing was sent"), (HeldAction::DiscardAsked(String::new()), "nothing was discarded")] {
+        let why = h.engine.command(By::Window, Command::Held { workspace: a.key.clone(), terminal: "t1".into(), action }, h.now).expect_err("the dialog is open");
+        assert!(why.starts_with("A queued message is open in the Edit dialog") && why.contains(nothing), "{why}");
+        assert!(!why.contains("These messages"), "{why}");
+    }
+    assert!(texts(&h).is_empty(), "nothing was sent");
+}
+
 fn look_at_turn(h: &mut Harness, a: &Workspace, word: &str, turn: u64) {
     h.term(a, "t1").word = word.to_owned();
     let mut view = agent_view();
