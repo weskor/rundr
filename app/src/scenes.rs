@@ -217,6 +217,7 @@ const SCENES: &[Scene] = &[
     ("drag", shell::drag),
     ("spaces-nested", shell::spaces_nested),
     ("spaces-menu", shell::spaces_menu),
+    ("spaces-menu-live", shell::spaces_menu_live),
     ("spaces-drag-block", shell::spaces_drag_block),
     ("spaces-drag-nested", shell::spaces_drag_nested),
     ("spaces-drag-invalid", shell::spaces_drag_invalid),

@@ -13,6 +13,10 @@ rundr-core.workspace = true
 serde_json.workspace = true
 rundr-when.workspace = true
 
+# The developer build's commands (`app.frame_times`) are in the window's table only with it (`rundr/dev` turns it on).
+[features]
+dev = []
+
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
 [lib]
 doctest = false

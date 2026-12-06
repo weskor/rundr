@@ -176,7 +176,7 @@ impl Row {
 pub fn cell(k: &Kit, key: impl Into<String>, lead: El, state: Option<AgentState>, selected: bool) -> El {
     let c = tokens::colors(k.dark);
     let key = key.into();
-    let mut r = el().key(key.clone()).size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).role("button").focusable(true).focus_inset(theme::pal(k.dark)).focus_selected(selected);
+    let mut r = el().key(key.clone()).size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).role("button").focusable(true).press_on_return().focus_inset(theme::pal(k.dark)).focus_selected(selected);
     r = if selected { r.child(wash(c)) } else { r.hover(c.hover) };
     r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
     match state {

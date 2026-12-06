@@ -116,3 +116,19 @@ fn escape_remembers_where_it_left() {
     let go = step(&mut s, Event::Next { present: all(), at: at(Region::Sidebar, "s") });
     assert_eq!(go, [Effect::Stop(Region::Titlebar, "t-tab3".to_owned())]);
 }
+
+// A region is never entered on a control that destroys or hides what was just entered: "Close pane" and "Toggle sidebar" are never the entry stop, whatever the window has selected.
+#[test]
+fn no_region_is_entered_on_a_control_that_ends_something() {
+    let at = Entry { space: Some("sp1"), tab: Some("tab2"), pane: Some("p3") };
+    for region in Region::ALL {
+        for entry in [at, Entry::default()] {
+            let key = entry_key(region, entry);
+            assert!(key.as_deref().is_none_or(|k| !k.starts_with("close-") && k != "sidebar-toggle"), "{region:?} is entered on {key:?}");
+        }
+    }
+    assert_eq!(entry_key(Region::Sidebar, at).as_deref(), Some("space-sp1"));
+    assert_eq!(entry_key(Region::Headers, at).as_deref(), Some("zoom-p3"));
+    assert_eq!(entry_key(Region::Titlebar, at).as_deref(), Some("t-tab2"));
+    assert_eq!(entry_key(Region::Sidebar, Entry::default()), None);
+}

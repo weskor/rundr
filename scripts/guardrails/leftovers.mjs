@@ -41,7 +41,7 @@ function* pressCopies(src) {
 const WORD_HUE = new RegExp(String.raw`\b(?:text|rich)${ARGS}${CHAIN}\s*\.\s*color\(\s*${HUE}\s*\)|\bSpan::new${ARGS}${CHAIN}\s*\.\s*color\(\s*${HUE}\s*\)`, "g");
 
 // The files whose strings are keys on purpose or are not shown to a person as a hint: the keys' own tables and their tests, the commands' descriptions (`cmd(..)` in the command tables), what the engine types into a terminal.
-const KEYS_AS_TEXT_SKIP = (f) => /(?:^|\/)(?:keys|keyfile|seq|recorder)\.rs$|^crates\/rundr-(?:settings|automations|core|term|explain)\/|\/commands\.rs$|\/lib\.rs$/.test(f);
+const KEYS_AS_TEXT_SKIP = (f) => /(?:^|\/)(?:keys|keyfile|seq|recorder)\.rs$|^crates\/rundr-(?:settings|automations|core|term|explain)\/|\/(?:commands|window_commands)\.rs$|\/lib\.rs$/.test(f);
 
 // [kind, regex (or a function of the source that yields `{ index, 0 }` hits), flavour ("bare": strings blanked, "code": strings kept), what replaces it, extra test on the file]
 const KINDS = [

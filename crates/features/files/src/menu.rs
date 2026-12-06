@@ -130,7 +130,7 @@ pub fn file_under(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
         menu = menu.group(meta.join(" \u{b7} "));
     }
     if source {
-        menu = menu.item(rundr_ui::menu::toggle("wrap", "Wrap long lines", wrap)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
+        menu = menu.item(rundr_ui::menu::toggle_among_icons("wrap", "Wrap long lines", wrap)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
     }
     menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("open", "Open in editor").icon(&ic::OPEN_FILE));
     if source {

@@ -64,6 +64,8 @@
     "ctrl-shift-d": "change.open",
     "ctrl-shift-l": "side.focus",
     "ctrl-shift-enter": "side.maximize",
+    "ctrl-f6": "focus.next_region",
+    "ctrl-shift-f6": "focus.prev_region",
     "f6": "focus.next_region",
     "shift-f6": "focus.prev_region",
     "f2": "tab.rename",
@@ -117,6 +119,8 @@
     "?": "app.help"
   },
   "terminal": {
+    "f6": "terminal",
+    "shift-f6": "terminal",
     "ctrl-backspace": "send:\u0017",
     "ctrl-left": "send:\u001bb",
     "ctrl-right": "send:\u001bf",

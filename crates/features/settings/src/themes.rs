@@ -80,7 +80,7 @@ pub fn card<H: PageView>(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El 
         .on_press(move |s: &mut H| s.choose_color_theme(&id))
         // The window shows the theme under the pointer, or the one the keyboard is on, as it would be; leaving puts the saved one back (the palette's picker does the same).
         .on_hover_change(move |_: &mut H, inside: bool, _tx: &mut Tx| rundr_ui::theme::preview_color_theme(inside.then_some(hover_id.as_str())))
-        .on_focus_change(move |_: &mut H, focused: bool, _tx: &mut Tx| rundr_ui::theme::preview_color_theme(focused.then_some(focus_id.as_str())))
+        .on_focus_change(move |_: &mut H, focused: bool, _tx: &mut Tx| rundr_ui::theme::preview_color_theme_keys(focused.then_some(focus_id.as_str())))
         .child(picture(&t.look[usize::from(dark)], selected, k))
         .child(name)
 }
@@ -90,14 +90,14 @@ pub fn build<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let c = &k.c;
     let query = s.page().theme_search.text.trim().to_owned();
     let hits = matching(&query);
-    let search = TextInput::new(&s.page().theme_search)
+    let search = rundr_ui::roving::field(TextInput::new(&s.page().theme_search)
         .placeholder("Search themes")
         .label("Search themes")
         .leading_icon(&ic::MAGNIFYING_GLASS)
         .on_edit(|s: &mut H| &mut s.page_mut().theme_search)
         .on_key(|_: &mut H, _: &KeyEvent, _: &mut Tx| false)
         .build(k)
-        .key("theme-search");
+        .key("theme-search"));
     let selected = match s.settings().theme {
         Theme::System => 0,
         Theme::Light => 1,

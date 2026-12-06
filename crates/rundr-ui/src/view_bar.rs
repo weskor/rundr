@@ -72,7 +72,7 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
                 .child(icon(i.glyph, 16.0).color(ink));
             group = group.child(button(half, &i, press, p));
         }
-        return crate::roving::tabs(group, "View");
+        return crate::roving::toolbar(group, "View");
     }
     let mut tabs = row().key("view-switch").gap(8.0).center_y();
     for i in items {
@@ -98,7 +98,7 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
         }
         tabs = tabs.child(button(t, &i, press, p));
     }
-    crate::roving::tabs(tabs, "View")
+    crate::roving::toolbar(tabs, "View")
 }
 
 /// A tab that can be pressed (or one that cannot: the faint ink, and its tooltip says why).

@@ -453,13 +453,18 @@ impl Rundr {
     /// Asks rune to put the keyboard on the focused terminal's element, once this change is on screen (`Tx::focus`): a pane made just now has its element in the very next frame. The keyboard ring
     /// (`pane::header`'s card ring, in a split) shows when a key brought the change.
     pub fn focus_element(&mut self, tx: &mut Tx) {
+        self.focus_element_ringed(tx, tx.by_keys());
+    }
+
+    /// [`Self::focus_element`] with the ring (`ring`) of a keyboard focus or without it: Escape from a region gives the keyboard back with none, as a terminal that has it at rest shows none.
+    pub fn focus_element_ringed(&mut self, tx: &mut Tx, ring: bool) {
         let Some(key) = self.focused_key.clone() else { return };
         // A pane that is starting holds the keyboard itself: what is typed in it is held for it, and the terminal beside it never gets it.
         if self.starts.get(&key).is_some() {
-            return tx.focus(crate::starts::element_key(&key), tx.by_keys());
+            return tx.focus(crate::starts::element_key(&key), ring);
         }
         let Some(slot) = self.terms.get(&key) else { return };
-        tx.focus(slot.term.key(), tx.by_keys());
+        tx.focus(slot.term.key(), ring);
     }
 
     /// Pushes new settings (font, colours, padding) into every terminal.

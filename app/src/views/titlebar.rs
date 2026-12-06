@@ -171,7 +171,7 @@ fn panel_toggle(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Ico
         .key(key)
         .role("button")
         .label(label)
-        .focusable(true)
+        .focusable(true).press_on_return()
         .h(space::H_CONTROL)
         .px(space::S4)
         .gap(space::S3)

@@ -256,7 +256,7 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             }
         });
     };
-    let field = TextInput::new(&s.autos.login)
+    let field = rundr_ui::roving::field(TextInput::new(&s.autos.login)
         .placeholder("alice".to_owned())
         .label("Add a login".to_owned())
         .spellcheck(false)
@@ -264,7 +264,7 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .on_edit(|s: &mut Rundr| &mut s.autos.login)
         .on_submit(move |s: &mut Rundr, _tx: &mut Tx| add(s))
         .build(k)
-        .key("allowlist-input");
+        .key("allowlist-input"));
     let button = Button::new("Add").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(add).build(k).key("allowlist-add");
     let mut c = col().w_full().gap(8.0);
     if list.is_empty() {

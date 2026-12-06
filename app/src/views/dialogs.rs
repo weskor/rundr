@@ -124,6 +124,7 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
     if !s.keys_problems.is_empty() {
         notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)).wrap());
     }
+    notes = notes.child(text("Inside a list, tabs or a row of controls \u{2191} \u{2193} \u{2190} \u{2192} move, Enter acts and Esc goes back to the terminal.").font(small).color(p.muted).key("help-arrows").wrap());
     notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(small).color(p.muted).wrap());
     // Not a key, so not in the lists above: the one thing of the change view that asks a model and can replace a file.
     notes = notes.child(text("Making a walkthrough has no key: use Generate walkthrough in the change view or in the palette.").font(small).color(p.muted).key("help-generate").wrap());

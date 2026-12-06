@@ -232,7 +232,7 @@ fn row_of<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let trigger = row()
         .key(ANCHOR)
         .role("button")
-        .focusable(true)
+        .focusable(true).press_on_return()
         .preserve_focus_on_press(false)
         .label(format!("Colours: {}", current_label(s)))
         .h(28.0)

@@ -15,9 +15,21 @@ pub fn leaves_keys(button: El) -> El {
     button.focusable(false).preserve_focus_on_press(true)
 }
 
-/// A control of a bar that a roving group reaches (`roving::toolbar`, `tabs`): the keyboard gets to it (Tab to the group, the arrows inside, the ring inside its edge), and a press leaves the keyboard where it was.
+/// A control of a bar that a roving group reaches (`roving::toolbar`, `tabs`) or a button that is a Tab stop of its own ("Cancel", "Add note"): the keyboard gets to it (Tab to the group, the arrows inside, the ring
+/// inside its edge), and a press leaves the keyboard where it was. **Enter presses the button that has the ring, as Space does**: Rune presses a button on Space only (`press_on_return` covers a view with no key
+/// handler around it), and a view that holds the keyboard has one on an ancestor (the diff's line takes Enter to start a note), which is asked first; so the button answers Enter itself, with the Space it stands for.
 pub fn member(button: El, p: &Pal) -> El {
-    button.focusable(true).preserve_focus_on_press(true).focus_inset(p)
+    button.focusable(true).press_on_return().preserve_focus_on_press(true).focus_inset(p).on_key_any(enter_is_space)
+}
+
+fn enter_is_space(ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if ev.key != rune::Key::Enter || ev.mods != rune::Mods::default() {
+        return false;
+    }
+    if !tx.key_repeat() {
+        tx.send_key(rune::KeyEvent { key: rune::Key::Text(" ".into()), mods: rune::Mods::default() });
+    }
+    true
 }
 
 /// A 28 pt text button: the one filled `primary`, or one on `layer2`. Its press is the caller's; it does not take the keyboard. The primary is the neutral contrast fill (the kit's

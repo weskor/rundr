@@ -16,6 +16,12 @@ pub fn toggle(id: &str, title: &str, on: bool) -> Item {
     Item::new(id, title).checked(on)
 }
 
+/// A toggle in a menu whose other rows lead with icons: off, it is an empty 14 pt box outline in the slot's muted ink; on, the check in the icon ink, in the slot the others' icons are in (a check at the row's end,
+/// [`toggle`]'s, would leave a hole where its neighbours have icons, and a row that reads as having none).
+pub fn toggle_among_icons(id: &str, title: &str, on: bool) -> Item {
+    if on { Item::new(id, title).icon(&rune_theme_opencode::icons::CHECK) } else { Item::new(id, title).slot_icon(&crate::icons::BOX_OUTLINE) }
+}
+
 /// A row that cannot be used: dimmed, and its reason after a `\u{b7}` in `muted` (`Item::hint`), never a faint word at the end (`Item::note` is a status). One reason said once for a group of rows is [`off_group`].
 pub fn off(id: &str, title: &str, why: &str) -> Item {
     Item::new(id, title).enabled(false).hint(why)

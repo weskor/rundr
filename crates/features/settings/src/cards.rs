@@ -73,7 +73,7 @@ pub fn card(k: &Kit, key: String, label: &'static str, sketch: Sketch, checked: 
     el().key(key)
         .role("radio")
         .label_static(label)
-        .focusable(true)
+        .focusable(true).press_on_return()
         .focus_selected(checked)
         .focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, c.border_focus)
         .w(WIDTH)

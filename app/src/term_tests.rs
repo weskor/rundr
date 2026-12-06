@@ -346,6 +346,80 @@ fn the_find_bar_opens_over_the_terminal_searches_the_scrollback_and_keeps_every_
     assert_eq!(typed(&rt), [("p1".to_owned(), b"x".to_vec())], "and now a key goes to the shell");
 }
 
+// ---- F6 ------------------------------------------------------------------------------------------------------------------------------------
+
+/// The region the keyboard is in, from where the element that has it is drawn (`region-<word>` is as big as what it wraps), or the tip card by its buttons' keys.
+fn region_of_focus(rt: &Runtime<Rundr>) -> Option<&'static str> {
+    let all = rt.elements();
+    let focused = all.iter().find(|e| e.focused && !e.exiting)?;
+    if focused.key.as_deref().is_some_and(|k| k.starts_with("toast-tip-")) {
+        return Some("tips");
+    }
+    let inside = |r: [f32; 4]| focused.rect[0] >= r[0] && focused.rect[1] >= r[1] && focused.rect[0] + focused.rect[2] <= r[0] + r[2] + 0.5 && focused.rect[1] + focused.rect[3] <= r[1] + r[3] + 0.5;
+    ["sidebar", "titlebar", "headers"].into_iter().find(|w| has(rt, &format!("region-{w}")) && inside(rect(rt, &format!("region-{w}"))))
+}
+
+fn focused_key(rt: &Runtime<Rundr>) -> String {
+    rt.elements().iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key.clone()).unwrap_or_default()
+}
+
+fn chord(rt: &mut Runtime<Rundr>, key: Key, shift: bool, ctrl: bool) {
+    rt.key(KeyEvent { key, mods: Mods { shift, ctrl, ..Mods::default() } });
+    frames(rt, 3);
+}
+
+/// A plain function key is a program's (htop's F6 sorts, mc's moves a file): a terminal with the keyboard gets F6 and Shift+F6 as bytes and the window moves nothing. Ctrl+F6 and Ctrl+Shift+F6 are the
+/// window's from anywhere, a terminal included. Plain F6 is the window's region move where no terminal has the keyboard, and then it is the same with a toast card up: Rune's own F6 cycles
+/// the labelled regions that hold a Tab stop, and the card's stack is one, so it would take the key and go to the card's buttons.
+#[test]
+fn f6_belongs_to_the_program_in_a_terminal_and_to_the_windows_regions_elsewhere_even_with_a_card_up() {
+    let (mut rt, _home) = window("term-find");
+    rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
+    rt.update(|s, tx| {
+        s.focus_element(tx);
+        assert!(rundr_feature_tips::force(s, rundr_feature_tips::Tip::SearchFiles));
+    });
+    frames(&mut rt, 6);
+    assert!(has(&rt, "toast-tip-do"), "the card is up, its buttons are Tab stops");
+    assert_eq!(region_of_focus(&rt), None, "the keyboard is in the terminal");
+    chord(&mut rt, Key::Function(6), false, false);
+    chord(&mut rt, Key::Function(6), true, false);
+    assert_eq!(typed(&rt), [("p1".to_owned(), b"\x1b[17~".to_vec()), ("p1".to_owned(), b"\x1b[17;2~".to_vec())], "the program got both keys");
+    assert_eq!(region_of_focus(&rt), None, "and the keyboard did not move");
+    // Ctrl+F6 from the terminal: the first region; then plain F6 walks the rest, the card's region where the card is, and round to the first.
+    chord(&mut rt, Key::Function(6), false, true);
+    assert_eq!(region_of_focus(&rt), Some("sidebar"));
+    assert!(focused_key(&rt).starts_with("space-"), "the sidebar is entered on its Spaces group, not on the strip's button: {}", focused_key(&rt));
+    for want in ["titlebar", "headers", "tips", "sidebar"] {
+        chord(&mut rt, Key::Function(6), false, false);
+        assert_eq!(region_of_focus(&rt), Some(want), "F6 goes to the next region, the card's is one of them");
+        if want == "headers" {
+            assert!(focused_key(&rt).starts_with("zoom-"), "a pane header is entered on its first control, never on Close pane: {}", focused_key(&rt));
+        }
+    }
+    chord(&mut rt, Key::Function(6), true, true);
+    assert_eq!(region_of_focus(&rt), Some("tips"), "Ctrl+Shift+F6 goes back round the ends");
+    assert_eq!(typed(&rt).len(), 2, "nothing more reached a program");
+}
+
+/// Rune presses a focused button on Space only; Enter would go on to the Changes keys (`enter` expands at the diff's cursor). With the ring on "Cancel" of the note composer Enter cancels it.
+#[test]
+fn enter_presses_the_button_that_has_the_ring_and_nothing_else_happens() {
+    let (mut rt, _home) = window("change-compose");
+    rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
+    rt.poll = Some(|s: &mut Rundr, _t: f64, tx: &mut rune::Tx| {
+        tx.animated();
+        s.poll(tx)
+    });
+    frames(&mut rt, 40);
+    assert!(has(&rt, "compose-cancel"), "the composer is open");
+    rt.update(|_, tx| tx.focus("compose-cancel", true));
+    frames(&mut rt, 3);
+    assert_eq!(focused_key(&rt), "compose-cancel", "the ring is on Cancel");
+    press(&mut rt, Key::Enter);
+    assert!(!has(&rt, "compose-cancel") && !has(&rt, "compose-add"), "Enter pressed Cancel: the composer is gone");
+}
+
 // ---- prompts ------------------------------------------------------------------------------------------------------------------------------------
 
 // ---- the setting --------------------------------------------------------------------------------------------------------------------------------

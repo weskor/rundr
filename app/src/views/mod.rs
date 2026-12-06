@@ -182,5 +182,9 @@ fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::K
     if ev.key == rune::Key::Escape && s.changes.review.picker.is_open() {
         tx.blur();
     }
+    // F6 is the window's region move, never Rune's own (it cycles the "landmarks": the toast stack is one while a card holds buttons). A terminal with the keyboard gets it for its program (`keys.json`, `terminal`).
+    if ev.key == rune::Key::Function(6) && !tx.focused().is_some_and(|f| s.terms.values().any(|t| t.term.key() == f)) {
+        return s.handle_key(ev, tx, false);
+    }
     false
 }

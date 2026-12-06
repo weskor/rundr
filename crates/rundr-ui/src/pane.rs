@@ -113,7 +113,7 @@ fn strip_button(k: &Kit, key: String, label: &'static str) -> El {
     let c = &k.c;
     let words = text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
     let drawn = row().px(space::S4).h(space::ICON + space::S2).center().radius(radius::CONTROL).edge(crate::tokens::colors(k.dark).border).child(words);
-    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).focus_inset(crate::theme::pal(k.dark)).preserve_focus_on_press(false).label(label)
+    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).press_on_return().focus_inset(crate::theme::pal(k.dark)).preserve_focus_on_press(false).label(label)
 }
 
 /// The header's lead: `program` (16 pt, the program's icon or an empty slot), which gives its place to the grip while the pointer is in the header or the pane is dragged, if the pane `movable`.

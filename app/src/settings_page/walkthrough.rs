@@ -103,7 +103,7 @@ pub(super) fn cap_instructions(s: &mut Rundr) {
 
 fn instructions(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let c = &k.c;
-    let field = TextArea::new(&s.page.app.instructions)
+    let field = rundr_ui::roving::field(TextArea::new(&s.page.app.instructions)
         .placeholder("For example: start with the behaviour changes, and keep each narration short\u{2026}")
         .label("Walkthrough instructions")
         .width(None)
@@ -127,7 +127,7 @@ fn instructions(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.settings_changed();
         })
         .build(k)
-        .key(INPUT);
+        .key(INPUT));
     let chars = s.page.app.instructions.text.chars().count();
     let count = row().key("explain-instructions-foot").w_full().justify_end().child(text(counter(chars)).font(k.ty.small).color(c.text_faint).single_line().key("explain-instructions-count"));
     let body = rune::col().w_full().gap(8.0).child(field).child(count);

@@ -240,7 +240,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
             rows.push(line(k, "explain-model", "Model", "No model is named, so omp runs your own default; choose a provider to name one", control));
         }
         ModelPick::Claude => {
-            let field = TextInput::new(&s.page.app.alias)
+            let field = rundr_ui::roving::field(TextInput::new(&s.page.app.alias)
                 .placeholder("Claude's own default")
                 .label("Claude Code model")
                 .width(Some(CONTROL_W))
@@ -252,14 +252,14 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
                     s.settings_changed();
                 })
                 .build(k)
-                .key("explain-model-input");
+                .key("explain-model-input"));
             rows.push(line(k, "explain-model", "Model", "A Claude model name such as sonnet or opus. Empty is Claude Code's own default", field));
         }
         ModelPick::Auto => {}
     }
 
     if pick != ModelPick::Claude {
-        let field = TextInput::new(&s.page.app.env_input)
+        let field = rundr_ui::roving::field(TextInput::new(&s.page.app.env_input)
             .placeholder("NAME, NAME")
             .label("Environment variables for custom providers")
             .width(Some(CONTROL_W))
@@ -270,7 +270,7 @@ pub fn rows(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
                 s.settings_changed();
             })
             .build(k)
-            .key("explain-env-input");
+            .key("explain-env-input"));
         rows.push(line(
             k,
             "explain-env",

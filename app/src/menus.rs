@@ -91,10 +91,11 @@ fn pane_pick(s: &mut Rundr, pane: &str, picked: Option<&str>, tx: &mut Tx) {
 
 /// A right-click on a pane's header: the pane takes the keyboard and its menu opens at the press.
 pub fn pane_at(s: &mut Rundr, pane: &str, at: [f32; 2], tx: &mut Tx) {
-    let in_view = pane_opened(s, pane, tx);
+    pane_opened(s, pane, tx);
     s.run("pane.focus", json!({ "pane": pane }), tx);
+    // The press gives the pane the keyboard (`pane.focus`), so it is the pane's terminal that gets it back, never the Changes view's place.
     let (menu, pane) = (pane_menu(s, pane), pane.to_owned());
-    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| { pane_closed(s, &pane, in_view, tx); pane_pick(s, &pane, picked, tx) });
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| { pane_closed(s, &pane, false, tx); pane_pick(s, &pane, picked, tx) });
 }
 
 /// The header's ⋯: the same menu under the button (`menu-<pane>`).

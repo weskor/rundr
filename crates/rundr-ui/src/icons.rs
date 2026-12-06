@@ -63,6 +63,9 @@ pub static KIND_ACTOR: Icon = Icon {
     body: r#"<path d="M5.5 2.5H9.5V6.5H5.5Z M3.5 12.5V10.5L5.5 8.5H9.5L11.5 10.5V12.5" stroke="currentColor" fill="none" stroke-linejoin="round"/>"#,
 };
 
+/// The empty box of a toggle that is off (a menu that leads its rows with icons): a 14 pt outline centred in the 16 pt slot the others' icons are in (`Item::slot_icon`), so the labels line up.
+pub static BOX_OUTLINE: Icon = Icon { name: "rundr-box-outline", view: 16.0, body: r#"<path d="M1.5 1.5H14.5V14.5H1.5Z" stroke="currentColor" fill="none" stroke-linejoin="round"/>"# };
+
 /// The transport's play and pause: solid shapes with their straight edges on whole units.
 pub static PLAY: Icon = Icon { name: "rundr-play", view: 16.0, body: r#"<path d="M5 3L13 8L5 13Z" fill="currentColor"/>"# };
 pub static PAUSE: Icon = Icon { name: "rundr-pause", view: 16.0, body: r#"<path d="M4 3H7V13H4Z M9 3H12V13H9Z" fill="currentColor"/>"# };

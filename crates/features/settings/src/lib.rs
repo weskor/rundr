@@ -336,6 +336,7 @@ pub fn close_settings<H: PageView>(s: &mut H) {
         s.page_mut().open = false;
         // A theme the pointer or the keyboard was on is only a preview, and ends with the page.
         rundr_ui::theme::preview_color_theme(None);
+        rundr_ui::theme::preview_color_theme_keys(None);
         lit::step(&mut s.page_mut().lit, lit::Event::Leave);
         scroll::step(&mut s.page_mut().scroll, scroll::Event::Leave);
         s.page_mut().shortcuts.leave();

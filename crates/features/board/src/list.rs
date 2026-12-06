@@ -35,7 +35,7 @@ pub fn row_key(id: &str) -> String {
 /// What makes a hand-built control (a row that is a button) something the keyboard reaches. Its ring is the inset one: the list's scroller clips a ring drawn outside a row to two lines.
 pub fn reach(p: &Pal, e: El) -> El {
     use opencode_ui::focus::FocusExt as _;
-    e.focusable(true).preserve_focus_on_press(false).focus_inset(p)
+    e.focusable(true).press_on_return().preserve_focus_on_press(false).focus_inset(p)
 }
 
 /// The list, as a scrolling column. Its lines are the page's (made once for the board and the fold they come from); its version is that pair.

@@ -1,7 +1,7 @@
 //! The window's regions and where the keyboard goes between them (`docs/design-system.md`, "Keyboard: regions, Tab and roving groups").
 //!
 //! The window has **regions**: the sidebar, the titlebar, the pane headers of the shown tab, the side region (Changes or Files), a page (Settings, Automations, the Board) and the tip card while it is shown. `focus.next_region` and
-//! `focus.prev_region` (F6 and Shift+F6) move the keyboard from one to the next, in reading order and round the ends, and land on the stop the region had when the keyboard last left it, else on its first
+//! `focus.prev_region` (Ctrl+F6 and Ctrl+Shift+F6; plain F6 where no terminal has the keyboard) move the keyboard from one to the next, in reading order and round the ends, and land on the stop the region had when the keyboard last left it, else on its first
 //! stop. Escape in a region gives the keyboard back to the terminal it came from. A dialog is not a region you can leave: it holds the keyboard until it closes.
 //!
 //! This is the pure half: which region is next and what a region remembers. The window says which regions are on screen and where the keyboard is (`Event`), and does what the [`Effect`]
@@ -38,6 +38,26 @@ impl Region {
     /// The region a pose names.
     pub fn parse(word: &str) -> Option<Region> {
         Region::ALL.into_iter().find(|r| r.word() == word)
+    }
+}
+
+/// What the window has to name the stop a region is entered on: the selected space, the selected tab and the pane that has the keyboard.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Entry<'a> {
+    pub space: Option<&'a str>,
+    pub tab: Option<&'a str>,
+    pub pane: Option<&'a str>,
+}
+
+/// The key of the stop a region is entered on when it remembers none, `None` for the first stop of the region as Tab finds it. **Never a control that ends something or hides what was just entered:**
+/// the sidebar is entered on its Spaces group (the selected row; the "Toggle sidebar" button is a stop of the strip above it), the titlebar on its selected tab, the pane headers on the first control of
+/// the focused pane's header in reading order ("Zoom pane"; "Close pane" is the last of the group and is reached last).
+pub fn entry_key(region: Region, at: Entry) -> Option<String> {
+    match region {
+        Region::Sidebar => at.space.map(|id| format!("space-{id}")),
+        Region::Titlebar => at.tab.map(|id| format!("t-{id}")),
+        Region::Headers => at.pane.map(|id| format!("zoom-{id}")),
+        Region::Side | Region::Page | Region::Tips => None,
     }
 }
 

@@ -182,6 +182,7 @@ impl Rundr {
     /// drawn in the window on every platform and closes at once on a pick.
     pub fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
         self.oc.clock = tx.clock();
+        let menu = fitted(menu, rune::memo::layout_with(anchor, |r| r[1] + r[3]).unwrap_or(0.0), self.settings.zoom);
         // Tagged with its trigger: the trigger stays pressed while the menu is open (`menu_open_at`, `rundr_ui::menu::trigger`).
         popup::open_drawn(self, menu.tag(anchor), anchor.to_owned(), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
             // Whichever way it closed, the view has the keys. The popup hands focus back to its trigger, which does not take it (a button that did would press
@@ -201,6 +202,7 @@ impl Rundr {
     pub fn context_menu(&mut self, menu: Menu, at: [f32; 2], tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
         self.oc.clock = tx.clock();
         let zoom = self.settings.zoom.max(0.1);
+        let menu = fitted(menu, at[1], zoom);
         // Where the keyboard was when the menu opened is where an overlay the pick opens gives it back to (the popup hands it there too, as the pick is done).
         let was = crate::overlay::machine::opener_of(tx.focused().map(str::to_owned));
         popup::open_drawn(self, menu, (at[0] / zoom, at[1] / zoom), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
@@ -291,4 +293,13 @@ impl Rundr {
             })
             .collect()
     }
+}
+
+/// `menu` that grows to the window's free height, from `top` (in layout points, under zoom) to 16 pt above the bottom, before its rows scroll (`Menu::rows_before_scroll`): never to less than the 11.5 rows it has by default.
+fn fitted(menu: Menu, top: f32, zoom: f32) -> Menu {
+    let (zoom, look) = (zoom.max(0.1), opencode_ui::popover::MENU);
+    // Before the first frame (a scene opens its menu while it builds) there is no window to measure: the scenes' own 800.
+    let free = rune::memo::layout_size("window").map_or(800.0, |[_, h]| h / zoom) - top / zoom - 16.0;
+    let rows = ((free - 2.0 * look.inset) / look.row_h).floor();
+    if rows > 11.5 { menu.rows_before_scroll(rows) } else { menu }
 }

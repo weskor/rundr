@@ -131,7 +131,7 @@ fn scroll_list(k: &Kit, key: &'static str, label: &str, inset: f32, center: bool
 
 /// A sidebar section's `+`-style action: 20 pt drawn, 24 pt to hit (`slot_button`), shown on hover and focus (`Row::action`, `Head::action`).
 fn small_action(k: &Kit, glyph: &'static rune::Icon, label: &str, key: &str, on_press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    rundr_ui::widgets::slot_button(k, glyph).key(key.to_owned()).focusable(true).label(label.to_owned()).on_press_tx(on_press)
+    rundr_ui::widgets::slot_button(k, glyph).key(key.to_owned()).focusable(true).press_on_return().label(label.to_owned()).on_press_tx(on_press)
 }
 
 /// The command `name` with no arguments.

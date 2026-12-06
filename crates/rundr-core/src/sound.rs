@@ -1,4 +1,5 @@
-//! Playing a sound file with whichever MP3-capable player the machine has (the alerts' sounds): no window and no engine state, so it lives here, where the engine can use it too.
+//! Playing a sound file with whichever MP3-capable player the machine has (the window's alert sounds): no window and no state, a process started and waited for, so it lives with the domain's other process
+//! starters (`spawn`, `git`). It is a seam: `RUNDR_NO_SOUND` (tests, scenes, the census) makes [`play_file`] play nothing and start nothing, whoever calls it.
 
 use std::time::{Duration, Instant};
 
@@ -14,9 +15,12 @@ const PLAYERS: &[(&str, &[&str])] = &[
 ];
 const PLAYER_LIMIT: Duration = Duration::from_secs(15); const PLAYER_POLL: Duration = Duration::from_millis(25);
 
-/// Plays the file with the first player that works, to its end; why none did where none did.
+/// Plays the file with the first player that works, to its end; why none did where none did. With `RUNDR_NO_SOUND` set it starts nothing and says it played.
 #[cfg(not(windows))]
 pub fn play_file(path: &std::path::Path) -> Result<(), String> {
+    if std::env::var_os("RUNDR_NO_SOUND").is_some() {
+        return Ok(());
+    }
     let mut errors = Vec::new();
     for (program, args) in PLAYERS {
         match run(program, args, path) {

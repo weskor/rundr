@@ -21,7 +21,7 @@ pub trait Reach {
 
 impl Reach for El {
     fn reach(self) -> El {
-        self.focusable(true).preserve_focus_on_press(false)
+        self.focusable(true).press_on_return().preserve_focus_on_press(false)
     }
 }
 

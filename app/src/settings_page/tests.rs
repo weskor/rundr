@@ -132,6 +132,61 @@ fn every_row_of_the_page_is_in_the_palette_as_settings_and_its_name_and_opens_it
     assert!(titles.contains(&"Settings: Wrap long lines (Changes)") && titles.contains(&"Settings: Wrap long lines (Files)"), "typing a row's name finds it, the two of one name by their section: {titles:?}");
 }
 
+// ---- the keyboard -----------------------------------------------------------------------------------------------------------------------------
+
+/// The path of the element that has the keyboard.
+fn focused_path(rt: &Runtime<Rundr>) -> Option<String> {
+    rt.elements().iter().find(|e| e.focused && !e.exiting).map(|e| e.path.clone())
+}
+
+/// Every control that changes a setting (a focusable element of a card) is reached by the keyboard from the page's region: Tab, and in a group the arrows, within `rundr_kernel::poses::TAB_CAP` Tabs. A card is one
+/// Tab stop, so a text field in it must be a stop of its own: a member field traps the keyboard (Rune never roves out of a field) and what comes after it in the card is unreachable.
+#[test]
+fn every_control_of_every_section_is_reached_by_tab_and_the_arrows_from_the_pages_region() {
+    use std::collections::BTreeSet;
+    let mut missed: Vec<String> = Vec::new();
+    for section in Section::ALL.into_iter().filter(|s| *s != Section::Shortcuts && *s != Section::Developer) {
+        let (mut rt, _home) = window(&format!("keys-{}", section.id()), section);
+        rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
+        let controls: BTreeSet<String> = rt.elements().iter().filter(|e| e.focusable && !e.exiting && !e.inert && e.path.contains("-card/") && e.rect[2] > 0.0).map(|e| e.path.clone()).collect();
+        assert!(!controls.is_empty(), "{section:?} has controls");
+        // The page's region is the last one on screen: Ctrl+Shift+F6 from nothing.
+        rt.key(KeyEvent { key: Key::Function(6), mods: Mods { ctrl: true, shift: true, ..Mods::default() } });
+        frames(&mut rt, 3);
+        let mut reached: BTreeSet<String> = BTreeSet::new();
+        let go = |rt: &mut Runtime<Rundr>, key: Key, reached: &mut BTreeSet<String>| {
+            rt.key(KeyEvent { key, mods: Mods::default() });
+            frames(rt, 2);
+            let now = focused_path(rt);
+            reached.extend(now.clone());
+            now
+        };
+        reached.extend(focused_path(&rt));
+        for _ in 0..rundr_kernel::poses::TAB_CAP {
+            // The arrows of the group the stop is in, forward to where they stop or come round, and back to the stop, where Tab goes on from.
+            let stop = focused_path(&rt);
+            for (there, back) in [(Key::Down, Key::Up), (Key::Right, Key::Left)] {
+                let mut seen = BTreeSet::new();
+                loop {
+                    let now = go(&mut rt, there.clone(), &mut reached);
+                    if now == stop || !seen.insert(now) {
+                        break;
+                    }
+                }
+                for _ in 0..seen.len() {
+                    if focused_path(&rt) == stop {
+                        break;
+                    }
+                    go(&mut rt, back.clone(), &mut reached);
+                }
+            }
+            go(&mut rt, Key::Tab, &mut reached);
+        }
+        missed.extend(controls.difference(&reached).map(|p| format!("{}: {p}", section.id())));
+    }
+    assert!(missed.is_empty(), "controls the keyboard cannot reach:\n{}", missed.join("\n"));
+}
+
 // ---- rows that moved from the Settings page --------------------------------------------------------------------------------------
 
 // ---- the model rows --------------------------------------------------------------------------------------------------------------------

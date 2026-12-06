@@ -83,15 +83,20 @@ pub fn ease_all(ink: Color, down: Color, on: &[(Color, f64)]) -> Color {
     at(hi)
 }
 
-/// How far from its ground the hover wash is on `deep`, at least, in a light theme: the least a person sees a row or a button take the pointer on the titlebar and the footer. OpenCode's light `hover` is 4 % of the
-/// ink, 1.08:1; dark themes' washes are lit enough already.
+/// How far from its ground the hover wash is on `deep`, at least, in every theme, dark and light: the least a person sees a row or a button take the pointer on the titlebar and the footer. OpenCode's light `hover` is
+/// 4 % of the ink, 1.08:1, and a dark one on the near-black `deep` is as near.
 pub const HOVER_MIN: f64 = 1.2;
 
-/// The wash under the pointer (`hover`) for a palette: the theme's own, and in a light theme at least [`HOVER_MIN`] over `deep`. The selected wash ([`selected_wash`]) is made after it, so it stays a [`STEP`] over it.
+/// The same for a dark theme: its wash is white over a near-black ground, so a step less already shows; and the selected wash is made a step over it, which the words on a selected row (the diff tree's
+/// modified ink) must still read on (`scripts/guardrails.sh contrast`).
+pub const HOVER_MIN_DARK: f64 = 1.12;
+
+/// The wash under the pointer (`hover`) for a palette: the theme's own, and at least [`HOVER_MIN`] over `deep`. The selected wash ([`selected_wash`]) is made after it, so it stays a [`STEP`] over it.
 pub fn hover_wash(p: &Pal) -> Color {
     let mut hover = p.hover;
     // A wash past a fifth of the ink is a fill, not a wash: it stops there.
-    while !p.dark && contrast(flat(hover, p.bg_deep), p.bg_deep) < HOVER_MIN && hover.a < 0.2 {
+    let least = if p.dark { HOVER_MIN_DARK } else { HOVER_MIN };
+    while contrast(flat(hover, p.bg_deep), p.bg_deep) < least && hover.a < 0.2 {
         hover.a += 0.004;
     }
     hover
@@ -615,18 +620,20 @@ mod tests {
         assert!(most < 0.2, "the strongest selected wash is {most:.3} of the ink: a wash, not a fill");
     }
 
-    /// The wash under the pointer shows on the titlebar and the footer (`deep`) in a light theme, and the selected wash is still a step over it.
+    /// The wash under the pointer shows on the titlebar and the footer (`deep`) in every theme, dark and light, and the selected wash is still a step over it (the test above).
     #[test]
-    fn the_hover_wash_shows_on_deep_in_every_light_theme() {
+    fn the_hover_wash_shows_on_deep_in_every_theme_dark_and_light() {
         let mut failures: Vec<String> = Vec::new();
         for t in themes::all().iter() {
             theme::set_color_theme(&t.id);
-            let c = colors(false);
-            let r = contrast(flat(c.hover, theme::pal(false).bg_deep), theme::pal(false).bg_deep);
-            if r < HOVER_MIN {
-                failures.push(format!("{}: {r:.3}", t.id));
+            for dark in [true, false] {
+                let c = colors(dark);
+                let r = contrast(flat(c.hover, theme::pal(dark).bg_deep), theme::pal(dark).bg_deep);
+                if r < if dark { HOVER_MIN_DARK } else { HOVER_MIN } {
+                    failures.push(format!("{} {}: {r:.3}", t.id, if dark { "dark" } else { "light" }));
+                }
             }
         }
-        assert!(failures.is_empty(), "{} light themes where the hover wash is under {HOVER_MIN}:1 on deep:\n{}", failures.len(), failures.join("\n"));
+        assert!(failures.is_empty(), "{} theme halves where the hover wash is under {HOVER_MIN}:1 (light) or {HOVER_MIN_DARK}:1 (dark) on deep:\n{}", failures.len(), failures.join("\n"));
     }
 }

@@ -30,7 +30,10 @@ pub fn ansi_set(dark: bool) -> [u32; 16] {
 /// The colour theme in force: the one chosen in the settings, or, while a picker is being moved through, the one it is previewing.
 struct Chosen {
     saved: String,
+    /// What a picker or the pointer is on.
     preview: Option<String>,
+    /// What the keyboard is on (a card of the themes grid): it shows over the pointer's, so the window never says a theme other than the one the ring is on while the ring is on one.
+    keys: Option<String>,
     /// Moves whenever what is in force changes, so a thread that has set it on `opencode_ui::themes` knows to do it again.
     version: u64,
     /// Code and diffs are drawn in Pierre's colours (`Settings::code_colors`), not the theme's own.
@@ -41,7 +44,7 @@ thread_local! {
     /// The theme in force on this thread: the window's thread keeps it, as it keeps the accent below and as `opencode_ui::themes` keeps its active theme
     /// (that one is per thread, so a theme kept anywhere else would still be drawn with whatever each thread last set). The settings are applied on the
     /// thread that builds the window's views, so a window (or a test's, each on its own thread) has its own theme and no other can change it.
-    static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { saved: String::new(), preview: None, version: 1, pierre: true }) };
+    static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { saved: String::new(), preview: None, keys: None, version: 1, pierre: true }) };
 }
 
 /// The two neutral inks a lift is drawn with: a lit edge and a hover wash in white, a drop shadow and a press in black. OpenCode's `submit_surface` and its shadows use them as they are, whatever the theme.
@@ -118,6 +121,17 @@ pub fn preview_color_theme(id: Option<&str>) {
     });
 }
 
+/// Shows `id` as the keyboard's preview (`None`: the keyboard is on no theme): its own slot, so the pointer leaving a card cannot clear the preview of the card the ring is on, and it shows over the pointer's.
+pub fn preview_color_theme_keys(id: Option<&str>) {
+    let id = id.map(|i| known(i).to_owned());
+    CHOSEN.with_borrow_mut(|c| {
+        if c.keys != id {
+            c.keys = id;
+            c.version += 1;
+        }
+    });
+}
+
 /// Draws code and diffs in Pierre's colours (`true`, the default) or in the colour theme's own (`Settings::code_colors`).
 pub fn set_code_colors(pierre: bool) {
     CHOSEN.with_borrow_mut(|c| {
@@ -136,7 +150,7 @@ pub fn code_pierre() -> bool {
 /// The id of the theme in force.
 pub fn color_theme() -> String {
     CHOSEN.with_borrow(|c| {
-        let id = c.preview.as_deref().unwrap_or(&c.saved);
+        let id = c.keys.as_deref().or(c.preview.as_deref()).unwrap_or(&c.saved);
         if id.is_empty() { themes::DEFAULT.to_owned() } else { id.to_owned() }
     })
 }
@@ -646,6 +660,18 @@ mod tests {
         assert_eq!(known("nonsense"), themes::DEFAULT);
         assert_eq!(known(""), themes::DEFAULT);
         assert!(themes::all().len() >= 47, "all 47 of OpenCode's themes are there: {}", themes::all().len());
+    }
+
+    #[test]
+    fn the_keyboards_theme_shows_over_the_pointers_and_the_pointer_leaving_does_not_clear_it() {
+        set_color_theme("nord");
+        preview_color_theme_keys(Some("dracula"));
+        preview_color_theme(Some("gruvbox"));
+        assert_eq!(color_theme(), "dracula", "the ring's card, not the pointer's");
+        preview_color_theme(None);
+        assert_eq!(color_theme(), "dracula", "the pointer leaving a card leaves the ring's preview");
+        preview_color_theme_keys(None);
+        assert_eq!(color_theme(), "nord", "with neither it is the saved theme");
     }
 
     #[test]

@@ -42,6 +42,8 @@ function fnBody(src, name) {
 }
 
 const cmdsRs = "app/src/commands.rs";
+// The window's own table and its palette list are data in the kernel (the app's commands.rs adds the features' and the automations run by hand): both files are read, whichever has them.
+const kernelCmdsRs = "crates/rundr-kernel/src/window_commands.rs";
 const scenesRs = "app/src/scenes.rs";
 const keyFiles = { linux: "app/assets/keys.json", macos: "app/assets/keys.macos.json" };
 
@@ -64,15 +66,18 @@ function declared(bare, open) {
 const SAYS_DESTROY = /(close|delete|discard|remove|forget|reset|replace|kill)/;
 let palette = new Set();
 if (exists(cmdsRs)) {
-  const { code: src, bare: srcBare } = dropTests(text(cmdsRs));
-  for (const m of src.matchAll(/^\s*(cmd|unkeyed|internal)\(\s*"([^"]+)"\s*,/gm)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1], destroys: declared(srcBare, m.index + m[0].indexOf("(")) });
-  const body = fnBody(text(cmdsRs), "palette_entries");
-  if (!commands.size) report.error(`${cmdsRs}: no \`cmd("name", &[args], "about")\` (or \`unkeyed\`, \`internal\`) entries found; tables-check.mjs reads that shape`);
-  if (!body) report.error(`${cmdsRs}: no fn palette_entries; tables-check.mjs reads it`);
-  else {
+  let bodies = 0;
+  for (const file of [cmdsRs, kernelCmdsRs].filter(exists)) {
+    const { code: src, bare: srcBare } = dropTests(text(file));
+    for (const m of src.matchAll(/^\s*(cmd|unkeyed|internal)\(\s*"([^"]+)"\s*,/gm)) commands.set(m[2], { reach: m[1] === "cmd" ? "listed" : m[1], destroys: declared(srcBare, m.index + m[0].indexOf("(")) });
+    const body = fnBody(text(file), "palette_entries");
+    if (!body) continue;
+    bodies++;
     for (const m of body.code.matchAll(/"([a-z][a-z_-]*\.[a-z_-]+)(?::[^"]*)?"/g)) palette.add(m[1]);
-    if (!palette.size) report.error(`${cmdsRs}: palette_entries names no command; tables-check.mjs reads its string literals`);
   }
+  if (!commands.size) report.error(`${cmdsRs}: no \`cmd("name", &[args], "about")\` (or \`unkeyed\`, \`internal\`) entries found; tables-check.mjs reads that shape`);
+  if (!bodies) report.error(`${cmdsRs}: no fn palette_entries; tables-check.mjs reads it`);
+  else if (!palette.size) report.error(`${cmdsRs}: palette_entries names no command; tables-check.mjs reads its string literals`);
   // The features list theirs: the `register` function of every crate under crates/features (`r.command(cmd("name", &[…], "about"))`, `r.palette("Title", "action", Some("after"))`).
   for (const f of files()) {
     if (!/^crates\/features\/[^/]+\/src\/.*\.rs$/.test(f) || isTestPath(f)) continue;

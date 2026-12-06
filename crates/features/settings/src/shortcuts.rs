@@ -173,7 +173,7 @@ enum Say<'a> {
 
 /// What a key of the shortcut editor is to the keyboard: a stop of its card's group (Space or Enter acts) while no key is being recorded; while one is, it leaves every key to the recorder, which takes them all.
 fn reach(e: El, free: bool, dark: bool) -> El {
-    if free { e.focusable(true).preserve_focus_on_press(false).focus_inset(rundr_ui::theme::pal(dark)) } else { rundr_ui::buttons::leaves_keys(e) }
+    if free { e.focusable(true).press_on_return().preserve_focus_on_press(false).focus_inset(rundr_ui::theme::pal(dark)) } else { rundr_ui::buttons::leaves_keys(e) }
 }
 
 fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bool, free: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
@@ -328,14 +328,14 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
 /// The search field and "Reset all", above the cards.
 pub fn head<H: PageView>(s: &H, k: &Kit) -> El {
     let changed = s.page().shortcuts.editor.as_ref().is_some_and(|e| !e.is_default());
-    let search = TextInput::new(&s.page().shortcuts.filter)
+    let search = rundr_ui::roving::field(TextInput::new(&s.page().shortcuts.filter)
         .placeholder("Search shortcuts")
         .label("Search shortcuts")
         .leading_icon(&ic::MAGNIFYING_GLASS)
         .on_edit(|s: &mut H| &mut s.page_mut().shortcuts.filter)
         .on_key(|_: &mut H, _: &KeyEvent, _: &mut Tx| false)
         .build(k)
-        .key("shortcuts-search");
+        .key("shortcuts-search"));
     let reset = Button::new("Reset all")
         .variant(ButtonVariant::Neutral)
         .disabled(!changed)

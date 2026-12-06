@@ -103,7 +103,7 @@ fn editor(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn custom(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let field = TextInput::new(&s.page.app.open_in_custom)
+    let field = rundr_ui::roving::field(TextInput::new(&s.page.app.open_in_custom)
         .placeholder("my-editor --open {path}:{line}")
         .label("Custom command")
         .width(Some(CONTROL_W))
@@ -114,7 +114,7 @@ fn custom(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.settings_changed();
         })
         .build(k)
-        .key("open-in-custom-input");
+        .key("open-in-custom-input"));
     let mut rows = vec![line(k, "open-in-custom", "Custom command", "{path} is the file or folder and {line} its line; no shell runs it", field)];
     // What is wrong with it, as it is typed; what it would run while it is not the one chosen (the chosen one's is said above). Nothing of a field that is empty and not chosen.
     let typed = s.page.app.open_in_custom.text.trim();

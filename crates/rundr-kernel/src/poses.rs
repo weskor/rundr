@@ -27,8 +27,8 @@ pub enum Step {
     /// Where the keyboard must be when the pose is drawn, after the keys before it (a `Focus` and an arrow: the roving group's next row; F6: the region's stop). No input: the run fails when the tree says another place
     /// (`scripts/pose-check.mjs`), so a pose of the arrows cannot quietly draw the wrong row.
     Expect(&'static str),
-    /// The keyboard in a region of the window (`rundr_core::regions::Region::word`: `sidebar`, `titlebar`, `headers`, `side`, `page`, `tips`), on its first stop: F6 pressed as often as it takes from the window's start
-    /// for the first four (the regions before it must be on screen in the scene), Shift+F6 once for the page and the tip card (the last region on screen), so a `Focus` after it counts its Tabs from there.
+    /// The keyboard in a region of the window (`rundr_core::regions::Region::word`: `sidebar`, `titlebar`, `headers`, `side`, `page`, `tips`), on its first stop: Ctrl+F6 pressed as often as it takes from the window's start
+    /// for the first four (the regions before it must be on screen in the scene), Ctrl+Shift+F6 once for the page and the tip card (the last region on screen), so a `Focus` after it counts its Tabs from there.
     Region(&'static str),
     /// The primary button goes down on the element and stays down (the pressed state).
     Press(&'static str),
@@ -163,8 +163,8 @@ impl Pose {
             // Tabs follow one another closely; an F6 waits for the focus the one before it asked for to be on screen (`Tx::focus` lands in the next frame), or the next would start from where the first began.
             let presses = |name: &str, n: u8, t: &mut f64, events: &mut Vec<String>| {
                 for _ in 0..n {
-                    events.push(format!(r#"{{"t":{t:.2},"type":"key","name":"{name}"}}"#, t = *t));
-                    *t += if name == "F6" { 0.2 } else { 0.05 };
+                    events.push(key_event(*t, name));
+                    *t += if name.ends_with("F6") { 0.2 } else { 0.05 };
                 }
             };
             // A window that is still starting hands the keyboard to a terminal in its first frames: F6 waits until it has.
@@ -180,10 +180,10 @@ impl Pose {
                 // From the window's start F6 goes to the first region and Shift+F6 to the last: the first four are counted from the front, the page and the tip card are the last one on screen.
                 Step::Region(word) => match Region::parse(word) {
                     Some(Region::Page | Region::Tips) => {
-                        events.push(key_event(t, "shift+F6"));
+                        events.push(key_event(t, "ctrl+shift+F6"));
                         t += 0.05;
                     }
-                    other => presses("F6", other.and_then(|r| Region::ALL.iter().position(|x| *x == r)).map_or(0, |i| i as u8 + 1), &mut t, &mut events),
+                    other => presses("ctrl+F6", other.and_then(|r| Region::ALL.iter().position(|x| *x == r)).map_or(0, |i| i as u8 + 1), &mut t, &mut events),
                 },
                 Step::Key(name) => events.push(key_event(t, name)),
                 Step::Chord(chord) => events.push(key_event(t, chord)),
@@ -339,12 +339,12 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("split", "footer-board-focus", &[Focus("footer-board")]),
     Pose::new("split", "footer-arrows", &[Focus("footer-board"), Key("Down"), Key("Down"), Expect("footer-settings")]),
     // The regions: F6 goes round them, landing on the stop each had; Escape gives the keyboard back to the terminal.
-    Pose::new("split", "region-sidebar", &[Region("sidebar"), Expect("sidebar-toggle")]),
+    Pose::new("split", "region-sidebar", &[Region("sidebar"), Expect("space-sp1")]),
     Pose::new("split", "region-titlebar", &[Region("titlebar"), Expect("t-tab1")]),
-    Pose::new("split", "region-headers", &[Region("headers"), Expect("close-p1")]),
-    Pose::new("split", "region-back-to-where-it-was", &[Region("titlebar"), Key("Tab"), Key("F6"), Chord("shift+F6"), Expect("new-tab")]),
-    Pose::new("split", "header-row-arrows", &[Region("headers"), Key("Left"), Expect("menu-p1")]),
-    Pose::new("split", "region-pane-header-focus", &[Region("headers"), Focus("close-p1")]),
+    Pose::new("split", "region-headers", &[Region("headers"), Expect("zoom-p1")]),
+    Pose::new("split", "region-back-to-where-it-was", &[Region("titlebar"), Key("Tab"), Chord("ctrl+F6"), Chord("ctrl+shift+F6"), Expect("new-tab")]),
+    Pose::new("split", "header-row-arrows", &[Region("headers"), Key("Right"), Expect("split-p1")]),
+    Pose::new("split", "region-pane-header-focus", &[Region("headers"), Key("End"), Expect("close-p1")]),
     Pose::new("split", "region-escape-to-terminal", &[Region("titlebar"), Key("Escape"), Expect("rundr-term-1")]),
     // The palette: a row lit by keys, another under the pointer.
     Pose::new("palette", "row-lit-by-keys", &[Key("Down"), Key("Down")]),
@@ -358,10 +358,11 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("spaces-menu", "menu-row-lit", &[Hover("popup-item-rename")]),
     Pose::new("spaces-menu", "menu-row-pressed", &[Press("popup-item-rename")]),
     Pose::new("spaces-menu", "submenu-open", &[Hover("popup-item-open-in")]),
+    Pose::new("spaces-menu-live", "submenu-open", &[Hover("popup-item-open-in")]),
     // A held and a queued strip's button.
-    Pose::new("queue-strip", "held-strip-button-focus", &[Region("headers"), Focus("held-show-queue-p2")]),
+    Pose::new("queue-strip", "held-strip-button-focus", &[Region("headers"), Key("Right"), Key("Right"), Key("Right"), Expect("held-show-queue-p2")]),
     Pose::new("queue-strip", "held-strip-button-hover", &[Hover("held-show-queue-p2")]),
-    Pose::new("queue-blocked", "queued-strip-button-focus", &[Region("headers"), Focus("held-show-queue-p2")]),
+    Pose::new("queue-blocked", "queued-strip-button-focus", &[Region("headers"), Key("Right"), Key("Right"), Key("Right"), Expect("held-show-queue-p2")]),
     // dialogs: a confirm as it opens (the focus must be on Cancel) and after one Tab; a field; a checkbox; a menu item.
     Pose::new("confirm", "opens", &[]),
     Pose::new("confirm", "after-tab", &[Tab(1)]),

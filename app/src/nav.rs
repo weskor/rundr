@@ -155,11 +155,17 @@ impl Rundr {
                     }
                 }
                 RegionEffect::Enter(Region::Tips) => tx.focus(if self.tip_button_in_front("toast-tip-do") { "toast-tip-do" } else { "toast-tip-off" }, true),
-                // The titlebar is entered on the selected tab, the stop of its group, as Tab would.
-                RegionEffect::Enter(Region::Titlebar) if self.model.active_tab().is_some() => tx.focus(format!("t-{}", self.model.active_tab().map(|t| t.id.as_str()).unwrap_or_default()), true),
-                RegionEffect::Enter(r) => tx.focus(rundr_ui::region::key(r.word()), true),
+                // The stop a region is entered on is never a control that ends something (`rundr_core::regions::entry_key`). A header's buttons are built while the keyboard or pointer is in it.
+                RegionEffect::Enter(r) => {
+                    let pane = self.model.focused_pane();
+                    if let (Region::Headers, Some(p)) = (r, &pane) {
+                        rundr_ui::pane_lit::step(&mut self.drag.lit, rundr_ui::pane_lit::Event::Keys { pane: p.clone(), inside: true });
+                    }
+                    let at = rundr_core::regions::Entry { space: self.model.active_space().map(|s| s.id.as_str()), tab: self.model.active_tab().map(|t| t.id.as_str()), pane: pane.as_deref() };
+                    tx.focus(rundr_core::regions::entry_key(r, at).unwrap_or_else(|| rundr_ui::region::key(r.word())), true)
+                }
                 RegionEffect::Stop(_, key) => tx.focus(key, true),
-                RegionEffect::Terminal => self.focus_element(tx),
+                RegionEffect::Terminal => self.focus_element_ringed(tx, false),
             }
         }
     }

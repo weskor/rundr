@@ -75,6 +75,7 @@ const MAX_STEP_MS: u64 = 2 * CHECK_MS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tip {
     Keys,
+    Regions,
     SpaceMenu,
     Requests,
     Files,
@@ -84,12 +85,13 @@ pub enum Tip {
     Themes,
 }
 
-pub const TIPS: [Tip; 8] = [Tip::Keys, Tip::SpaceMenu, Tip::Requests, Tip::Files, Tip::SearchFiles, Tip::TermFind, Tip::AskAgent, Tip::Themes];
+pub const TIPS: [Tip; 9] = [Tip::Keys, Tip::Regions, Tip::SpaceMenu, Tip::Requests, Tip::Files, Tip::SearchFiles, Tip::TermFind, Tip::AskAgent, Tip::Themes];
 
 impl Tip {
     pub fn id(self) -> &'static str {
         match self {
             Tip::Keys => "keys",
+            Tip::Regions => "regions",
             Tip::SpaceMenu => "space-menu",
             Tip::Requests => "requests",
             Tip::Files => "files",
@@ -103,6 +105,7 @@ impl Tip {
     pub fn title(self) -> &'static str {
         match self {
             Tip::Keys => "Every key in one list",
+            Tip::Regions => "Reach the window by keyboard",
             Tip::SpaceMenu => "Right-click a space",
             Tip::Requests => "Watch requests in Settings",
             Tip::Files => "Browse a space's files",
@@ -117,6 +120,7 @@ impl Tip {
     pub fn body(self) -> String {
         match self {
             Tip::Keys => "Every key rundr answers to: in the Changes view, the palette elsewhere.".to_owned(),
+            Tip::Regions => "Move between the sidebar, the tabs, the pane headers and the panel, then the arrows; Escape goes back to the terminal.".to_owned(),
             Tip::SpaceMenu => "Open its folder, make a worktree, rename or close it.".to_owned(),
             Tip::Requests => "rundr shows the request of each space's branch under the space.".to_owned(),
             Tip::Files => "A space's folder as a tree, with previews of Markdown, pictures and tables.".to_owned(),
@@ -131,6 +135,7 @@ impl Tip {
     pub fn key_command(self) -> Option<&'static str> {
         match self {
             Tip::Keys => Some("app.help"),
+            Tip::Regions => Some("focus.next_region"),
             Tip::SearchFiles => Some("files.search"),
             Tip::TermFind => Some("terminal.find"),
             _ => None,
@@ -141,6 +146,7 @@ impl Tip {
     pub fn action(self) -> Option<(&'static str, &'static str)> {
         match self {
             Tip::Keys => Some(("Keyboard shortcuts", "app.help")),
+            Tip::Regions => None,
             Tip::SpaceMenu => None,
             Tip::Requests => Some(("Open Settings", "app.settings:requests")),
             Tip::Files => Some(("Open files", "files.open")),

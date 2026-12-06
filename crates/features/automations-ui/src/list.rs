@@ -298,7 +298,8 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .py(6.0)
         .gap(8.0)
         .items_start().radius(rundr_ui::tokens::radius::CONTROL)
-        .hover_group()
+        // Only the pointer reveals Pause over the name: the keyboard cannot reach it (the inspector's does the same), so a row it is on shows nothing it cannot give.
+        .hover_group_pointer()
         .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
         .hover(if selected { Color::TRANSPARENT } else { p.layer1 })
         .on_press_tx(move |s: &mut H, tx: &mut Tx| {

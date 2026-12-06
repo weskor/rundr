@@ -95,6 +95,16 @@ pub fn spaces_menu(s: &mut Rundr) {
     crate::menus::space(s, "sp5", false, [120.0, 170.0], &mut tx);
 }
 
+/// The menu of a checkout in the middle of its level whose folder is on this computer (`$RUNDR_HOME` stands in): the Open in submenu is live and no row is off, so its rules are seen once beside the disabled one of [`spaces_menu`].
+pub fn spaces_menu_live(s: &mut Rundr) {
+    spaces_nested(s);
+    if let Some(space) = s.model.spaces.iter_mut().find(|sp| sp.id == "sp2") {
+        space.folder = rundr_settings::home_dir().to_string_lossy().into_owned();
+    }
+    let mut tx = rune::Tx::default();
+    crate::menus::space(s, "sp2", false, [120.0, 170.0], &mut tx);
+}
+
 /// Three terminals side by side in one tab: where a narrow window cannot give each 360 points, one shows at a time.
 pub fn split_three(s: &mut Rundr) {
     base(s);

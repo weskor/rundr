@@ -223,7 +223,7 @@ pub fn split(k: &Kit, key: &str, side: Side, detail_open: bool, list: El, detail
     let two = own_w >= TWO_COLUMNS;
     let scroll = |cap: f32| {
         let column = col().key(format!("{key}-detail")).w_full().max_w(cap).px(space::S7).pt(space::S7).pb(space::S8 + space::S7).child(detail);
-        area(p, &format!("{key}-detail-scroll"), Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0).items_center(), column)
+        area(p, &format!("{key}-detail-scroll"), Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0).items_center().scroll_margin(space::S6), column)
     };
     // One column with the detail open: the way back to the list over it.
     let alone = |scrolled: El| col().key(format!("{key}-detail-alone")).w_full().grow(1.0).min_h(0.0).child(row().w_full().h(space::H_BAR).px(space::S5).center_y().child(to_list)).child(scrolled);

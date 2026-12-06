@@ -217,7 +217,8 @@ function measurePoses(scope, all) {
     m[`pose-text-under-3:${theme}`] = rs.filter((r) => r.r < 3).length;
   }
   m["pose-small-hit-kinds"] = new Set(dark.flatMap((t) => t.small.map((x) => x.kind))).size;
-  m["pose-small-hit-boxes"] = dark.reduce((n, t) => n + t.small.length, 0);
+  // Distinct boxes (a kind and its size), not occurrences: the same 20 pt box in another pose is not another finding, so the count can fall and a new small box shows.
+  m["pose-small-hit-boxes"] = new Set(dark.flatMap((t) => t.small.map((x) => `${x.kind} ${x.size}`))).size;
   m["pose-unnamed-kinds"] = new Set(dark.flatMap((t) => t.unnamed.map((x) => x.kind))).size;
   m["pose-unnamed-controls"] = dark.reduce((n, t) => n + t.unnamed.length, 0);
   m["pose-covered-controls"] = all.reduce((n, t) => n + t.covers.length, 0);
@@ -346,7 +347,7 @@ const NOTES = {
   "covered-controls": "pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)",
   "pose-text-under-4.5": "text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them",
   "pose-text-under-3": "text runs of the poses under 3:1",
-  "pose-small-hit-boxes": "pressable boxes of the poses under 24 pt on a side (what only exists on hover counts)",
+  "pose-small-hit-boxes": "distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)",
   "pose-small-hit-kinds": "kinds of pressable thing of the poses under 24 pt on a side",
   "pose-unnamed-controls": "pressable or editable controls of the poses with no accessible name",
   "pose-unnamed-kinds": "kinds of pressable or editable thing of the poses with no accessible name",
