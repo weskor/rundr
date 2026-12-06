@@ -91,7 +91,7 @@ pub fn queued(k: &Kit, id: &str, count: Option<usize>, words: &str, actions: Vec
 
 /// The queue strip's "Show" ([`strip_button`]); the caller gives it its press.
 pub fn queue_show(k: &Kit, id: &str) -> El {
-    strip_button(k, format!("held-show-queue-{id}"), "Show")
+    strip_button(k, format!("held-show-queue-{id}"), "Show", true)
 }
 
 /// The brief mark of a send that reached this agent while its pane was in view ("Sent from the Changes view"): the done check and its words, which go by themselves.
@@ -102,18 +102,25 @@ pub fn sent(k: &Kit, id: &str, words: &str) -> El {
     row().key(format!("header-sent-mark-{id}")).gap(space::S3).center_y().shrink().min_w(0.0).child(dot).child(words)
 }
 
-/// One of a strip's actions (Send, Edit, Discard, Cancel), keyed `held-<what>-<id>`: [`strip_button`]; the caller gives it its press.
+/// One of a strip's actions (Edit, Discard, Cancel), keyed `held-<what>-<id>`: [`strip_button`]; the caller gives it its press.
 pub fn held_action(k: &Kit, id: &str, label: &'static str) -> El {
-    strip_button(k, format!("held-{}-{id}", label.to_lowercase()), label)
+    strip_button(k, format!("held-{}-{id}", label.to_lowercase()), label, true)
+}
+
+/// A strip's "Send", keyed `held-send-<id>`. It is the one press of a strip that types into an agent with no question, so Enter does not press it (Space and the pointer do), as Enter
+/// presses nothing in a confirm: the region key returns to the stop a region had, and a stray Enter there must not send.
+pub fn held_send(k: &Kit, id: &str) -> El {
+    strip_button(k, format!("held-send-{id}"), "Send", false)
 }
 
 /// The one button form of every header strip: a ghost with its `border` edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`). Its focus ring is inside the box: the strip
-/// clips what is outside it (the pose `queue-strip@held-strip-button-focus` showed the ring cut to two arcs).
-fn strip_button(k: &Kit, key: String, label: &'static str) -> El {
+/// clips what is outside it (the pose `queue-strip@held-strip-button-focus` showed the ring cut to two arcs). `enter`: whether Enter presses it as Space does.
+fn strip_button(k: &Kit, key: String, label: &'static str, enter: bool) -> El {
     let c = &k.c;
     let words = text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
     let drawn = row().px(space::S4).h(space::ICON + space::S2).center().radius(radius::CONTROL).edge(crate::tokens::colors(k.dark).border).child(words);
-    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).press_on_return().focus_inset(crate::theme::pal(k.dark)).preserve_focus_on_press(false).label(label)
+    let button = crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).focus_inset(crate::theme::pal(k.dark)).preserve_focus_on_press(false).label(label);
+    if enter { button.press_on_return() } else { button }
 }
 
 /// The header's lead: `program` (16 pt, the program's icon or an empty slot), which gives its place to the grip while the pointer is in the header or the pane is dragged, if the pane `movable`.

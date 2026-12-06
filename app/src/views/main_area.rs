@@ -451,7 +451,11 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     // What the buttons act on is what this strip shows: each carries the stamp it was drawn with.
     let shown = rundr_automations::engine::stamp(&held.items);
     let (send, edit, discard) = ((workspace.clone(), terminal.clone(), shown.clone()), (workspace.clone(), terminal.clone(), shown.clone()), (workspace, terminal, shown));
-    let send = button("Send").on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2)));
+    // The strip's buttons go while it sends, and Rune would hand the keyboard to a neighbour (Close pane): it goes back to the terminal it came from, as Escape gives it back.
+    let send = pane::held_send(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+        rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2));
+        s.focus_element_ringed(tx, false);
+    });
     let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx));
     let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx));
     // What this window asked a moment ago and the engine has not answered: no buttons; one it would not take (or did not answer): why, and the buttons again (Send is "Try again").

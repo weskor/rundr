@@ -333,6 +333,36 @@ fn a_message_held_for_the_person_is_nothing_typed_the_header_and_the_sidebar_say
     assert!(run.output.starts_with("Held message sent by you") && run.sent.as_deref().is_some_and(|t| t.contains("commented on")), "{run:?}");
 }
 
+/// The ring on a held message's Send, then Enter: nothing is typed into the agent (the region key returns to the stop a region had, so a stray Enter must not send). Space is the press.
+#[test]
+fn enter_with_the_ring_on_a_held_messages_send_sends_nothing_and_space_sends_it() {
+    let (s, _home) = state("automations-mark");
+    let before = s.autos.scene_agents["t2"].submitted.len();
+    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
+    frames(&mut rt, 4);
+    rt.update(|_, tx| tx.focus("held-send-p2", true));
+    frames(&mut rt, 3);
+    assert!(rt.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("held-send-p2")), "the ring is on Send");
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    frames(&mut rt, 3);
+    pump(&mut rt);
+    frames(&mut rt, 3);
+    assert!(has(&rt, "held-send-p2"), "the message is still held");
+    assert_eq!(rt.state.autos.scene_agents["t2"].submitted.len(), before, "Enter typed nothing into the agent");
+    let ring = rt.elements().into_iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key);
+    assert_eq!(ring.as_deref(), Some("held-send-p2"), "and the ring stays where it was");
+    rt.key_up(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+    frames(&mut rt, 3);
+    pump(&mut rt);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.autos.scene_agents["t2"].submitted.len(), before + 1, "Space is the press");
+    // The strip's buttons are gone: the keyboard is back in the terminal, not on the neighbour a lost focus falls to (Close pane, which a second Space would press).
+    let ring = rt.elements().into_iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key);
+    assert!(ring.as_deref().is_some_and(|k| k.starts_with("rundr-term")), "the keyboard is back in the terminal: {ring:?}");
+}
+
 // ---- the editor ---------------------------------------------------------------------------------------------------------------------------
 
 #[test]
