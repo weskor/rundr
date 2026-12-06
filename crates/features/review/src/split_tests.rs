@@ -3,14 +3,13 @@
 
 use rundr_change::{Open, Want};
 use rune::Tx;
-use rundr_feature_review::traits::*;
+use crate::traits::*;
 use rundr_change::fixture_split::{self, PAIR};
 use rundr_change::note::Target;
 use rundr_change::rows::Row;
 use rundr_change::split::Side;
-use crate::change::tests::home;
-use crate::change::*;
-use rundr_feature_review::diff::DiffExt;
+use crate::test_views::{ChangeView, home};
+use crate::diff::DiffExt;
 use rundr_change::select;
 use rundr_explain::whitespace::Ws;
 use rundr_settings::ChangeLayout;

@@ -49,6 +49,14 @@ pub mod fence;
 pub mod host;
 pub mod scenes;
 pub mod state;
+#[cfg(test)]
+mod options_tests;
+#[cfg(test)]
+mod split_tests;
+#[cfg(test)]
+mod ws_jump_tests;
+#[cfg(test)]
+mod test_views;
 
 use rundr_change::Change;
 use rundr_change::host::ChangeHost;

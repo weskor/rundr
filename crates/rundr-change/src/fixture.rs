@@ -670,6 +670,32 @@ pub struct Seed {
     pub mermaid: Option<super::fixture_mermaid::Caps>,
 }
 
+/// The fixture's change, patch, index and blobs, with no session: what a view over it holds before any coverage or notes are read or written.
+pub fn bare() -> Loaded {
+    Loaded { change: change(), patch: patch(), index: index(), blobs: blobs(), session: None, warning: None, extra: Default::default() }
+}
+
+/// What `m` did before the view ticked whole files only: marks (or takes the mark off) the hunk the cursor is on. The coverage rules the tests are about
+/// are the same through it.
+#[cfg(any(test, feature = "test-support"))]
+pub fn mark_hunk<V: super::Views>(v: &mut super::Change<V>, now: f64) -> Result<(), String> {
+    use super::rows::Row;
+    let Some(row) = v.row(v.nav.cursor) else { return Ok(()) };
+    let Some(file) = super::index_file(&v.subject.index, &v.body.file_map, row.file()) else { return Ok(()) };
+    if !rundr_explain::coverage::is_countable(file) {
+        return Err(format!("{} is not counted toward coverage", file.path));
+    }
+    let h = match row {
+        Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => h as usize,
+        Row::Bar { gap, .. } | Row::Ctx { gap, .. } => gap as usize,
+        Row::File(_) | Row::Note(_) | Row::Code { .. } => return Ok(()),
+    };
+    if let Some(index) = v.subject.index.as_ref() {
+        v.reading.cover.toggle_marked(index, file, &[h], now);
+    }
+    Ok(())
+}
+
 /// The fixture's change as a worker would load it, its session opened under `root` (`$RUNDR_HOME/explain`), so a scene
 /// reads and writes what the app does and a second run over the same home finds what the first left. `seed` puts the
 /// fixture's files in the session; coverage and notes it already has stay (a scene never overwrites what was read or written).

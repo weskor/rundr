@@ -290,3 +290,7 @@ where
     *state = State::from_parts(layers, left);
     effects
 }
+
+#[cfg(test)]
+#[path = "overlays_tests.rs"]
+mod tests;

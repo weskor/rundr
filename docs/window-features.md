@@ -191,7 +191,7 @@ pair is one untinted row (the added line's text and numbers; the removed line of
 change is whitespace only is one row (`Row::Ws`: "whitespace only · N lines") that opens like the separator of unchanged lines (a press, `Enter`, `z o`); a hunk with a note, the composer or the selection in it is never collapsed. The file's `+N −M` stay the real figures; the lines left out
 (`rundr_explain::coverage::Excluded`, an argument of `summarize`) are in no total, `Cover::mark_via` drops them, the toolbar's figure carries the caveat mark `caveat-whitespace`, and the sidebar's chip is read with the same set.
 
-**Jumps while whitespace changes are hidden** (`ChangeView::reveal`, `line_row`, `quiet_partner`, `row_lines`; `app/src/hosts/review_tests/ws_jump_tests.rs`). Every jump to a
+**Jumps while whitespace changes are hidden** (`ChangeView::reveal`, `line_row`, `quiet_partner`, `row_lines`; `crates/features/review/src/ws_jump_tests.rs`). Every jump to a
 line (a step in the walkthrough, "Open in Review" and `Enter` on a step, a note in the notes list, the summary and the keys that go to a place) goes to the row that stands for the line, and never to a row that is not there: a removed line
 that is drawn with its added partner is the partner's row; a line in a hunk that is one row (`Row::Ws`) **opens it first**, as a press on it does (the person asked to see that code), and lands on the line's row; a jump to
 a hunk, not a line (the summary's, a hunk note), lands on its row and opens nothing; the tree's jump to a file lands on its header. The rows washed after "Open in Review" are the rows that stand for the excerpt's
@@ -209,7 +209,7 @@ rows again with the cursor on its line. Where there is less the view is unified,
 The rows are the unified model's list, with the pairs sharing a row: `Row::Line { f, h, i }` is named by the added line of a pair (the one line of any other row), `split::Mates` says which line shares a row with which (the
 kit's `Line::pair`, which also gives the word marks; with hide whitespace on, whitespace-only pairs by `rundr_explain::whitespace`, whose partners win), `ChangeView::line_row` finds the row of any line, and every
 consumer (dwell, step lookup, anchors, jumps, notes, selection, search text) goes through those, so nothing else knows there are two layouts. A file with one side (added or deleted) has no mates and is
-drawn unified in one column (`ChangeView::split_file`). Pressing a half's number selects that half's line. `z l` and `z h` scroll the code sideways (eight columns). `change-split` draws it (`fixture_split`), and `app/src/hosts/review_tests/split_tests.rs` reads the rules back.
+drawn unified in one column (`ChangeView::split_file`). Pressing a half's number selects that half's line. `z l` and `z h` scroll the code sideways (eight columns). `change-split` draws it (`fixture_split`), and `crates/features/review/src/split_tests.rs` reads the rules back.
 
 **The file's box and its count.** On a file's header a checkbox (`viewed`, role `checkbox`; shown on hover and kept once the file is viewed; tooltip "Mark as viewed (M)" or "Viewed (M)") and the toolbar's toggle for the file being read (`change-viewed`) are one act (`Rundr::change_tick`): ticking marks every hunk
 that counts and collapses the file (its header stays, its name muted, the check kept); unticking takes the marks off (the lines that were seen stay seen) and expands it; a file read through by dwell is not viewed and not collapsed.
@@ -217,7 +217,7 @@ Files that are not counted (a lockfile, a deleted or binary file) have no box, a
 (`Cover::carry_files`), and a file whose digest then differs from its hunks' is "Updated". A file is viewed when ticked, that is, when every one of its countable hunks is marked; nothing else makes it so.
 
 **The "Updated" badge.** A file that was viewed and was pushed to since is not viewed, and says so in the kit's warning tokens (the one place a warning hue is for besides caveat marks): the word "Updated" after the file's name in its header (key `updated`, tooltip "Updated: pushed to since you viewed it"), and the caveat mark (tooltip "Updated since you viewed it") in the tree in place of the check; the status letters stay git's own, and `U` is never drawn for Updated. `change-wrap`, `change-spaces`, `change-spaces-hidden` and `change-ticks` draw
-all of it; `app/src/hosts/review_tests/options_tests.rs` and `ticks_tests.rs` read the rules back.
+all of it; `crates/features/review/src/options_tests.rs` and `app/src/hosts/review_tests/ticks_tests.rs` read the rules back.
 
 ### What progress means: seen, viewed, done
 

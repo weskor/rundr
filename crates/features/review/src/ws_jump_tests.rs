@@ -7,8 +7,7 @@
 
 use rundr_change::fixture_ws::{self, Reading};
 use rundr_change::rows::Row;
-use crate::change::tests::home;
-use crate::change::*;
+use crate::test_views::{ChangeView, home};
 
 /// The fixture with its walkthrough, whitespace changes hidden.
 fn hidden(name: &str) -> ChangeView {

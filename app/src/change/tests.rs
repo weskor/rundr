@@ -1,7 +1,7 @@
 //! The Change view: the parsers agree, a view over a big patch builds only what is on screen, and what a person does
 //! to a view (open a bar, press a header, search, fold) does what the rows say.
 
-use rundr_change::{Want, index_file};
+use rundr_change::Want;
 use rundr_feature_review::traits::*;
 use rundr_feature_walkthrough::traits::*;
 use rundr_change::blobs::Blobs;
@@ -21,26 +21,8 @@ use rundr_explain::coverage::Standing;
 use crate::state::{Host, Rundr};
 use rundr_explain::model::FileStatus;
 use rune::{AppSpec, Env, Runtime};
-use rundr_explain::coverage::is_countable;
 
-/// What `m` did before the view ticked whole files only: marks (or takes the mark off) the hunk the cursor is on. The coverage rules the tests are about
-/// are the same through it.
-pub(crate) fn mark_hunk(v: &mut ChangeView, now: f64) -> Result<(), String> {
-    let Some(row) = v.row(v.nav.cursor) else { return Ok(()) };
-    let Some(file) = index_file(&v.subject.index, &v.body.file_map, row.file()) else { return Ok(()) };
-    if !is_countable(file) {
-        return Err(format!("{} is not counted toward coverage", file.path));
-    }
-    let h = match row {
-        Row::Ws { h, .. } | Row::Line { h, .. } | Row::Saved { h, .. } | Row::Thread { h, .. } | Row::Compose { h, .. } => h as usize,
-        Row::Bar { gap, .. } | Row::Ctx { gap, .. } => gap as usize,
-        Row::File(_) | Row::Note(_) | Row::Code { .. } => return Ok(()),
-    };
-    if let Some(index) = v.subject.index.as_ref() {
-        v.reading.cover.toggle_marked(index, file, &[h], now);
-    }
-    Ok(())
-}
+pub(crate) use rundr_change::fixture::mark_hunk;
 
 // ---- the two parsers ---------------------------------------------------------------------------
 
@@ -162,9 +144,7 @@ fn a_rename_a_deletion_a_missing_final_line_break_binary_and_mode_only_agree() {
 
 // ---- a view -----------------------------------------------------------------------------------------
 
-pub(crate) fn loaded() -> Loaded {
-    Loaded { change: fixture::change(), patch: fixture::patch(), index: fixture::index(), blobs: fixture::blobs(), session: None, warning: None, extra: Default::default() }
-}
+pub(crate) use fixture::bare as loaded;
 
 fn view() -> ChangeView {
     ChangeView::ready(1, loaded(), None)

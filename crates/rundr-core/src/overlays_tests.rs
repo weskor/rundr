@@ -6,8 +6,30 @@ use rundr_testkit::machine_table::{self, Spec, outcome};
 
 const BTN: &str = "sidebar-new";
 
+/// The overlays the table needs, each of the kind its name says: the machine reads nothing of an overlay but its [`Kind`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Overlay {
+    Palette,
+    Help,
+    Confirm,
+}
+
+impl From<&Overlay> for Kind {
+    fn from(overlay: &Overlay) -> Kind {
+        match overlay {
+            Overlay::Palette => Kind::Palette,
+            Overlay::Help => Kind::Help,
+            Overlay::Confirm => Kind::Confirm,
+        }
+    }
+}
+
+type State = super::State<Overlay>;
+type Event = super::Event<Overlay>;
+type Layer = super::Layer<Overlay>;
+
 fn confirm() -> Overlay {
-    Overlay::Confirm { title: "Close space?".into(), detail: String::new(), action: "Close space".into(), command: "space.close".into(), args: serde_json::Value::Null }
+    Overlay::Confirm
 }
 
 fn layer(overlay: Overlay, back: Back) -> Layer {
@@ -53,7 +75,7 @@ fn back_of(b: &Back) -> String {
 
 /// The state in one line: its layers, oldest first, each with where it gives the keyboard back to, then what is owed.
 fn describe(s: &State) -> String {
-    let layers: Vec<String> = s.layers().map(|l| format!("{:?}<{}", l.overlay.kind(), back_of(&l.back))).collect();
+    let layers: Vec<String> = s.layers().map(|l| format!("{:?}<{}", Kind::from(&l.overlay), back_of(&l.back))).collect();
     let owed = match s {
         State::Closed { left } | State::Open { left, .. } => left.as_ref().map(|l| format!(" owes {}{}", back_of(&l.back), if l.how == How::Done { " (done)" } else { "" })),
     };
