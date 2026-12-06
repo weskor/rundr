@@ -236,6 +236,7 @@ fn readable(base: &'static Pal) -> &'static Pal {
     }
     let mut p = *base;
     (p.text, p.muted, p.faint) = crate::tokens::text_steps(base);
+    p.pressed = crate::tokens::selected_wash(base);
     diff_inks(&mut p);
     p.generation ^= 1 << 62;
     let p: &'static Pal = Box::leak(Box::new(p));
@@ -275,9 +276,17 @@ pub fn file_marks(dark: bool) -> FileMarks {
 
 /// The colours a file's NAME and its status letter are tinted in, in the Review tree (Pierre tints the name as well as the letter), only with Pierre's code colours;
 /// from the theme a name keeps the tree's own ink. Dark: Pierre's [`file_marks`] as they are. Light: a darker shade of each, Pierre's own being too pale for text on
-/// white (`pierre::name_light`).
+/// white (`pierre::name_light`), moved toward the text ink by the least that reads at 4.5:1 on the row and on the selected row's wash (which `pal` may have made stronger).
 pub fn name_marks(dark: bool) -> Option<FileMarks> {
-    code_pierre().then(|| if dark { file_marks(dark) } else { pierre::name_light() })
+    code_pierre().then(|| {
+        if dark {
+            return file_marks(dark);
+        }
+        let (marks, p) = (pierre::name_light(), pal(dark));
+        let on = [(p.bg_base, 4.5), (palette::flat(p.pressed, p.bg_base), 4.5)];
+        let read = |ink: Color| crate::tokens::ensure_all(ink, p.text, &on);
+        FileMarks { added: read(marks.added), modified: read(marks.modified), deleted: read(marks.deleted) }
+    })
 }
 
 /// The accent as text and as a ring on the theme's ground: itself where it reads at 4.5:1, else mixed towards the theme's ink until it does.
@@ -675,7 +684,10 @@ mod tests {
                 assert_eq!(hexes(names), hexes(marks));
                 assert_eq!(hexes(marks), (color_u32(0x07c480).hex(), color_u32(0x009fff).hex(), color_u32(0xff2e3f).hex()));
             } else {
-                assert_eq!(hexes(names), (color_u32(0x017a4e).hex(), color_u32(0x016eb3).hex(), color_u32(0xce2330).hex()));
+                let p = pal(dark);
+                for (ink, on) in [names.added, names.modified, names.deleted].into_iter().flat_map(|ink| [(ink, p.bg_base), (ink, palette::flat(p.pressed, p.bg_base))]) {
+                    assert!(contrast(ink, on) >= 4.5, "a tinted name reads on the row and on the selected row: {} on {}", ink.hex(), on.hex());
+                }
                 assert_eq!(hexes(marks), (color_u32(0x18a46c).hex(), color_u32(0x009fff).hex(), color_u32(0xd52c36).hex()), "the code colours stay Pierre's");
             }
         }

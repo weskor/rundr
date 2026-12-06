@@ -21,5 +21,7 @@ pub fn checkbox(p: &Pal, key: &str, label: &str, on: bool, keeps_keys: bool) -> 
         .fill(if on { p.text } else { Color::TRANSPARENT })
         .a11y_hidden()
         .children(on.then(|| icon(&ic::CHECK, 14.0).color(p.bg_base)));
-    row().key(key.to_owned()).min_h(space::HIT).gap(space::S4).center_y().radius(radius::SMALL).role("checkbox").checked(on).label(label.to_owned()).hover(p.hover).child(tick).child(text(label.to_owned()).font(ty::UI).color(p.text).wrap().shrink().min_w(0.0).a11y_hidden()).focusable(true).preserve_focus_on_press(keeps_keys)
+    // The ring is the inset one: a checkbox sits in rows and scrollers that clip a ring drawn outside it to two lines.
+    use opencode_ui::focus::FocusExt as _;
+    row().key(key.to_owned()).min_h(space::HIT).gap(space::S4).center_y().radius(radius::SMALL).role("checkbox").checked(on).label(label.to_owned()).hover(p.hover).child(tick).child(text(label.to_owned()).font(ty::UI).color(p.text).wrap().shrink().min_w(0.0).a11y_hidden()).focusable(true).preserve_focus_on_press(keeps_keys).focus_inset(p)
 }

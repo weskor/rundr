@@ -83,6 +83,19 @@ pub fn ease_all(ink: Color, down: Color, on: &[(Color, f64)]) -> Color {
     at(hi)
 }
 
+/// The selected row's wash (`pressed`) for a palette: the theme's own where it can be told from the wash of a row under the pointer (`hover`), else made stronger by the least that can.
+/// Laid over `base`, `deep` and `layer1`, `pressed` is at least [`STEP`] times `hover` in contrast, so a hovered row beside the selected one never looks chosen. A theme's two washes are
+/// about 1.09:1 apart in OpenCode's tokens (4 % and 8 % of the ink in light), which a person cannot see between two rows.
+pub fn selected_wash(p: &Pal) -> Color {
+    let apart = |pressed: Color| [p.bg_base, p.bg_deep, p.layer1].iter().all(|g| contrast(flat(pressed, *g), flat(p.hover, *g)) >= STEP);
+    let mut pressed = p.pressed;
+    // A wash past a third of the ink is a fill, not a wash: it stops there (no theme needs it).
+    while !apart(pressed) && pressed.a < 0.33 {
+        pressed.a += 0.004;
+    }
+    pressed
+}
+
 /// The text inks of a palette as words on its two grounds: `text`, `muted`, `faint` in that order of contrast, each at least 4.5:1 on `base` and on `deep` and, on a ground where
 /// `text` leaves room (`text` at least [`STEP`] twice over 4.5), each [`STEP`] times the next: `muted` is raised to that, or lowered toward `faint` when it is nearer `text`.
 /// Returns them as `(text, muted, faint)`.
@@ -563,5 +576,28 @@ mod tests {
         eprintln!("{} theme halves where text has no room for {STEP} between its three steps on one ground (muted and faint keep 4.5:1 and their order there): {}", no_room.len(), no_room.join(", "));
         eprintln!("{} (theme half, surface) where text itself is under 4.5:1 (the muted ink on a surface is text there): {}", text_short.len(), text_short.join("; "));
         assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// A hovered row beside the selected one must not look chosen: in every theme, on every ground a list sits on, the selected wash is a step over the hover wash, and it stays a wash.
+    #[test]
+    fn the_selected_wash_is_told_from_the_hover_wash_in_every_theme() {
+        let mut failures: Vec<String> = Vec::new();
+        let mut most = 0.0_f32;
+        for t in themes::all().iter() {
+            theme::set_color_theme(&t.id);
+            for dark in [true, false] {
+                let c = colors(dark);
+                most = most.max(c.pressed.a);
+                for ground in Ground::ALL {
+                    let (hover, pressed) = (c.surface(Surface::Hover, ground), c.surface(Surface::Pressed, ground));
+                    let r = contrast(pressed, hover);
+                    if r < STEP {
+                        failures.push(format!("{} {} {ground:?}: {r:.3}", t.id, if dark { "dark" } else { "light" }));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{} theme grounds where selected is not a step over hover:\n{}", failures.len(), failures.join("\n"));
+        assert!(most < 0.2, "the strongest selected wash is {most:.3} of the ink: a wash, not a fill");
     }
 }

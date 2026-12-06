@@ -32,9 +32,10 @@ pub fn row_key(id: &str) -> String {
     format!("{ROW_PREFIX}{id}")
 }
 
-/// What makes a hand-built control (a row that is a button) something the keyboard reaches.
-pub fn reach(e: El) -> El {
-    e.focusable(true).preserve_focus_on_press(false)
+/// What makes a hand-built control (a row that is a button) something the keyboard reaches. Its ring is the inset one: the list's scroller clips a ring drawn outside a row to two lines.
+pub fn reach(p: &Pal, e: El) -> El {
+    use opencode_ui::focus::FocusExt as _;
+    e.focusable(true).preserve_focus_on_press(false).focus_inset(p)
 }
 
 /// The list, as a scrolling column. Its lines are the page's (made once for the board and the fold they come from); its version is that pair.
@@ -94,7 +95,7 @@ fn heading<H: BoardHost>(s: &H, p: &Pal, group: Group, count: usize, failed: usi
     if group != Group::Finished {
         return head;
     }
-    reach(head)
+    reach(p, head)
         .role("button")
         .expanded(open)
         .radius(radius::CONTROL)
@@ -355,7 +356,7 @@ pub fn task_row<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, selected: bool) ->
     }
     let state = format!("#{} {}, {}", plain(&task.id), title, if task.proposed { "proposed" } else { task.state.word() });
     // A press selects the row and shows its detail; Enter, a double press and the detail's button go to the terminal.
-    reach(row().key(row_key(&task.id)))
+    reach(p, row().key(row_key(&task.id)))
         .role("button")
         .label(state)
         .focus_selected(selected)

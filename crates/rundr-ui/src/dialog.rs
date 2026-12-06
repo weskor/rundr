@@ -167,7 +167,10 @@ pub fn layer<H: DialogHost>(s: &H, p: &'static Pal, win: [f32; 2], spec: impl In
     let spec = spec.into();
     let Spec { key, title, size, pinned, body, lead, mut buttons, close, keys, destroys } = spec;
     if let Some(Destroys { cancel_key, cancel: cancel_label, action_key, action, press }) = destroys {
-        buttons.push(focusable(p, cancel::<H>(p, cancel_key, &cancel_label, move |s: &mut H| close(s))).autofocus());
+        // The keyboard starts on Cancel, and a person must see that before pressing Enter: its ring shows whenever it has the focus, however the dialog was opened (a keyboard-only ring would
+        // stay hidden after the press that opened the dialog).
+        let ring = (opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, opencode_ui::focus::color(p));
+        buttons.push(focusable(p, cancel::<H>(p, cancel_key, &cancel_label, move |s: &mut H| close(s))).focus_within_ring(ring.0, ring.1, ring.2).autofocus());
         buttons.push(focusable(p, danger_button(p, action_key, &action).on_press_tx(press)));
     }
     let head = row().key("header").w_full().px(PAD).pt(PAD).pb(8.0).gap(12.0).items_start().child(text(title.clone()).font(TITLE).color(p.text).wrap().grow(1.0).shrink().key("title")).child(cross(p, close));
