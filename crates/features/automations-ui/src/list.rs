@@ -2,6 +2,7 @@
 //! disclosure. A row is a status dot, the name, what it does in one sentence ("When a pipeline fails, sends to the agent in each workspace") and the one state it is in ("Active · fired 26m ago", "Waiting: …", "Held for you: 1 message"); on hover the row offers
 //! Pause or Resume, and its `⋯` menu has pause or resume, run now, duplicate, edit and delete. In a workspace's own view each global automation has its switch.
 
+use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rune::{Anim, Color, Direction, El, Tx, col, icon, row, text};
@@ -64,7 +65,7 @@ pub fn pane<H: AutosView>(s: &H, p: &'static Pal, groups: &Rc<Vec<Group>>, selec
         let key_for_build = key_of.clone();
         let (groups, selected, count) = (groups.clone(), selected.map(str::to_owned), lines.len());
         let version = lines.iter().map(|l| match l { Line::Heading(g) => (0, *g, 0), Line::Row(g, r) => (1, *g, *r), Line::Done(g, n, _) => (2, *g, *n), Line::Forget => (3, 0, 0) }).fold(0u64, |h, (a, b, c)| h.wrapping_mul(1_000_003).wrapping_add((a * 7919 + b * 104_729 + c) as u64));
-        col()
+        rundr_ui::roving::list(col()
             .key("auto-list")
             .w_full()
             .growth(rune::GrowthSpec::default())
@@ -87,7 +88,7 @@ pub fn pane<H: AutosView>(s: &H, p: &'static Pal, groups: &Rc<Vec<Group>>, selec
                     col().key(key_for_build(i)).w_full().pt(top).child(line)
                 },
             )
-            .virtual_rows_version(version)
+            .virtual_rows_version(version), "Automations")
     };
     rundr_ui::scrolls::area(p, "auto-list-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), content)
 }
@@ -167,12 +168,23 @@ fn status_line(p: &Pal, r: &Row, now: i64) -> El {
     line
 }
 
-/// The `⋯` menu of a row.
-pub fn menu_of(r: &Row) -> Menu {
+/// The `⋯` menu of an automation. A row's has everything; the inspector's (`bar`) leaves out Pause or Resume and Edit, which sit beside its trigger as buttons.
+pub fn menu_of(r: &Row, bar: bool) -> Menu {
     let mut menu = Menu::new("Automation").align(Align::End).min_width(220.0);
-    menu = menu.item(if r.paused() { Item::new("resume", "Resume") } else { Item::new("pause", "Pause").enabled(!r.finished()) });
-    menu = menu.item(Item::new("run", "Run now\u{2026}").enabled(!r.paused() && !r.finished()));
-    menu = menu.item(Item::new("duplicate", "Duplicate")).item(Item::new("edit", "Edit\u{2026}"));
+    if !bar {
+        menu = menu.item(if r.paused() { Item::new("resume", "Resume") } else { Item::new("pause", "Pause").enabled(!r.finished()) });
+    }
+    menu = menu.item(if r.finished() {
+        rundr_ui::menu::off("run", "Run now\u{2026}", "It has finished")
+    } else if r.paused() {
+        rundr_ui::menu::off("run", "Run now\u{2026}", "Resume it first")
+    } else {
+        Item::new("run", "Run now\u{2026}")
+    });
+    menu = menu.item(Item::new("duplicate", "Duplicate"));
+    if !bar {
+        menu = menu.item(Item::new("edit", "Edit\u{2026}"));
+    }
     if r.paused() && r.last_output.is_some() {
         menu = menu.item(Item::new("output", "Show last output"));
     }
@@ -209,9 +221,10 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     let anchor = format!("auto-menu-{}", r.id);
     let menu_row = r.clone();
     let open = s.menu_open_at(&anchor);
-    let more = more_button(p, &anchor, open).menu_button(anchor.clone(), {
+    // A row's own `⋯` and Pause are a pointer's way: the inspector beside it has the same two for the selected row, and Enter on the row selects it. What sends or destroys is reached from the keyboard.
+    let more = more_button(p, &anchor, open).focusable(false).menu_button(anchor.clone(), {
         move |s: &mut H, tx: &mut Tx| {
-            let (menu, row) = (menu_of(&menu_row), menu_row.clone());
+            let (menu, row) = (menu_of(&menu_row, false), menu_row.clone());
             s.show_menu(menu, &anchor, tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, tx: &mut Tx| {
                 if let Some(picked) = picked {
                     act(s, &row, picked, tx);
@@ -234,18 +247,19 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         rundr_ui::tokens::motion::reveal(row()
             .key("auto-quick")
             .role("button")
-            .reach()
             .label(label)
             .h(rundr_ui::tokens::space::H_CONTROL)
             .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
             .center()
+            // A revealed action is a control: `text` ink, the ghost's edge on the row's card, the hover wash under the pointer.
             .fill(if selected { p.layer3 } else { p.layer1 })
+            .edge(p.border)
             .hover(p.hover)
             .press(p.pressed))
             // Over the end of the name, not beside it: at rest it takes no room, so the name runs up to the ⋯ (`more_button`'s width and the head's gap are what it keeps clear).
             .pin(None, Some(0.0), Some(rundr_ui::tokens::space::H_CONTROL + 8.0), None)
             .on_press_tx(move |s: &mut H, tx: &mut Tx| if resume { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
-            .child(text(label).font(ROW_SUB).color(p.muted))
+            .child(text(label).font(ROW_SUB).color(p.text))
     };
     let mut head = row().w_full().gap(8.0).center_y().child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(Direction::Auto));
     if workspace_view && r.is_global() {
@@ -276,6 +290,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .key(format!("auto-row-{}", r.id))
         .role("button")
         .reach()
+        .focus_inset(p)
         .label(status)
         .focus_selected(selected)
         .w_full()

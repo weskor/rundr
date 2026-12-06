@@ -82,7 +82,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     let open = s.menu_open_at(&anchor);
     let menu_row = r.clone();
     let more = more_button(p, &anchor, open).menu_button(anchor.clone(), move |s: &mut H, tx: &mut Tx| {
-        let menu: Menu = super::list::menu_of(&menu_row).align(Align::End);
+        let menu: Menu = super::list::menu_of(&menu_row, true).align(Align::End);
         let row = menu_row.clone();
         s.show_menu(menu, "auto-detail-more", tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, tx: &mut Tx| {
             if let Some(picked) = picked {

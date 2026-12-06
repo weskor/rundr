@@ -10,6 +10,7 @@ use rundr_settings::rows::{ROW_MIN};
 use rundr_settings::keyedit::{Area, Editor, Press, Row};
 use rundr_settings::keysave::{self, Keyed};
 use crate::*;
+use opencode_ui::focus::FocusExt as _;
 use rune::{El, KeyEvent, TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput};
 use rune_theme_opencode::icons as ic;
@@ -170,7 +171,12 @@ enum Say<'a> {
     Caps(&'a [String]),
 }
 
-fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
+/// What a key of the shortcut editor is to the keyboard: a stop of its card's group (Space or Enter acts) while no key is being recorded; while one is, it leaves every key to the recorder, which takes them all.
+fn reach(e: El, free: bool, dark: bool) -> El {
+    if free { e.focusable(true).preserve_focus_on_press(false).focus_inset(rundr_ui::theme::pal(dark)) } else { rundr_ui::buttons::leaves_keys(e) }
+}
+
+fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bool, free: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
     let c = &k.c;
     let mut caps = row().gap(4.0).center_y();
     caps = match shown {
@@ -191,18 +197,19 @@ fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bo
         .hover(if on { c.pressed } else { c.hover })
         .on_press_tx(press)
         .child(caps);
-    rundr_ui::buttons::leaves_keys(e)
+    reach(e, free, k.dark)
 }
 
-fn small_icon<H: PageView>(k: &Kit, key: String, glyph: &'static rune::Icon, label: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
+fn small_icon<H: PageView>(k: &Kit, key: String, glyph: &'static rune::Icon, label: &str, free: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
     let b = IconButton::new(glyph).control_size(ControlSize::Regular).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(press).build(k).key(key);
-    rundr_ui::widgets::tip(rundr_ui::buttons::leaves_keys(b), label)
+    rundr_ui::widgets::tip(reach(b, free, k.dark), label)
 }
 
 /// One command's row: its title, its keys as chips, `+` and the reset, and under it what the last change said.
 fn command_row<H: PageView>(s: &H, k: &Kit, r: &Row) -> El {
     let c = &k.c;
     let id = r.id.clone();
+    let free = s.page().shortcuts.recorder.recording().is_none();
     let mut chips = row().gap(2.0).center_y().justify_end().flex_wrap().max_w(360.0);
     if r.keys.is_empty() {
         let (words, on) = match s.page().shortcuts.recorder.recording() {
@@ -210,15 +217,15 @@ fn command_row<H: PageView>(s: &H, k: &Kit, r: &Row) -> El {
             _ => ("Unassigned".to_owned(), false),
         };
         let rid = id.clone();
-        chips = chips.child(chip(k, format!("shortcut-{id}-new"), format!("{}: {words}", r.title), Say::Words(words), on, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: None }, tx)));
+        chips = chips.child(chip(k, format!("shortcut-{id}-new"), format!("{}: {words}", r.title), Say::Words(words), on, free, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: None }, tx)));
     }
     for (n, key) in r.keys.iter().enumerate() {
         let (words, on) = chip_words(s, &id, key);
         let (rid, kw) = (id.clone(), key.words.clone());
-        chips = chips.child(chip(k, format!("shortcut-{id}-{n}"), format!("{}: {words}", r.title), if on { Say::Words(words) } else { Say::Caps(&key.caps) }, on, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: Some(kw.clone()) }, tx)));
+        chips = chips.child(chip(k, format!("shortcut-{id}-{n}"), format!("{}: {words}", r.title), if on { Say::Words(words) } else { Say::Caps(&key.caps) }, on, free, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: Some(kw.clone()) }, tx)));
         if on {
             let (rid, kw) = (id.clone(), key.words.clone());
-            chips = chips.child(small_icon(k, format!("shortcut-{id}-{n}-unbind"), &ic::OUTLINE_TRASH, "Take this key off", move |s: &mut H, tx| shortcut_event(s, Event::Unbind { id: rid.clone(), words: kw.clone() }, tx)));
+            chips = chips.child(small_icon(k, format!("shortcut-{id}-{n}-unbind"), &ic::OUTLINE_TRASH, "Take this key off", free, move |s: &mut H, tx| shortcut_event(s, Event::Unbind { id: rid.clone(), words: kw.clone() }, tx)));
         }
     }
     if !r.keys.is_empty() {
@@ -227,12 +234,12 @@ fn command_row<H: PageView>(s: &H, k: &Kit, r: &Row) -> El {
         if let Some((_, _, strokes)) = adding {
             chips = chips.child(text(record_words(strokes)).font(k.ty.ui_medium).color(c.text_base).key(format!("shortcut-{id}-adding")));
         } else {
-            chips = chips.child(small_icon(k, format!("shortcut-{id}-add"), &ic::PLUS, "Add another key", move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: None }, tx)));
+            chips = chips.child(small_icon(k, format!("shortcut-{id}-add"), &ic::PLUS, "Add another key", free, move |s: &mut H, tx| shortcut_event(s, Event::Press { id: rid.clone(), replacing: None }, tx)));
         }
     }
     if r.changed {
         let rid = id.clone();
-        chips = chips.child(small_icon(k, format!("shortcut-{id}-reset"), &ic::RESET, "Reset to the shipped keys", move |s: &mut H, tx| shortcut_event(s, Event::Reset { id: rid.clone() }, tx)));
+        chips = chips.child(small_icon(k, format!("shortcut-{id}-reset"), &ic::RESET, "Reset to the shipped keys", free, move |s: &mut H, tx| shortcut_event(s, Event::Reset { id: rid.clone() }, tx)));
     }
     let head = row()
         .key(format!("shortcut-{id}"))
@@ -309,7 +316,8 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
             }
             card = card.child(command_row(s, k, r));
         }
-        out.push(card);
+        // A card of commands is one Tab stop: the arrows walk its keys and buttons.
+        out.push(rundr_ui::roving::list(card, area.title()));
     }
     if !any {
         out.push(col().key("shortcuts-none").w_full().py(16.0).child(text(format!("No shortcut matches \u{201c}{query}\u{201d}")).font(k.ty.ui).color(c.text_muted)));

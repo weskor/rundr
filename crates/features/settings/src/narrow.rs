@@ -19,17 +19,19 @@ pub fn bar<H: PageView>(s: &H, k: &Kit, searching: bool) -> El {
     let trigger = row()
         .key(ANCHOR)
         .role("button")
+        .focusable(true)
+        .preserve_focus_on_press(false)
         .label(format!("Section: {current}"))
-        .expanded(open)
         .h(28.0)
         .px(10.0)
         .gap(6.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(if open { c.layer_02 } else { c.layer_01 })
+        .fill(c.layer_01)
         .hover(c.layer_02)
         .child(text(current).font(k.ty.ui_medium).color(c.text_base))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(c.icon_muted))
         .menu_button(ANCHOR, |s: &mut H, tx: &mut Tx| open_menu(s, tx));
+    let trigger = rundr_ui::menu::trigger(trigger, rundr_ui::tokens::colors(k.dark), open);
     row().key("settings-mobile-nav").w_full().center_y().child(trigger)
 }
 

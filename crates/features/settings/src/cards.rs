@@ -51,7 +51,7 @@ pub fn choice<H: PageView>(k: &Kit, key: &'static str, title: &str, detail: &str
         });
         g.child(card)
     });
-    rundr_settings::rows::line(k, key, title, detail, group)
+    rundr_settings::rows::line(k, key, title, detail, rundr_ui::roving::around(group))
 }
 
 /// `interface-mode-option`: the card, its picture, its name, its rings and, where it is chosen, its check.

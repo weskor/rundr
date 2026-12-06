@@ -109,6 +109,7 @@ fn accent<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             .hover(k.c.hover)
             .role("button")
             .label(label.to_owned())
+            .focusable(true)
             .focus_selected(on)
             .on_press(move |s: &mut H| {
                 s.settings_mut().accent = spec.to_owned();
@@ -123,7 +124,7 @@ fn accent<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         let fill = rundr_ui::theme::hex(hex).unwrap_or(k.c.text_accent);
         swatches = swatches.child(swatch(format!("accent-{}", name.to_lowercase()), name, fill, current == hex, hex));
     }
-    vec![line(k, "accent", "Accent", "Links, focus rings and selection; the theme's own unless you choose one", swatches)]
+    vec![line(k, "accent", "Accent", "Links, focus rings and selection; the theme's own unless you choose one", rundr_ui::roving::toolbar(swatches, "Accent"))]
 }
 
 fn zoom<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

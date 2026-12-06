@@ -6,6 +6,7 @@ use rundr_settings::rows::stacked;
 use rundr_settings::Theme;
 use crate::*;
 use rundr_ui::theme::{Look, Swatch};
+use opencode_ui::focus::FocusExt as _;
 use rune::{El, KeyEvent, Tx, col, el, icon, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use rune_kit::{Kit, SegmentedControl, TextInput};
@@ -73,6 +74,8 @@ pub fn card<H: PageView>(k: &Kit, t: &Swatch, selected: bool, dark: bool) -> El 
         .hover(c.hover)
         .role("button")
         .label(format!("{}{}", t.name, if selected { ", current" } else { "" }))
+        .focusable(true)
+        .focus_inset(rundr_ui::theme::pal(k.dark))
         .focus_selected(selected)
         .on_press(move |s: &mut H| s.choose_color_theme(&id))
         // The window shows the theme under the pointer, or the one the keyboard is on, as it would be; leaving puts the saved one back (the palette's picker does the same).
@@ -114,7 +117,7 @@ pub fn build<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let grid = if hits.is_empty() {
         col().key("theme-none").w_full().py(16.0).child(text(format!("No theme matches \u{201c}{query}\u{201d}")).font(k.ty.ui).color(c.text_muted))
     } else {
-        row_wrap().key("theme-cards").children(hits.iter().map(|t| card::<H>(k, t, t.id == current, dark)))
+        rundr_ui::roving::grid(row_wrap().key("theme-cards").children(hits.iter().map(|t| card::<H>(k, t, t.id == current, dark))), "Colour themes")
     };
     let body = col().w_full().gap(14.0).child(bar).child(grid);
     vec![stacked(k, "color-theme", "Colour theme", "Colours for the window, the terminals and the code; each theme has both halves", body)]

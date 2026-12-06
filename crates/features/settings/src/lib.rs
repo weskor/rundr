@@ -36,6 +36,7 @@ use rundr_ui::dialog::DialogHost;
 use rundr_ui::window::Commands;
 use opencode_ui::popup::Menu;
 use rundr_settings::keys::Keymap;
+use opencode_ui::focus::FocusExt as _;
 use rune::{Cx, El, KeyEvent, TextEdit, Tx, col, el, icon, row, text};
 use rundr_ui::page as pages;
 use rune_kit::Kit;
@@ -409,7 +410,8 @@ fn cards<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, entries: &[Entry<H>],
             let title = if title_with_section { format!("{} \u{b7} {group}", section.title()) } else { group.to_owned() };
             out.push(rundr_settings::rows::heading(k, group_key(section, group), &title));
         }
-        out.push(rundr_settings::rows::card(k, format!("{}-card", group_key(section, group)), rows));
+        // A card is one Tab stop: its controls are reached with the arrows (Tab leaves it for the next card).
+        out.push(rundr_ui::roving::list(rundr_settings::rows::card(k, format!("{}-card", group_key(section, group)), rows), group));
     }
     out
 }
@@ -457,7 +459,7 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
     };
     if !shortcut_rows.is_empty() {
         out.push(rundr_settings::rows::heading(k, "settings-results-shortcuts", "Shortcuts"));
-        out.push(rundr_settings::rows::card(k, "settings-results-shortcuts-card", shortcut_rows));
+        out.push(rundr_ui::roving::list(rundr_settings::rows::card(k, "settings-results-shortcuts-card", shortcut_rows), "Shortcuts"));
     }
     if hits.is_empty() && out.len() == 1 {
         out.push(col().key("settings-none").w_full().py(16.0).child(text(format!("Nothing in Settings matches \u{201c}{query}\u{201d}")).font(k.ty.ui).color(c.text_muted)));
@@ -480,6 +482,8 @@ fn shortcuts_row<H: PageView>(k: &Kit, r: &rundr_settings::keyedit::Row) -> El {
         .justify_between()
         .hover(k.c.hover)
         .role("button")
+        .focusable(true)
+        .focus_inset(rundr_ui::theme::pal(k.dark))
         .label(format!("{}: open in Shortcuts", r.title))
         .on_press(|s: &mut H| {
             s.page_mut().section = Section::Shortcuts;
@@ -494,6 +498,7 @@ fn shortcuts_row<H: PageView>(k: &Kit, r: &rundr_settings::keyedit::Row) -> El {
 fn nav<H: PageView>(s: &H, k: &Kit, query: &str) -> El {
     let c = &k.c;
     let counts: Vec<usize> = Section::ALL.iter().map(|sec| if query.is_empty() { 0 } else { H::registry().iter().filter(|e| e.section == *sec && (e.shown)() && matches(e, query)).count() }).collect();
+    let tc = rundr_ui::tokens::colors(k.dark);
     let mut list = col().key("settings-nav").w_full().gap(2.0);
     for (i, section) in Section::ALL.into_iter().enumerate() {
         // The groups start at Appearance, Changes (the first of the work) and Shortcuts (the first of the app's own).
@@ -503,16 +508,19 @@ fn nav<H: PageView>(s: &H, k: &Kit, query: &str) -> El {
         let on = query.is_empty() && s.page().section == section;
         let mut item = row()
             .key(format!("settings-nav-{}", section.id()))
-            .role("tab")
+            .role("button")
             .label(section.title())
+            .focusable(true)
+            .focus_inset(rundr_ui::theme::pal(k.dark))
             .focus_selected(on)
             .w_full()
             .h(28.0)
             .px(6.0)
             .gap(8.0)
             .center_y().radius(rundr_ui::tokens::radius::CONTROL)
-            .fill(if on { c.layer_02 } else { rune::Color::TRANSPARENT })
-            .hover(if on { c.layer_02 } else { c.hover })
+            // Selected is `pressed` with its name in `UI_MED` `text`; a row under the pointer is `hover`, never both ("Hover is not selection").
+            .fill(if on { tc.pressed } else { rune::Color::TRANSPARENT })
+            .hover(if on { tc.pressed } else { tc.hover })
             .on_press({
                 // While a search shows its counts, a section opens on the first row of it the search found, lit.
                 let query = query.to_owned();
@@ -526,13 +534,13 @@ fn nav<H: PageView>(s: &H, k: &Kit, query: &str) -> El {
                 }
             })
             .child(icon(section.icon(), 16.0).color(if on { c.icon_base } else { c.icon_muted }))
-            .child(text(section.title()).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate_fade().grow(1.0));
+            .child(text(section.title()).font(if on { rundr_ui::tokens::ty::UI_MED } else { k.ty.ui }).color(if on { tc.text } else { c.text_muted }).truncate_fade().grow(1.0));
         if counts[i] > 0 {
             item = item.child(text(counts[i].to_string()).font(k.ty.small).color(rundr_ui::tokens::colors(k.dark).muted).key(format!("settings-nav-{}-count", section.id())));
         }
         list = list.child(item);
     }
-    col().key("settings-rail").w_full().child(list)
+    col().key("settings-rail").w_full().child(rundr_ui::roving::list(list, "Sections"))
 }
 
 /// The page, in place of the panes: the page kit's header (back, "Settings", the search) over its nav column beside the section (or the results) in the page's one split. In one column (a page under

@@ -232,8 +232,9 @@ fn row_of<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let trigger = row()
         .key(ANCHOR)
         .role("button")
+        .focusable(true)
+        .preserve_focus_on_press(false)
         .label(format!("Colours: {}", current_label(s)))
-        .expanded(open)
         .h(28.0)
         .w(CONTROL_W)
         .px(10.0)
@@ -241,11 +242,13 @@ fn row_of<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .center_y()
         .justify_between()
         .radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(if open { c.layer_02 } else { c.layer_01 })
+        .fill(c.layer_01)
         .hover(c.layer_02)
         .child(text(current_label(s)).font(k.ty.ui_medium).color(c.text_base).truncate())
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(c.icon_muted))
         .menu_button(ANCHOR, |s: &mut H, tx: &mut Tx| open_menu(s, tx));
+    // The trigger stays `pressed` while its menu is open.
+    let trigger = rundr_ui::menu::trigger(trigger, rundr_ui::tokens::colors(k.dark), open);
     let mut rows = vec![line(k, "colours", "Colours", "Where terminals get their colours: the app's theme, or an imported scheme", trigger)];
     let active = scheme::active();
     rows.push(sample(k, active.as_deref()));

@@ -44,7 +44,7 @@ pub fn pane<H: BoardHost>(s: &H, p: &'static Pal, selected: Option<usize>) -> El
     let selected_id = selected.and_then(|i| tasks(s).get(i)).map(|t| t.id.clone());
     let keys = lines.clone();
     let rows = lines.clone();
-    let content = col()
+    let content = rundr_ui::roving::list(col()
         .key("board-list")
         .w_full()
         .growth(GrowthSpec::default())
@@ -70,7 +70,7 @@ pub fn pane<H: BoardHost>(s: &H, p: &'static Pal, selected: Option<usize>) -> El
                 col().key(format!("board-line-{i}")).w_full().pt(top).child(line)
             },
         )
-        .virtual_rows_version(version(s));
+        .virtual_rows_version(version(s)), "Tasks");
     rundr_ui::scrolls::area(p, "board-list-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().max_w(ROW_W).grow(1.0).shrink().min_h(0.0), content)
 }
 

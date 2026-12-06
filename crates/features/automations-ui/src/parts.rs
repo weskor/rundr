@@ -187,21 +187,20 @@ pub fn code_spans(k: &Kit, code: &str) -> Vec<Span> {
     out
 }
 
-/// The 24 pt `⋯` button of a row: ghost, `layer2` while its menu is open. Its menu is attached by the caller (`menu_button`).
+/// The 24 pt `⋯` button of a row: ghost, `pressed` while its menu is open (`rundr_ui::menu::trigger`). Its menu is attached by the caller (`menu_button`).
 pub fn more_button(p: &Pal, key: &str, open: bool) -> El {
-    row()
+    let e = row()
         .key(key.to_owned())
         .size(rundr_ui::tokens::space::H_CONTROL, rundr_ui::tokens::space::H_CONTROL)
         .center().radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(if open { p.layer2 } else { Color::TRANSPARENT })
         .hover(p.hover)
         .press(p.pressed)
         .role("button")
         .reach()
         .label("More")
         .help("More")
-        .expanded(open)
-        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon))
+        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon));
+    rundr_ui::menu::trigger(e, rundr_ui::tokens::colors(p.dark), open)
 }
 
 /// A template split into its words and its data references: `{job}` is a field (shaped as [`rundr_automations::prompt::braces`] reads one), everything else is prose.

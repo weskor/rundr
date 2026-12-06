@@ -216,6 +216,12 @@ fn kinds<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.settings_changed();
         })
         .build(k)
-        .key("change-kinds-input");
+        .key("change-kinds-input")
+        // A field below the fold comes into view when the keyboard gets to it.
+        .on_focus_within_change(|_: &mut H, focused: bool, tx: &mut Tx| {
+            if focused {
+                tx.scroll_into_view("change-kinds-input");
+            }
+        });
     vec![stacked(k, "change-kinds", "Your own rules for kinds", "One rule a line: a glob, then source, tests, generated, docs or config. The first that matches a path wins and they come before the built-in rules", field)]
 }

@@ -368,8 +368,9 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("change-confirm", "opens", &[]),
     Pose::new("change-confirm", "after-tab", &[Tab(1)]),
     Pose::new("add-machine", "field-focus", &[Focus("input")]),
-    Pose::new("change-compose", "note-field-focus", &[Focus("input")]),
-    Pose::new("change-ask", "ask-field-focus", &[Focus("input")]),
+    // A dialog with a field opens with the keyboard in it: no Tab.
+    Pose::new("change-compose", "opens", &[Expect("input")]),
+    Pose::new("change-ask", "opens", &[Expect("input")]),
     Pose::new("change-send-review", "checkbox-focus", &[Focus("send-again-1")]),
     // terminal: the paste and link confirmations.
     Pose::new("term-paste-controls", "opens", &[]),
@@ -377,21 +378,34 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("term-paste-controls", "checkbox-focus", &[Focus("paste-dont-ask")]),
     Pose::new("term-link-text", "opens", &[]),
     Pose::new("term-link-text", "after-tab", &[Tab(1)]),
-    // settings: a nav row, a switch, a stepper, a segmented control, a field, a theme card; the reset confirm.
+    // settings: the page is a region (F6 / Shift+F6); its nav is a list, the themes a grid, the accents and the layout cards a row; a switch, a stepper, a segment and the fields are stops; the reset confirm.
     Pose::new("settings", "nav-row-hover", &[Hover("settings-nav-terminal")]),
-    Pose::new("settings", "search-field-focus", &[Focus("input")]),
-    Pose::new("settings-notifications", "switch-focus", &[Focus("alert-checks_failed-notify")]),
-    Pose::new("settings-terminal", "stepper-focus", &[Focus("opacity-up")]),
+    Pose::new("settings", "nav-row-focus", &[Region("page"), Focus("settings-nav-appearance")]),
+    Pose::new("settings", "nav-row-arrows", &[Region("page"), Focus("settings-nav-appearance"), Key("Down"), Expect("settings-nav-terminal")]),
+    Pose::new("settings", "search-field-focus", &[Region("page"), Focus("input")]),
+    Pose::new("settings-notifications", "switch-focus", &[Region("page"), Focus("alert-needs_you-notify")]),
+    // A card of rows is one Tab stop and the arrows walk its controls: a stepper's buttons are reached by Down.
+    Pose::new("settings-terminal", "stepper-focus", &[Region("page"), Focus("padding-x-down"), Key("Down"), Expect("padding-x-up")]),
     Pose::new("settings-terminal", "stepper-hover", &[Hover("opacity-up")]),
-    Pose::new("settings-terminal", "segmented-focus", &[Focus("segment1")]),
+    Pose::new("settings-terminal", "segmented-focus", &[Region("page"), Focus("segment0"), Key("Right"), Expect("segment1")]),
     Pose::new("settings-appearance", "theme-card-hover", &[Hover("theme-amoled")]),
+    Pose::new("settings-appearance", "theme-card-focus", &[Region("page"), Focus("theme-oc-2")]),
+    Pose::new("settings-appearance", "theme-card-arrows", &[Region("page"), Focus("theme-oc-2"), Key("Right"), Expect("theme-alabaster")]),
+    Pose::new("settings-appearance", "appearance-focus", &[Region("page"), Focus("segment0")]),
+    // A field below the fold: Tab brings it into view (its key is the kit's `input`, as every field's, so the pose counts its Tabs).
+    Pose::new("settings-changes", "text-field-scrolled", &[Region("page"), Tab(6)]),
+    // A key of the shortcut editor is a member of its card's group.
+    Pose::new("settings-shortcuts", "chip-focus", &[Region("page"), Focus("shortcut-app.zoom_reset-0")]),
     Pose::new("settings-shortcuts-reset", "opens", &[]),
     Pose::new("settings-shortcuts-reset", "after-tab", &[Tab(1)]),
-    // automations: a row's quick action, its menu, a destroying confirm.
+    // automations: the page is a region; its rows are a list (one stop, the arrows inside); the inspector's buttons are the next stops; a row's quick action, its menu, a destroying confirm.
     Pose::new("automations", "row-hover", &[Hover("auto-quick")]),
+    // A row's key carries the automation's id, which a scene makes anew each run: the rows are counted, header's search and "New automation" first.
+    Pose::new("automations", "row-focus", &[Region("page"), Tab(3)]),
+    Pose::new("automations", "row-arrows", &[Region("page"), Tab(3), Key("Down")]),
     Pose::new("automations", "detail-menu-open", &[Tap("auto-detail-more")]),
-    Pose::new("automations", "pause-focus", &[Focus("auto-pause-resume")]),
-    Pose::new("automations", "edit-focus", &[Focus("auto-edit")]),
+    Pose::new("automations", "pause-focus", &[Region("page"), Focus("auto-pause-resume")]),
+    Pose::new("automations", "edit-focus", &[Region("page"), Focus("auto-edit")]),
     Pose::new("automations-delete", "opens", &[]),
     Pose::new("automations-delete", "after-tab", &[Tab(1)]),
     Pose::new("automations-forget", "opens", &[]),
