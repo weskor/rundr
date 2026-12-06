@@ -43,11 +43,12 @@ pub struct Registry<H, S = ()> {
     scenes: Vec<Scene<H>>,
     stories: Vec<S>,
     areas: Vec<Area>,
+    poses: Vec<crate::poses::Pose>,
 }
 
 impl<H, S> Default for Registry<H, S> {
     fn default() -> Self {
-        Registry { commands: Vec::new(), palette: Vec::new(), scenes: Vec::new(), stories: Vec::new(), areas: Vec::new() }
+        Registry { commands: Vec::new(), palette: Vec::new(), scenes: Vec::new(), stories: Vec::new(), areas: Vec::new(), poses: Vec::new() }
     }
 }
 
@@ -84,6 +85,25 @@ impl<H, S> Registry<H, S> {
     pub fn area(&mut self, area: Area) -> &mut Self {
         self.areas.push(area);
         self
+    }
+
+    /// Lists a pose (`rundr --pose scene@label`): a scene and the input that brings it to a state under the pointer or the keyboard. It belongs to the area of its scene.
+    pub fn pose(&mut self, pose: crate::poses::Pose) -> &mut Self {
+        self.poses_from(&[pose])
+    }
+
+    /// Lists a feature's own poses (its `poses.rs`), beside its scenes.
+    pub fn poses_from(&mut self, poses: &[crate::poses::Pose]) -> &mut Self {
+        for pose in poses {
+            debug_assert!(pose.well_named() && !self.poses.iter().any(|p| p.name() == pose.name()), "pose {} is badly named or listed twice", pose.name());
+        }
+        self.poses.extend_from_slice(poses);
+        self
+    }
+
+    /// The poses listed, in the order they were registered.
+    pub fn poses(&self) -> &[crate::poses::Pose] {
+        &self.poses
     }
 
     /// The commands listed, in the order they were registered.

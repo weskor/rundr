@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod scenes;
 
 use rundr_kernel::host::SceneHost;
@@ -266,6 +267,7 @@ pub fn overlay<H: RewindHost + 'static>(s: &H, p: &'static opencode_ui::palette:
 
 /// Lists the feature's command, palette entry, scene, story and area in the window's tables.
 pub fn register<H: RewindHost + SceneHost + 'static>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     use rundr_kernel::command::cmd;
     r.command(cmd("app.rewind", &[], "Developer: freeze the window over the last minute of its frames and step back over what moved (Frame rewind in Settings, under Developer, must be on); Send or Save the stretch as a folder. The same command puts it away."));
     r.palette("Rewind the window\u{2019}s frames", "app.rewind", Some("files.search"));

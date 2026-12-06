@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 mod board;
 mod poll;
 pub mod scenes;
@@ -130,6 +131,7 @@ pub fn open_focused<H: PortsHost>(s: &mut H, tx: &mut Tx) {
 
 /// The command and palette entry, the scenes and the `look.sh` area.
 pub fn register<H: PortsHost + SceneHost + 'static>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     use rundr_kernel::command::cmd;
     r.command(cmd("terminal.open-port", &[], "Open the port of the focused terminal in the browser: the one it listens on, or a menu of them (this computer's terminals only)."));
     r.palette("Open the port of this terminal\u{2026}", "terminal.open-port", Some("pane.zoom"));

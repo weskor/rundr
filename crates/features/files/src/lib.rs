@@ -22,6 +22,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod ask;
 pub mod code;
 pub mod command;
@@ -359,6 +360,7 @@ const MODE: &[Arg] = &[opt("mode")];
 
 /// Lists the pane's commands, palette entries, scenes, story and area in the window's tables.
 pub fn register<H: FilesHost + SceneHost + 'static>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     r.command(cmd("files.open", OPEN,
         "Open the Files pane of a space (default: the selected one) and bring it in front; with a path (relative to the space's folder, or an absolute one) and optionally a line, open that file in the pane (`dir`: the path is a folder, shown in the tree). An absolute path that leaves the folder is asked about first unless confirmed (`rel`: where the caller already found it under the folder, null for outside it)."));
     r.command(cmd("files.close", &[], "Close the Files pane of the selected space: its tab leaves the strip and the tab that was shown before it is back.").keeping());

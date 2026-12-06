@@ -18,6 +18,9 @@
 // The counts are ratchets (scripts/guardrails/census.txt, `scope/metric | n | note`), per area only: a number may only fall, and the measured counts may not. `all` is reported, not
 // stored. A number that could be lowered is reported, and fails only with --strict. A tree that does not parse fails the run.
 //
+// POSES (kind `pose`, trees `pose@scene+label@theme.json`): measured apart, with `pose-` metrics of their own (the scenes' counts do not move when a pose is added): the same text, hit-box,
+//   cover and name counts of their trees, and `focus-unseen` (scripts/census-focus.mjs: its `focus.json` in the trees dir). Only an area that has poses gets those lines.
+//
 // Usage: node scripts/census.mjs <trees dir> <areas.tsv> <scope>... [--update [--allow-raise]] [--strict] [-v] [--no-ratchet] [--runs=FILE]
 //   --runs=FILE   writes every text run (theme, scene, path, text, ink, bg, ratio, disabled) as JSON, for comparing two censuses
 //   <trees dir>   `kind@name@theme.json` for every item (name with / as _), as scripts/census.sh makes them
@@ -168,8 +171,8 @@ function analyse(file) {
 
 // ---- scopes -------------------------------------------------------------------------------------------------------------------------------
 
-const safe = (s) => s.replace(/[\/ ]/g, "_");
-const files = readdirSync(treesDir).filter((f) => f.endsWith(".json")).sort();
+const safe = (s) => s.replace(/[\/ ]/g, "_").replace(/@/g, "+");
+const files = readdirSync(treesDir).filter((f) => f.endsWith(".json") && f !== "focus.json").sort();
 let failed = false;
 const trees = files.map((f) => {
   try {
@@ -193,8 +196,38 @@ for (const line of readFileSync(areasFile, "utf8").split("\n")) {
 }
 const inScope = (scope, t) => scope === "all" || areaOf.get(scope)?.has(`${t.kind}@${safe(t.name)}`);
 
+// Poses (a scene and the input that brings it to a hover, focus or open state) are measured apart, under `pose-` metrics of their own, so the counts of the scenes and stories do not move
+// when a pose is added: the same measures of the trees of the poses (text under a wash, a revealed control over another, a small target that only exists on hover), and `focus-unseen`.
+const POSE_METRICS = ["text-under-4.5:dark", "text-under-4.5:light", "text-under-3:dark", "text-under-3:light", "small-hit-boxes", "small-hit-kinds", "covered-controls", "covered-by-floating", "unnamed-controls", "unnamed-kinds", "warnings"];
+const focusFile = join(treesDir, "focus.json");
+const unseenPoses = existsSync(focusFile) ? JSON.parse(readFileSync(focusFile, "utf8")) : null;
+
+function measurePoses(scope, all) {
+  const ts = all.filter((t) => !t.narrow);
+  const dark = ts.filter((t) => t.theme === "dark");
+  const m = {};
+  for (const theme of ["dark", "light"]) {
+    const rs = ts.flatMap((t) => t.runs).filter((r) => r.theme === theme && !r.disabled);
+    m[`pose-text-under-4.5:${theme}`] = rs.filter((r) => r.r < 4.5).length;
+    m[`pose-text-under-3:${theme}`] = rs.filter((r) => r.r < 3).length;
+  }
+  m["pose-small-hit-kinds"] = new Set(dark.flatMap((t) => t.small.map((x) => x.kind))).size;
+  m["pose-small-hit-boxes"] = dark.reduce((n, t) => n + t.small.length, 0);
+  m["pose-unnamed-kinds"] = new Set(dark.flatMap((t) => t.unnamed.map((x) => x.kind))).size;
+  m["pose-unnamed-controls"] = dark.reduce((n, t) => n + t.unnamed.length, 0);
+  m["pose-covered-controls"] = all.reduce((n, t) => n + t.covers.length, 0);
+  m["pose-covered-by-floating"] = all.reduce((n, t) => n + t.floating.length, 0);
+  m["pose-warnings"] = dark.reduce((n, t) => n + t.warnings.length, 0);
+  if (!unseenPoses) { console.error("census: poses were measured but scripts/census.sh left no focus.json: focus-unseen would read 0 for a run that did not look"); process.exit(2); }
+  const unseen = (unseenPoses ?? []).filter((u) => scope === "all" || areaOf.get(scope)?.has(`pose@${u.name}`));
+  m["pose-focus-unseen"] = unseen.length;
+  const floor = { "pose-trees": ts.length, "pose-text-runs:dark": ts.flatMap((t) => t.runs).filter((r) => r.theme === "dark").length, "pose-text-runs:light": ts.flatMap((t) => t.runs).filter((r) => r.theme === "light").length };
+  return { all, ts, m, floor, unseen, names: new Set(ts.map((t) => t.name)).size };
+}
+
 function measure(scope) {
-  const all = trees.filter((t) => inScope(scope, t));
+  const posed = trees.filter((t) => t.kind === "pose" && inScope(scope, t));
+  const all = trees.filter((t) => t.kind !== "pose" && inScope(scope, t));
   const ts = all.filter((t) => !t.narrow);
   const runs = ts.flatMap((t) => t.runs);
   const live = runs.filter((r) => !r.disabled);
@@ -218,7 +251,7 @@ function measure(scope) {
   m["warnings"] = dark.reduce((n, t) => n + t.warnings.length, 0);
   // What was measured: these may not fall.
   const floor = { trees: ts.length, "text-runs:dark": runs.filter((r) => r.theme === "dark").length, "text-runs:light": runs.filter((r) => r.theme === "light").length };
-  return { ts, all, runs, live, dark, m, floor, disabled: runs.filter((r) => r.disabled), occluded: ts.reduce((n, t) => n + t.occluded, 0), unmatched: ts.reduce((n, t) => n + t.unmatched, 0) };
+  return { pose: posed.length ? measurePoses(scope, posed) : null, ts, all, runs, live, dark, m, floor, disabled: runs.filter((r) => r.disabled), occluded: ts.reduce((n, t) => n + t.occluded, 0), unmatched: ts.reduce((n, t) => n + t.unmatched, 0) };
 }
 
 // ---- report -------------------------------------------------------------------------------------------------------------------------------
@@ -273,6 +306,10 @@ function report(scope, s) {
   s.all.forEach((t) => t.floating.forEach((x) => { const e = fl.get(x.kind) ?? { n: 0, ex: `${t.kind}-${t.name}@${t.theme}${t.narrow ? " 860" : ""}`, path: x.path, by: x.by }; e.n++; fl.set(x.kind, e); }));
   p(`\n### Controls under a toast or the float: ${s.m["covered-by-floating"]} (a press there lands on the toast or the float)`);
   [...fl].sort((a, b) => b[1].n - a[1].n).slice(0, verbose ? 1e9 : 10).forEach(([k, e]) => p(`- ${k}: ${e.n}\u00d7, e.g. ${e.ex} \`${e.path}\` under \`${e.by}\``));
+  if (s.pose) {
+    p(`\n### Poses: ${s.pose.floor["pose-trees"]} trees of ${s.pose.names} poses; ${Object.entries(s.pose.m).map(([k, n]) => `${k.slice(5)} ${n}`).join(", ")}`);
+    s.pose.unseen.forEach((u) => p(`- focus-unseen: ${u.name} (${u.theme}): the keyboard is on \`${u.key}\` and ${u.changed} pixels within 4 pt of it change when the window loses the keyboard`));
+  }
   const w = new Map();
   dk.forEach((t) => t.warnings.forEach((x) => w.set(x, (w.get(x) ?? 0) + 1)));
   p(`\n### Framework warnings: ${s.m.warnings}`);
@@ -296,6 +333,18 @@ const NOTES = {
   "unnamed-kinds": "kinds of pressable or editable thing with no accessible name",
   warnings: "framework warnings",
   "covered-controls": "pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)",
+  "pose-text-under-4.5": "text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them",
+  "pose-text-under-3": "text runs of the poses under 3:1",
+  "pose-small-hit-boxes": "pressable boxes of the poses under 24 pt on a side (what only exists on hover counts)",
+  "pose-small-hit-kinds": "kinds of pressable thing of the poses under 24 pt on a side",
+  "pose-unnamed-controls": "pressable or editable controls of the poses with no accessible name",
+  "pose-unnamed-kinds": "kinds of pressable or editable thing of the poses with no accessible name",
+  "pose-warnings": "framework warnings of the poses",
+  "pose-covered-controls": "pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)",
+  "pose-covered-by-floating": "pressable or editable controls of the poses under a toast or the float",
+  "pose-focus-unseen": "poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)",
+  "pose-trees": "trees of the poses (dark and light): a floor, it may not fall without --update",
+  "pose-text-runs": "text runs of the poses measured: a floor, it may not fall without --update",
   "covered-by-floating": "pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)",
 };
 const noteOf = (metric) => NOTES[metric.split(":")[0]];
@@ -320,7 +369,7 @@ const next = new Map(known);
 const reports = [];
 const table = [];
 const strict = flags.has("--strict");
-const FLOORS = new Set(["trees", "text-runs"]);
+const FLOORS = new Set(["trees", "text-runs", "pose-trees", "pose-text-runs"]);
 const isFloor = (metric) => FLOORS.has(metric.split(":")[0]);
 for (const scope of scopes) {
   if (scope !== "all" && !areaOf.has(scope)) {
@@ -332,7 +381,7 @@ for (const scope of scopes) {
   table.push([scope, s]);
   // `all` is the total over areas that overlap: reported, never stored.
   if (scope === "all") continue;
-  for (const [metric, n] of Object.entries({ ...s.m, ...s.floor })) {
+  for (const [metric, n] of Object.entries({ ...s.m, ...s.floor, ...s.pose?.m, ...s.pose?.floor })) {
     const key = `${scope}/${metric}`;
     const was = known.get(key);
     const floor = isFloor(metric);
@@ -361,6 +410,12 @@ console.log(`# census of ${trees.length} trees\n`);
 const metrics = [...Object.keys(table[0][1].m), ...Object.keys(table[0][1].floor)];
 console.log(`| scope | ${metrics.join(" | ")} |\n|---|${metrics.map(() => "---").join("|")}|`);
 for (const [scope, s] of table) console.log(`| ${scope} | ${metrics.map((m) => ({ ...s.m, ...s.floor })[m]).join(" | ")} |`);
+const posed = table.filter(([, s]) => s.pose);
+if (posed.length) {
+  const pm = [...Object.keys(posed[0][1].pose.m), ...Object.keys(posed[0][1].pose.floor)];
+  console.log(`\n| scope (poses) | ${pm.join(" | ")} |\n|---|${pm.map(() => "---").join("|")}|`);
+  for (const [scope, s] of posed) console.log(`| ${scope} | ${pm.map((m) => ({ ...s.pose.m, ...s.pose.floor })[m]).join(" | ")} |`);
+}
 console.log(`\n${reports.join("\n\n")}`);
 if (flags.has("--update") && !failed) {
   const body = [...next].filter(([k]) => !k.startsWith("all/")).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, n]) => `${k} | ${n} | ${noteOf(k.split("/")[1])}`);

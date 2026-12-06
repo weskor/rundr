@@ -2061,6 +2061,18 @@ while IFS= read -r line; do
 done <<<"$out"
 passes "census-cover: the cases ran and held"
 
+# ---- scripts/census-focus.mjs: focus-unseen is decided from two renders, a ring seen and not seen --------------------------------------------------------------------
+
+out="$(node "$here/../census-focus.selftest.mjs" 2>&1)"
+rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "ok "*) verdict "census-focus: ${line#ok }" ok ;;
+    "FAIL "*) verdict "census-focus: ${line#FAIL }" fail "" ;;
+  esac
+done <<<"$out"
+passes "census-focus: the cases ran and held"
+
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
 # ---- tables-check: a command that says it may destroy declares whether it does -------------------------------------------------------------

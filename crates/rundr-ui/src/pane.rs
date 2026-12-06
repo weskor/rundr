@@ -9,6 +9,7 @@
 
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use crate::tokens::{border::{self, Borders as _}, motion, radius, space, ty};
+use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::Pal;
 use rune::{Color, Cursor, El, col, el, row, text};
 use rune_kit::Kit;
@@ -106,12 +107,13 @@ pub fn held_action(k: &Kit, id: &str, label: &'static str) -> El {
     strip_button(k, format!("held-{}-{id}", label.to_lowercase()), label)
 }
 
-/// The one button form of every header strip: a ghost with its `border` edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`).
+/// The one button form of every header strip: a ghost with its `border` edge at rest and a `hover` wash, 20 pt high in the 24 pt header (24 to hit: `widgets::hit_box`). Its focus ring is inside the box: the strip
+/// clips what is outside it (the pose `queue-strip@held-strip-button-focus` showed the ring cut to two arcs).
 fn strip_button(k: &Kit, key: String, label: &'static str) -> El {
     let c = &k.c;
     let words = text(label.to_owned()).font(ty::UI_MED).color(c.text_base).single_line();
     let drawn = row().px(space::S4).h(space::ICON + space::S2).center().radius(radius::CONTROL).edge(crate::tokens::colors(k.dark).border).child(words);
-    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).preserve_focus_on_press(false).label(label)
+    crate::widgets::hit_box(drawn, None, space::ICON + space::S2, c.hover, c.pressed, radius::CONTROL).key(key).role("button").focusable(true).focus_inset(crate::theme::pal(k.dark)).preserve_focus_on_press(false).label(label)
 }
 
 /// The header's lead: `program` (16 pt, the program's icon or an empty slot), which gives its place to the grip while the pointer is in the header or the pane is dragged, if the pane `movable`.

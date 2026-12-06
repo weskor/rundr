@@ -24,6 +24,7 @@ pub fn register_last(r: &mut crate::hosts::Registry) {
     for area in rundr_kernel::areas::LAST {
         r.area(*area);
     }
+    rundr_kernel::poses::window(r);
 }
 
 /// The areas in the order they are tried: the window's first, the features', the window's last.
@@ -31,7 +32,7 @@ pub fn areas() -> &'static [Area] {
     crate::hosts::registry().areas()
 }
 
-/// What `--list-area NAME` prints (`None` for a name that is not an area): `scene NAME` and `story NAME` lines. `--all` is every scene and story.
+/// What `--list-area NAME` prints (`None` for a name that is not an area): `scene NAME`, `pose NAME` and `story NAME` lines. `--all` is every scene and story.
 pub fn items(name: &str) -> Option<String> {
     if name != "--all" && !areas().iter().any(|a| a.name == name) {
         return None;
@@ -41,6 +42,9 @@ pub fn items(name: &str) -> Option<String> {
         if name == "--all" || area_of_scene(areas(), scene) == Some(name) {
             out += &format!("scene {scene}\n");
         }
+    }
+    for pose in crate::hosts::registry().poses().iter().filter(|p| name == "--all" || area_of_scene(areas(), p.scene) == Some(name)) {
+        out += &format!("pose {}\n", pose.name());
     }
     for story in crate::stories::all() {
         if name == "--all" || area_of_story(areas(), story.group) == Some(name) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders what an area of the window looks like, headless, so a UI change is checked by looking at it. This is the documented way to check one (README.md, "Checking a change").
-# The scenes and stories of an area (`rundr --list-areas`, the tables in app/src/scenes/areas.rs and crates/rundr-kernel/src/areas.rs) are drawn dark and light at 1280x800 into a folder under /var/tmp, with an
+# The scenes, poses and stories of an area (`rundr --list-areas`, the tables in app/src/scenes/areas.rs and crates/rundr-kernel/src/areas.rs) are drawn dark and light at 1280x800 into a folder under /var/tmp, with an
 # index.md that lists every image; the path of the folder is the last line printed.
 #   scripts/look.sh --watch <area>          (or --all, --changed) renders once, then again each time a file of the working tree changes (`git diff` and untracked files, polled each second, a
 #                                           save settled for a second): one build and one render at a time, and each pass prints which renders changed since the last, by comparing their bytes.
@@ -13,6 +13,8 @@
 #
 # Options:  --theme dark|light|both (default both)   --size WxH (default 1280x800)   --at SECONDS (default 2)   --out DIR (default a new /var/tmp/rundr-look.*)
 #           --jobs N (default 4)   --no-build (use target/debug/rundr as it is)
+# A pose (`pose scene@label`, a scene plus input by element key: hover, focus, a menu open) is rendered the same way, as `rundr --pose NAME`, with the pointer drawn where its script left it (scripts/pose-pointer.mjs)
+# and keys as keycaps; a pose that says where the keyboard must be fails when the tree says another place (scripts/pose-check.mjs).
 # Each render is its own process with its own temporary RUNDR_HOME, RUNDR_NO_SOUND=1 and RUNDR_NO_NOTIFY=1: nothing is written outside the output folder and the temp homes,
 # no window opens, no core is reached. A failed render is listed in index.md and makes the exit status 1.
 set -u
@@ -167,8 +169,11 @@ render_one() {
   # $1 kind, $2 name, $3 theme; env: bin size at out
   local kind=$1 name=$2 t=$3 home flag err
   home=$(mktemp -d /var/tmp/rundr-look-home.XXXXXX) || return 1
-  case "$kind" in story) flag=--story ;; *) flag=--scene ;; esac
-  if RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 "$bin" $flag "$name" --theme "$t" --size "$size" --at "$at" --snap "$out/$kind-$name-$t.png" >"$out/.log-$kind-$name-$t" 2>&1; then
+  case "$kind" in story) flag=--story ;; pose) flag=--pose ;; *) flag=--scene ;; esac
+  # A pose is also written as a tree, which says where its pointer ended; the pointer is drawn into the render (a still of a hover must show where the pointer is).
+  local tree=() ; [ "$kind" != pose ] || tree=(--tree "$home/tree.json")
+  if RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 "$bin" $flag "$name" --theme "$t" --size "$size" --at "$at" --snap "$out/$kind-$name-$t.png" "${tree[@]}" >"$out/.log-$kind-$name-$t" 2>&1 \
+    && { [ "$kind" != pose ] || { node "$root/scripts/pose-check.mjs" "$home/tree.json" "$home/pose-expect.json" && node "$root/scripts/pose-pointer.mjs" "$out/$kind-$name-$t.png" "$home/tree.json" "$home/pose-script.json"; } >>"$out/.log-$kind-$name-$t" 2>&1; }; then
     rm -f "$out/.log-$kind-$name-$t"
     echo "ok $kind $name $t"
   else
@@ -177,7 +182,7 @@ render_one() {
   rm -rf "$home"
 }
 export -f render_one
-export bin size at out
+export bin size at out root
 
 jobs_list=$(while read -r kind name; do for t in $themes; do printf '%s %s %s\n' "$kind" "$name" "$t"; done; done <<<"$items")
 results=$(printf '%s\n' "$jobs_list" | xargs -P "$jobs" -L 1 bash -c 'render_one "$@"' _) || true

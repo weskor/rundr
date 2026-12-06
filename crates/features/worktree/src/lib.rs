@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod dialog;
 pub mod fixture;
 pub mod model;
@@ -64,6 +65,7 @@ pub trait WorktreeHost: ShellHost + DialogHost {
 
 /// Lists what the feature adds to the window's tables: its command (`worktree.new`) and its palette entry, after "Rename space". The window calls it once.
 pub fn register<H: WorktreeHost + SceneHost + 'static, S>(r: &mut Registry<H, S>) {
+    r.poses_from(poses::POSES);
     const SPACE: &[Arg] = &[opt("space")];
     r.command(cmd("worktree.new", SPACE, "Make a git worktree for a new or an existing branch of a space's repository (default: the selected space), and open it as a space. Never deletes or changes your checkout."));
     r.palette("New worktree\u{2026}", "worktree.new", Some("space.rename"));

@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod checks;
 pub mod keys;
 pub mod layout;
@@ -75,6 +76,7 @@ const SECTION: &[rundr_kernel::command::Arg] = &[req("section")];
 
 /// Lists the feature: the command that scrolls the page to a section, and its scenes and its `look.sh` area.
 pub fn register<H: OverviewScenes + SceneHost>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     r.command(internal("change.overview", SECTION, "In the Change view: show the overview scrolled to its \"description\", \"discussion\", \"checks\" or \"commits\", with the cursor on the first thread, check or commit. In the overview j and k scroll the page (or move the cursor once ]c has put it on a row), gg and G go to its ends, ]c and [c jump between the sections that are on the page, ] d and [ d move the cursor over the threads of the discussion, Enter acts on the row with the cursor (a thread on a line of the change shows it in Review, a check opens its page, a commit shows it in Review) and o opens the request in the browser."));
     scenes::register(r);
     r.area(Area {

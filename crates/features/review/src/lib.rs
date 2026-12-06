@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod ask;
 pub mod askview;
 pub mod bridge;
@@ -145,6 +146,7 @@ const MAYBE_RECORD: &[Arg] = &[opt("record")];
 
 /// Lists the feature: its commands (the window keeps `change.open`, `change.close` and `change.mode`, which open, close and switch the view), its scenes and its `look.sh` area.
 pub fn register<H: ReviewScenes + rundr_kernel::host::SceneHost>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     r.command(cmd("change.refresh", NONE, "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."));
     r.command(internal("change.unseen", NONE, "In the Change view: show Review with the cursor on the first hunk whose changed lines are not all seen, else the first one not viewed (what the Overview's \"Your review\" line does)."));
     r.command(internal("change.move", TO, "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."));

@@ -338,7 +338,7 @@ pub fn table() -> &'static [Scene] {
 
 /// Whether this run was asked for a scene: the window then starts from it, not from a core.
 pub fn requested() -> bool {
-    std::env::args().any(|a| a == "--scene" || a == "--story")
+    std::env::args().any(|a| a == "--scene" || a == "--story" || a == "--pose")
 }
 
 thread_local! {
@@ -356,7 +356,7 @@ pub fn draw_scenes_as_a_run() {
 /// (`side::hosts`).
 pub fn panels_maximised() -> bool {
     let args: Vec<String> = std::env::args().collect();
-    let beside = args.iter().position(|a| a == "--scene").and_then(|i| args.get(i + 1)).is_some_and(|name| name.starts_with("side-") || name.starts_with("term-path-"));
+    let beside = args.iter().position(|a| a == "--scene" || a == "--pose").and_then(|i| args.get(i + 1)).is_some_and(|name| name.starts_with("side-") || name.starts_with("term-path-"));
     (requested() && !beside) || MAXIMISED.get()
 }
 

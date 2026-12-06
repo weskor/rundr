@@ -43,7 +43,7 @@ impl Rundr {
         let record = self.live.get(address).cloned().unwrap_or_default();
         let Some(core) = self.core.clone() else {
             let copy = self.terms.values().find(|t| t.address == address).map(|slot| slot.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n")).ok_or_else(|| "the window has no copy of this terminal's screen and no core to read it through".to_owned());
-            self.why = Panel::Shown(Box::new(diag::diagnose(crate::why::observed(address, &record, &workspace, now, copy))));
+            self.why = Panel::Shown(Box::new(diag::diagnose(rundr_service::why::observed(address, &record, &workspace, now, copy, &rundr_core::programs::startable()))));
             return;
         };
         self.why = Panel::Reading { address: address.to_owned() };
@@ -61,7 +61,7 @@ impl Rundr {
         }
         let now = rundr_feature_automations_ui::autos_now(self);
         let record = self.live.get(address).cloned().unwrap_or_default();
-        self.why = Panel::Shown(Box::new(diag::diagnose(crate::why::observed(address, &record, workspace, now, screen))));
+        self.why = Panel::Shown(Box::new(diag::diagnose(rundr_service::why::observed(address, &record, workspace, now, screen, &rundr_core::programs::startable()))));
     }
 
     /// Puts the answer on the clipboard: what rundr sees, in the words of `rundr automation why`.

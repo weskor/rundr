@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod bar;
 pub mod diagram;
 pub mod excerpt;
@@ -86,6 +87,7 @@ const TO: &[Arg] = &[req("to")];
 
 /// Lists the feature: its commands and their palette entries, its scenes and its `look.sh` areas.
 pub fn register<H: WalkScenes + rundr_kernel::host::SceneHost>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     scenes::register(r);
     r.area(Area { name: "diagrams", about: "the walkthrough's diagrams: the stage, the pan, the caps", paths: &["crates/features/walkthrough/src/diagram", "crates/features/walkthrough/src/pan.rs", "crates/rundr-ui/src/mermaid"], scenes: &["*-read-diagram*", "*-overview-diagram"], stories: &[] });
     r.area(Area {

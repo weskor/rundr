@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod scenes;
 pub mod search;
 pub mod view;
@@ -59,6 +60,7 @@ pub trait FindFilesHost: SettingsHost + DialogHost {
 
 /// Lists the feature's command, palette entry, scenes, story and area in the window's tables.
 pub fn register<H: FindFilesHost + SceneHost + 'static>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     r.command(cmd("files.search", &[], "Search every file of the selected space's folder (a space on this computer): results by file with the line and the words lit, three switches (case, whole words, regular expression); Return opens a file at its line in the Files pane."));
     r.palette("Search in files", "files.search", Some("files.focus"));
     r.scene("tools-find", scenes::find::<H>);

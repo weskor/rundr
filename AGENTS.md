@@ -44,8 +44,8 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/test.sh gate` | what must pass before a push: all tests with a fresh TMPDIR and a leak check, tripwire, guardrails and their self-test, clippy, macOS check | ~90 s |
 | `scripts/test.sh mac` | `cargo check` for macOS from Linux (a Mac-only build break); part of the gate | seconds; ~2 min cold |
 | `scripts/test.sh perf` | frame, startup and engine budgets (release build); only for a change to a view, a list or the start | ~2 min |
-| `scripts/census.sh <area>` | counts what an area's element trees say (text under 4.5:1, type styles, small hit boxes, unnamed controls) against ratchets that only fall; `scripts/test.sh census` for everything (about 2 min, not in the gate) | seconds |
-| `scripts/look.sh <area>` | renders an area's scenes dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
+| `scripts/census.sh <area>` | counts what an area's element trees say (text under 4.5:1, type styles, small hit boxes, unnamed controls; for the poses `pose-focus-unseen`) against ratchets that only fall; `scripts/test.sh census` for everything (about 2 min, not in the gate) | seconds |
+| `scripts/look.sh <area>` | renders an area's scenes and poses (hover, focus, open states, the pointer drawn) dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |
 | `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days, and older builds of each binary beyond the newest three (dry run; `--yes` removes it) | ~15 s |
@@ -72,7 +72,7 @@ First build is several minutes (`cargo build -p rundr --features dev`); a rebuil
 ## Add a scene and look at it
 
 A scene is a synthetic state drawn without a core. A feature's scene: write the builder in the feature's `scenes.rs` and list it in the feature's `register` with `r.scene("name", scenes::my_scene::<H>)`
-(example: `crates/features/tips/src/lib.rs`). A scene that needs the window's state goes in `app/src/scenes.rs` (`SCENES`). Then name it in an area of `app/src/scenes/areas.rs` (a feature's own
+(example: `crates/features/tips/src/lib.rs`). A **pose** (a scene plus input by element key: hover, focus, pressed, a menu open; `split@header-hover`) is declared beside the scenes: a feature's in its `poses.rs` (`crates/features/tips/src/poses.rs`), the window's in `crates/rundr-kernel/src/poses.rs`; a new hover-revealed or focusable piece gets one (`docs/architecture.md`, "Testing"). A scene that needs the window's state goes in `app/src/scenes.rs` (`SCENES`). Then name it in an area of `app/src/scenes/areas.rs` (a feature's own
 `r.area(..)` or the window's; a test holds every scene to an area). Check it: `scripts/look.sh <area>`, open the PNGs in the folder it prints (`index.md` lists them), dark and light; or one by hand,
 `target/debug/rundr --scene NAME --theme light --size 1280x800 --snap out.png` with the three environment variables above. Details: `README.md`, "Checking a change", and `docs/design-system.md`, "Verification".
 

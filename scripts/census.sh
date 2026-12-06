@@ -6,6 +6,11 @@
 #   - kinds of pressable thing whose box is under 24 pt on a side
 #   - kinds of pressable or editable thing the accessibility tree gives no name
 #   - the framework's warnings
+# The POSES of an area (`rundr --list-area` prints them as `pose scene@label`: a scene plus input by element key, `crates/rundr-kernel/src/poses.rs`) are rendered the same way (`rundr --pose NAME`) and measured apart,
+# in `pose-` lines of their own (so the scenes' numbers do not move): the same text, small-target, cover and name counts of their trees, and `pose-focus-unseen`: a pose in which the keyboard's visible focus
+# is on an element with no indicator a person can see (the pose is drawn again with the window not in front, and without the steps that move the keyboard, and the pixels within 4 pt of the element
+# must differ: scripts/census-focus.mjs). A pose that says where the keyboard must be (`Focus`) fails the run when the tree says another place (scripts/pose-check.mjs). A pose has a tree at 860 pt wide only where
+# the elements it names are on screen there (the run says how many are not).
 # and prints the report with the worst pairs (scene and the element's path). The counts are RATCHETS, kept for each area only (`all` is reported, not kept): scripts/guardrails/census.txt
 # holds `area/metric | n`; a number may only fall, and a worse one fails. One that could be lowered is reported and fails only with --strict (the integrator's run). What was measured
 # (the trees, the text runs) is a floor: it may not fall except with --update. A tree that is missing or does not parse fails the run. How the contrast is measured: scripts/census.mjs.
@@ -104,23 +109,57 @@ sort -u "$items" -o "$items"
 
 render_one() {
   # $1 kind, $2 name, $3 theme; env: bin out
-  local kind=$1 name=$2 t=$3 home flag size=1280x800 suffix=
+  local kind=$1 name=$2 t=$3 home flag size=1280x800 suffix= snap=() file
   # `t` of `dark860` is the narrow tree (860 pt wide, 700 high), which only the covered-controls count reads.
   case "$t" in *860) size=860x700 suffix=@860 t=${t%860} ;; esac
   home=$(mktemp -d /var/tmp/rundr-census-home.XXXXXX) || return 1
-  case "$kind" in story) flag=--story ;; *) flag=--scene ;; esac
-  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@${name//[\/ ]/_}@$t$suffix.json" >/dev/null 2>&1 || echo "FAILED $kind $name $t"
+  file=${name//[\/ ]/_}
+  file=${file//@/+}
+  # A pose is rendered once more (its image, for `focus-unseen`, dark and light) and its `--at` is its own (the rewrite of `--pose`).
+  case "$kind" in story) flag=--story ;; pose) flag=--pose; [ -n "$suffix" ] || snap=(--snap "$out/shown/$file@$t.png") ;; *) flag=--scene ;; esac
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@$file@$t$suffix.json" "${snap[@]}" >/dev/null 2>&1 || {
+    # At 860 pt the window is narrow (its sidebar is a drawer): an element a pose names may not be on screen there. That pose has no narrow tree, and the run says how many.
+    if [ "$kind" = pose ] && [ -n "$suffix" ]; then : >"$out/skipped/$file@$t"; rm -f "$out/trees/$kind@$file@$t$suffix.json"; else echo "FAILED $kind $name $t"; fi
+  }
+  # A pose that says where the keyboard must be is checked against its tree (scripts/pose-check.mjs): a stale Tab count fails the run.
+  if [ "$kind" = pose ] && [ -z "$suffix" ] && ! why=$(node scripts/pose-check.mjs "$out/trees/$kind@$file@$t.json" "$home/pose-expect.json" 2>&1); then echo "FAILED pose $name $t: $why"; fi
   rm -rf "$home"
 }
-export -f render_one
+# The same pose with the window not in front (no focus ring is drawn): $1 the pose's name as in its tree file (`scene+label`), $2 theme.
+blur_one() {
+  local home name=${1/+/@}
+  home=$(mktemp -d /var/tmp/rundr-census-home.XXXXXX) || return 1
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" --pose "$name" --pose-blur --theme "$2" --size 1280x800 --snap "$out/blurred/$1@$2.png" >/dev/null 2>&1 || echo "FAILED blur $name $2"
+  rm -rf "$home"
+}
+# The same, without the steps that move the keyboard (for a lit menu row, which stays lit in a window that is not in front): into plain/.
+plain_one() {
+  local home name=${1/+/@}
+  home=$(mktemp -d /var/tmp/rundr-census-home.XXXXXX) || return 1
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" --pose "$name" --pose-nofocus --theme "$2" --size 1280x800 --snap "$out/plain/$1@$2.png" >/dev/null 2>&1 || echo "FAILED plain $name $2"
+  rm -rf "$home"
+}
+export -f render_one blur_one plain_one
 export bin out
-mkdir -p "$out/trees"
+mkdir -p "$out/trees" "$out/shown" "$out/blurred" "$out/plain" "$out/skipped"
 start=$(date +%s)
 failures=$(while read -r kind name; do for t in dark light dark860; do printf '%s %s %s\n' "$kind" "$name" "$t"; done; done <"$items" | xargs -P "$jobs" -L 1 bash -c 'render_one "$@"' _)
 made=$(ls "$out/trees" | wc -l)
+if [ -z "$failures" ] && [ -n "$(ls "$out/shown")" ]; then
+  # focus-unseen: the poses that leave the keyboard visibly on an element are drawn again without the window's keyboard, and the pixels round the element are compared (scripts/census-focus.mjs).
+  plan=$(node scripts/census-focus.mjs plan "$out/trees" | tr '\t' ' ')
+  [ -z "$plan" ] || failures=$(printf '%s\n' "$plan" | xargs -P "$jobs" -L 1 bash -c 'blur_one "$@"' _)
+  if [ -z "$failures" ]; then
+    again=$(node scripts/census-focus.mjs again "$out/trees" "$out/shown" "$out/blurred" | tr '\t' ' ')
+    [ -z "$again" ] || failures=$(printf '%s\n' "$again" | xargs -P "$jobs" -L 1 bash -c 'plain_one "$@"' _)
+  fi
+  [ -n "$failures" ] || node scripts/census-focus.mjs check "$out/trees" "$out/shown" "$out/blurred" "$out/plain" || exit 2
+fi
 echo "census: $made trees in $(($(date +%s) - start)) s" >&2
+[ "$(ls "$out/skipped" | wc -l)" = 0 ] || echo "census: $(ls "$out/skipped" | wc -l) poses have no tree at 860 pt wide (an element they name is not on screen in the narrow window)" >&2
 [ -z "$failures" ] || { printf '%s\n' "$failures" >&2; echo "census: some trees failed" >&2; exit 2; }
-want=$(($(wc -l <"$items") * 3))
+skipped=$(ls "$out/skipped" | wc -l)
+want=$(($(wc -l <"$items") * 3 - skipped))
 [ "$made" -eq "$want" ] || { echo "census: $made trees were written, $want were asked for: a render that writes no tree is a loss, not a smaller number" >&2; exit 2; }
 
 rc=0

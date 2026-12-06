@@ -20,6 +20,7 @@ use rundr_board::{Ms, TaskRow};
 use rundr_ui::window::Commands;
 use rune::{Color, El, Key, KeyEvent, Mods, Tx};
 
+mod poses;
 pub mod detail;
 pub mod fixtures;
 pub mod groups;
@@ -280,5 +281,6 @@ pub fn board_tick(s: &mut dyn BoardHost) -> bool {
 
 /// Lists the page's scenes in the window's tables.
 pub fn register<H: BoardScenes>(r: &mut rundr_ui::story::Registry<H>) {
+    r.poses_from(poses::POSES);
     scenes::register(r);
 }

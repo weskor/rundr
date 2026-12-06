@@ -20,6 +20,7 @@ use rundr_settings::SettingsHost;
 use rune::Tx;
 use serde::{Deserialize, Serialize};
 
+mod poses;
 pub mod scenes;
 #[cfg(test)]
 mod table_tests;
@@ -419,6 +420,7 @@ pub fn off(s: &mut dyn TipsHost) {
 
 /// Lists the feature's scenes, its story and its area in the window's tables (the feature has no command: the setting is "Show tips").
 pub fn register<H: TipsHost + SceneHost + 'static>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     r.scene("tools-tip", scenes::tip::<H>);
     r.scene("tools-tip-plain", scenes::tip_plain::<H>);
     r.scene("tools-tip-long", scenes::tip_long::<H>);

@@ -67,8 +67,11 @@ pub fn list() -> String {
     all().iter().map(|s| format!("{}\n", s.name)).collect()
 }
 
-/// The arguments of a run with `--story NAME`, as rune takes them: `--scene story` in its place. `None` for a run without it; an error for a name that is not a story.
+/// The arguments of a run with `--story NAME`, as rune takes them: `--scene story` in its place (and `--pose NAME`'s, `rundr_kernel::poses`). `None` for a run without it; an error for a name that is not a story.
 pub fn rewrite(argv: &[String]) -> Result<Option<Vec<String>>, String> {
+    if let Some(posed) = rundr_kernel::poses::rewrite(argv, crate::hosts::registry().poses())? {
+        return Ok(Some(posed));
+    }
     let Some(i) = argv.iter().position(|a| a == "--story") else { return Ok(None) };
     let name = argv.get(i + 1).ok_or("--story needs a name: --list-stories has them")?;
     if find(name).is_none() {

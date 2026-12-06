@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+mod poses;
 pub mod hex;
 mod machine;
 pub mod scenes;
@@ -569,6 +570,7 @@ pub fn mic_in<H: DictationHost + 'static>(s: &H, k: &Kit, phase: &Phase) -> El {
 
 /// Lists the feature's command, palette entry, scenes, story and area in the window's tables.
 pub fn register<H: DictationHost + SceneHost + 'static>(r: &mut Registry<H>) {
+    r.poses_from(poses::POSES);
     use rundr_kernel::command::cmd;
     r.command(cmd("app.dictate", &[], "Dictate: hold the key to talk and let go to stop (or press once to start and once to stop); the words from the Hex app (installed and running; Dictation on in Settings) go to the focused terminal, through the paste guard, or the text field that has the keyboard. Escape throws the recording away."));
     r.palette("Dictate", "app.dictate", Some("app.rewind"));

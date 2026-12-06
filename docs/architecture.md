@@ -258,6 +258,11 @@ rundr follows OpenCode (Rune) here: its position is that the app is checked by r
 dark and light, headless, into a folder under `/var/tmp`; `rundr --story NAME` draws a component alone. This is how a UI change is verified (README, "Checking a change"). The risks that moved from tests to
 looking are the ones the removed tests used to catch: a dialog that stops giving the keyboard back, a row that overflows, a theme with unreadable text (the contrast guardrail has that one), a key journey in the Changes view, Reduce Motion; `scripts/look.sh` on the area shows each.
 
+**Poses.** The states that only exist under the pointer or the keyboard (hover, focus, pressed, a menu open with a row lit) are looked at and measured as poses: a scene plus a short script of input by element key, named `scene@label`,
+declared **beside the scenes of its area**: a feature's in `crates/features/<feature>/src/poses.rs` (listed by its `register` with `r.poses_from(poses::POSES)`), the window's areas' in `crates/rundr-kernel/src/poses.rs` (`WINDOW`).
+A pose belongs to the area of its scene; `rundr --list-area` lists it as `pose NAME`, `scripts/look.sh` and `scripts/census.sh` render and measure it like a scene (the census in lines of its own, `pose-…`, with `focus-unseen`). **A new
+hover-revealed or focusable piece of the window gets a pose.** Poses are not tests: they are looked at (`scripts/look.sh <area>`) and counted (`scripts/census.sh <area>`).
+
 **What is not added back.** A test of a position, a size, a colour, a count of pixels, a label, an order of rows, a string of the interface, a key journey through a spawned window, or a sweep over themes and
 sizes. Those pinned incidental numbers (every design pass re-pinned them), cost most of a 13-minute suite and caught nothing a person looking would not. A new design rule goes
 into a token, a guardrail or a story, not into a test of the window.
