@@ -3,6 +3,12 @@
 
 use crate::command::{Command, cmd, internal, opt, req};
 
+/// Where the region key is said by the platform's own chord: macOS keeps Ctrl+F6 for itself ("Move focus to the floating window"), so there it is Cmd+F6 (`app/assets/keys.macos.json`).
+#[cfg(target_os = "macos")]
+const NEXT_REGION: &str = "Move the keyboard to the next region of the window (the sidebar, the titlebar, the pane headers, the side panel, a page), on the stop it had when it left; Escape gives it back to the terminal. Cmd+F6 from anywhere; plain F6 too, except in a terminal, which gets that key.";
+#[cfg(not(target_os = "macos"))]
+const NEXT_REGION: &str = "Move the keyboard to the next region of the window (the sidebar, the titlebar, the pane headers, the side panel, a page), on the stop it had when it left; Escape gives it back to the terminal. Ctrl+F6 from anywhere; plain F6 too, except in a terminal, which gets that key.";
+
 /// The window's own commands. The features list theirs (`crate::registry`, `hosts::registry`): `rundr`'s `commands::all` is both, and the tables-check guardrail reads both.
 pub const COMMANDS: &[Command] = &[
     // What exists.
@@ -63,7 +69,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("agent.next", &[], "Show the next agent, in the order the agents list shows them."),
     cmd("agent.prev", &[], "Show the previous agent."),
     cmd("sidebar.toggle", &[], "Collapse the sidebar to its rail, or open it again."),
-    cmd("focus.next_region", &[], "Move the keyboard to the next region of the window (the sidebar, the titlebar, the pane headers, the side panel, a page), on the stop it had when it left; Escape gives it back to the terminal. Ctrl+F6 from anywhere; plain F6 too, except in a terminal, which gets that key."),
+    cmd("focus.next_region", &[], NEXT_REGION),
     cmd("focus.prev_region", &[], "Move the keyboard to the previous region of the window."),
     // The Change view: what a space's branch has done, read in the window.
     cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one) in its side panel, beside the terminals: its commits not yet in the branch it merges into. The keyboard goes to it."),

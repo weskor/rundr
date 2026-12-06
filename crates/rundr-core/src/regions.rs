@@ -1,7 +1,7 @@
 //! The window's regions and where the keyboard goes between them (`docs/design-system.md`, "Keyboard: regions, Tab and roving groups").
 //!
 //! The window has **regions**: the sidebar, the titlebar, the pane headers of the shown tab, the side region (Changes or Files), a page (Settings, Automations, the Board) and the tip card while it is shown. `focus.next_region` and
-//! `focus.prev_region` (Ctrl+F6 and Ctrl+Shift+F6; plain F6 where no terminal has the keyboard) move the keyboard from one to the next, in reading order and round the ends, and land on the stop the region had when the keyboard last left it, else on its first
+//! `focus.prev_region` (Ctrl+F6 and Ctrl+Shift+F6, Cmd+F6 and Cmd+Shift+F6 on macOS, which keeps Ctrl+F6 for itself; plain F6 where no terminal has the keyboard) move the keyboard from one to the next, in reading order and round the ends, and land on the stop the region had when the keyboard last left it, else on its first
 //! stop. Escape in a region gives the keyboard back to the terminal it came from. A dialog is not a region you can leave: it holds the keyboard until it closes.
 //!
 //! This is the pure half: which region is next and what a region remembers. The window says which regions are on screen and where the keyboard is (`Event`), and does what the [`Effect`]
