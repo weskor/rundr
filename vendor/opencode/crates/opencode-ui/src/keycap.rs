@@ -15,13 +15,13 @@ use crate::palette::Pal;
 
 /// Label typography for [`Size::Md`] (`18×18`): 11 pt weight 530, tabular/lining figures.
 pub const LABEL_MD: TextStyle = TextStyle::new(11.0, 530.0)
-    .lh(11.0)
+    .lh(16.0)
     .tracking(0.05)
     .features("\"tnum\", \"lnum\"");
 
 /// Label typography for [`Size::Sm`] (`15×15`): 10 pt weight 530, tabular/lining figures.
-pub const LABEL_SM: TextStyle = TextStyle::new(10.0, 530.0)
-    .lh(10.0)
+pub const LABEL_SM: TextStyle = TextStyle::new(11.0, 530.0)
+    .lh(16.0)
     .tracking(0.05)
     .features("\"tnum\", \"lnum\"");
 

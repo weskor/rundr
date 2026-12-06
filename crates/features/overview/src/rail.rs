@@ -242,11 +242,11 @@ pub fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState, words: bool)
     chip.children(mark.map(|mark| el().key("state-mark").size(14.0, 14.0).center().child(mark)))
 }
 
-/// The request's labels as badges.
+/// The request's labels as badges (the kit's badge on the window's kit, so its label is a type role).
 pub fn labels(p: &Pal, d: &RequestDetails) -> El {
     let mut labels = row().key("overview-labels").w_full().flex_wrap().gaps(6.0, 6.0);
     for (n, label) in d.labels.iter().enumerate() {
-        labels = labels.child(row().key(format!("label-{n}")).child(opencode_ui::widgets::badge(p, label.clone())));
+        labels = labels.child(row().key(format!("label-{n}")).child(rune_kit::Badge::new(label.clone()).build(rundr_ui::theme::kit(p.dark)).border_layout()));
     }
     labels
 }

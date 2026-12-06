@@ -194,15 +194,11 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         }
         Entry::Review => ("Open changes".to_owned(), "Open changes".to_owned(), 0.0),
     };
-    let chip = row()
+    let c = tokens::colors(k.dark);
+    let chip = rundr_ui::widgets::hit_box(rundr_ui::ring::progress(k, share), Some(space::H_SLOT), space::H_SLOT, c.hover, c.pressed, radius::SMALL)
         .key(format!("change-chip-{id}"))
-        .size(space::H_SLOT, space::H_SLOT)
-        .center()
-        .radius(radius::SMALL)
-        .hover(tokens::colors(k.dark).hover)
         .role("button")
         .label(label)
-        .child(rundr_ui::ring::progress(k, share))
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     rundr_ui::widgets::tip(chip, &tip)
 }

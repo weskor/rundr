@@ -203,23 +203,24 @@ static PLUS: Icon = Icon {
 };
 
 fn plus_button_shell(p: &Pal, cell_w: f32, label: &str) -> El {
+    // rundr's patch: the pointer's box is the row's 24 pt (`HIT`), the drawn 20 pt square stays in its middle. The row is 24 high, so the box meets the next row's and never covers it.
     // Out of the Tab order: the keyboard comments from the line itself (Return or C).
-    let button = el()
+    let drawn = shadow_xs(p.dark)
+        .into_iter()
+        .rev()
+        .fold(el().key("comment-plus-drawn").size(20.0, 20.0).radius(6.0).center().fill(p.interactive), El::box_shadow)
+        .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
+        .a11y_hidden();
+    el()
         .key("comment-plus")
         .role("button")
         .label(label.to_owned())
         .tab_index(-1)
-        .absolute(cell_w + 10.0, 2.0)
-        .size(20.0, 20.0)
-        .radius(6.0)
+        .absolute(cell_w + 8.0, 0.0)
+        .size(24.0, 24.0)
         .center()
-        .fill(p.interactive);
-    shadow_xs(p.dark)
-        .into_iter()
-        .rev()
-        .fold(button, El::box_shadow)
         .group_opacity(0.0, 1.0)
-        .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
+        .child(drawn)
 }
 
 /// The gutter's `+` for a line's number cell `cell_w` wide: 20 square, its left edge 10 past

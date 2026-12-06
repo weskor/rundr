@@ -94,14 +94,14 @@ pub(super) fn toggle(s: &Rundr, k: &Kit) -> El {
     rundr_settings::keys::tip_keys(&s.keymap, button, "Toggle sidebar", Some("sidebar.toggle"))
 }
 
-/// The sidebar's right edge, a few points either side of it: drag to resize; below the rail's
-/// threshold it settles on the rail. It sits over the main area's edge too, so it's the body's
+/// The sidebar's right edge, 2 points inside it and 4 outside: drag to resize; below the rail's
+/// threshold it settles on the rail. The 2 inside leave the 24 pt box of an action 4 pt from the edge (`widgets::hit_box`) its whole width. It sits over the main area's edge too, so it's the body's
 /// last child, not the sidebar's.
 pub fn resize_handle(s: &Rundr) -> El {
     el()
         .key("sidebar-resize")
-        .absolute(s.sidebar_width() - 4.0, 0.0)
-        .w(8.0)
+        .absolute(s.sidebar_width() - 2.0, 0.0)
+        .w(6.0)
         .h_full()
         .cursor(Cursor::ResizeColumn)
         .on_drag(|s: &mut Rundr, d: &mut Drag, _tx: &mut Tx| match d.phase {
@@ -128,9 +128,9 @@ fn scroll_list(k: &Kit, key: &'static str, inset: f32, center: bool, rows: Vec<E
     rundr_ui::scrolls::area(rundr_ui::theme::pal(k.dark), key, rundr_ui::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(space::S4), content)
 }
 
-/// A sidebar section's `+`-style action: 20 pt, ghost, shown on hover and focus (`Row::action`, `Head::action`).
+/// A sidebar section's `+`-style action: 20 pt drawn, 24 pt to hit (`slot_button`), shown on hover and focus (`Row::action`, `Head::action`).
 fn small_action(k: &Kit, glyph: &'static rune::Icon, label: &str, key: &str, on_press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    IconButton::new(glyph).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(on_press).build(k).key(key.to_owned())
+    rundr_ui::widgets::slot_button(k, glyph).key(key.to_owned()).focusable(true).label(label.to_owned()).on_press_tx(on_press)
 }
 
 /// The command `name` with no arguments.

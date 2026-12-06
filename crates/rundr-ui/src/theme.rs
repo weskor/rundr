@@ -349,6 +349,8 @@ fn hairlined(p: &'static Pal) -> &'static Kit {
     k.c.border_weak = p.border_muted;
     // The kit's own type scale is the roles of `tokens::ty` (a kit widget and every `k.ty.*` draw in a role).
     k.ty = crate::tokens::ty::kit();
+    // A text area's lines are the sentences of a dialog (`BODY`, 13 / 440 / 20), not the kit's 17.5 line.
+    k.metrics.text_area = Some(rune_kit::TextAreaMetrics { style: crate::tokens::ty::BODY, padding: 8.0 });
     // The kit's words: the three steps are the readable ones of `p` (the default theme's kit keeps its own in `rune_theme_opencode`), and the status inks the kit draws text in
     // (`fg`) are the hue as words. `text_accent` stays the theme's accent: the kit derives its selection wash, a selected tree or table row and a link's underline from it, and those
     // are not words (words in the accent are `tokens::Colors::accent_text`).

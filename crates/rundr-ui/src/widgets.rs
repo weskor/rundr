@@ -2,7 +2,7 @@
 //! modal layer, whole-point centring, tooltips and the busy ring. None of them reads the window's state: they take the kit (`theme::kit`) or an element.
 
 use crate::tokens::{self, On, radius, space};
-use rune::{Chord, Cx, Direction, El, KeyPlatform, Shadow, Transition, col, el, icon, row, text};
+use rune::{Chord, Cx, Direction, El, KeyPlatform, Shadow, Transition, Tx, col, el, icon, row, text};
 use opencode_ui::keycap;
 pub use opencode_ui::keycap::{Size as KeySize, Tone as KeyTone};
 use opencode_ui::palette::Pal;
@@ -208,6 +208,25 @@ pub fn hit_box(drawn: El, w: Option<f32>, h: f32, wash: rune::Color, pressed: ru
         Some(w) => outer.w(w + 2.0 * gx),
         None => outer,
     }
+}
+
+/// The 24 pt hit area of a button that is not ours to resize (the kit's tab close: a 20 pt `IconButton` in `rune-kit`'s `tab_strip/tab.rs`, `SLOT`), as four pieces round it that take its press: a `side` pt square (the button) `end` from the
+/// right edge of a row `row_h` high and centred in it, gets a ring of `HIT`'s extra on each side, in four boxes that touch the button and never cover it (a control under another that takes input is a press on the wrong control). Add them as children
+/// of the element the button is in (positioned against it). They have no role and no name: the button stays the control a screen reader finds, and the ring is only where a pointer that missed it lands. The caller says what the press does,
+/// the same as the button's.
+pub fn hit_ring<S: 'static>(row_h: f32, end: f32, side: f32, press: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> [El; 4] {
+    let gap = (space::HIT - side) / 2.0;
+    let top = ((row_h - space::HIT) / 2.0).max(0.0);
+    let piece = |key: &'static str, right: f32, y: f32, w: f32, h: f32| {
+        let press = press.clone();
+        el().key(key).role("none").a11y_hidden().pin(None, Some(y), Some(right), None).size(w, h).on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, tx))
+    };
+    [
+        piece("hit-ring-left", end + side, top, gap, space::HIT),
+        piece("hit-ring-right", end - gap, top, gap, space::HIT),
+        piece("hit-ring-top", end, top, side, gap),
+        piece("hit-ring-bottom", end, top + space::HIT - gap, side, gap),
+    ]
 }
 
 /// The 20 pt button of a slot (a close, a row's end action, "New space"): `glyph` in the muted ink with the hover and pressed wash of a 4 pt-cornered 20 pt square, and the 24 pt hit area of [`hit_box`]. The caller keys the

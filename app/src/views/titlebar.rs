@@ -47,6 +47,8 @@ const END_GAP: f32 = space::S1;
 /// The kit's end slot of a tab (20 wide, 4 from the tab's end): the mark is centred in it.
 const TAB_SLOT: f32 = 20.0;
 const TAB_SLOT_END: f32 = 4.0;
+/// The height of a tab (the kit's `row_height`).
+const TAB_H: f32 = 28.0;
 
 /// Where the traffic lights' last edge is from the window's leading edge on macOS: 16 points in, 14 wide, 23
 /// apart (rune places them there in a band this tall, and `rune::Chrome` has the pitch).
@@ -131,6 +133,11 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static st
             Some((words, dot)) => e.description(words).child(el().key("tab-state").w(TAB_SLOT).pin(None, Some(0.0), Some(TAB_SLOT_END), Some(0.0)).center().inert().a11y_hidden().group_opacity(1.0, 0.0).child(dot)),
             None => e,
         };
+        // The kit's close is 20 pt: the ring round it makes it 24 to hit (`widgets::hit_ring`; the kit's own is `tab_strip/tab.rs`, `SLOT`).
+        let e = e.children(rundr_ui::widgets::hit_ring(TAB_H, TAB_SLOT_END, TAB_SLOT, {
+            let id = id.clone();
+            move |s: &mut Rundr, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx)
+        }));
         let e = crate::drag::tab(e, &id, lifted);
         e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
             s.preview_dismiss(tx);

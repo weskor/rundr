@@ -464,6 +464,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .table_scroll_bar(p.border_muted, p.q.border_strong)
         .link_icons(14.0, 4.0)
         .code_block_font(CODE)
+        .diagram_font(UI)
         .selection(p.timeline_selection)
         .diagram_max_width(width)
         // A wide diagram shrinks only as far as its text stays readable (11 pt labels to about

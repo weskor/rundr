@@ -160,10 +160,12 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
         .role("button")
         .label_static(opencode_i18n::t!("ui.common.dismiss"))
         .help(opencode_i18n::t!("ui.common.dismiss"))
-        .size(20.0, 20.0)
-        .radius(4.0)
+        // rundr's patch: the pointer's box is 24 pt (the 20 pt square's wash is drawn as it was, the pressed one covers the box), its 2 pt more on each side taking no room.
+        .size(24.0, 24.0)
+        .mx(-2.0)
+        .my(-2.0)
+        .radius(6.0)
         .center()
-        .hover(p.hover)
         .press(p.pressed)
         .hover_group()
         .hover_motion(INSTANT, INSTANT)
@@ -174,10 +176,15 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
             s.on_dismissed(id, tx);
         })
         // `icon-muted` at rest, `icon-base` under the pointer.
+        .child(el().key("toast-dismiss-wash").pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0)).radius(4.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
         .child(icon(&CLOSE, 16.0).color(p.icon_muted))
-        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(2.0, 2.0).group_opacity(0.0, 1.0));
+        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(4.0, 4.0).group_opacity(0.0, 1.0));
 
-    let action_btn = entry.action.as_ref().map(|action| action_button(s, p, id, action));
+    // rundr's patch: behind the front toast of a collapsed stack the contents are hidden (opacity 0) and the card is drawn at 95 % or 90 %: its controls are not there to press, so they are
+    // not controls (no role, no press) until the card is in front.
+    let park = |e: El| if content_shows { e } else { e.role("none").inert() };
+    let close = park(close);
+    let action_btn = entry.action.as_ref().map(|action| park(action_button(s, p, id, action)));
     let lead = match (&entry.lead, entry.icon) {
         (Some(mark), _) => Some(el().key("toast-icon").w(16.0).h(20.0).center().child(mark.0.clone())),
         (None, glyph) => glyph.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon))),
@@ -225,7 +232,7 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
     if let Some(btn) = action_btn {
         content = content.child(row().key("toast-actions").mt(8.0).gap(8.0).child(btn).child(spacer().fill(Color::TRANSPARENT)));
     } else if !entry.buttons.is_empty() {
-        let buttons = entry.buttons.iter().enumerate().map(|(i, b)| extra_button::<S>(p, id, i, b));
+        let buttons = entry.buttons.iter().enumerate().map(|(i, b)| park(extra_button::<S>(p, id, i, b)));
         content = content.child(row().key("toast-actions").mt(8.0).gap(8.0).wrap().children(buttons));
     }
     let body = row()

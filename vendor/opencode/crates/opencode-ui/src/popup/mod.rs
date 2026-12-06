@@ -62,7 +62,7 @@ pub(super) const GAP: f32 = 2.0;
 
 /// A group's title (`menu-v2-group-label`): a 28 pt row, 11/530, faint, on the labels' edge.
 pub(super) const GROUP_H: f32 = 28.0;
-pub(super) const GROUP: TextStyle = TextStyle::new(11.0, 530.0).lh(14.0).tracking(0.05);
+pub(super) const GROUP: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
 
 /// The root surface's key, which an open menu focuses.
 pub(super) const SURFACE: &str = "popup-menu";

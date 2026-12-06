@@ -6,6 +6,7 @@ mod common;
 mod scratch;
 mod slow {
     mod change;
+    mod hit;
     mod idle;
     mod keys;
     mod pane_menu;

@@ -1,6 +1,7 @@
 //! The one switch the window draws (`docs/design-system.md`, "Rules"): the kit's [`Switch`], on in the `text` ink with a `bg_base` knob, as [`crate::checkbox`] is on. The kit's own on-state is the accent
 //! fill, which the window keeps for the unread dot. Every switch is built through [`build`]; none calls `Switch::build` itself.
 
+use crate::tokens::space;
 use rune::El;
 use rune_kit::{Kit, Switch};
 use std::cell::RefCell;
@@ -25,10 +26,15 @@ fn neutral(k: &Kit) -> &'static Kit {
     })
 }
 
-/// `switch`, drawn with the neutral on-state.
+/// `switch`, drawn with the neutral on-state. The kit's track is 36 by 16; the element a pointer meets (the switch's own, which takes the press and carries the role) is `HIT` (24 pt) high, centred on the track,
+/// and takes no more room (a negative margin of the 4 pt it adds above and below): only where the pointer lands changes.
 pub fn build(k: &Kit, switch: Switch) -> El {
-    switch.build(neutral(k))
+    let extra = (space::HIT - TRACK_H) / 2.0;
+    switch.build(neutral(k)).h(space::HIT).my(-extra)
 }
+
+/// The kit's compact track's height (`Switch` at its default size: 36 by 16).
+const TRACK_H: f32 = 16.0;
 
 #[cfg(test)]
 mod tests {

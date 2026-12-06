@@ -6,7 +6,7 @@ use rundr_core::activity::{Activity, Mark as Status, Sub};
 use crate::agents::Kid;
 use crate::state::Rundr;
 use rundr_ui::theme;
-use rune::{El, Tx, col, el, row};
+use rune::{El, Tx, col, el};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
@@ -42,18 +42,15 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
     let label = if open { "Hide activity" } else { "Show activity" };
     let address = address.to_owned();
     let arrow = rune::icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, CHEVRON_GLYPH).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
-    let button = row()
+    let c = tokens::colors(k.dark);
+    // 16 pt drawn, 24 pt to hit (`hit_box`): the agent's rows are 28 apart, so the box stays inside its own.
+    let button = rundr_ui::widgets::hit_box(arrow, Some(CHEVRON), CHEVRON, c.hover, c.pressed, radius::SMALL)
         .key(format!("ag-toggle-{address}"))
-        .size(CHEVRON, CHEVRON)
-        .center()
-        .radius(radius::SMALL)
-        .hover(tokens::colors(k.dark).hover)
         .focusable(true)
         .focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, tokens::colors(k.dark).focus)
         .role("button")
         .label(label)
         .expanded(open)
-        .child(arrow)
         .on_press(move |s: &mut Rundr| s.toggle_activity(&address));
     rundr_ui::widgets::tip(button, label)
 }

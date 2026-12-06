@@ -34,16 +34,16 @@ static EXPAND_ALL: Icon = Icon {
 };
 
 /// The separator's "N unchanged lines": the page's sans at Pierre's 13 px on the 24 px row.
-const SEPARATOR_TEXT: TextStyle = UI.lh(GAP_H);
+const SEPARATOR_TEXT: TextStyle = UI;
 /// Pierre's 2 px of diff background right of the buttons, and between two stacked ones.
 const SEPARATOR_GAP: f32 = 2.0;
 
-const STATUS: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
+const STATUS: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05).features("'tnum' 1, 'lnum' 1");
 const FILE_NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
 const FILE_PATH: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
-const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(11.0).tracking(0.05);
+const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05);
 /// rundr's patch: a separator's hunk signature: the code's face at its small size (`CodeLook::mono_small`) on the separator's row.
-const SIGNATURE: TextStyle = TextStyle::new(11.5, 400.0).mono().lh(GAP_H);
+const SIGNATURE: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
 
 /// Default per-file header chrome (`session-review-v2-file-header`, 33 tall with its bottom rule):
 /// its status letter, the file's coloured icon, its name and folder, and `+N -M` counts.
@@ -207,8 +207,11 @@ fn gap_step_button_base(p: &Pal, look: &CodeLook, name: &'static str, glyph: &'s
 }
 
 fn gap_words_base(p: &Pal, count: &str) -> El {
+    // rundr's patch: the words are the row's 24 pt high (a person's pointer: the button) with the 13 pt line (`UI`) centred in it.
     col()
         .key("words")
+        .h(GAP_H)
+        .center()
         .role("button")
         .label(count.to_owned())
         .child(text(count.to_owned()).key("count").font(SEPARATOR_TEXT).color(p.muted).group_opacity(1.0, 0.0))
@@ -218,7 +221,7 @@ fn gap_words_base(p: &Pal, count: &str) -> El {
                 .font(SEPARATOR_TEXT)
                 .color(p.muted)
                 .group_opacity(0.0, 1.0)
-                .absolute(0.0, 0.0),
+                .absolute(0.0, (GAP_H - SEPARATOR_TEXT.line_height) / 2.0),
         )
 }
 

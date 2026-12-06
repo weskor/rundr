@@ -83,19 +83,13 @@ pub fn link(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<El> {
 fn chip(k: &Kit, said: String) -> El {
     let c = &k.c;
     let dot = el().key("failing-dot").size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(c.danger.icon).a11y_hidden();
-    let chip = row()
+    // 20 pt drawn, 24 pt to hit (`widgets::hit_box`).
+    let drawn = row().h(control::SMALL).px(space::XS).gap(6.0).center().child(dot).child(text(said.clone()).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden());
+    let chip = rundr_ui::widgets::hit_box(drawn, None, control::SMALL, c.hover, c.pressed, k.radius.sm)
         .key("change-request-failing")
-        .h(control::SMALL)
-        .px(space::XS)
-        .gap(6.0)
-        .center()
-        .radius(k.radius.sm)
-        .hover(c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{said}: show the checks"))
-        .child(dot)
-        .child(text(said).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden())
         .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.overview", json!({ "section": "checks" }), tx));
     rundr_ui::buttons::leaves_keys(rundr_ui::widgets::tip(chip, "Show the failing checks"))
 }

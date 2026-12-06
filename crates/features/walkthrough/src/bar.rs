@@ -99,7 +99,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
     if plan.shown(Id::Speak) {
         lead.extend(crate::readview::speaker(s, v, p));
     }
-    let nk = opencode_ui::palette::kit(p);
+    let nk = rundr_ui::theme::kit(p.dark);
     lead.extend(unseen(v).into_iter().flatten().map(|(key, what)| rundr_ui::caveat::mark(nk, key, what)));
     let mut trail = Vec::new();
     if !read && plan.level(Id::Open) < 2 {

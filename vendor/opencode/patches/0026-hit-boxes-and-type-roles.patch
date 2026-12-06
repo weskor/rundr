@@ -1,0 +1,221 @@
+--- a/crates/opencode-code-view/src/diff/chrome.rs
++++ b/crates/opencode-code-view/src/diff/chrome.rs
+@@ -34,16 +34,16 @@
+ };
+ 
+ /// The separator's "N unchanged lines": the page's sans at Pierre's 13 px on the 24 px row.
+-const SEPARATOR_TEXT: TextStyle = UI.lh(GAP_H);
++const SEPARATOR_TEXT: TextStyle = UI;
+ /// Pierre's 2 px of diff background right of the buttons, and between two stacked ones.
+ const SEPARATOR_GAP: f32 = 2.0;
+ 
+-const STATUS: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
++const STATUS: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05).features("'tnum' 1, 'lnum' 1");
+ const FILE_NAME: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
+ const FILE_PATH: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
+-const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(11.0).tracking(0.05);
++const COUNT: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0).tracking(0.05);
+ /// rundr's patch: a separator's hunk signature: the code's face at its small size (`CodeLook::mono_small`) on the separator's row.
+-const SIGNATURE: TextStyle = TextStyle::new(11.5, 400.0).mono().lh(GAP_H);
++const SIGNATURE: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
+ 
+ /// Default per-file header chrome (`session-review-v2-file-header`, 33 tall with its bottom rule):
+ /// its status letter, the file's coloured icon, its name and folder, and `+N -M` counts.
+@@ -207,8 +207,11 @@
+ }
+ 
+ fn gap_words_base(p: &Pal, count: &str) -> El {
++    // rundr's patch: the words are the row's 24 pt high (a person's pointer: the button) with the 13 pt line (`UI`) centred in it.
+     col()
+         .key("words")
++        .h(GAP_H)
++        .center()
+         .role("button")
+         .label(count.to_owned())
+         .child(text(count.to_owned()).key("count").font(SEPARATOR_TEXT).color(p.muted).group_opacity(1.0, 0.0))
+@@ -218,7 +221,7 @@
+                 .font(SEPARATOR_TEXT)
+                 .color(p.muted)
+                 .group_opacity(0.0, 1.0)
+-                .absolute(0.0, 0.0),
++                .absolute(0.0, (GAP_H - SEPARATOR_TEXT.line_height) / 2.0),
+         )
+ }
+ 
+--- a/crates/opencode-code-view/src/lib.rs
++++ b/crates/opencode-code-view/src/lib.rs
+@@ -182,7 +182,7 @@
+         // Pierre's number cell is the computed weight 440 of the page; IBM Plex Mono's Text cut
+         // draws every weight below 600 (`app/src/index.css`).
+         let mono = TextStyle::new(13.0, 440.0).mono().lh(LINE_H);
+-        let mono_small = TextStyle::new(11.5, 400.0).mono().lh(16.0);
++        let mono_small = TextStyle::new(12.0, 440.0).mono().lh(16.0);
+         let label = TextStyle::new(12.5, 450.0).lh(18.0).tracking(-0.04);
+         let label_med = TextStyle::new(12.5, 530.0).lh(18.0).tracking(-0.04);
+         let mut h = DefaultHasher::new();
+--- a/crates/opencode-code-view/src/notes.rs
++++ b/crates/opencode-code-view/src/notes.rs
+@@ -203,23 +203,24 @@
+ };
+ 
+ fn plus_button_shell(p: &Pal, cell_w: f32, label: &str) -> El {
++    // rundr's patch: the pointer's box is the row's 24 pt (`HIT`), the drawn 20 pt square stays in its middle. The row is 24 high, so the box meets the next row's and never covers it.
+     // Out of the Tab order: the keyboard comments from the line itself (Return or C).
+-    let button = el()
++    let drawn = shadow_xs(p.dark)
++        .into_iter()
++        .rev()
++        .fold(el().key("comment-plus-drawn").size(20.0, 20.0).radius(6.0).center().fill(p.interactive), El::box_shadow)
++        .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
++        .a11y_hidden();
++    el()
+         .key("comment-plus")
+         .role("button")
+         .label(label.to_owned())
+         .tab_index(-1)
+-        .absolute(cell_w + 10.0, 2.0)
+-        .size(20.0, 20.0)
+-        .radius(6.0)
++        .absolute(cell_w + 8.0, 0.0)
++        .size(24.0, 24.0)
+         .center()
+-        .fill(p.interactive);
+-    shadow_xs(p.dark)
+-        .into_iter()
+-        .rev()
+-        .fold(button, El::box_shadow)
+         .group_opacity(0.0, 1.0)
+-        .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
++        .child(drawn)
+ }
+ 
+ /// The gutter's `+` for a line's number cell `cell_w` wide: 20 square, its left edge 10 past
+--- a/crates/opencode-ui/src/keycap.rs
++++ b/crates/opencode-ui/src/keycap.rs
+@@ -15,13 +15,13 @@
+ 
+ /// Label typography for [`Size::Md`] (`18×18`): 11 pt weight 530, tabular/lining figures.
+ pub const LABEL_MD: TextStyle = TextStyle::new(11.0, 530.0)
+-    .lh(11.0)
++    .lh(16.0)
+     .tracking(0.05)
+     .features("\"tnum\", \"lnum\"");
+ 
+ /// Label typography for [`Size::Sm`] (`15×15`): 10 pt weight 530, tabular/lining figures.
+-pub const LABEL_SM: TextStyle = TextStyle::new(10.0, 530.0)
+-    .lh(10.0)
++pub const LABEL_SM: TextStyle = TextStyle::new(11.0, 530.0)
++    .lh(16.0)
+     .tracking(0.05)
+     .features("\"tnum\", \"lnum\"");
+ 
+--- a/crates/opencode-ui/src/panel_chrome.rs
++++ b/crates/opencode-ui/src/panel_chrome.rs
+@@ -114,14 +114,19 @@
+ }
+ 
+ fn filter_clear_shell(p: &Pal) -> El {
++    // rundr's patch: the pointer's box is 24 pt, the 20 pt square's wash is drawn as it was and takes no more room (the 2 pt more on each side is a negative margin).
+     el().key("filter-clear")
+-        .size(20.0, 20.0)
+-        .radius(4.0)
++        .size(24.0, 24.0)
++        .mx(-2.0)
++        .my(-2.0)
++        .radius(6.0)
+         .center()
+-        .hover(p.hover)
++        .press(p.pressed)
++        .hover_group()
+         .hover_motion(INSTANT, INSTANT)
+         .role("button")
+         .label_static(opencode_i18n::t!("ui.list.clearFilter"))
++        .child(el().key("filter-clear-wash").pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0)).radius(4.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
+         .child(icon(&ic::CLOSE, 16.0).color(p.icon_muted))
+ }
+ 
+@@ -230,4 +235,4 @@
+     el().w(16.0).center().child(text(letter).font(CHANGE).color(color))
+ }
+ 
+-const CHANGE: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0).features("'tnum' 1, 'lnum' 1");
++const CHANGE: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05).features("'tnum' 1, 'lnum' 1");
+--- a/crates/opencode-ui/src/popover/mod.rs
++++ b/crates/opencode-ui/src/popover/mod.rs
+@@ -66,8 +66,8 @@
+ /// A group's title: Desktop's list header, 12 pt on 18, faint.
+ pub const HEADER: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0);
+ /// A shortcut at a row's end: Desktop's `menu-v2` shortcut, 11 pt at 530, faint.
+-pub const HINT: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0);
+-const BADGE: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0);
++pub const HINT: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
++const BADGE: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
+ 
+ impl Look {
+     /// From a row's highlight edge to its label.
+--- a/crates/opencode-ui/src/popup/mod.rs
++++ b/crates/opencode-ui/src/popup/mod.rs
+@@ -62,7 +62,7 @@
+ 
+ /// A group's title (`menu-v2-group-label`): a 28 pt row, 11/530, faint, on the labels' edge.
+ pub(super) const GROUP_H: f32 = 28.0;
+-pub(super) const GROUP: TextStyle = TextStyle::new(11.0, 530.0).lh(14.0).tracking(0.05);
++pub(super) const GROUP: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
+ 
+ /// The root surface's key, which an open menu focuses.
+ pub(super) const SURFACE: &str = "popup-menu";
+--- a/crates/opencode-ui/src/style.rs
++++ b/crates/opencode-ui/src/style.rs
+@@ -464,6 +464,7 @@
+         .table_scroll_bar(p.border_muted, p.q.border_strong)
+         .link_icons(14.0, 4.0)
+         .code_block_font(CODE)
++        .diagram_font(UI)
+         .selection(p.timeline_selection)
+         .diagram_max_width(width)
+         // A wide diagram shrinks only as far as its text stays readable (11 pt labels to about
+--- a/crates/opencode-ui/src/toast/view.rs
++++ b/crates/opencode-ui/src/toast/view.rs
+@@ -160,10 +160,12 @@
+         .role("button")
+         .label_static(opencode_i18n::t!("ui.common.dismiss"))
+         .help(opencode_i18n::t!("ui.common.dismiss"))
+-        .size(20.0, 20.0)
+-        .radius(4.0)
++        // rundr's patch: the pointer's box is 24 pt (the 20 pt square's wash is drawn as it was, the pressed one covers the box), its 2 pt more on each side taking no room.
++        .size(24.0, 24.0)
++        .mx(-2.0)
++        .my(-2.0)
++        .radius(6.0)
+         .center()
+-        .hover(p.hover)
+         .press(p.pressed)
+         .hover_group()
+         .hover_motion(INSTANT, INSTANT)
+@@ -174,10 +176,15 @@
+             s.on_dismissed(id, tx);
+         })
+         // `icon-muted` at rest, `icon-base` under the pointer.
++        .child(el().key("toast-dismiss-wash").pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0)).radius(4.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
+         .child(icon(&CLOSE, 16.0).color(p.icon_muted))
+-        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(2.0, 2.0).group_opacity(0.0, 1.0));
++        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(4.0, 4.0).group_opacity(0.0, 1.0));
+ 
+-    let action_btn = entry.action.as_ref().map(|action| action_button(s, p, id, action));
++    // rundr's patch: behind the front toast of a collapsed stack the contents are hidden (opacity 0) and the card is drawn at 95 % or 90 %: its controls are not there to press, so they are
++    // not controls (no role, no press) until the card is in front.
++    let park = |e: El| if content_shows { e } else { e.role("none").inert() };
++    let close = park(close);
++    let action_btn = entry.action.as_ref().map(|action| park(action_button(s, p, id, action)));
+     let lead = match (&entry.lead, entry.icon) {
+         (Some(mark), _) => Some(el().key("toast-icon").w(16.0).h(20.0).center().child(mark.0.clone())),
+         (None, glyph) => glyph.map(|glyph| el().key("toast-icon").w(16.0).h(20.0).center().child(icon(glyph, 16.0).color(p.icon))),
+@@ -225,7 +232,7 @@
+     if let Some(btn) = action_btn {
+         content = content.child(row().key("toast-actions").mt(8.0).gap(8.0).child(btn).child(spacer().fill(Color::TRANSPARENT)));
+     } else if !entry.buttons.is_empty() {
+-        let buttons = entry.buttons.iter().enumerate().map(|(i, b)| extra_button::<S>(p, id, i, b));
++        let buttons = entry.buttons.iter().enumerate().map(|(i, b)| park(extra_button::<S>(p, id, i, b)));
+         content = content.child(row().key("toast-actions").mt(8.0).gap(8.0).wrap().children(buttons));
+     }
+     let body = row()

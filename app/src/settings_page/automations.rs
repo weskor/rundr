@@ -9,7 +9,7 @@ use crate::state::Rundr;
 use rundr_automations::model::{Mode, Settings as Auto};
 use rundr_automations::script::LIMITS;
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Switch, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Switch, TextInput};
 use rune_theme_opencode::icons as ic;
 
 pub const ENTRIES: &[Entry<Rundr>] = &[
@@ -232,17 +232,16 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let list = rundr_feature_automations_ui::autos_settings(s).allowlist;
     let mut chips = row().key("allowlist-chips").w_full().gap(6.0).flex_wrap();
     for (i, login) in list.iter().enumerate() {
-        let remove = IconButton::new(&ic::CLOSE)
-            .control_size(ControlSize::Small)
-            .variant(IconButtonVariant::GhostMuted)
+        // 20 pt drawn, 24 pt to hit (`slot_button`): the chip is 24 high.
+        let remove = rundr_ui::widgets::slot_button(k, &ic::CLOSE)
+            .key(format!("allowlist-remove-{i}"))
+            .focusable(true)
             .label(format!("Remove {login}"))
             .on_press(move |s: &mut Rundr| rundr_feature_automations_ui::autos_set_settings(s, move |a| {
                 if i < a.allowlist.len() {
                     a.allowlist.remove(i);
                 }
-            }))
-            .build(k)
-            .key(format!("allowlist-remove-{i}"));
+            }));
         chips = chips.child(row().key(format!("allowlist-{i}")).h(24.0).pl(8.0).gap(2.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(login.clone()).font(k.ty.ui).color(k.c.text_base)).child(rundr_ui::widgets::tip(remove, &format!("Remove {login}"))));
     }
     let add = |s: &mut Rundr| {

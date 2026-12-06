@@ -66,8 +66,8 @@ pub const SLOT: f32 = 16.0;
 /// A group's title: Desktop's list header, 12 pt on 18, faint.
 pub const HEADER: TextStyle = TextStyle::new(12.0, 440.0).lh(18.0);
 /// A shortcut at a row's end: Desktop's `menu-v2` shortcut, 11 pt at 530, faint.
-pub const HINT: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0);
-const BADGE: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0);
+pub const HINT: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
+const BADGE: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05);
 
 impl Look {
     /// From a row's highlight edge to its label.

@@ -86,7 +86,7 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
     if notices.is_empty() {
         return None;
     }
-    let nk = opencode_ui::palette::kit(p);
+    let nk = rundr_ui::theme::kit(p.dark);
     let chips = row().key("change-notices-trigger").child(super::notices::chips(nk, &notices, room));
     if s.changes.notices.is_open_for(space) {
         let body = col().key(super::notices::POPOVER).role("dialog").label("Notices").w(360.0).padding(12.0).child(super::notices::body(nk, &notices));
@@ -126,7 +126,7 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
     bar = bar.child(el().key("space").grow(1.0).min_w(0.0).a11y_hidden()).children(trail);
     // The request's number where the panel's tab does not say it, and what fails in it: pressing that is the Overview at the checks (`request::say`: the Overview has the page).
     if plan.shown(Id::Request) {
-        bar = bar.children(request::link(s, space, opencode_ui::palette::kit(p), request::say(mode)));
+        bar = bar.children(request::link(s, space, rundr_ui::theme::kit(p.dark), request::say(mode)));
     }
     if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, room)) {
         bar = bar.child(chips);
@@ -134,7 +134,7 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
     // The ring turns while the change is read, a walkthrough is written, or (on the Overview) the request is read.
     let reading = v.is_some_and(|v| v.mode == Mode::Overview) && s.request_detail(space).is_some_and(|d| d.fetch == rundr_change::request::Fetch::Loading);
     if (busy(v) && !s.change_is_remote(space)) || reading {
-        bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(rundr_ui::motion::loading(rundr_ui::widgets::spinner(opencode_ui::palette::kit(p), 16.0))));
+        bar = bar.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(rundr_ui::motion::loading(rundr_ui::widgets::spinner(rundr_ui::theme::kit(p.dark), 16.0))));
     }
     // Closing the view is the side region's: its tab's cross and its close button.
     bar.child(super::menu::build(s))

@@ -174,25 +174,21 @@ pub fn separate(k: &Kit, notices: &[Notice], room: f32) -> bool {
 
 fn chip(k: &Kit, key: &str, words: &str, lead: Lead, caveat: bool) -> El {
     let c = &k.c;
-    let mut r = row()
+    let mut drawn = row().h(CHIP_H).px(CHIP_PX).gap(LEAD_GAP).center_y();
+    drawn = match lead {
+        Lead::None => drawn,
+        Lead::Warn => drawn.child(icon(&ic::CIRCLE_EXCLAMATION, LEAD_W).color(c.warning.icon).key("lead").a11y_hidden()),
+        Lead::Busy => drawn.child(rundr_ui::widgets::spinner(k, LEAD_W).key("lead")),
+    };
+    let color = if caveat { c.text_base } else { c.text_muted };
+    let drawn = if words.is_empty() { drawn } else { drawn.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden()) };
+    // 20 pt drawn, 24 pt to hit (`widgets::hit_box`).
+    let r = rundr_ui::widgets::hit_box(drawn, None, CHIP_H, c.hover, c.pressed, k.radius.sm)
         .key(key.to_owned())
-        .h(CHIP_H)
-        .px(CHIP_PX)
-        .gap(LEAD_GAP)
-        .center_y()
-        .radius(k.radius.sm)
-        .hover(c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(if words.is_empty() { "Notices".to_owned() } else { format!("{words}: details") })
         .on_press(|s: &mut Rundr| s.change_notices_open_act());
-    r = match lead {
-        Lead::None => r,
-        Lead::Warn => r.child(icon(&ic::CIRCLE_EXCLAMATION, LEAD_W).color(c.warning.icon).key("lead").a11y_hidden()),
-        Lead::Busy => r.child(rundr_ui::widgets::spinner(k, LEAD_W).key("lead")),
-    };
-    let color = if caveat { c.text_base } else { c.text_muted };
-    let r = if words.is_empty() { r } else { r.child(text(words.to_owned()).font(k.ty.text_xsmall).color(color).single_line().key(format!("{key}-text")).a11y_hidden()) };
     leaves_keys(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(r, "Notices"), ["space", "r"]))
 }
 

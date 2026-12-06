@@ -114,14 +114,19 @@ fn filter_field_input(p: &Pal, key: &str, edit: &TextEdit, placeholder: &str, sp
 }
 
 fn filter_clear_shell(p: &Pal) -> El {
+    // rundr's patch: the pointer's box is 24 pt, the 20 pt square's wash is drawn as it was and takes no more room (the 2 pt more on each side is a negative margin).
     el().key("filter-clear")
-        .size(20.0, 20.0)
-        .radius(4.0)
+        .size(24.0, 24.0)
+        .mx(-2.0)
+        .my(-2.0)
+        .radius(6.0)
         .center()
-        .hover(p.hover)
+        .press(p.pressed)
+        .hover_group()
         .hover_motion(INSTANT, INSTANT)
         .role("button")
         .label_static(opencode_i18n::t!("ui.list.clearFilter"))
+        .child(el().key("filter-clear-wash").pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0)).radius(4.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
         .child(icon(&ic::CLOSE, 16.0).color(p.icon_muted))
 }
 
@@ -230,4 +235,4 @@ pub fn change_letter(p: &Pal, status: FileStatus) -> El {
     el().w(16.0).center().child(text(letter).font(CHANGE).color(color))
 }
 
-const CHANGE: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0).features("'tnum' 1, 'lnum' 1");
+const CHANGE: TextStyle = TextStyle::new(11.0, 530.0).lh(16.0).tracking(0.05).features("'tnum' 1, 'lnum' 1");
