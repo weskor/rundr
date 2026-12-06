@@ -46,6 +46,8 @@ To see a UI change without retyping the command, leave this running in a termina
 scripts/look.sh --watch settings   # or --all, --changed: renders once, then again after each save
 ```
 
+**Films.** A still is drawn after everything has settled, so it cannot show a fade, a delay or whether a tooltip leaves on the next key. `scripts/look.sh --film scene@label [...] [--times 0,50,100,...]` draws each pose at those milliseconds after its last input (default 0, 50, 100, 150, 250, 400, 800, 1200) as one strip per pose and theme (`film-<pose>-<theme>.png`): the frames side by side, each cropped to where they differ from the same scene with no input, plus 40 pt, the time under each. Time is the run's own clock (`rundr --pose NAME --pose-after MS`), so the same film twice is the same bytes. A pose's `Wait(ms)` puts time between two of its inputs (a key pressed once a tooltip is open).
+
 It polls `git diff` and the untracked files each second and, after a save has settled, builds and renders the area again (one build and one render at a time). Each pass prints which renders changed since the last pass,
 compared by their bytes (`changed`, `new`, or "no render changed"); the folder it prints at the start (`--out DIR` picks it) always holds the latest of every image, so an image viewer open on it shows the result. A build that fails
 prints its errors and waits for the next save. Ctrl-C stops it.

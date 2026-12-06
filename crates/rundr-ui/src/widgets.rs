@@ -177,6 +177,17 @@ pub fn tip_row(e: El, label: &str) -> El {
     e.help(label).help_side(rune::Side::Right)
 }
 
+/// A tooltip for the pointer alone, as a layer over the whole of the element it is the **first child** of (so a button or a revealed control in the element, painted after it, keeps its own): a card or a path that
+/// would open over what the keyboard just opened. Rune's `HelpLook::on_focus` opens the tooltip of the element that has the keyboard at once, and only of that element: a layer nothing focuses never opens by a key.
+/// The element keeps its own words as its label for a screen reader. `side` is where it goes (`None`: under the element, as [`tip`]; `Some(Side::Right)`: on the trailing side of a row, as [`tip_row`]).
+pub fn pointer_tip(label: &str, side: Option<rune::Side>) -> El {
+    let layer = el().key("pointer-tip").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().help(label);
+    match side {
+        Some(side) => layer.help_side(side),
+        None => layer,
+    }
+}
+
 /// A tooltip of keys alone, for a control whose words are on it (a row or a button that says "Settings" needs no tooltip that says it again): the keys as caps, placed as [`tip_row`] is when `row` is true and under
 /// the control when not. Rune has no tooltip without words, so the first cap starts the tooltip's text (`\u{1f}` is the mark Rune's `help_keys` puts before a key).
 pub fn tip_keys_only<S: AsRef<str>>(e: El, keys: impl IntoIterator<Item = S>, row: bool) -> El {

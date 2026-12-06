@@ -228,7 +228,7 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
         .role("tab")
         .focus_selected(active)
         .label(t.name().to_owned())
-        .help(tab_tip(t))
+        .child(rundr_ui::widgets::pointer_tip(&tab_tip(t), None))
         .child(label)
         .child(close)
         .on_press_tx(move |s: &mut H, tx: &mut Tx| files_show_tab(s, &press_sp, &press_path, tx))

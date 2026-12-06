@@ -13,6 +13,11 @@
 #
 # Options:  --theme dark|light|both (default both)   --size WxH (default 1280x800)   --at SECONDS (default 2)   --out DIR (default a new /var/tmp/rundr-look.*)
 #           --jobs N (default 4)   --no-build (use target/debug/rundr as it is)
+#   scripts/look.sh --film <pose> [<pose> ...] [--times 0,50,100,...] [--theme ..] [--out DIR]
+#                                           a FILM of each pose: the pose drawn at each time (milliseconds, default 0,50,100,150,250,400,800,1200) after its LAST input, one strip per pose and theme
+#                                           (film-<pose>-<theme>.png): the frames side by side, each cropped to the box where the frames differ from the same scene with no input (`--pose-bare`) plus 40 pt, the time under
+#                                           each; index.md lists them. The runner's own clock sets the times (`rundr --pose NAME --pose-after MS`), never the wall's: the same film twice is the same bytes.
+#                                           A pose's `Wait(ms)` step puts time between two of its inputs (a key pressed once a tooltip is open). Poses: `scripts/look.sh --areas`, then `rundr --list-area AREA`.
 # A pose (`pose scene@label`, a scene plus input by element key: hover, focus, a menu open) is rendered the same way, as `rundr --pose NAME`, with the pointer drawn where its script left it (scripts/pose-pointer.mjs)
 # and keys as keycaps; a pose that says where the keyboard must be fails when the tree says another place (scripts/pose-check.mjs).
 # Each render is its own process with its own temporary RUNDR_HOME, RUNDR_NO_SOUND=1 and RUNDR_NO_NOTIFY=1: nothing is written outside the output folder and the temp homes,
@@ -88,12 +93,14 @@ if [ "$watch" = 1 ]; then
 fi
 set -- ${pass_args[@]+"${pass_args[@]}"} ${out_arg:+--out "$out_arg"}
 
-theme=both size=1280x800 at=2 out="" jobs=4 build=1 all=0 changed=0 list=0
+theme=both size=1280x800 at=2 out="" jobs=4 build=1 all=0 changed=0 list=0 film=0 times=0,50,100,150,250,400,800,1200
 areas=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -h | --help) sed -n '2,/^set -u/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     --all) all=1 ;;
+    --film) film=1 ;;
+    --times) times=${2:?--times MS,MS,...}; shift ;;
     --changed) changed=1 ;;
     --areas) list=1 ;;
     --theme) theme=${2:?--theme dark|light|both}; shift ;;
@@ -122,6 +129,62 @@ if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
   cargo build -q -p rundr --features dev ${LOOK_CARGO_ARGS:-} || { echo "look: the build failed" >&2; exit 2; }
 fi
 [ -x "$bin" ] || { echo "look: $bin is not built (cargo build -p rundr --features dev)" >&2; exit 2; }
+
+# --film: every pose of the arguments, every theme, at every time: one strip each (scripts/film-strip.mjs).
+render_film() {
+  # $1 pose, $2 theme; env: bin size out root times
+  local pose=$1 t=$2 home n frames=() bares=() tabs=() ms file="film-${1/@/-}-$2"
+  home=$(mktemp -d /var/tmp/rundr-look-home.XXXXXX) || return 1
+  : >"$out/.log-$file"
+  if n=$(RUNDR_BIN=$bin "$root/scripts/pose-tabs.sh" "$pose" --theme "$t" 2>>"$out/.log-$file"); then
+    [ -z "$n" ] || tabs=(--pose-tabs "$n")
+    for ms in ${times//,/ }; do
+      frame="$home/frame-$ms.png"
+      RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 "$bin" --pose "$pose" --pose-after "$ms" --theme "$t" --size "$size" --snap "$frame" --tree "$home/tree.json" "${tabs[@]}" >>"$out/.log-$file" 2>&1 \
+        && node "$root/scripts/pose-pointer.mjs" "$frame" "$home/tree.json" "$home/pose-script.json" >>"$out/.log-$file" 2>&1 || { echo "FAIL film $pose $t"; rm -rf "$home"; return; }
+      frames+=("$frame")
+      bare="$home/bare-$ms.png"
+      RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 "$bin" --pose "$pose" --pose-after "$ms" --pose-bare --theme "$t" --size "$size" --snap "$bare" "${tabs[@]}" >>"$out/.log-$file" 2>&1 || { echo "FAIL film $pose $t"; rm -rf "$home"; return; }
+      bares+=("$bare")
+    done
+    # The input must have landed: the last frame is held to what the pose expects (scripts/pose-check.mjs), as a still is.
+    if node "$root/scripts/pose-check.mjs" "$home/tree.json" "$home/pose-expect.json" >>"$out/.log-$file" 2>&1 \
+      && node "$root/scripts/film-strip.mjs" "$out/$file.png" "$home/tree.json" "$times" "${frames[@]}" -- "${bares[@]}" >>"$out/.log-$file" 2>&1; then
+      rm -f "$out/.log-$file"
+      echo "ok film $pose $t"
+    else
+      echo "FAIL film $pose $t"
+    fi
+  else
+    echo "FAIL film $pose $t"
+  fi
+  rm -rf "$home"
+}
+if [ "$film" = 1 ]; then
+  [ ${#areas[@]} -gt 0 ] || { echo "look: --film needs poses (scene@label; rundr --list-area AREA lists them)" >&2; exit 2; }
+  case "$times" in *[!0-9,]* | "") echo "look: --times is milliseconds, as 0,100,400" >&2; exit 2 ;; esac
+  [ -n "$out" ] || out=$(mktemp -d /var/tmp/rundr-look.XXXXXX)
+  mkdir -p "$out"
+  export -f render_film
+  export bin size out root times
+  [ "$theme" = both ] && themes="dark light" || themes=$theme
+  results=$(for p in "${areas[@]}"; do for t in $themes; do printf '%s %s\n' "$p" "$t"; done; done | xargs -P "$jobs" -L 1 bash -c 'render_film "$@"' _) || true
+  failed=$(printf '%s\n' "$results" | grep -c '^FAIL' || true)
+  {
+    echo "# look --film: ${areas[*]} ($size, $theme; ms after the last input: $times)"
+    echo
+    printf '%s\n' "$results" | sort -k3,3 -k4,4 | while read -r status _ pose t; do
+      f="film-${pose/@/-}-$t"
+      if [ "$status" = ok ]; then echo "- $pose ($t): [$f.png]($f.png)"; else echo "- $pose ($t): FAILED, see .log-$f"; fi
+    done
+  } >"$out/index.md"
+  total=$(printf '%s\n' "$results" | grep -c . || true)
+  echo "look: $((total - failed)) of $total films, $failed failed; index $out/index.md" >&2
+  echo "$out"
+  if [ -n "$(tripwire_hits)" ]; then tripwire_report "film"; echo "look: a render tried to start a real agent or forge tool (named above)" >&2; exit 1; fi
+  [ "$failed" = 0 ]
+  exit
+fi
 
 if [ "$list" = 1 ]; then
   "$bin" --list-areas

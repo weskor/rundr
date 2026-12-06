@@ -224,6 +224,7 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
             },
             v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))
         ))
+        .child(rundr_ui::widgets::pointer_tip(&step.path, Some(rune::Side::Left)))
         .child(el().key("number").w(16.0).child(text((n + 1).to_string()).font(NUMBER).color(p.muted).single_line().a11y_hidden()))
         .child(title)
         .children(file_el);
@@ -238,7 +239,7 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
     if check == Check::Done {
         r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.accent)));
     }
-    member(rundr_ui::widgets::tip_row(r, &step.path), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(r, p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_step(n, tx);
         tx.blur();
     })
@@ -260,6 +261,7 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("listitem")
         .label(format!("{}, {count}{}: {}", group.title, if open { ", open" } else { "" }, group.note))
+        .child(rundr_ui::widgets::pointer_tip(&format!("{count}: {}", group.note), Some(rune::Side::Left)))
         .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).key("chevron").color(p.icon_muted))
         .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink())
         .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), rundr_change::caveat::KEY_APPENDED, what)))
@@ -274,7 +276,7 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         }),
         None => reserve.then(|| el().key("done-slot").size(14.0, 14.0).a11y_hidden()),
     });
-    member(rundr_ui::widgets::tip_row(r, &format!("{count}: {}", group.note)), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(r, p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_toggle(g, tx);
         tx.blur();
     })
@@ -297,11 +299,12 @@ fn file_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize, i: usize) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("listitem")
         .label(if known { path.clone() } else { format!("{path}, not in this diff") })
+        .child(rundr_ui::widgets::pointer_tip(path, Some(rune::Side::Left)))
         .child(icon(tree_icons::file(path).icon(), 16.0).key("file-icon").color(p.icon_muted))
         .child(text(dir.to_owned()).key("dir").font(UI).color(p.muted).truncate_head().min_w(0.0).shrink())
         .child(text(name.to_owned()).key("name").font(UI).color(p.muted).single_line());
     let r = if known { r } else { r.opacity(0.6) };
-    member(rundr_ui::widgets::tip_row(r, path), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(r, p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_file(g, i, tx);
         tx.blur();
     })

@@ -265,8 +265,8 @@ fn file_item(d: &Decor, n: &Node, shown: bool) -> TreeItem {
     } else {
         slot.child(el().size(16.0, 16.0))
     };
-    // The tooltip is on the whole row (the kit's row takes no tooltip, so a layer over it carries it): a modified file has an empty slot, and nobody finds a tooltip there.
-    item.trailing(rundr_ui::widgets::tip_row(el().key("row-tip").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), &tip)).trailing(slot)
+    // The tooltip is on the whole row (the kit's row takes no tooltip, so a layer over it carries it): a modified file has an empty slot, and nobody finds a tooltip there. It is the pointer's alone and on the leading side, so it covers nothing of the diff beside the tree.
+    item.trailing(rundr_ui::widgets::pointer_tip(&tip, Some(rune::Side::Left))).trailing(slot)
 }
 
 /// The filter's text, after a key: the tree narrows to it (the field cannot say it changed, so the window looks, see `Rundr::filter_sync`).

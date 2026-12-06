@@ -42,6 +42,9 @@ pub enum Step {
     Type(&'static str),
     /// The primary button goes down on the first element, moves to the second and is let go there (a range of lines selected).
     Drag(&'static str, &'static str),
+    /// Time passes with no input: this many milliseconds on the run's own clock, **on top of** the usual gap (0.4 s) between steps, so a `Key` after a `Wait` is pressed once a tooltip has opened or a
+    /// fade has run. No input, so a film (`scripts/look.sh --film`) counts its times from the step before it.
+    Wait(u16),
 }
 
 impl Pose {
@@ -125,14 +128,20 @@ impl Pose {
     /// The script Rune replays (`--script`), and the second at which the pose is drawn; `tabs` is how many Tabs a `Focus` step presses (what [`Pose::probe`] found). [`Look::Blur`] ends it with the window
     /// not in front (no focus ring is drawn then); [`Look::NoFocus`] leaves out the steps that move the keyboard (Tab, a `Focus`, a `Region`, a key, a chord).
     pub fn script(&self, look: Look, tabs: u8) -> (String, f64) {
-        let (events, t) = self.events(look, Some(tabs));
+        let (events, t, _) = self.events(look, Some(tabs));
         self.finish(events, t, look)
+    }
+
+    /// The same script, drawn `after_ms` milliseconds after its last input (not the settled still): the frames of a film (`scripts/look.sh --film`). Time is the run's own clock, so the same frame is the same bytes.
+    pub fn script_after(&self, look: Look, tabs: u8, after_ms: f64) -> (String, f64) {
+        let (events, _, last) = self.events(look, Some(tabs));
+        (format!("[{}]", events.join(",")), last + after_ms / 1000.0)
     }
 
     /// The runner's probe of a pose that has a `Focus` step: the steps before it, then [`TAB_CAP`] Tabs one after another, each with the time to ask for the element tree at (`--tree-at`): the first tree
     /// in which the keyboard is on the pose's key says how many Tabs it takes (`scripts/pose-tabs.mjs`). The first time is before the first Tab (a key that has the keyboard already).
     pub fn probe(&self) -> (String, Vec<f64>, f64) {
-        let (mut events, start) = self.events(Look::Plain, None);
+        let (mut events, start, _) = self.events(Look::Plain, None);
         // The tree after `i` Tabs is asked for at `start + i * STEP`, and Tab number `i` is pressed half a step after it.
         let mut at = Vec::new();
         for i in 0..=TAB_CAP {
@@ -150,10 +159,11 @@ impl Pose {
         self.steps.iter().filter_map(|s| if let Step::Hover(k) | Step::Tap(k) | Step::Press(k) = s { Some(*k) } else { None }).collect()
     }
 
-    /// The events of the steps (up to the last `Focus` for a probe, which has no count), and the time after them.
-    fn events(&self, look: Look, tabs: Option<u8>) -> (Vec<String>, f64) {
+    /// The events of the steps (up to the last `Focus` for a probe, which has no count), the time after them, and the time of the last input (what a film counts from).
+    fn events(&self, look: Look, tabs: Option<u8>) -> (Vec<String>, f64, f64) {
         let mut events: Vec<String> = Vec::new();
         let mut t = GAP;
+        let mut last = t;
         // An element is waited for (`wait_s`, in the run's own time) so a slow machine, or a worker that builds the scene late, does not fail a pose.
         let key = |t: f64, kind: &str, k: &str| format!(r#"{{"t":{t:.2},"type":"{kind}","key":{},"wait_s":{WAIT}}}"#, json(k));
         for step in self.steps {
@@ -161,9 +171,10 @@ impl Pose {
                 continue;
             }
             // Tabs follow one another closely; an F6 waits for the focus the one before it asked for to be on screen (`Tx::focus` lands in the next frame), or the next would start from where the first began.
-            let presses = |name: &str, n: u8, t: &mut f64, events: &mut Vec<String>| {
+            let presses = |name: &str, n: u8, t: &mut f64, last: &mut f64, events: &mut Vec<String>| {
                 for _ in 0..n {
                     events.push(key_event(*t, name));
+                    *last = *t;
                     *t += if name.ends_with("F6") { 0.2 } else { 0.05 };
                 }
             };
@@ -171,27 +182,36 @@ impl Pose {
             if matches!(step, Step::Region(_)) {
                 t = t.max(START);
             }
+            if let Step::Wait(ms) = *step {
+                t += f64::from(ms) / 1000.0;
+                continue;
+            }
+            if matches!(step, Step::Expect(_)) {
+                continue;
+            }
+            last = t;
             match *step {
                 Step::Hover(k) => events.push(key(t, "move", k)),
                 Step::Tap(k) => events.push(key(t, "tap", k)),
                 Step::Press(k) => events.push(key(t, "down", k)),
-                Step::Tab(n) => presses("Tab", n, &mut t, &mut events),
-                Step::Focus(_) => presses("Tab", tabs.unwrap_or(0), &mut t, &mut events),
+                Step::Tab(n) => presses("Tab", n, &mut t, &mut last, &mut events),
+                Step::Focus(_) => presses("Tab", tabs.unwrap_or(0), &mut t, &mut last, &mut events),
                 // From the window's start F6 goes to the first region and Shift+F6 to the last: the first four are counted from the front, the page and the tip card are the last one on screen.
                 Step::Region(word) => match Region::parse(word) {
                     Some(Region::Page | Region::Tips) => {
                         events.push(key_event(t, "ctrl+shift+F6"));
                         t += 0.05;
                     }
-                    other => presses("ctrl+F6", other.and_then(|r| Region::ALL.iter().position(|x| *x == r)).map_or(0, |i| i as u8 + 1), &mut t, &mut events),
+                    other => presses("ctrl+F6", other.and_then(|r| Region::ALL.iter().position(|x| *x == r)).map_or(0, |i| i as u8 + 1), &mut t, &mut last, &mut events),
                 },
                 Step::Key(name) => events.push(key_event(t, name)),
                 Step::Chord(chord) => events.push(key_event(t, chord)),
-                Step::Expect(_) => continue,
+                Step::Expect(_) | Step::Wait(_) => continue,
                 Step::Type(text) => events.push(format!(r#"{{"t":{t:.2},"type":"type","text":{}}}"#, json(text))),
                 Step::Drag(from, to) => {
                     events.push(format!(r#"{{"t":{t:.2},"type":"drag","key":{},"wait_s":{WAIT},"to":{},"dur":0.3}}"#, json(from), json(to)));
                     t += 0.3;
+                    last = t;
                 }
             }
             // The steps after a `Focus` are replayed after the Tabs of a real run, never in a probe (it ends where the Focus is).
@@ -200,7 +220,7 @@ impl Pose {
             }
             t += GAP;
         }
-        (events, t)
+        (events, t, last)
     }
 
     fn finish(&self, mut events: Vec<String>, t: f64, look: Look) -> (String, f64) {
@@ -225,7 +245,7 @@ fn json(s: &str) -> String {
 }
 
 /// The arguments of a run with `--pose NAME` as Rune takes them: `--scene SCENE --script FILE --at T` in its place (and `--keys` for a pose that presses keys), the script written to
-/// `$RUNDR_HOME/pose-script.json` (`home`), the `--at` of the run replaced by the pose's own. `--pose-blur` ends the script with the window not in front, `--pose-nofocus` leaves out the steps that move the keyboard.
+/// `$RUNDR_HOME/pose-script.json` (`home`), the `--at` of the run replaced by the pose's own. `--pose-blur` ends the script with the window not in front, `--pose-nofocus` leaves out the steps that move the keyboard, `--pose-after MS` draws the pose MS milliseconds after its last input (a film frame), `--pose-bare` runs it with no input at all, at the same time (what a film's frame is compared with).
 /// A pose with a `Focus` step needs its Tab count: `--pose-tabs N` (`scripts/pose-tabs.sh` finds it), or `--pose-probe`, which writes the probe (`Pose::probe`) and the times to dump the tree at (`--tree-at`;
 /// the caller gives `--tree`). `Ok(None)` for a run without `--pose`.
 pub fn rewrite(argv: &[String], poses: &[Pose]) -> Result<Option<Vec<String>>, String> {
@@ -250,12 +270,16 @@ pub fn rewrite_in(argv: &[String], poses: &[Pose], home: Option<&std::path::Path
     if pose.needs_tabs() && tabs.is_none() && !probing && look != Look::NoFocus {
         return Err(format!("{name} has a Focus step, which needs its Tab count: pass --pose-tabs N (scripts/pose-tabs.sh {name} finds it) or --pose-probe"));
     }
+    let after = argv.iter().position(|a| a == "--pose-after").and_then(|j| argv.get(j + 1)).map(|n| n.parse::<f64>().ok().filter(|ms| *ms >= 0.0).ok_or(format!("--pose-after takes milliseconds, not {n:?}"))).transpose()?;
     let (script, at, tree_at) = if probing {
         let (script, times, at) = pose.probe();
         (script, at, Some(times.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>().join(",")))
     } else {
-        let (script, at) = pose.script(look, tabs.unwrap_or(0));
-        (script, at, None)
+        let (script, at) = match after {
+            Some(ms) => pose.script_after(look, tabs.unwrap_or(0), ms),
+            None => pose.script(look, tabs.unwrap_or(0)),
+        };
+        (if argv.iter().any(|a| a == "--pose-bare") { "[]".to_owned() } else { script }, at, None)
     };
     let file = home.join("pose-script.json");
     std::fs::write(&file, script).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
@@ -273,10 +297,10 @@ pub fn rewrite_in(argv: &[String], poses: &[Pose], home: Option<&std::path::Path
                 rest.next();
                 out.extend(["--scene".to_owned(), pose.scene.to_owned()]);
             }
-            "--at" | "--script" | "--pose-tabs" => {
+            "--at" | "--script" | "--pose-tabs" | "--pose-after" => {
                 rest.next();
             }
-            "--pose-blur" | "--pose-nofocus" | "--pose-probe" => {}
+            "--pose-blur" | "--pose-nofocus" | "--pose-probe" | "--pose-bare" => {}
             _ => out.push(a.clone()),
         }
     }
@@ -335,6 +359,8 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("split", "open-files-hover", &[Hover("titlebar-files")]),
     // The titlebar's buttons are one row, one Tab stop.
     Pose::new("split", "open-files-focus", &[Region("titlebar"), Focus("titlebar-changes"), Key("Right"), Expect("titlebar-files")]),
+    // A key after the tooltip of the first button has opened: it closes, and the next button's waits for its own turn (look at it as a film: `scripts/look.sh --film split@open-files-focus-after-wait`).
+    Pose::new("split", "open-files-focus-after-wait", &[Region("titlebar"), Focus("titlebar-changes"), Wait(1500), Key("Right"), Expect("titlebar-files")]),
     Pose::new("split", "footer-settings-hover", &[Hover("footer-settings")]),
     Pose::new("split", "footer-board-focus", &[Focus("footer-board")]),
     Pose::new("split", "footer-arrows", &[Focus("footer-board"), Key("Down"), Key("Down"), Expect("footer-settings")]),
@@ -351,7 +377,8 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("palette", "row-under-pointer", &[Hover("palette-row-3")]),
     // A toast under the pointer, a tooltip with a keycap.
     Pose::new("toast", "toast-hover", &[Hover("toast-agent")]),
-    Pose::new("toasts", "toast-dismiss-hover", &[Hover("toast-dismiss")]),
+    // The toasts take their places for about 0.3 s after the first of them is on screen, which is when a `Hover` goes to it: the second one, after the wait, goes to the × where it stays.
+    Pose::new("toasts", "toast-dismiss-hover", &[Hover("toast-dismiss"), Wait(600), Hover("toast-dismiss")]),
     Pose::new("split", "tooltip-with-keycap", &[Hover("sidebar-toggle")]),
     Pose::new("split", "tooltip-on-header-button", &[Hover("header-p2"), Hover("menu-p2")]),
     // The spaces menu: a row lit, a submenu open.
@@ -491,6 +518,19 @@ mod tests {
         let before = names.len();
         names.dedup();
         assert_eq!(before, names.len(), "two poses have the same name");
+    }
+
+    /// A film draws a pose at a time after its LAST input, on the run's own clock: a `Wait` moves the input after it, and the time of a frame follows that input, so the same film is the same script.
+    #[test]
+    fn a_wait_moves_the_next_input_and_a_film_frame_is_counted_from_the_last_input() {
+        const W: Pose = Pose::new("split", "w", &[Hover("header-p2"), Wait(1500), Key("Right"), Expect("zoom-p1")]);
+        let (script, at) = W.script_after(Look::Plain, 0, 250.0);
+        let v: serde_json::Value = serde_json::from_str(&script).unwrap();
+        let (t0, t1) = (v[0]["t"].as_f64().unwrap(), v[1]["t"].as_f64().unwrap());
+        assert!((t1 - t0 - (GAP + 1.5)).abs() < 0.011, "the key comes the gap and the wait after the hover");
+        assert!((at - (t1 + 0.25)).abs() < 1e-9);
+        assert_eq!(W.script_after(Look::Plain, 0, 250.0), (script, at), "the same film twice is the same script");
+        assert_eq!(W.expects_keys(), ["header-p2"], "a wait is no input to check");
     }
 
     #[test]
