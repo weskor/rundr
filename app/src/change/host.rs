@@ -186,7 +186,15 @@ impl Rundr {
     /// drawn in the window on every platform and closes at once on a pick.
     pub fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
         self.oc.clock = tx.clock();
-        let menu = fitted(menu, rune::memo::layout_with(anchor, |r| r[1] + r[3]).unwrap_or(0.0), self.settings.zoom);
+        // A handler cannot read where its trigger stands (`rune::memo` answers only while a view builds): the menu opens as tall as the window lets it, and Rune reads the trigger's box (in layout
+        // points) after this handler and before the commit, when the menu is fitted to the room under it. A scene that opens its menu while it builds has no such read, and keeps the first fit.
+        let key = anchor.to_owned();
+        let menu = fitted(menu, 0.0, self.narrow.height());
+        tx.read_layout(anchor.to_owned(), move |s: &mut Rundr, at: Option<[f32; 4]>, _: &mut Tx| {
+            if let Some(at) = at.filter(|_| s.menu_open_at(&key)) {
+                popup::fit_rows(s, rows_under(at[1] + at[3], s.narrow.height()));
+            }
+        });
         // Tagged with its trigger: the trigger stays pressed while the menu is open (`menu_open_at`, `rundr_ui::menu::trigger`).
         popup::open_drawn(self, menu.tag(anchor), anchor.to_owned(), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
             // Whichever way it closed, the view has the keys. The popup hands focus back to its trigger, which does not take it (a button that did would press
@@ -206,7 +214,7 @@ impl Rundr {
     pub fn context_menu(&mut self, menu: Menu, at: [f32; 2], tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
         self.oc.clock = tx.clock();
         let zoom = self.settings.zoom.max(0.1);
-        let menu = fitted(menu, at[1], zoom);
+        let menu = fitted(menu, at[1] / zoom, self.narrow.height());
         // Where the keyboard was when the menu opened is where an overlay the pick opens gives it back to (the popup hands it there too, as the pick is done).
         let was = crate::overlay::machine::opener_of(tx.focused().map(str::to_owned));
         popup::open_drawn(self, menu, (at[0] / zoom, at[1] / zoom), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
@@ -299,11 +307,17 @@ impl Rundr {
     }
 }
 
-/// `menu` that grows to the window's free height, from `top` (in window points: a rect `rune::memo::layout_*` reads, or a press) to 16 pt above the bottom, before its rows scroll (`Menu::rows_before_scroll`): never to less than the 11.5 rows it has by default.
-fn fitted(menu: Menu, top: f32, zoom: f32) -> Menu {
-    let (zoom, look) = (zoom.max(0.1), opencode_ui::popover::MENU);
-    // Before the first frame (a scene opens its menu while it builds) there is no window to measure: the scenes' own 800.
-    let free = (rune::memo::layout_size("window").map_or(800.0, |[_, h]| h) - top) / zoom - 16.0;
-    let rows = ((free - 2.0 * look.inset) / look.row_h).floor();
+/// The rows a menu may show before they scroll, from `top` (a trigger's lower edge, or a press) to 16 pt above the bottom of a window `window` high, both in layout points (what the zoom leaves of the
+/// window's): never fewer than the 11.5 it has by default.
+fn rows_under(top: f32, window: f32) -> f32 {
+    let look = opencode_ui::popover::MENU;
+    // Before the first frame (a scene opens its menu while it builds) nothing was measured: the scenes' own 800.
+    let window = if window > 0.0 { window } else { 800.0 };
+    ((window - top - 16.0 - 2.0 * look.inset) / look.row_h).floor().max(11.5)
+}
+
+/// `menu` that grows to the window's free height under `top` before its rows scroll (`Menu::rows_before_scroll`, [`rows_under`]).
+fn fitted(menu: Menu, top: f32, window: f32) -> Menu {
+    let rows = rows_under(top, window);
     if rows > 11.5 { menu.rows_before_scroll(rows) } else { menu }
 }

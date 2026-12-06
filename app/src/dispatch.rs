@@ -1117,8 +1117,10 @@ impl Rundr {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal, asked),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
                     _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => {
+                        // Asked from the pane's strip, the question hands the keyboard back to the strip's own Discard, which goes with the message: by key or by pointer the terminal has it again.
+                        let strip = self.overlays.openers().iter().any(|key| key.starts_with("held-"));
                         rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
-                        self.keyboard_back(tx);
+                        if strip { self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
                     }
                     _ => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),
                 }

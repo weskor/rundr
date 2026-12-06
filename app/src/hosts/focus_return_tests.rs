@@ -5,6 +5,10 @@ use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
 fn window(scene: &str) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
+    window_sized(scene, 800.0)
+}
+
+fn window_sized(scene: &str, height: f32) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
     let home = rundr_testkit::tmp::Tmp::new(&format!("focus-{scene}"));
     rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), || unreachable!("the window under test is given its state"), crate::views::view));
@@ -12,7 +16,7 @@ fn window(scene: &str) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
     let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == scene).unwrap_or_else(|| panic!("no scene {scene:?}"));
     build(&mut s);
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
+    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, height), Env::new(true, 1.0), text);
     rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
     rt.poll = Some(|s: &mut Rundr, _t: f64, tx: &mut rune::Tx| {
         tx.animated();
@@ -115,20 +119,41 @@ fn a_toast_button_and_a_toast_cross_give_the_keyboard_to_the_terminal() {
     }
 }
 
-/// A long menu grows to the window's free height and no further, in window points whatever the zoom: at 80 % it fills the window to its 16 pt margin, as at 100 %.
+fn tap(rt: &mut Runtime<Rundr>, key: &str) {
+    let r = rt.elements().iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("no element {key:?}")).rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    frames(rt, 6);
+}
+
+/// Discard by pointer: the question hands the keyboard back to the strip's Discard, which is gone, and the keyboard was nowhere (what was typed next reached no terminal).
 #[test]
-fn a_long_menu_fills_the_window_to_its_margin_at_every_zoom() {
-    for zoom in [1.0f32, 0.8] {
-        let (mut rt, _home) = window("term-find");
+fn a_discard_confirmed_by_pointer_gives_the_keyboard_to_the_terminal() {
+    let (mut rt, _home) = window("automations-mark");
+    tap(&mut rt, "held-discard-p2");
+    assert_eq!(ring(&rt), "confirm-cancel", "the question opens on Cancel");
+    tap(&mut rt, "confirm-ok");
+    pump(&mut rt);
+    frames(&mut rt, 20);
+    assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("held-discard-p2")), "the strip is gone");
+    in_terminal(&rt, "Discard by pointer");
+}
+
+/// A long menu ends 16 pt above the window's bottom and no lower, whatever the zoom, the window's height (it was fitted to a window 800 pt high) and where it opens: at a press, or under its
+/// trigger (it was fitted as if the trigger stood at the window's top).
+#[test]
+fn a_long_menu_ends_at_the_windows_margin_at_every_zoom_and_height() {
+    let long = || opencode_ui::popup::Menu::new("long").items((0..60).map(|i| opencode_ui::popup::Item::new(format!("i{i}"), format!("Row {i}"))));
+    for (zoom, height, anchored) in [(1.0f32, 800.0f32, false), (0.8, 800.0, false), (1.25, 800.0, false), (1.0, 600.0, false), (1.0, 1000.0, false), (1.0, 800.0, true), (1.0, 600.0, true), (0.8, 800.0, true)] {
+        let (mut rt, _home) = window_sized("automations-mark", height);
         rt.update(|s, _| s.settings.zoom = zoom);
         frames(&mut rt, 5);
-        rt.update(|s, tx| {
-            let menu = opencode_ui::popup::Menu::new("long").items((0..60).map(|i| opencode_ui::popup::Item::new(format!("i{i}"), format!("Row {i}"))));
-            s.context_menu(menu, [300.0, 100.0], tx, |_, _, _| {});
-        });
+        rt.update(|s, tx| if anchored { s.show_menu(long(), "close-p2", tx, |_, _, _| {}) } else { s.context_menu(long(), [300.0, 100.0], tx, |_, _, _| {}) });
         frames(&mut rt, 20);
         let rect = rt.elements().iter().find(|e| e.key.as_deref() == Some("popup-menu") && !e.exiting).expect("the menu").rect;
         let bottom = rect[1] + rect[3];
-        assert!(bottom <= 800.0 - 16.0 * zoom && bottom > 800.0 - 16.0 * zoom - 28.0 * zoom - 4.0, "at {zoom} the menu ends at {bottom}");
+        assert!(bottom <= height - 16.0 * zoom && bottom > height - 16.0 * zoom - 28.0 * zoom - 4.0, "at {zoom} in {height} (under its trigger: {anchored}) the menu ends at {bottom}");
     }
 }

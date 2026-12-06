@@ -207,6 +207,14 @@ pub fn dismiss<S: PopupHost + 'static>(s: &mut S, tx: &mut Tx) {
     close(s, None, focus::Reason::Outside, tx);
 }
 
+/// Lets the open drawn menu grow to `rows` rows before they scroll ([`Menu::rows_before_scroll`]), once its opener knows the room under its trigger: a handler cannot read a
+/// layout as it opens the menu, so it reads it after ([`Tx::read_layout`]). Nothing when none is open.
+pub fn fit_rows<S: PopupHost + 'static>(s: &mut S, rows: f32) {
+    if let Some(shown) = &mut s.popup_mut().shown {
+        shown.menu.max_h = 2.0 * popover::MENU.inset + rows * popover::MENU.row_h;
+    }
+}
+
 /// A searchable menu's rows for what's typed now; when they changed, the first one it lists
 /// lights (`list-machine.ts`: each result set opens on its first row).
 pub(super) fn refresh<S: PopupHost + 'static>(s: &mut S) {

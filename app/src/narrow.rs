@@ -38,6 +38,7 @@ const MARGIN: f32 = 2.0 * rundr_ui::tokens::space::INSET;
 #[derive(Default)]
 pub struct Narrow {
     width: Cell<f32>,
+    height: Cell<f32>,
     state: Cell<State>,
     pending: RefCell<Vec<Effect>>,
     /// What the window's regions remember of the keyboard (`nav`, `focus.next_region`).
@@ -45,9 +46,10 @@ pub struct Narrow {
 }
 
 impl Narrow {
-    /// The window is `width` points wide (over the zoom; 0 before the first layout, which counts as wide).
-    pub fn measure(&self, width: f32) {
+    /// The window is `width` points wide (over the zoom; 0 before the first layout, which counts as wide) and `height` layout points high.
+    pub fn measure(&self, width: f32, height: f32) {
         self.width.set(width);
+        self.height.set(height);
         self.send(Event::Measured { narrow: width > 0.0 && width < BREAKPOINT });
     }
 
@@ -57,6 +59,11 @@ impl Narrow {
 
     pub fn width(&self) -> f32 {
         self.width.get()
+    }
+
+    /// The window's height in layout points (what the zoom leaves of it) as the view last measured it, 0 before the first layout: what a handler fits a menu to, which cannot read a layout itself.
+    pub fn height(&self) -> f32 {
+        self.height.get()
     }
 
     pub fn drawer_open(&self) -> bool {
