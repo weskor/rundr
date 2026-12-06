@@ -305,7 +305,7 @@ impl Site<'_> {
                 .help(tip)
                 .child(icon(glyph, tokens::space::ICON).color(cc.icon_muted).a11y_hidden());
             let b = if disabled { b.opacity(0.4).inert() } else { b.on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx)) };
-            leaves_keys(b)
+            crate::buttons::member(b, crate::theme::pal(k.dark))
         };
         let act = |how: Zoom| {
             let (space, id) = (self.space.to_owned(), id.to_owned());
@@ -314,7 +314,8 @@ impl Site<'_> {
         let source = f.source.clone();
         let kind = caption.clone();
         let tip_kind = caption.clone();
-        let tools = tokens::motion::reveal(
+        // The tools are one roving group (← and →): a Tab stop of the card, shown while the keyboard is on them.
+        let tools = tokens::motion::reveal(crate::roving::toolbar(
             row()
                 .key(format!("diagram-{id}-tools"))
                 .gap(2.0)
@@ -334,7 +335,8 @@ impl Site<'_> {
                         s.toast("Diagram source copied", &kind, false);
                     }),
                 )),
-        );
+            "Diagram tools",
+        ));
 
         col()
             .key(format!("diagram-{id}"))

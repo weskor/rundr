@@ -119,7 +119,7 @@ fn one<H: ReviewHost>(p: &Pal, r: &Row, here: bool, n: usize) -> El {
     if r.go == Go::Nowhere {
         return body;
     }
-    body.role("button").hover(p.row_active).help("Go to the first of it not read yet").on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    rundr_ui::buttons::member(body.role("button").hover(p.row_active).help("Go to the first of it not read yet").focus_selected(here), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         if let Some(id) = s.change_front().map(str::to_owned) {
             s.summary_go(&id, n, tx);
         }
@@ -141,6 +141,8 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<u
         }
         card = card.child(one::<H>(p, r, active == Some(n), n));
     }
+    // The rows are one roving group: one Tab stop, ↑ and ↓ between them.
+    let card = rundr_ui::roving::list(card, "Summary");
     let notes = v.listed_notes().len();
     let notes_row = if notes == 0 {
         text("No notes yet").font(UI).color(p.muted).key("summary-notes")

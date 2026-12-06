@@ -40,10 +40,10 @@ pub trait GenerateActs: WalkHost {
         let id = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let Some(v) = self.view(&id) else { return Err("the change is not loaded yet".into()) };
         if v.is_local_tree() {
-            return Err("walkthroughs cover committed changes: choose All changes (space c) to make one".into());
+            return Err("walkthroughs cover committed changes: choose All changes to make one".into());
         }
         if v.is_commit() {
-            return Err("the walkthrough covers all changes: choose All changes (space c) to make one".into());
+            return Err("the walkthrough covers all changes: choose All changes to make one".into());
         }
         let (Some(change), true) = (v.subject.change.clone(), v.ready_to_read()) else { return Err("there is no change to make a walkthrough of".into()) };
         let existing = v.has_walkthrough();

@@ -118,6 +118,8 @@ fn number_cell_base(
         .pr(l.adv)
         .justify_end()
         .items_start()
+        // rundr's patch: the pointer's wash on a line is the number cell's, shown while the row is under the pointer (the row is a hover group where it takes a note); the code gets none.
+        .child(el().key("hover-wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(l.hover).group_opacity(0.0, 1.0).inert().a11y_hidden())
         .children(bar(l, kind, seen))
         // rundr's patch: a selected row has a 2 pt accent bar beside the diff's (not in its place), the same on a changed and an unchanged row.
         .children(selected.then(|| el().key("selected-bar").absolute(BAR_W, 0.0).w(BAR_W).h_full().fill(l.selected_number).a11y_hidden()));
@@ -265,10 +267,10 @@ fn gap_row_static(p: &Pal, st: &DiffDocState, fill: Color, count: String, hint: 
 }
 
 /// rundr's patch: the words after a separator's count, in the code's face: what the hunk below it is in. The count is the label (OpenCode's, `muted`); the signature is what
-/// is useful beside it and not what is read first, so it is the faintest ink at the small mono size, on one line that fades at the cut and never wraps. (The faint ink is
-/// 4.22:1 on the separator's fill in dark and 3.65:1 in light: the words are a hint the count and the hunk's own code say again.)
+/// is useful beside it and not what is read first, so it is the code's small mono size in the `muted` ink, on one line that fades at the cut and never wraps. (rundr's patch 0031: it was
+/// `faint`, 3.6:1 on the separator's fill, under the 4.5:1 floor of text; it stays subordinate by its face and its fade.)
 fn gap_hint_base(p: &Pal, text_: &str) -> El {
-    text(text_.to_owned()).key("hint").font(SIGNATURE).color(p.faint).single_line().shrink().min_w(0.0).truncate_fade()
+    text(text_.to_owned()).key("hint").font(SIGNATURE).color(p.muted).single_line().shrink().min_w(0.0).truncate_fade()
 }
 
 fn gap_row_finish(st: &DiffDocState, fill: Color, count: String, mut inner: El, cursor: Option<Color>) -> El {
@@ -400,14 +402,23 @@ impl<S: 'static> Inner<S> {
     }
 
     /// The gutter's `+` for line `n` on `side` of file `f`, on a row (or half) under the pointer.
-    pub(super) fn plus(&self, st: &DiffDocState, f: usize, n: Option<u32>, side: Side, quiet: bool, row: El) -> El {
+    pub(super) fn plus(&self, st: &DiffDocState, i: usize, f: usize, n: Option<u32>, side: Side, quiet: bool, row: El) -> El {
         let (Some(notes), Some(n), false) = (self.d.notes.clone(), n, quiet) else { return row };
         let path = st.files()[f].path().to_owned();
         let cell_w = gutter_w(&self.look, st, f);
+        // rundr's patch: a range selected by a drag has its `+` on its last line, shown without the pointer, and its tooltip names the lines.
+        let range = st.selection().filter(|sel| sel.file == f).and_then(|sel| {
+            let last = st.selected_rows(&sel).is_some_and(|(_, b)| b as usize == i) && (st.mode() == DiffMode::Unified || side == sel.end.side);
+            (last && sel.start != sel.end).then(|| (sel.start.line.min(sel.end.line), sel.start.line.max(sel.end.line)))
+        });
+        let label = opencode_i18n::t!("ui.lineComment.submit");
+        let tip = range.map_or_else(|| label.to_string(), |(a, b)| format!("Note on lines {a}\u{2013}{b}"));
         row.hover_group().child(crate::notes::plus_button(
             &self.pal,
             cell_w,
-            opencode_i18n::t!("ui.lineComment.submit"),
+            &label,
+            &tip,
+            range.is_some(),
             move |s: &mut S, tx: &mut Tx| {
                 notes.plus(s, &path, Some(side), n, tx);
             },

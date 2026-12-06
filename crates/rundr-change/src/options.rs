@@ -56,5 +56,7 @@ pub fn other_layout(now: ChangeLayout) -> ChangeLayout {
     }
 }
 
-/// What the menu says under Split when the diff has no room for it.
-pub const SPLIT_CRAMPED: &str = "Split needs a wider view";
+/// What the menu and the layout switch say of Split when the diff has no room for it: the reason alone, with the width it needs.
+pub fn split_cramped() -> String {
+    format!("Needs a wider panel ({} pt)", 2.0 * crate::layout::MIN_HALF)
+}

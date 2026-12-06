@@ -13,7 +13,6 @@ use super::tree::{Dir, Index, Meta, Model, Node};
 use super::{FilesPane, Focus};
 use opencode_ui::panel_chrome::ROW_H;
 use crate::*;
-use opencode_ui::focus::FocusExt as _;
 use rundr_ui::tokens::border::line_end;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
@@ -174,7 +173,7 @@ fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit
     let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref::<H>, model_mut::<H>, Node::label)
-        .row(move |n, _| item(&decor, n))
+        .row(move |n, row| item(&decor, n, row.cursor.then_some(p)))
         .on_select(|s: &mut H, path: &str, tx: &mut Tx| files_tree_select(s, path, tx))
         .on_open(|s: &mut H, path: &str, tx: &mut Tx| files_tree_open(s, path, tx))
         .on_toggle(|s: &mut H, path: &str, open: bool, tx: &mut Tx| files_tree_toggled(s, path, open, tx))
@@ -188,13 +187,41 @@ fn rows<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, nk: &'static Kit
         // The rows stand 8 pt from the column's start and 14 from its end (8 and the bar's 6 pt gutter), as OpenCode's Pierre tree (`space::TREE_GUTTER`).
         .pl(rundr_ui::tokens::space::INSET)
         .pr(rundr_ui::tokens::space::INSET + rundr_ui::tokens::space::TREE_GUTTER)
-        .focus_inset(p)
+        .no_focus_ring()
+        .on_focus_within_change(|s: &mut H, within: bool, _tx: &mut Tx| {
+            if within {
+                cursor_on_shown(s);
+            }
+        })
         // The kit's own handler is replaced: the arrows only move the row, Enter and a press select, and the leader keys work inside.
         .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| files_key(s, ev, tx, true))
 }
 
+/// The keyboard came to the tree: its cursor starts on the file shown (else the first row), where it has none yet (`docs/design-system.md`, "The focused row of a list or tree").
+fn cursor_on_shown(s: &mut dyn FilesHost) {
+    let Some(space) = files_front(s).map(str::to_owned) else { return };
+    let Some(pane) = s.files_mut().panes.get_mut(&space) else { return };
+    if pane.tree.model.cursor().is_some() {
+        return;
+    }
+    // The file shown, else the first row: exactly one row has the cursor while the tree has the keyboard.
+    let shown = pane.tabs.shown().map(|t| t.path.clone()).filter(|p| pane.tree.model.contains(p));
+    if let Some(path) = shown.or_else(|| pane.tree.model.visible_id(0).map(str::to_owned)) {
+        pane.tree.model.select(&path);
+    }
+}
+
 /// One row.
-fn item(d: &Decor, n: &Node) -> TreeItem {
+fn item(d: &Decor, n: &Node, cursor: Option<&'static Pal>) -> TreeItem {
+    let item = row_item(d, n);
+    // The tree's cursor row, while the keyboard is on the tree: `row_active` and the inset ring (`rundr_ui::roving::cursor_row`).
+    match cursor {
+        Some(p) => item.trailing(rundr_ui::roving::cursor_row(p, super::tree::KEY)),
+        None => item,
+    }
+}
+
+fn row_item(d: &Decor, n: &Node) -> TreeItem {
     let meta: Meta = n.data.clone().unwrap_or_default();
     let mut item = tree_icons::item(&n.name, &n.path, n.dir, false, d.dark);
     let letter = d.status.letter(&n.path);

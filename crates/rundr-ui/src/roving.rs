@@ -34,3 +34,17 @@ pub fn tabs(e: El, label: &str) -> El {
 pub fn grid(e: El, label: &str) -> El {
     e.role("grid").label(label.to_owned()).focus_group()
 }
+
+/// The cursor row of a tree that has the keyboard (`docs/design-system.md`, "The focused row of a list or tree"): a layer over the row in `row_active`, with the 2 pt `focus_inset` ring, both drawn only while the
+/// keyboard is on the tree keyed `tree`. The tree itself draws no ring (`El::no_focus_ring`), so exactly one row shows where Enter and Space act. Add it to the row `Tree` marks as its cursor.
+pub fn cursor_row(p: &opencode_ui::palette::Pal, tree: &str) -> El {
+    rune::el()
+        .key("cursor-row")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(crate::tokens::radius::CONTROL)
+        .fill(p.row_active)
+        .group_opacity(0.0, 1.0)
+        .group_focus_within(tree.to_owned())
+        .focus_ring_for(tree.to_owned(), opencode_ui::focus::WIDTH, opencode_ui::focus::INSET, opencode_ui::focus::color(p))
+        .a11y_hidden()
+}

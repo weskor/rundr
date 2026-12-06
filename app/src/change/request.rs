@@ -2,43 +2,13 @@
 //! in the browser, its title, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
 //! The view itself still compares with what `rundr_explain::change::for_space` says; this only tells.
 
-use rundr_change::request::targets_elsewhere;
+use rundr_change::request::{Say, targets_elsewhere};
 use crate::state::Rundr;
 use rundr_ui::layout::{control, space};
 use rune::{Cursor, El, Tx, el, row, text};
 use rune_kit::Kit;
 use rundr_explain::forge::{self, RequestInfo};
 use serde_json::json;
-
-/// What of the request the bar says: its number where the panel's tab does not say it (Walkthrough), and what fails in it (`1 failing`), in every mode but the Overview, whose page has both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Say {
-    /// The number and what fails.
-    Both,
-    /// What fails only.
-    Failing,
-    /// Neither.
-    Nothing,
-}
-
-impl Say {
-    fn number(self) -> bool {
-        self == Say::Both
-    }
-
-    fn failing(self) -> bool {
-        self != Say::Nothing
-    }
-}
-
-/// What the bar says in `mode`: Review has the tab's number and says only what fails; Walkthrough has both; the Overview says neither (the page's Request section and Checks do).
-pub fn say(mode: rundr_change::Mode) -> Say {
-    match mode {
-        rundr_change::Mode::Review => Say::Failing,
-        rundr_change::Mode::Walkthrough => Say::Both,
-        rundr_change::Mode::Overview => Say::Nothing,
-    }
-}
 
 /// The request's number (`!565`, `#12`): a link where the address may be opened (`https://` on the origin's own host), plain text where it may not. With failing checks a neutral chip
 /// follows it (a danger dot and `1 failing`, "failing" before the checks were read), pressable: it opens the Overview at the checks. The link's tooltip names the request's state and adds

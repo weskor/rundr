@@ -119,7 +119,7 @@ pub fn tree_row(s: &mut dyn FilesHost, path: &str, at: [f32; 2], tx: &mut Tx) {
 /// The key of the `⋯` of the strip, and so of the anchor its menu opens under.
 pub const MORE: &str = "files-more";
 
-/// The `⋯` of the strip: what is done to the file on show, in words, under the button. The wrap row says what a press does, and a row that does not apply to this kind of file is not there.
+/// The `⋯` of the strip: what is done to the file on show, in words, under the button. The wrap row is a toggle that shows its state, and a row that does not apply to this kind of file is not there.
 pub fn file_under(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     let Some(tab) = s.files().panes.get(space).and_then(|p| p.tabs.shown()) else { return };
     let (source, wrap, path) = (tab.is_source(), tab.doc.wrap(), tab.path.clone());
@@ -130,7 +130,7 @@ pub fn file_under(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
         menu = menu.group(meta.join(" \u{b7} "));
     }
     if source {
-        menu = menu.item(Item::new("wrap", if wrap { "Stop wrapping long lines" } else { "Wrap long lines" }).icon(&ic::TEXT_WRAP)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
+        menu = menu.item(rundr_ui::menu::toggle("wrap", "Wrap long lines", wrap)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
     }
     menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("open", "Open in editor").icon(&ic::OPEN_FILE));
     if source {

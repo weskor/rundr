@@ -93,8 +93,9 @@ fn compose<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {
         .build(nk)
         .key(COMPOSE_INPUT);
     let add_label = if editing { "Save note" } else { "Add note" };
-    let add = rundr_ui::widgets::help_keys(rundr_ui::buttons::text_button(p, "compose-add", add_label, true).help(add_label.to_owned()), ADD_CHORD).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
-    let cancel = rundr_ui::widgets::help_keys(ghost(p, "compose-cancel", "Cancel", "Cancel".to_owned()), ["Esc"]).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
+    // "Add note" creates the note: it is a Tab stop (Ctrl+Enter as well). Its tooltip is the keys alone, the words being on it.
+    let add = rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(rundr_ui::buttons::text_button(p, "compose-add", add_label, true), ADD_CHORD, false), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
+    let cancel = rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(ghost(p, "compose-cancel", "Cancel", String::new()), ["Esc"], false), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
     let mut buttons = row().key("buttons").w_full().gap(8.0).center_y().justify_end();
     if v.ask_composer().is_some() {
         buttons = buttons.child(ghost(p, "compose-ask", "Ask agent", "Ask the agent about these lines instead".to_owned()).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_composer(tx)));
@@ -160,7 +161,7 @@ pub trait CardsActs: ReviewHost {
     /// do) and Copy reference. A key it does not use closes it and is the view's, and the wheel closes it.
     fn note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
         self.card_press(at, tx);
-        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete", "d d", true)).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", "Send to agent\u{2026}", "", true));
+        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(opencode_ui::popup::Item::new("delete", "Delete\u{2026}").danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", "Send to agent\u{2026}", "", true));
         self.show_menu(menu, &trigger_key(n), tx, move |s: &mut Self, id: Option<&str>, tx: &mut Tx| match id {
             Some("edit") => {
                 s.card_press(at, tx);
@@ -168,7 +169,7 @@ pub trait CardsActs: ReviewHost {
             }
             Some("delete") => {
                 s.card_press(at, tx);
-                s.card_note_act(Act::NoteDelete, tx);
+                s.run(crate::NOTE_DELETE.name, serde_json::Value::Null, tx);
             }
             Some("copy") => s.note_copy(n, tx),
             Some("tell") => {
@@ -375,7 +376,8 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
     if e.is_resolved() {
         head = head.child(quiet(p, "fold", "Collapse".to_owned(), "Collapse the resolved thread".to_owned(), None, move |s: &mut H, _tx: &mut Tx| s.change_thread_fold(t)));
     }
-    let mut c = leaves_keys(frame(p, at, here).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
+    // A thread opens on a press (the cursor goes to it): it takes the wash under the pointer; a note card, which a press only places the cursor on, takes none.
+    let mut c = leaves_keys(frame(p, at, here).hover(p.layer2).hover_motion(INSTANT, INSTANT).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
     c = c.child(head);
     if let Some(note) = first {
         // A long note shows its first words, not all of it: what is not shown is not drawn, so nothing is cut through (and nothing overlaps "Show all").

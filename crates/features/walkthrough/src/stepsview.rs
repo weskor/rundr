@@ -9,7 +9,7 @@ use rundr_ui::caveat;
 use rundr_change::rest::{RailItem, rail_key};
 use rundr_change::steps::Check;
 use super::{stale};
-use rundr_ui::buttons::leaves_keys;
+use rundr_ui::buttons::{leaves_keys, member};
 use rundr_ui::layout::bar::{BAR_PAD, ROW_H};
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use rundr_settings::WalkLayout;
@@ -36,7 +36,7 @@ pub fn list_shown<V: WalkViews>(v: &Change<V>) -> bool {
 // ---- the pair and the arrows ---------------------------------------------------------------------------------------------------
 
 /// One half of the Read | Play pair, in the mode switch's anatomy (`rundr_ui::view_bar`): a 28 pt tab with its words, 10 pt of padding, the half that is on in `layer2` and the medium weight.
-fn half<H: WalkHost>(p: &Pal, key: &'static str, label: &'static str, tip: String, on: bool, to: &'static str) -> El {
+fn half<H: WalkHost>(p: &Pal, key: &'static str, label: &'static str, tip: &str, on: bool, to: &'static str) -> El {
     let b = row()
         .key(key)
         .h(CONTROL_H)
@@ -49,10 +49,10 @@ fn half<H: WalkHost>(p: &Pal, key: &'static str, label: &'static str, tip: Strin
         .hover_motion(INSTANT, INSTANT)
         .role("tab")
         .label(label)
-        .help(tip)
+        .help(tip.to_owned())
         .focus_selected(on)
         .child(text(label).font(if on { UI_MED } else { UI }).color(if on { p.text } else { p.muted }).single_line());
-    leaves_keys(b).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::help_keys(b, ["space", "p"]), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.run("change.walk", serde_json::json!({ "to": to }), tx);
         tx.blur();
     })
@@ -71,22 +71,23 @@ pub fn toggle_w() -> f32 {
 /// Read | Play: the layout of Walkthrough mode, two tabs in words. The layouts are named as the palette names them; neither is drawn as a play triangle, which is the transport's.
 pub fn layout_pair<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
     let _ = s;
+    // The two tabs are members of the bar's roving toolbar (`change::header`): one Tab stop for the bar's right side, ← and → between them.
     row()
         .key("walk-layout")
         .gap(4.0)
         .center_y()
         .role("tablist")
         .label("Layout")
-        .child(half::<H>(p, "layout-read", "Read", "Read: a page per step (space p)".to_owned(), now == WalkLayout::Read, "layout-read"))
-        .child(half::<H>(p, "layout-play", "Play", "Play: the narration with the diagram and the code (space p)".to_owned(), now == WalkLayout::Play, "layout-play"))
+        .child(half::<H>(p, "layout-read", "Read", "A page per step", now == WalkLayout::Read, "layout-read"))
+        .child(half::<H>(p, "layout-play", "Play", "The narration with the diagram and the code", now == WalkLayout::Play, "layout-play"))
 }
 
 /// Read | Play as one button, where the bar has no room for the pair: the layout that is on, in words; a press switches to the other.
 pub fn layout_toggle<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
     let _ = s;
     let (word, to, tip) = match now {
-        WalkLayout::Read => ("Read", "layout-play", "Read. Switch to Play: the narration with the diagram and the code (space p)"),
-        _ => ("Play", "layout-read", "Play. Switch to Read: a page per step (space p)"),
+        WalkLayout::Read => ("Read", "layout-play", "Switch to Play: the narration with the diagram and the code"),
+        _ => ("Play", "layout-read", "Switch to Read: a page per step"),
     };
     let b = row()
         .key("walk-layout")
@@ -100,9 +101,9 @@ pub fn layout_toggle<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("button")
         .label(format!("{word} layout. Switch to the other"))
-        .help(tip)
+.help(tip)
         .child(text(word).font(UI_MED).color(p.text).single_line());
-    leaves_keys(b).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::help_keys(b, ["space", "p"]), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.run("change.walk", serde_json::json!({ "to": to }), tx);
         tx.blur();
     })
@@ -114,7 +115,7 @@ pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -
     let first = v.lesson.walk.previous_live().is_none() && !closing;
     let last = closing || (v.lesson.walk.next_live().is_none() && v.rest().is_empty());
     let one = |glyph: &'static rune::Icon, key: &'static str, label: &'static str, to: &'static str, off: bool| {
-        let b = icon_button(p, key, glyph, label, 28.0, false);
+        let b = member(icon_button(p, key, glyph, label, 28.0, false), p);
         let b = if off {
             b.opacity(0.4).inert()
         } else {
@@ -223,7 +224,6 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
             },
             v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))
         ))
-        .help(step.path.clone())
         .child(el().key("number").w(16.0).child(text((n + 1).to_string()).font(NUMBER).color(p.muted).single_line().a11y_hidden()))
         .child(title)
         .children(file_el);
@@ -238,7 +238,7 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
     if check == Check::Done {
         r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.accent)));
     }
-    leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::tip_row(r, &step.path), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_step(n, tx);
         tx.blur();
     })
@@ -260,7 +260,6 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("listitem")
         .label(format!("{}, {count}{}: {}", group.title, if open { ", open" } else { "" }, group.note))
-        .help(format!("{count}: {}", group.note))
         .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).key("chevron").color(p.icon_muted))
         .child(text(group.title.clone()).key("label").font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink())
         .children(v.appended_caveat(g).map(|what| caveat::mark(kit(p), rundr_change::caveat::KEY_APPENDED, what)))
@@ -275,7 +274,7 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         }),
         None => reserve.then(|| el().key("done-slot").size(14.0, 14.0).a11y_hidden()),
     });
-    leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::tip_row(r, &format!("{count}: {}", group.note)), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_toggle(g, tx);
         tx.blur();
     })
@@ -298,12 +297,11 @@ fn file_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize, i: usize) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("listitem")
         .label(if known { path.clone() } else { format!("{path}, not in this diff") })
-        .help(path.clone())
         .child(icon(tree_icons::file(path).icon(), 16.0).key("file-icon").color(p.icon_muted))
         .child(text(dir.to_owned()).key("dir").font(UI).color(p.muted).truncate_head().min_w(0.0).shrink())
         .child(text(name.to_owned()).key("name").font(UI).color(p.muted).single_line());
     let r = if known { r } else { r.opacity(0.6) };
-    leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::tip_row(r, path), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_file(g, i, tx);
         tx.blur();
     })
@@ -316,7 +314,7 @@ fn rest_section<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
         return None;
     }
     let on = v.lesson.walk.closing;
-    let head = leaves_keys(
+    let head = member(
         row()
             .key("rest")
             .w_full()
@@ -333,6 +331,7 @@ fn rest_section<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
             .help("The rest: files that need no close reading")
             .child(text("The rest").font(if on { UI_MED } else { UI_SMALL }).color(if on { p.text } else { p.muted }).single_line().key("rest-title"))
             .child(text(groups.len().to_string()).font(SMALL).color(p.muted).single_line().key("rest-count")),
+        p,
     )
     .on_press_tx(|s: &mut H, tx: &mut Tx| {
         s.walk_rest_page(tx);
@@ -353,11 +352,13 @@ fn rest_section<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
 /// The list column; the stale row (and a note that instructions were changed) is its first row. Its arrows, its Cancel and the Read | Play pair are the Changes view's bar's.
 pub fn column<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     let current = (!v.lesson.walk.closing).then_some(v.lesson.walk.step);
-    let mut rows = col().key("steps").w_full().px(8.0).pb(8.0).role("list").label("Steps").children(notes(s, v, p));
+    let mut steps = col().key("steps-list").w_full();
     for n in 0..v.steps().len() {
-        rows = rows.child(step_row::<H>(v, p, n, current == Some(n)));
+        steps = steps.child(step_row::<H>(v, p, n, current == Some(n)));
     }
-    rows = rows.children(rest_section::<H>(v, p));
+    steps = steps.children(rest_section::<H>(v, p));
+    // The steps and the groups of the rest are one roving group (one Tab stop, ↑ and ↓ between them); the notes above them are controls of their own.
+    let rows = col().key("steps").w_full().px(8.0).pb(8.0).children(notes(s, v, p)).child(rundr_ui::roving::list(steps, "Steps"));
     let scroll = rundr_ui::scrolls::area(p, "step-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).min_h(0.0), rows);
     line_end(col().key("step-list").w(LIST_W).h_full().fill(p.bg_base), p.border).children((!v.steps().is_empty()).then(|| progress(v, p))).child(scroll)
 }
@@ -406,7 +407,7 @@ pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
         Some(f) => format!("Out of date ({})", f.written_for),
         None => "Instructions changed".to_owned(),
     };
-    let regenerate = leaves_keys(
+    let regenerate = member(
         row()
             .key("stale-regenerate")
             .h(24.0)
@@ -419,6 +420,7 @@ pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
             .label("Regenerate walkthrough")
             .help("Regenerate the walkthrough for this change")
             .child(text("Regenerate\u{2026}").font(UI_MED).color(p.text)),
+        p,
     )
     .on_press_tx(|s: &mut H, tx: &mut Tx| {
         s.run("change.generate", serde_json::Value::Null, tx);
@@ -464,7 +466,7 @@ pub fn menu_button<H: WalkHost>(v: &CV<H>, p: &Pal, short: bool) -> El {
         })
         .child(opencode_ui::odometer::odometer("step-count", label, v.lesson.walk.step as f64, UI_MED, p.text))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
-    row().key("step-rail-trigger").child(leaves_keys(b).on_press_tx(|s: &mut H, tx: &mut Tx| {
+    row().key("step-rail-trigger").child(member(b, p).on_press_tx(|s: &mut H, tx: &mut Tx| {
         s.change_steps_dropdown();
         tx.blur();
     }))

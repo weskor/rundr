@@ -12,7 +12,6 @@ use opencode_ui::popup::{Align, Menu, MenuButton as _};
 use rundr_explain::kinds::Kind;
 use rundr_ui::layout::bar::ROW_H;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::focus::FocusExt as _;
 use rundr_ui::tokens::border::line_end;
 use rundr_ui::tokens::{Ground, Hue, Surface};
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
@@ -78,7 +77,7 @@ fn funnel<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal) -> El {
         .help("Files shown")
         .expanded(open)
         .child(icon(&ic::SLIDERS, 16.0).color(if narrowed { p.text } else { p.icon }));
-    row().key("change-tree-funnel-slot").w(32.0).h(28.0).pr(8.0).items_center().child(rundr_ui::buttons::leaves_keys(b).menu_button(FUNNEL, |s: &mut H, tx: &mut Tx| open_funnel(s, tx)))
+    row().key("change-tree-funnel-slot").w(32.0).h(28.0).pr(8.0).items_center().child(rundr_ui::buttons::member(b, p).menu_button(FUNNEL, |s: &mut H, tx: &mut Tx| open_funnel(s, tx)))
 }
 
 /// What the menu stands on: the scope, and while it is the changed files, the kind each of them has.
@@ -92,7 +91,7 @@ fn funnel_menu<V: ReviewViews>(v: &Change<V>) -> Menu {
             let off = kind == Kind::Tests && v.kinds.hide_tests;
             let mut item = row_of(&format!("kind-{}", kind.word()), &format!("{} \u{b7} {n}", kind.label()), !off).checked(v.browse.tree.kind == Some(kind));
             if off {
-                item = item.hint("Hidden: turn off Hide test files (space h)");
+                item = item.hint("Hidden by Hide test files");
             }
             menu = menu.item(item);
         }
@@ -185,7 +184,7 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
     let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
     Tree::new(model_ref, model_mut, Node::label)
-        .row(move |n, row| item(&decor, n, row.selected))
+        .row(move |n, row| item(&decor, n, row.selected, row.cursor.then_some(p)))
         .on_select(|s: &mut H, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
         .on_menu(|s: &mut H, path: &str, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Path(path.to_owned()), [press.x, press.y], tx))
         .style(style)
@@ -197,14 +196,23 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
         // The rows stand 8 pt from the column's start and 14 from its end (8 and the bar's 6 pt gutter), as OpenCode's Pierre tree (`space::TREE_GUTTER`).
         .pl(rundr_ui::tokens::space::INSET)
         .pr(rundr_ui::tokens::space::INSET + rundr_ui::tokens::space::TREE_GUTTER)
-        .focus_inset(p)
+        .no_focus_ring()
         // The kit's own handler is replaced: the arrows only move the row, Enter and a press select, and the leader keys work inside.
         .on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| s.change_tree_key(ev, tx))
 }
 
 /// One row: a folder is its name behind a chevron alone; a file its badge and name and a slot at the end for what is notable: the letter of a file added, deleted or renamed, the check of
 /// one viewed, the caveat mark for one pushed to since. The counts are in the row's tooltip (`docs/window-features.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
-fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
+fn item(d: &Decor, n: &Node, selected: bool, cursor: Option<&'static Pal>) -> TreeItem {
+    let item = file_item(d, n, selected);
+    // The tree's cursor row, while the keyboard is on the tree: `row_active` and the inset ring (`rundr_ui::roving::cursor_row`).
+    match cursor {
+        Some(p) => item.trailing(rundr_ui::roving::cursor_row(p, rundr_change::tree::KEY)),
+        None => item,
+    }
+}
+
+fn file_item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     if n.dir {
         return tree_icons::item(&n.name, &n.path, true, false, d.dark);
     }
@@ -247,7 +255,7 @@ fn item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
         slot.child(el().size(16.0, 16.0))
     };
     // The tooltip is on the whole row (the kit's row takes no tooltip, so a layer over it carries it): a modified file has an empty slot, and nobody finds a tooltip there.
-    item.trailing(el().key("row-tip").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().help(tip)).trailing(slot)
+    item.trailing(rundr_ui::widgets::tip_row(el().key("row-tip").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), &tip)).trailing(slot)
 }
 
 /// The filter's text, after a key: the tree narrows to it (the field cannot say it changed, so the window looks, see `Rundr::filter_sync`).

@@ -10,7 +10,7 @@ use rundr_ui::tokens::ty;
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::caveat;
 use rundr_change::bar::{GAP, Id, Part, Plan};
-use rundr_change::options::SPLIT_CRAMPED;
+use rundr_change::options::split_cramped;
 use rundr_change::tree::{Pref, followed};
 use rundr_ui::layout::bar::BAR_PAD;
 use rundr_change::layout::TREE_W;
@@ -137,13 +137,18 @@ struct Half<'a> {
     glyph: &'static rune::Icon,
     label: &'a str,
     tip: String,
+    /// The keys that do the same, drawn as caps in the tooltip.
+    keys: &'a [&'a str],
     on: bool,
+    /// The half cannot be had here (split with no room): drawn unavailable, with no wash under the pointer, and its tooltip is the reason alone.
+    off: bool,
     words: bool,
 }
 
 /// One half of a group of `layer1`: its icon (a 40 pt box) and, where there is room (`words`), its name after it; `press` is what a press does.
 fn half<H: ReviewHost>(p: &Pal, h: Half<'_>, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    let Half { key, glyph, label, tip, on, words } = h;
+    let Half { key, glyph, label, tip, keys, on, off, words } = h;
+    let ink = |lit: Color, quiet: Color| if on { lit } else if off { p.icon_faint } else { quiet };
     let b = row()
         .key(key)
         .h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
@@ -152,15 +157,16 @@ fn half<H: ReviewHost>(p: &Pal, h: Half<'_>, press: impl Fn(&mut H, &mut Tx) + '
         .px(if words { HALF_PAD } else { 12.0 })
         .fill(if on { p.bg_base } else { Color::TRANSPARENT })
         .box_shadow(rundr_ui::tokens::elevation::ring_out(if on { p.q.border_strong } else { Color::TRANSPARENT }))
-        .hover(if on { p.bg_base } else { p.hover })
+        .hover(if on { p.bg_base } else if off { Color::TRANSPARENT } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
         .role("button")
         .label(label.to_owned())
         .help(tip)
-        .child(icon(glyph, 16.0).color(if on { p.icon } else { p.icon_muted }))
+        .child(icon(glyph, 16.0).color(ink(p.icon, p.icon_muted)))
         .children(words.then(|| text(label.to_owned()).font(FONT).color(if on { p.text } else { p.muted }).single_line().key("half-words")))
         .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx));
-    rundr_ui::buttons::leaves_keys(b)
+    let b = if keys.is_empty() { b } else { rundr_ui::widgets::help_keys(b, keys.iter().copied()) };
+    rundr_ui::buttons::member(b.focus_selected(on), p)
 }
 
 /// The side padding of a half that has its words, and what the icon and its gap take: a half's width is these and its words.
@@ -172,9 +178,9 @@ fn group_w(words: Option<(&str, &str)>) -> f32 {
     words.map_or(80.0, |(a, b)| 4.0 * HALF_PAD + 2.0 * HALF_ICON + said(a) + said(b))
 }
 
-/// Two halves in one group of `layer1` under a 0.5 pt `border` ring outside it and, on the half that is on, a `border_strong` one (OpenCode's `ui.segmented`).
+/// Two halves in one group of `layer1` (members of the bar's roving toolbar, `change::header`) under a 0.5 pt `border` ring outside it and, on the half that is on, a `border_strong` one (OpenCode's `ui.segmented`).
 fn group(p: &Pal, key: &'static str, label: &'static str, a: El, b: El) -> El {
-    row().key(key).h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_out(p.border)).role("group").label(label).child(a).child(b)
+    row().key(key).h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_out(p.border)).label(label).child(a).child(b)
 }
 
 /// Expand all and collapse all: every range of unchanged lines open, or folded again (`z R`, `z M`).
@@ -183,8 +189,8 @@ fn fold_group<H: ReviewHost>(p: &Pal, words: bool) -> El {
         p,
         "change-fold",
         "Unchanged lines",
-        half(p, Half { key: "fold-expand", glyph: &ic::EXPAND, label: "Expand all", tip: "Expand all unchanged lines (z R)".to_owned(), on: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(true, tx)),
-        half(p, Half { key: "fold-collapse", glyph: &ic::COLLAPSE, label: "Collapse all", tip: "Collapse all unchanged lines (z M)".to_owned(), on: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(false, tx)),
+        half(p, Half { key: "fold-expand", glyph: &ic::EXPAND, label: "Expand all", tip: "Open every range of unchanged lines".to_owned(), keys: &["z", "R"], on: false, off: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(true, tx)),
+        half(p, Half { key: "fold-collapse", glyph: &ic::COLLAPSE, label: "Collapse all", tip: "Fold every range of unchanged lines".to_owned(), keys: &["z", "M"], on: false, off: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(false, tx)),
     )
 }
 
@@ -193,11 +199,13 @@ fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, words: bool) -> El {
     let _ = s;
     let now = if v.drawn_split() { ChangeLayout::Split } else { ChangeLayout::Unified };
     let cramped = v.split_wanted_but_cramped(ChangeLayout::Split);
-    let side = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, which: ChangeLayout, name: &'static str| {
-        let tip = if which == ChangeLayout::Split && cramped { format!("{label}. {SPLIT_CRAMPED}") } else { format!("{label} (space v)") };
-        half(p, Half { key, glyph, label, tip, on: now == which, words }, move |s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "layout", "value": name }), tx))
+    let side = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, what: &'static str, which: ChangeLayout, name: &'static str| {
+        // A layout the panel has no room for is drawn unavailable: no wash under the pointer, and its tooltip is the reason alone.
+        let off = which == ChangeLayout::Split && cramped;
+        let (tip, keys): (String, &[&str]) = if off { (split_cramped(), &[]) } else { (what.to_owned(), &["space", "v"]) };
+        half(p, Half { key, glyph, label, tip, keys, on: now == which, off, words }, move |s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "layout", "value": name }), tx))
     };
-    group(p, "change-layout", "Layout", side("layout-unified", &ic::UNIFIED, "Unified", ChangeLayout::Unified, "unified"), side("layout-split", &ic::SPLIT, "Split", ChangeLayout::Split, "split"))
+    group(p, "change-layout", "Layout", side("layout-unified", &ic::UNIFIED, "Unified", "One column: removed lines above the added", ChangeLayout::Unified, "unified"), side("layout-split", &ic::SPLIT, "Split", "Two columns: before beside after", ChangeLayout::Split, "split"))
 }
 
 /// What the bar says of the diff that is not a control: the index, the marks, the counts that are links.
@@ -277,9 +285,8 @@ fn back<H: ReviewHost>(p: &Pal, label: String) -> El {
         .hover_motion(INSTANT, INSTANT)
         .role("button")
         .label(label.clone())
-        .help(format!("{label} (w)"))
         .child(text(label).font(opencode_ui::style::UI_MED).color(p.muted).single_line());
-    rundr_ui::buttons::leaves_keys(b).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.mode", json!({ "mode": "walkthrough" }), tx))
+    rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(b, ["w"], false), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.mode", json!({ "mode": "walkthrough" }), tx))
 }
 
 /// The width of a piece of text in the bar's small type.
@@ -360,7 +367,7 @@ pub struct Controls {
 
 pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, plan: &Plan, layer: &mut Vec<El>) -> Controls {
     let shown = tree_width(s, v, space).is_some() || sheet_open(s, v, space);
-    let toggle = rundr_settings::keys::tip_keys(s.keymap(), icon_button(p, "change-tree-toggle", &opencode_ui::panel_chrome::FILETREE, "Toggle file tree", 36.0, shown).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx)), "Toggle file tree", Some("change.tree"));
+    let toggle = rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::member(icon_button(p, "change-tree-toggle", &opencode_ui::panel_chrome::FILETREE, "Toggle file tree", 36.0, shown), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx)), "Toggle file tree", Some("change.tree"));
     let bits = Bits::of(v);
     let mut lead = vec![toggle];
     if v.has_picker() {
@@ -371,7 +378,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     if plan.shown(Id::Totals) {
         lead.push(totals(v, p));
     }
-    let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| icon_button(p, key, glyph, &format!("{label} ({keys})"), 36.0, false).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
+    let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| rundr_ui::buttons::member(rundr_ui::widgets::help_keys(icon_button(p, key, glyph, label, 36.0, false), [keys]), p).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
     // The viewed figure reads the same at every width; where the index fits it stands before it as its own run, `1/4  2 of 4 viewed`.
     let mut index = row()
         .key("chg-index")
@@ -413,28 +420,28 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             .hover_motion(INSTANT, INSTANT)
             .role("button")
             .label(format!("{words}. Show them"))
-            .help(format!("{} (space h shows them)", rundr_change::caveat::hidden_tests(n)))
+            .help(rundr_change::caveat::hidden_tests(n))
             .child(caveat::quiet(p.icon_muted, rundr_change::caveat::KEY_HIDDEN_TESTS, rundr_change::caveat::hidden_tests(n)));
         if plan.shown(Id::Hidden) {
             chip = chip.child(text(words).font(FONT).color(p.muted).single_line());
         }
-        lead.push(rundr_ui::buttons::leaves_keys(chip.on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx))));
+        lead.push(rundr_ui::buttons::member(rundr_ui::widgets::help_keys(chip, ["space", "h"]), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx)));
     }
     if plan.shown(Id::Back) && let Some(words) = back_words(v) {
         lead.push(back::<H>(p, words));
     }
     // The counts that are to do something about sit beside the index, muted, and are buttons: "5 waiting" goes to the first thread that waits for an answer,
     // "2 notes" opens the notes of the change (also while it is open, with none).
-    let link = |key: &'static str, words: String, tip: &'static str, on_press: Press<H>| {
+    let link = |key: &'static str, words: String, tip: &'static str, keys: &'static [&'static str], on_press: Press<H>| {
         let b = row().key(key).h(CONTROL_H).px(6.0).radius(rundr_ui::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT).color(p.muted).single_line());
-        rundr_ui::buttons::leaves_keys(b.on_press_tx(move |s: &mut H, tx: &mut Tx| on_press(s, tx)))
+        rundr_ui::buttons::member(rundr_ui::widgets::help_keys(b, keys.iter().copied()), p).on_press_tx(move |s: &mut H, tx: &mut Tx| on_press(s, tx))
     };
     if plan.shown(Id::Counts) {
         if bits.open > 0 {
-            lead.push(link("change-open-threads", format!("{} waiting", bits.open), "Go to the first thread that waits for an answer (] d)", Box::new(|s, tx| s.run("change.discussion", json!({ "to": "unresolved" }), tx))));
+            lead.push(link("change-open-threads", format!("{} waiting", bits.open), "Go to the first thread that waits for an answer", &["]", "d"], Box::new(|s, tx| s.run("change.discussion", json!({ "to": "unresolved" }), tx))));
         }
         if let Some(words) = bits.notes.clone() {
-            lead.push(link("change-notes-trigger", words, "Notes of the change (space n)", Box::new(|s, tx| s.run("change.notes", serde_json::Value::Null, tx))));
+            lead.push(link("change-notes-trigger", words, "Notes of the change", &["space", "n"], Box::new(|s, tx| s.run("change.notes", serde_json::Value::Null, tx))));
         }
     }
     let mut trail = Vec::new();
@@ -451,6 +458,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         let allowed = v.tick_allowed(f);
         // Where there is room the toggle says what it does, beside its check; without it, the words and the key are the tooltip.
         let words = plan.shown(Id::Viewed).then(|| viewed_words(on));
+        let words_on = words.is_some();
         let b = row()
             .key("change-viewed")
             .h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL)
@@ -460,14 +468,22 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             .hover(p.hover)
             .press(p.pressed)
             .hover_motion(INSTANT, INSTANT)
-            .role("checkbox")
-            .checked(on)
+            .role("button")
             .label(if on { "Viewed" } else { "Mark as viewed" })
-            .help(if !allowed { "This file is not counted".to_owned() } else if on { "Viewed (M)".to_owned() } else { "Mark as viewed (M)".to_owned() })
             .child(icon(&ic::CHECK, 16.0).color(if on { p.accent } else { p.icon }))
             .children(words.map(|w| text(w).font(FONT).color(if on { p.text } else { p.muted }).single_line().key("viewed-words")));
-        let b = rundr_ui::buttons::leaves_keys(b);
+        // Where the words are on it the tooltip is the key alone; without them, the words and the key.
+        let b = if !allowed {
+            b.help("This file is not counted")
+        } else if words_on {
+            rundr_ui::widgets::tip_keys_only(b, ["M"], false)
+        } else {
+            rundr_ui::widgets::help_keys(b.help(viewed_words(on)), ["M"])
+        };
+        let b = rundr_ui::buttons::member(b, p);
         trail.push(if allowed { b.on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
     }
+    // The bar's controls after the switch are one roving group: one Tab stop, ← and → between them.
+    let lead = vec![rundr_ui::roving::toolbar(row().key("chg-lead").gap(GAP).center_y().shrink().min_w(0.0).children(lead), "Changes bar")];
     Controls { lead, trail }
 }

@@ -11,7 +11,6 @@ use crate::prelude::*;
 use rundr_ui::layout::{self, space};
 use rundr_change::commitpick::{ALL_ID, Entry, WORKTREE_ID};
 use rundr_change::commits::{Listing, Pick as Source, short};
-use rundr_ui::buttons::leaves_keys;
 use rune::{El, Key, KeyEvent, TextEdit, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
@@ -84,7 +83,7 @@ pub(super) fn row_key(id: &str) -> String {
 
 /// The row the keys are on: the chosen one when the filter still lists it; else, with nothing typed, what is shown now (the picker opens on
 /// it, as a select does); else the first.
-pub(super) fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<usize> {
+pub fn active(pick: &Pick, entries: &[Entry], shown: &[usize]) -> Option<usize> {
     let chosen = pick.highlight.as_ref().and_then(|id| shown.iter().position(|&i| &entries[i].id == id));
     let current = pick.search.text.trim().is_empty().then(|| shown.iter().position(|&i| entries[i].current)).flatten();
     chosen.or(current).or((!shown.is_empty()).then_some(0))
@@ -147,7 +146,7 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         (rundr_change::commits::Source::Since(kind), None) => format!("What changed in the working tree {}", v.since_text().unwrap_or_else(|| rundr_change::since::words(*kind).to_owned())),
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
-    let button = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(leaves_keys(button), &tip), ["space", "c"]);
+    let button = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(rundr_ui::buttons::member(button, rundr_ui::theme::pal(k.dark)), &tip), ["space", "c"]);
     let anchor = row().key("change-commits-trigger").ml(-LEAD).child(button);
     let anchor = if icon_only { anchor } else { anchor.shrink().min_w(MIN_W) };
     if open {
@@ -191,8 +190,9 @@ pub trait CommitpickActs: ReviewHost {
     }
 
     /// A key typed in the filter: Escape closes, Enter chooses, the arrows (and ctrl-n and ctrl-p) move the highlight, wrapping, and PageUp,
-    /// PageDown, Home and End (with an empty filter) jump. `ids` are the rows listed and `at` the one the highlight is on. Whether it was taken.
-    fn change_commits_key(&mut self, ev: &KeyEvent, ids: &[String], at: Option<usize>, tx: &mut Tx) -> bool {
+    /// PageDown, Home and End (with an empty filter) jump. `rows` are the rows listed (their ids, and whether each can be chosen: a "Since" source with no snapshot cannot) and `at` the one the highlight is on;
+    /// the highlight skips the rows that cannot be chosen. Whether it was taken.
+    fn change_commits_key(&mut self, ev: &KeyEvent, rows: &[(String, bool)], at: Option<usize>, tx: &mut Tx) -> bool {
         if self.review_mut().commits_pick.search.is_composing() {
             return false;
         }
@@ -207,7 +207,7 @@ pub trait CommitpickActs: ReviewHost {
             return false;
         }
         if ev.key == Key::Enter {
-            if !tx.key_repeat() && let Some(id) = at.and_then(|i| ids.get(i)).cloned() {
+            if !tx.key_repeat() && let Some((id, _)) = at.and_then(|i| rows.get(i)).filter(|(_, on)| *on).cloned() {
                 self.change_commits_choose(&id, tx);
             }
             return true;
@@ -228,18 +228,54 @@ pub trait CommitpickActs: ReviewHost {
             Key::Command('p') if control => -1,
             _ => return false,
         };
-        if ids.is_empty() {
-            return true;
+        let on: Vec<bool> = rows.iter().map(|(_, on)| *on).collect();
+        if let Some(to) = lit_after(&on, at, step) {
+            self.review_mut().commits_pick.highlight = Some(rows[to].0.clone());
+            tx.scroll_into_view(row_key(&rows[to].0));
         }
-        let now = at.unwrap_or(0) as isize;
-        // The arrows loop; the jumps stop at the ends.
-        let to = if step.unsigned_abs() == 1 { (now + step).rem_euclid(ids.len() as isize) } else { now.saturating_add(step).clamp(0, ids.len() as isize - 1) } as usize;
-        self.review_mut().commits_pick.highlight = Some(ids[to].clone());
-        tx.scroll_into_view(row_key(&ids[to]));
         true
     }
 }
+
+/// The row the highlight moves to from `at` by `step` over rows of which `on` says which can be chosen. A step of one loops and goes on to the next row that can be chosen; a longer one (a page, the ends) stops at
+/// the ends, and a row that cannot be chosen gives way to the nearest one that can, looking back the way it came. `None` when no row can be chosen.
+pub fn lit_after(on: &[bool], at: Option<usize>, step: isize) -> Option<usize> {
+    let n = on.len() as isize;
+    if !on.iter().any(|on| *on) {
+        return None;
+    }
+    let now = at.unwrap_or(0) as isize;
+    if step.unsigned_abs() == 1 {
+        return (1..=n).map(|k| (now + step * k).rem_euclid(n) as usize).find(|&i| on[i]);
+    }
+    let to = now.saturating_add(step).clamp(0, n - 1);
+    let dir = if step > 0 { -1 } else { 1 };
+    (0..n).flat_map(|k| [to + dir * k, to - dir * k]).filter(|i| (0..n).contains(i)).map(|i| i as usize).find(|&i| on[i])
+}
+
 impl<H: ReviewHost> CommitpickActs for H {}
 
 // ---- the walkthrough in a commit's view ---------------------------------------------------------------------------------------
 
+
+#[cfg(test)]
+mod tests {
+    use super::lit_after;
+
+    #[test]
+    fn the_highlight_never_rests_on_a_row_that_cannot_be_chosen() {
+        let on = [true, false, false, true, true, false];
+        // One step loops, over the rows that cannot be chosen.
+        assert_eq!(lit_after(&on, Some(0), 1), Some(3));
+        assert_eq!(lit_after(&on, Some(4), 1), Some(0));
+        assert_eq!(lit_after(&on, Some(3), -1), Some(0));
+        assert_eq!(lit_after(&on, Some(0), -1), Some(4));
+        // A jump stops at the ends and gives way to the nearest row that can be chosen, looking back the way it came.
+        assert_eq!(lit_after(&on, Some(0), isize::MAX), Some(4));
+        assert_eq!(lit_after(&on, Some(4), isize::MIN), Some(0));
+        assert_eq!(lit_after(&on, Some(0), 2), Some(3));
+        // Nothing can be chosen: it does not move.
+        assert_eq!(lit_after(&[false, false], Some(0), 1), None);
+        assert_eq!(lit_after(&[], None, 1), None);
+    }
+}

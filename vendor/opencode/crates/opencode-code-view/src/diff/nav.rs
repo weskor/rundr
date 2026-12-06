@@ -30,7 +30,7 @@ impl DiffDocState {
         Some(out.join("\n"))
     }
 
-    fn selected_rows(&self, sel: &LineRange) -> Option<(u32, u32)> {
+    pub(super) fn selected_rows(&self, sel: &LineRange) -> Option<(u32, u32)> {
         let a = *self.row_of.get(&(sel.file as u32, sel.start.side, sel.start.line))?;
         let b = *self.row_of.get(&(sel.file as u32, sel.end.side, sel.end.line))?;
         Some((a.min(b), a.max(b)))

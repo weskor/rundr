@@ -894,6 +894,13 @@ impl Rundr {
                 self.change_act(act, tx);
                 return;
             }
+            "change.note_delete" => {
+                if a.get("confirmed") != Some(&json!(true)) {
+                    return self.confirm("Delete this note?", "The note is removed from the change. It was not sent anywhere.", "Delete", name, json!({ "confirmed": true }));
+                }
+                self.change_act(Act::NoteDelete, tx);
+                return;
+            }
             "change.option" => {
                 let Some(opt) = arg(a, "name").and_then(rundr_change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
                 if arg(a, "name") == Some("wrap") && let Some(space) = rundr_feature_files::files_front(self).map(str::to_owned) {

@@ -274,6 +274,45 @@ fn the_commands_pick_a_source_by_next_prev_all_or_an_id_and_the_palette_lists_th
     assert!(run(&mut s, "change.commit", Some("next"))["error"].is_string());
 }
 
+/// One key in the picker's field, as the view hands it to `change_commits_key`: the rows listed and the lit one are read from the state, as `source::popover` reads them.
+fn picker_key(s: &mut Rundr, key: rune::Key) {
+    let now = rundr_core::model::now_ms();
+    let entries = commitpick::entries(&s.changes["sp1"], now);
+    let shown = commitpick::filtered(&entries, &s.changes.review.commits_pick.search.text);
+    let at = commitpick::active(&s.changes.review.commits_pick, &entries, &shown);
+    let rows: Vec<(String, bool)> = shown.iter().map(|&i| (entries[i].id.clone(), !entries[i].disabled)).collect();
+    s.change_commits_key(&rune::KeyEvent { key, mods: rune::Mods::default() }, &rows, at, &mut Tx::default());
+}
+
+fn lit(s: &Rundr) -> String {
+    let entries = commitpick::entries(&s.changes["sp1"], rundr_core::model::now_ms());
+    let shown = commitpick::filtered(&entries, &s.changes.review.commits_pick.search.text);
+    let at = commitpick::active(&s.changes.review.commits_pick, &entries, &shown).unwrap();
+    entries[shown[at]].short.clone()
+}
+
+#[test]
+fn in_the_picker_the_arrows_move_the_lit_row_over_the_rows_that_cannot_be_chosen_and_enter_picks_the_lit_one() {
+    let mut s = scene("picker-keys", "change-commits");
+    s.run_as("change.commits", serde_json::Value::Null, false, &mut Tx::default());
+    assert_eq!(lit(&s), "", "the picker opens on the current source, All changes");
+    // The two "Since" rows have no snapshot: Down goes past them to the first commit, and Up comes back.
+    picker_key(&mut s, rune::Key::Down);
+    assert_eq!(lit(&s), "c3c3c3c");
+    picker_key(&mut s, rune::Key::Down);
+    assert_eq!(lit(&s), "b2b2b2b");
+    picker_key(&mut s, rune::Key::Up);
+    picker_key(&mut s, rune::Key::Up);
+    assert_eq!(lit(&s), "", "back on All changes, over the two rows that cannot be chosen");
+    picker_key(&mut s, rune::Key::Up);
+    assert_eq!(lit(&s), "a1a1a1a", "the list loops");
+    picker_key(&mut s, rune::Key::Up);
+    // Enter picks what is lit, and no other row.
+    picker_key(&mut s, rune::Key::Enter);
+    assert_eq!(shown(&s), "b2");
+    assert!(!s.changes.review.commits_pick.is_open());
+}
+
 // ---- a real repository ----------------------------------------------------------------------------------------------------------
 
 #[test]

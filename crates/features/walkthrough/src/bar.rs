@@ -78,7 +78,7 @@ fn open_in_review(p: &Pal) -> El {
         .label("Open in Review")
         .child(icon(&ic::ARROW_UP_RIGHT, OPEN_ICON).color(p.icon_muted).a11y_hidden())
         .child(text("Open in Review").font(UI_MED).color(p.text));
-    rundr_ui::buttons::leaves_keys(b)
+    rundr_ui::buttons::member(b, p)
 }
 
 pub struct Controls {
@@ -107,7 +107,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
         let open = if plan.level(Id::Open) == 0 {
             open_in_review(p)
         } else {
-            icon_button(p, "walk-code-open", &ic::CODE, "Open in Review", CONTROL_H, false)
+            rundr_ui::buttons::member(icon_button(p, "walk-code-open", &ic::CODE, "Open in Review", CONTROL_H, false), p)
         };
         let open = open.on_press_tx(|s: &mut H, tx: &mut Tx| {
             s.run("change.walk", json!({ "to": "open" }), tx);
@@ -118,5 +118,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
         trail.push(el().key("walk-open-rule").w(rundr_ui::tokens::border::HAIR).h(16.0).mx(6.0).fill(p.border).a11y_hidden());
     }
     trail.push(if plan.level(Id::Read) == 0 { crate::stepsview::layout_pair(s, p, layout) } else { crate::stepsview::layout_toggle(s, p, layout) });
+    // The controls after the switch are one roving group: one Tab stop, ← and → between them.
+    let lead = vec![rundr_ui::roving::toolbar(row().key("walk-lead").gap(GAP).center_y().shrink().min_w(0.0).children(lead), "Walkthrough bar")];
     Controls { lead, trail }
 }

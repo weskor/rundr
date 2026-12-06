@@ -5,7 +5,7 @@
 //!
 //! Generic over the window's state: a press is `press(state, key, tx)`, with the key of the item (the mode's name).
 
-use crate::buttons::{CONTROL_H, leaves_keys};
+use crate::buttons::{CONTROL_H, member};
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED};
 use rune::{Color, El, Icon, Tx, el, icon, row, text};
@@ -51,7 +51,7 @@ pub fn widths(items: &[Item]) -> [f32; 3] {
 /// The switch in form `form` (0 with counts, 1 in words, 2 as icons).
 pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S, &'static str, &mut Tx)) -> El {
     if form >= 2 {
-        let mut group = row().key("view-switch").h(CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).box_shadow(crate::tokens::elevation::ring_out(p.border)).role("tablist").label("View");
+        let mut group = row().key("view-switch").h(CONTROL_H).radius(crate::tokens::radius::CONTROL).fill(p.layer1).box_shadow(crate::tokens::elevation::ring_out(p.border));
         for i in items {
             // The tab that is on never looks disabled, whatever its state: its words are `text` (its icon `icon`).
             let ink = if i.active { p.icon } else if !i.enabled { p.faint } else { p.icon_muted };
@@ -70,11 +70,11 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
                 .help(i.tip)
                 .focus_selected(i.active)
                 .child(icon(i.glyph, 16.0).color(ink));
-            group = group.child(button(half, &i, press));
+            group = group.child(button(half, &i, press, p));
         }
-        return group;
+        return crate::roving::tabs(group, "View");
     }
-    let mut tabs = row().key("view-switch").gap(8.0).center_y().role("tablist").label("View");
+    let mut tabs = row().key("view-switch").gap(8.0).center_y();
     for i in items {
         let ink = if i.active { p.text } else if !i.enabled { p.faint } else { p.muted };
         let mut t = row()
@@ -96,16 +96,16 @@ pub fn switch<S: 'static>(p: &Pal, items: Vec<Item>, form: u8, press: fn(&mut S,
         if let (0, Some(count)) = (form, i.count.clone()) {
             t = t.child(text(count).font(crate::tokens::ty::UI_TNUM).color(p.muted).single_line().key("count"));
         }
-        tabs = tabs.child(button(t, &i, press));
+        tabs = tabs.child(button(t, &i, press, p));
     }
-    tabs
+    crate::roving::tabs(tabs, "View")
 }
 
 /// A tab that can be pressed (or one that cannot: the faint ink, and its tooltip says why).
-fn button<S: 'static>(tab: El, item: &Item, press: fn(&mut S, &'static str, &mut Tx)) -> El {
+fn button<S: 'static>(tab: El, item: &Item, press: fn(&mut S, &'static str, &mut Tx), p: &Pal) -> El {
     if !item.enabled {
         return tab.inert();
     }
     let mode = item.mode;
-    leaves_keys(tab.on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, mode, tx)))
+    member(tab.on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, mode, tx)), p)
 }

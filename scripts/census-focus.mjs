@@ -19,10 +19,12 @@ export const MARGIN = 4;
 export const MIN_DELTA = 24;
 export const MIN_PIXELS = 24;
 
-/** The element the keyboard is on (visibly): the focused one first. */
+/** The element the keyboard is on (visibly): the focused one first. A tree has the keyboard on its cursor row (`rundr_ui::roving::cursor_row`, keyed `cursor-row`, the row's own box): the tree draws no ring of its own. */
 export function focusedElement(tree) {
   const els = (tree.elements ?? []).filter((e) => e.focusVisible && e.rect?.[2] > 0 && e.rect?.[3] > 0);
-  return els.find((e) => e.focused) ?? els[0] ?? null;
+  const el = els.find((e) => e.focused) ?? els[0] ?? null;
+  if (el?.role !== "tree") return el;
+  return (tree.elements ?? []).find((e) => e.key === "cursor-row" && e.path?.startsWith(`${el.path}/`) && e.rect?.[2] > 0) ?? el;
 }
 
 /** How many pixels within MARGIN pt of `rect` (points) differ between the two images, by at least MIN_DELTA in a channel. */

@@ -28,12 +28,12 @@ pub fn popover<H: ReviewHost>(s: &H, v: &CV<H>, layer: &mut Vec<El>, anchor: &st
     let entries = crate::commitpick::entries(v, rundr_core::model::now_ms());
     let shown = commitpick::filtered(&entries, &s.review().commits_pick.search.text);
     let at = commitpick::active(&s.review().commits_pick, &entries, &shown);
-    let ids: Vec<String> = shown.iter().map(|&i| entries[i].id.clone()).collect();
+    let rows: Vec<(String, bool)> = shown.iter().map(|&i| (entries[i].id.clone(), !entries[i].disabled)).collect();
     let field = popover::search_field(p, "search", &s.review().commits_pick.search, "Find a commit by subject or id\u{2026}")
         .label("Find a commit")
         .on_edit(|s: &mut H| &mut s.review_mut().commits_pick.search)
         .on_input_change(|s: &mut H, _tx: &mut Tx| s.review_mut().commits_pick.highlight = None)
-        .on_input_key(move |s: &mut H, ev: &rune::KeyEvent, tx: &mut Tx| s.change_commits_key(ev, &ids, at, tx));
+        .on_input_key(move |s: &mut H, ev: &rune::KeyEvent, tx: &mut Tx| s.change_commits_key(ev, &rows, at, tx));
     let mut list = List::new("change-commits-rows", LIST);
     // Two groups under faint heads while nothing is typed (a search lists by score, in no group): the ranges, then the commits.
     let grouped = s.review().commits_pick.search.text.trim().is_empty();

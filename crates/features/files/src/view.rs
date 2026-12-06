@@ -160,6 +160,8 @@ fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, na
     for (i, t) in pane.tabs.list.iter().enumerate() {
         tabs = tabs.child(tab(s, p, space, i, t, shown == Some(i), !tree_on));
     }
+    // The tabs are one roving group (← and →, the open file is the stop); a tab's close is the pointer's way, the key does the same.
+    let tabs = rundr_ui::roving::tabs(row().key("files-tab-group").grow(1.0).min_w(0.0).h_full().child(tabs.w_full()), "Open files");
     let sp = space.to_owned();
     // With the room, "Go to file" is a ghost button in words; without it, an icon, and Find in the file is then another glyph: never two magnifiers side by side.
     let wide = card_w >= WORDS_FROM;
@@ -220,8 +222,8 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
         .pr(4.0)
         .gap(4.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
-        .fill(if active { p.layer2 } else { Color::TRANSPARENT })
-        .hover(if active { p.layer2 } else { p.hover })
+        .fill(if active { p.pressed } else { Color::TRANSPARENT })
+        .hover(if active { p.pressed } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
         .role("tab")
         .focus_selected(active)
@@ -234,7 +236,7 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
         .on_middle_press(move |s: &mut H, tx: &mut Tx| files_close_tab(s, &middle_sp, &middle_path, tx))
         .on_secondary_press(move |s: &mut H, press, tx: &mut Tx| super::menu::tab(s, &menu_sp, &menu_path, [press.x, press.y], tx));
     let _ = (s, i);
-    rundr_ui::buttons::leaves_keys(e)
+    rundr_ui::buttons::member(e, p)
 }
 
 // ---- the file ----------------------------------------------------------------------------------------------------------------------------------

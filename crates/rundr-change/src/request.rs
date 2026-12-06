@@ -75,3 +75,33 @@ mod tests {
         assert!(!targets_elsewhere(Some("origin/main"), ""), "a target the forge did not say");
     }
 }
+
+/// What of the request the bar says: its number where the panel's tab does not say it (Walkthrough), and what fails in it (`1 failing`), in every mode but the Overview, whose page has both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Say {
+    /// The number and what fails.
+    Both,
+    /// What fails only.
+    Failing,
+    /// Neither.
+    Nothing,
+}
+
+impl Say {
+    pub fn number(self) -> bool {
+        self == Say::Both
+    }
+
+    pub fn failing(self) -> bool {
+        self != Say::Nothing
+    }
+}
+
+/// What the bar says in `mode`: Review has the tab's number and says only what fails; Walkthrough has both; the Overview says neither (the page's Request section and Checks do).
+pub fn say(mode: crate::Mode) -> Say {
+    match mode {
+        crate::Mode::Review => Say::Failing,
+        crate::Mode::Walkthrough => Say::Both,
+        crate::Mode::Overview => Say::Nothing,
+    }
+}

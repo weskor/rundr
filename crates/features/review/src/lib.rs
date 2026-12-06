@@ -52,7 +52,7 @@ pub mod state;
 
 use rundr_change::Change;
 use rundr_change::host::ChangeHost;
-use rundr_kernel::command::{Arg, cmd, internal, opt, req, unkeyed};
+use rundr_kernel::command::{Arg, Command, cmd, internal, opt, req, unkeyed};
 use rundr_kernel::registry::Area;
 use rundr_ui::story::Registry;
 pub use sends::ReviewSends;
@@ -142,12 +142,16 @@ const MAYBE_TO: &[Arg] = &[opt("to")];
 const NAME_VALUE: &[Arg] = &[req("name"), opt("value")];
 const SCOPE: &[Arg] = &[req("scope")];
 const NONE: &[Arg] = &[];
+
+/// Deleting the note under the cursor from its menu: it asks first (`change.note_delete` without `confirmed` opens the confirm), and what the menu draws in the danger ink is decided by this field.
+pub const NOTE_DELETE: Command = internal("change.note_delete", &[opt("confirmed")], "In the Change view: delete the note under the cursor. It asks first; the confirm's Delete passes `confirmed`.").destroying();
 const MAYBE_RECORD: &[Arg] = &[opt("record")];
 
 /// Lists the feature: its commands (the window keeps `change.open`, `change.close` and `change.mode`, which open, close and switch the view), its scenes and its `look.sh` area.
 pub fn register<H: ReviewScenes + rundr_kernel::host::SceneHost>(r: &mut Registry<H>) {
     r.poses_from(poses::POSES);
     r.command(cmd("change.refresh", NONE, "In the Change view: take the newer commits the worktree has got since the view was opened. Coverage and notes carry over for the hunks that are unchanged; it never happens on its own."));
+    r.command(NOTE_DELETE);
     r.command(internal("change.unseen", NONE, "In the Change view: show Review with the cursor on the first hunk whose changed lines are not all seen, else the first one not viewed (what the Overview's \"Your review\" line does)."));
     r.command(internal("change.move", TO, "In the Change view: move the cursor (down, up, top, bottom, half-down, half-up, next-hunk, prev-hunk, next-file, prev-file)."));
     r.command(internal("change.search", TO, "In the Change view: search the diff (begin), or go to the next or previous match (next, prev)."));

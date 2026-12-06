@@ -1,6 +1,7 @@
 //! The 28 pt controls of OpenCode's bars and dialogs: a text button (the one filled `primary`, or on `layer2`), a ghost text button and a ghost icon button. Each leaves
 //! the keyboard where it was ([`leaves_keys`]): a dialog's footer buttons are made focusable by [`crate::dialog::focusable`] instead. The press is the caller's.
 
+use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI_MED};
 use rune::{El, el, row, text};
@@ -12,6 +13,11 @@ pub const CONTROL_H: f32 = 28.0;
 /// A button of a view that does not take the keyboard: it is not a Tab stop, and pressing it leaves the focus where it was (so a key typed after it still reaches the view).
 pub fn leaves_keys(button: El) -> El {
     button.focusable(false).preserve_focus_on_press(true)
+}
+
+/// A control of a bar that a roving group reaches (`roving::toolbar`, `tabs`): the keyboard gets to it (Tab to the group, the arrows inside, the ring inside its edge), and a press leaves the keyboard where it was.
+pub fn member(button: El, p: &Pal) -> El {
+    button.focusable(true).preserve_focus_on_press(true).focus_inset(p)
 }
 
 /// A 28 pt text button: the one filled `primary`, or one on `layer2`. Its press is the caller's; it does not take the keyboard. The primary is the neutral contrast fill (the kit's

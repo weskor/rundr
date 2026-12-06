@@ -8,7 +8,6 @@ use rune::{Color, El, GrowthSpec, ScrollSpec, Tx, col, el, memo, row};
 use rune_kit::ScrollBar;
 use rune_kit::diff::{DiffMode, FileStatus, LineKind, LineRef, Side};
 use opencode_ui::palette::Pal;
-use opencode_ui::style::INSTANT;
 
 use super::state::{DiffDocState, DiffRow};
 use crate::notes::LineNotes;
@@ -293,15 +292,6 @@ fn fill(look: &CodeLook, kind: LineKind, wash: Wash) -> Color {
         (Some(w), LineKind::Context) => w.context,
         (None, _) => tints(look, kind).map_or(look.bg, |t| t.line),
     }
-}
-
-/// Only an unchanged, unwashed row lights under the pointer: Pierre mixes a changed one's
-/// fill toward itself, and session-ui sets a selected one's outright (`index.ts:210-216`).
-fn hover(look: &CodeLook, row: El, kind: LineKind, wash: Wash, quiet: bool) -> El {
-    if wash != Wash::No || quiet || kind != LineKind::Context {
-        return row;
-    }
-    row.hover(look.hover).hover_motion(INSTANT, INSTANT)
 }
 
 /// One unwrapped line's width: its number cell, then its code 1ch in from each side.
@@ -661,7 +651,8 @@ impl<S: 'static> Inner<S> {
             .key("gutter")
             .self_stretch()
             .items_stretch()
-            .child(self.number_cell(st, i, f, n, side, c.kind, wash == Wash::Picked, digits).key("nn"));
+            // rundr's patch: a number cell has its row's number in its key (`nn-12`), so a pose can press and drag on the numbers.
+            .child(self.number_cell(st, i, f, n, side, c.kind, wash == Wash::Picked, digits).key(format!("nn-{i}")));
         // Unwrapped, the numbers hold to the left edge over the code scrolling under them.
         if !st.wraps() {
             gutter = gutter.fill(fill(&self.look, c.kind, wash)).sticky_left(0.0);
@@ -674,8 +665,8 @@ impl<S: 'static> Inner<S> {
             .role("listitem")
             .child(gutter)
             .child(self.code_cell(st, f, &c, copy, side, n.map(|n| LineRef::new(side, n))).key("code"));
-        let line = self.plus(st, f, n, side, quiet, line);
-        hover(&self.look, line, c.kind, wash, quiet)
+        // rundr's patch: a line under the pointer washes its number cell (`number_cell_base`) and shows the gutter's `+`; its code takes no wash, so reading is untouched.
+        self.plus(st, i, f, n, side, quiet, line)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -717,8 +708,7 @@ impl<S: 'static> Inner<S> {
                 .fill(fill(l, kind, wash))
                 .child(self.number_cell(st, i, f, n, side, kind, wash == Wash::Picked, digits).key("n"))
                 .child(self.code_cell(st, f, &cell, copy, side, n.map(|n| LineRef::new(side, n))).key("code"));
-            let h = self.plus(st, f, n, side, quiet, h);
-            hover(l, h, kind, wash, quiet)
+            self.plus(st, i, f, n, side, quiet, h)
         };
         // Two halves side by side, nothing between: session-ui takes away the 1 px of diff
         // background Pierre puts between them (`index.ts:167-173`). Desktop's review draws an

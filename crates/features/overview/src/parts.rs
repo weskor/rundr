@@ -4,7 +4,7 @@ use crate::OverviewHost;
 use rundr_ui::tokens::ty;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
-use rundr_ui::buttons::leaves_keys;
+use rundr_ui::buttons::member;
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::tokens::space::H_LIST;
 use rune::{Color, El, GrowthSpec, col, el, icon, row, text};
@@ -85,14 +85,16 @@ pub fn section<H: OverviewHost>(p: &'static Pal, key: &'static str, head_key: &'
             Part::List(list) if list.count > 0 => {
                 let (rule_first, estimate, count, keys) = (over, list.estimate, list.count, list.keys);
                 let (key_of, build) = (list.key, list.build);
-                card = card.child(
+                // The rows of a list are one roving group: one Tab stop, ↑ and ↓ between them.
+                card = card.child(rundr_ui::roving::list(
                     col()
                         .key(format!("{key}-rows"))
                         .w_full()
                         .growth(GrowthSpec::default())
                         .virtual_rows(count, estimate, move |_: &H, i| Cow::Owned(key_of(i)), move |s: &H, i| build(s, i, rule_first || i > 0))
                         .virtual_rows_version(keys),
-                );
+                    title,
+                ));
                 over = true;
             }
             Part::List(_) => {}
@@ -113,9 +115,9 @@ pub fn shell(p: &Pal, key: String, cursor: bool, min_h: f32, px: f32) -> El {
     }
 }
 
-/// A row that presses: the pointer's hover overlay, the pointing cursor, no key taken.
+/// A row that presses: the pointer's hover overlay and the pointing cursor. The keyboard reaches it (a member of its list's roving group, or a Tab stop of its own: "Show all"), and a press leaves the keys where they were.
 pub fn pressable(p: &Pal, r: El, help: &str) -> El {
-    leaves_keys(r.role("button").hover(p.hover).help(help.to_owned()))
+    member(rundr_ui::widgets::tip_row(r.role("button").hover(p.hover), help), p)
 }
 
 /// A title in 13/530 over what it says in 13/440 muted (a row's two lines).

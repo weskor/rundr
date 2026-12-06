@@ -5,7 +5,7 @@
 //! settings (Refresh) are here too, since the Overview page has no controls of its own.
 
 use rundr_feature_review::traits::*;
-use rundr_change::options::{Opt, SPLIT_CRAMPED};
+use rundr_change::options::{Opt, split_cramped};
 use rundr_change::bar::Id;
 use rundr_change::tree::followed;
 use super::ChangeView;
@@ -152,7 +152,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         };
         let mut item = row(id, layout.label(), "", true).checked(st.change_layout == layout);
         if layout == ChangeLayout::Split && cramped {
-            item = item.hint(SPLIT_CRAMPED);
+            item = item.hint(split_cramped());
         }
         options = options.item(item);
     }
