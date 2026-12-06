@@ -32,6 +32,7 @@ mod pool;
 pub mod reach;
 mod run;
 mod socket;
+pub mod sound;
 pub mod why;
 
 #[cfg(test)]

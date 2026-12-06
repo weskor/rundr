@@ -55,8 +55,8 @@ board/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 board/pose-warnings | 0 | framework warnings of the poses
 board/small-hit-boxes | 18 | pressable boxes under 24 pt on a side
 board/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-board/text-runs:dark | 656 | text runs measured: a floor, it may not fall without --update
-board/text-runs:light | 656 | text runs measured: a floor, it may not fall without --update
+board/text-runs:dark | 654 | text runs measured: a floor, it may not fall without --update
+board/text-runs:light | 654 | text runs measured: a floor, it may not fall without --update
 board/text-under-3:dark | 0 | text runs under 3:1
 board/text-under-3:light | 0 | text runs under 3:1
 board/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them

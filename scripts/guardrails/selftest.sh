@@ -2073,6 +2073,18 @@ while IFS= read -r line; do
 done <<<"$out"
 passes "census-focus: the cases ran and held"
 
+# ---- scripts/pose-check.mjs, scripts/pose-pointer.mjs: a pose whose input never landed fails ------------------------------------------------------------------------
+
+out="$(node "$here/../pose-check.selftest.mjs" 2>&1)"
+rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "ok "*) verdict "pose-check: ${line#ok }" ok ;;
+    "FAIL "*) verdict "pose-check: ${line#FAIL }" fail "" ;;
+  esac
+done <<<"$out"
+passes "pose-check: the cases ran and held"
+
 # ---- the entry --------------------------------------------------------------------------------------------------------------------------
 
 # ---- tables-check: a command that says it may destroy declares whether it does -------------------------------------------------------------
@@ -2145,11 +2157,10 @@ passes "leftovers: --update lowers it and the file only shrinks"
 clean_tree
 put crates/features/review/src/view.rs <<'EOF'
 pub fn fine(c: &Colors, p: &Pal) -> El {
-    // A word keyed like a failure is one line of text; a toolbar at BAR_H is a view's own; a command that copies its result says so in a toast; the one solid accent disc is unread.
+    // A word keyed like a failure is one line of text; a command that copies its result says so in a toast; the one solid accent disc is unread.
     let note = text(error.explain()).font(BODY).key("send-failure");
-    let bar = row().key("change-header").w_full().h(BAR_H);
     let dot = el().key("side-tab-dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(p.accent);
-    row().child(note).child(bar).child(dot)
+    row().child(note).child(dot)
 }
 fn note_copy(&mut self, tx: &mut Tx) {
     tx.copy(text.clone());
@@ -2159,8 +2170,13 @@ EOF
 put crates/rundr-ui/src/menu.rs <<'EOF'
 pub fn cmd(keys: &str) -> Vec<String> { crate::widgets::keycaps(keys) }
 EOF
+put app/src/change/header.rs <<'EOF'
+pub fn bar() -> El { row().key("change-header").w_full().h(BAR_H) }
+EOF
+# A view's own toolbar and the menu row's keycaps are what the list holds, one call each.
+printf 'keycaps-label:crates/rundr-ui/src/menu.rs | 1 | chord_caps\npage-header:app/src/change/header.rs | 1 | page::Header\n' >"$T/scripts/guardrails/leftovers-exceptions.txt"
 run leftovers
-passes "leftovers: a keyed word, a toolbar, a copy by command, the unread dot and rundr-ui's own keycaps pass"
+passes "leftovers: a keyed word, a listed toolbar, a copy by command, the unread dot and the listed keycaps pass"
 put crates/features/review/src/view.rs <<'EOF'
 pub fn bad(c: &Colors, k: &Kit) -> El {
     let failed = col().w_full().key("thing-failed").child(text("Could not"));
@@ -2171,16 +2187,30 @@ pub fn bad(c: &Colors, k: &Kit) -> El {
     row().child(failed).child(empty).child(dot).child(copy)
 }
 EOF
-put app/src/change/header.rs <<'EOF'
-const TOP: f32 = H_BAR;
-pub fn bar() -> El { row().key("page-header").w_full().h(H_BAR) }
-EOF
 run leftovers
 fails "leftovers: a column keyed -failed or -empty is an own state" "own-state:crates/features/review/src/view.rs"
 fails "leftovers: a 7 by 7 disc that is not the accent is by hand" "by-hand:crates/features/review/src/view.rs"
 fails "leftovers: a press that copies is an own command" "own-command:crates/features/review/src/view.rs"
 fails "leftovers: keycaps outside rundr-ui is a label split" "keycaps-label:crates/features/review/src/view.rs"
-fails "leftovers: a header keyed -header in a file that sets H_BAR is a page header" "page-header:app/src/change/header.rs"
+# The shapes the narrowing let through, each alone in an empty list: a key set on a variable, a nested brace before the copy, a header sized another way, keycaps in another file of rundr-ui.
+shape() { # shape <file> <kind> <what>, the source on stdin
+  clean_tree
+  put "$1"
+  run leftovers
+  fails "leftovers: $3" "$2:$1"
+}
+shape crates/features/review/src/view.rs own-state "a key set on a variable that holds a composed state is an own state" <<'EOF'
+pub fn bad() -> El { let m = col().child(text("Nothing here")); m.key("tasks-empty") }
+EOF
+shape crates/features/review/src/view.rs own-command "a press whose body has a nested brace before tx.copy is an own command" <<'EOF'
+pub fn bad() -> El { row().on_press_tx(move |s: &mut H, tx: &mut Tx| { if let Some(t) = s.text() { tx.copy(t) } }) }
+EOF
+shape crates/features/review/src/view.rs page-header "a header keyed -header and sized another way is a page header" <<'EOF'
+pub fn bad() -> El { row().key("agents-header").h(space::H_HEADER) }
+EOF
+shape crates/rundr-ui/src/hint.rs keycaps-label "keycaps in another file of rundr-ui is a label split" <<'EOF'
+pub fn caps(x: &str) -> Vec<String> { crate::widgets::keycaps(x) }
+EOF
 
 arch_tree
 out="$(GUARD_ROOT="$T" "$here/../guardrails.sh" --no-cargo 2>&1)"

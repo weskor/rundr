@@ -132,6 +132,26 @@ fn a_send_or_discard_while_one_queued_message_is_in_the_dialog_says_which_is() {
     assert!(texts(&h).is_empty(), "nothing was sent");
 }
 
+/// The dialog of one queued message that is not on screen is opened again by Edit on that message; an Edit of another message, or of the held ones, would put the other's text in its place, and is refused.
+#[test]
+fn only_an_edit_of_the_queued_message_the_dialog_holds_opens_it_again() {
+    use rundr_automations::engine::{By, Command};
+    let (mut h, a) = setup();
+    look(&mut h, &a, "working");
+    queue(&mut h, &a, "one");
+    queue(&mut h, &a, "two");
+    let uids: Vec<String> = h.engine.queued_for("t1").map(|v| v.items.iter().map(|i| i.uid.clone()).collect()).unwrap_or_default();
+    h.feed(Input::Held { workspace: a.key.clone(), terminal: "t1".into(), now: h.now, action: HeldAction::EditOne(uids[0].clone()) });
+    let press = |h: &mut Harness, action: HeldAction| h.engine.command(By::Window, Command::Held { workspace: a.key.clone(), terminal: "t1".into(), action }, h.now);
+    press(&mut h, HeldAction::EditOne(uids[0].clone())).expect("the message the dialog holds");
+    for other in [HeldAction::EditOne(uids[1].clone()), HeldAction::Edit] {
+        let why = press(&mut h, other).expect_err("another message than the dialog's");
+        assert!(why.starts_with("Other messages are open in the Edit dialog") && why.contains("nothing was opened"), "{why}");
+    }
+    assert_eq!(h.engine.queued_for("t1").map(|v| v.items.len()), Some(2), "both are still queued");
+    assert!(texts(&h).is_empty(), "nothing was typed");
+}
+
 fn look_at_turn(h: &mut Harness, a: &Workspace, word: &str, turn: u64) {
     h.term(a, "t1").word = word.to_owned();
     let mut view = agent_view();

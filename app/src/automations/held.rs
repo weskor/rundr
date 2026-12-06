@@ -38,6 +38,8 @@ impl Rundr {
 
     fn held_edit_opened(&mut self) {
         let Some((workspace, address, one)) = self.delivery.opening_edit.take() else { return };
+        // A dialog already open keeps what was typed in it: a second Edit changes nothing.
+        if self.delivery.held_edit.is_some() { return; }
         let agent = self.live.get(&address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
         // At the start: the instruction first, the event's data after it.
         let (text, only) = match one {

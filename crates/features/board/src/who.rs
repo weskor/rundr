@@ -78,16 +78,25 @@ fn claim_time(task: &TaskRow) -> Option<Ms> {
     task.labels.contains_key("rundr.folder").then_some(task.claimed_at).flatten()
 }
 
-/// The terminal of a claimed task's holder, where it is the one the claim was made from: the core created it no later than the claim ([`claim_time`]). An address is reused, so the seat of the address
-/// now may be another session's or another machine's actor's; then it is none, and the title, the space words and "Go to terminal" all say the same.
+/// The terminal of a claimed task's holder: where it is and the way to it (the space's words, "Go to terminal"). Unlike the title ([`holder_of`], which needs proof that it is the same terminal), this holds
+/// unless there is proof that it is not ([`other_than_the_claims`]): where a claim has no folder, no time, or the record no creation time, the address has a seat and the seat is the holder's, as it was
+/// before any of those were known.
 pub fn holder_seat(s: &dyn BoardHost, task: &TaskRow) -> Option<Seat> {
     claimed_from(task, s.terminal_seat(crate::terminal_of(task)?))
 }
 
 /// [`holder_seat`] for the seat the holder's address has now.
 fn claimed_from(task: &TaskRow, seat: Option<Seat>) -> Option<Seat> {
-    let at = claim_time(task)?;
-    seat.filter(|seat| made_by(seat, at))
+    seat.filter(|seat| !other_than_the_claims(task, seat))
+}
+
+/// Proof that the terminal at the holder's address is not the one the claim was made from: the core created it after the claim, it runs another program than the holder's, or it is in a space of another
+/// machine (an actor's address is its own machine's, and means nothing there). What is not known proves nothing.
+fn other_than_the_claims(task: &TaskRow, seat: &Seat) -> bool {
+    let later = task.claimed_at.zip(seat.created).is_some_and(|(claimed, created)| created > claimed);
+    let program = task.holder.as_ref().map(|h| agent_name(h.profile().unwrap_or(&h.name)));
+    let other = seat.program.as_deref().is_some_and(|p| program.as_deref().is_some_and(|mine| !p.eq_ignore_ascii_case(mine)));
+    later || other || seat.remote
 }
 
 /// The holder of a claimed task as the window names it: [`words`] with what its terminal is doing where [`claim_time`] says it may be told.
@@ -165,7 +174,7 @@ mod tests {
     fn a_terminal_that_is_not_the_one_the_actor_wrote_from_never_lends_its_title() {
         let actor = agent("claude-t3", "t3");
         let wrote = 1_000;
-        let seat = |program: Option<&str>, created: Option<Ms>| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: program.map(str::to_owned), created };
+        let seat = |program: Option<&str>, created: Option<Ms>| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: program.map(str::to_owned), created, remote: false };
         assert_eq!(label_in(&seat(Some("Claude Code"), Some(wrote - 1)), &actor, wrote).as_deref(), Some("Reading my bank statements"));
         // Another program, none, another session of the same program (made after the actor wrote), and a record that does not say when it was made.
         for other in [seat(Some("Codex"), Some(1)), seat(Some("zsh"), Some(1)), seat(None, Some(1)), seat(Some("Claude Code"), Some(wrote + 1)), seat(Some("Claude Code"), None)] {
@@ -184,24 +193,41 @@ mod tests {
         assert_eq!(claim_time(&elsewhere), None);
     }
 
-    /// The seat at a holder's address is the holder's only if the terminal was made before the claim, and a renewal or an assignment since the claim is not the claim: the label, the space words and "Go to
-    /// terminal" are all this seat.
+    /// The title needs proof that the terminal is the claim's; the place and the way to it hold unless there is proof it is not. A claim an older engine wrote (no folder, no time) or a record with no
+    /// creation time still has its terminal, and a terminal made after the claim, another program, no terminal and another machine's do not.
     #[test]
-    fn a_seat_made_after_the_claim_is_not_the_holders_however_often_the_claim_was_renewed_since() {
-        let seat = |created: Option<Ms>| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: Some("Claude Code".into()), created };
-        let mut here = crate::fixtures::labelled(claimed("1", "A", agent("claude-t3", "t3"), HOUR, MIN), &[("rundr.folder", "/work")]);
-        let made = here.claimed_at.expect("a claim has its time");
-        assert!(here.changed_at > made, "the claim was renewed since");
-        assert!(claimed_from(&here, Some(seat(Some(made)))).is_some(), "the terminal the claim was made from");
-        // Made after the claim but before its last renewal: another session, and still not the holder's.
-        assert!(claimed_from(&here, Some(seat(Some(here.changed_at - 1)))).is_none());
-        assert!(claimed_from(&here, Some(seat(None))).is_none(), "a record that does not say when it was made");
-        assert!(claimed_from(&here, None).is_none());
-        // A claim that was not made from a terminal of this machine, or whose time is not known.
-        let elsewhere = claimed("2", "B", agent("claude-t3", "t3"), HOUR, MIN);
-        assert!(claimed_from(&elsewhere, Some(seat(Some(1)))).is_none());
-        here.claimed_at = None;
-        assert!(claimed_from(&here, Some(seat(Some(1)))).is_none());
+    fn the_holders_terminal_holds_unless_it_is_proven_to_be_another() {
+        let claim = |folder: bool, at: bool| {
+            let mut t = claimed("1", "A", agent("claude-t3", "t3"), HOUR, MIN);
+            if folder {
+                t = crate::fixtures::labelled(t, &[("rundr.folder", "/work")]);
+            }
+            if !at {
+                t.claimed_at = None;
+            }
+            t
+        };
+        let made = claim(true, true).claimed_at.expect("a claim has its time");
+        let seat = |program: Option<&str>, created: Option<Ms>, remote: bool| Seat { space: "work".into(), label: "Reading my bank statements".into(), program: program.map(str::to_owned), created, remote };
+        let known = || seat(Some("Claude Code"), Some(made), false);
+        // (what is known, the seat at the address, whether the terminal is the holder's)
+        let table: [(&str, TaskRow, Option<Seat>, bool); 8] = [
+            ("everything known and matching", claim(true, true), Some(known()), true),
+            ("no rundr.folder", claim(false, true), Some(known()), true),
+            ("no claimed_at", claim(true, false), Some(known()), true),
+            ("no created_ms", claim(true, true), Some(seat(Some("Claude Code"), None, false)), true),
+            ("a terminal made after the claim", claim(true, true), Some(seat(Some("Claude Code"), Some(made + 1), false)), false),
+            ("another program at the address", claim(true, true), Some(seat(Some("Codex"), Some(made), false)), false),
+            ("another machine's space", claim(false, true), Some(seat(None, None, true)), false),
+            ("no terminal at the address", claim(true, true), None, false),
+        ];
+        for (what, task, seat, holds) in table {
+            assert_eq!(claimed_from(&task, seat).is_some(), holds, "{what}");
+        }
+        // Where the title cannot be proven it is the number the id carries, though the terminal is there.
+        let (old, there) = (claim(false, false), seat(Some("Claude Code"), None, false));
+        assert!(claimed_from(&old, Some(there)).is_some());
+        assert_eq!(claim_time(&old), None);
     }
 
     #[test]

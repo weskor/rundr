@@ -1,14 +1,20 @@
-// A pose that says where the keyboard must be (a `Focus` step: `rundr_kernel::poses`) is checked against the tree it drew: the element with the keyboard visibly on it must have that key.
+// What a pose must have done is checked against the tree it drew (`pose-expect.json`, written by `rundr --pose`: `rundr_kernel::poses`):
+//   - the keyboard visibly on the key of its `Focus` step: a change of the tab order fails the pose instead of drawing another control;
+//   - every key a `Hover`, `Tap` or `Press` step names is in the tree: a renamed key means the input never landed and the render is the scene at rest.
 //   node scripts/pose-check.mjs <tree.json> <pose-expect.json>     (no expect file: nothing to check)
-// A change of the tab order makes the pose fail loudly instead of drawing another control.
 import { readFileSync, existsSync } from "node:fs";
 
 const [treeFile, expectFile] = process.argv.slice(2);
 if (!expectFile || !existsSync(expectFile)) process.exit(0);
-const want = JSON.parse(readFileSync(expectFile, "utf8")).focus;
-const tree = JSON.parse(readFileSync(treeFile, "utf8"));
-const on = (tree.elements ?? []).filter((e) => e.focusVisible).map((e) => e.key);
-if (!on.includes(want)) {
-  console.error(`pose: the keyboard should be on \`${want}\` and is on ${on.length ? on.map((k) => `\`${k}\``).join(", ") : "nothing"}: the Tab count of its Focus step is stale`);
+const { focus, keys = [] } = JSON.parse(readFileSync(expectFile, "utf8"));
+const elements = JSON.parse(readFileSync(treeFile, "utf8")).elements ?? [];
+const absent = keys.filter((k) => !elements.some((e) => e.key === k));
+if (absent.length) {
+  console.error(`pose: ${absent.map((k) => `\`${k}\``).join(", ")} is not in the tree: the input that names it never landed`);
+  process.exit(1);
+}
+const on = elements.filter((e) => e.focusVisible).map((e) => e.key);
+if (focus && !on.includes(focus)) {
+  console.error(`pose: the keyboard should be on \`${focus}\` and is on ${on.length ? on.map((k) => `\`${k}\``).join(", ") : "nothing"}: the Tab count of its Focus step is stale`);
   process.exit(1);
 }

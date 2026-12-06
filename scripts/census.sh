@@ -117,9 +117,10 @@ render_one() {
   file=${file//@/+}
   # A pose is rendered once more (its image, for `focus-unseen`, dark and light) and its `--at` is its own (the rewrite of `--pose`).
   case "$kind" in story) flag=--story ;; pose) flag=--pose; [ -n "$suffix" ] || snap=(--snap "$out/shown/$file@$t.png") ;; *) flag=--scene ;; esac
-  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@$file@$t$suffix.json" "${snap[@]}" >/dev/null 2>&1 || {
-    # At 860 pt the window is narrow (its sidebar is a drawer): an element a pose names may not be on screen there. That pose has no narrow tree, and the run says how many.
-    if [ "$kind" = pose ] && [ -n "$suffix" ]; then : >"$out/skipped/$file@$t"; rm -f "$out/trees/$kind@$file@$t$suffix.json"; else echo "FAILED $kind $name $t"; fi
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@$file@$t$suffix.json" "${snap[@]}" >"$home/log" 2>&1 || {
+    # At 860 pt the window is narrow (its sidebar is a drawer): an element a pose names may not be on screen there. That pose has no narrow tree, and the run says which: only when its log says the key is
+    # not on screen (rune's `no element with key` or `is not shown`); a crash, a timeout or any other failure fails the run.
+    if [ "$kind" = pose ] && [ -n "$suffix" ] && grep -Eq 'no element with key|is not shown' "$home/log"; then : >"$out/skipped/$file@$t"; rm -f "$out/trees/$kind@$file@$t$suffix.json"; else echo "FAILED $kind $name $t: $(tail -n 2 "$home/log" | tr '\n' ' ')"; fi
   }
   # A pose that says where the keyboard must be is checked against its tree (scripts/pose-check.mjs): a stale Tab count fails the run.
   if [ "$kind" = pose ] && [ -z "$suffix" ] && ! why=$(node scripts/pose-check.mjs "$out/trees/$kind@$file@$t.json" "$home/pose-expect.json" 2>&1); then echo "FAILED pose $name $t: $why"; fi
@@ -156,7 +157,7 @@ if [ -z "$failures" ] && [ -n "$(ls "$out/shown")" ]; then
   [ -n "$failures" ] || node scripts/census-focus.mjs check "$out/trees" "$out/shown" "$out/blurred" "$out/plain" || exit 2
 fi
 echo "census: $made trees in $(($(date +%s) - start)) s" >&2
-[ "$(ls "$out/skipped" | wc -l)" = 0 ] || echo "census: $(ls "$out/skipped" | wc -l) poses have no tree at 860 pt wide (an element they name is not on screen in the narrow window)" >&2
+[ "$(ls "$out/skipped" | wc -l)" = 0 ] || { echo "census: $(ls "$out/skipped" | wc -l) poses have no tree at 860 pt wide (an element they name is not on screen in the narrow window):" >&2; ls "$out/skipped" | sed 's/^/census:   /' >&2; }
 [ -z "$failures" ] || { printf '%s\n' "$failures" >&2; echo "census: some trees failed" >&2; exit 2; }
 skipped=$(ls "$out/skipped" | wc -l)
 want=$(($(wc -l <"$items") * 3 - skipped))

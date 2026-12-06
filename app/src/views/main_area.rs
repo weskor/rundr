@@ -438,7 +438,7 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
         let show = pane::queue_show(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_open(&workspace, &terminal, tx));
         match held.phase {
             HeldPhase::Sending => pane::queued(k, id, None, "Sending the next queued message\u{2026}", Vec::new()),
-            HeldPhase::Editing => pane::queued(k, id, None, "Editing a queued message\u{2026}", Vec::new()),
+            HeldPhase::Editing => pane::queued(k, id, None, "Editing a queued message\u{2026}", vec![show]),
             _ => pane::queued(k, id, Some(q.count), &q.detail(), vec![show]),
         }
     });
@@ -458,7 +458,8 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
         _ if calls.is_pending(&held_key) => pane::held(k, id, "Sending the message\u{2026}", Vec::new()),
         _ if calls.failure(&held_key).is_some() => pane::held(k, id, &format!("Not done: {}", calls.failure(&held_key).unwrap_or_default()), vec![send, discard]),
         HeldPhase::Sending => pane::held(k, id, "Sending the message\u{2026}", Vec::new()),
-        HeldPhase::Editing => pane::held(k, id, "Editing the message\u{2026}", Vec::new()),
+        // Also Edit: a dialog that died with its window leaves the hold being edited, and Edit (Show, for the queue's messages) is the way back the engine's words name.
+        HeldPhase::Editing => pane::held(k, id, "Editing the message\u{2026}", vec![edit]),
         HeldPhase::Failed => pane::held(k, id, &format!("Not sent: {}", held.failure.as_deref().unwrap_or("it did not go in")), vec![send, discard]),
         HeldPhase::Waiting => pane::held(k, id, "An automation has a message for this agent", vec![send, edit, discard]),
     };

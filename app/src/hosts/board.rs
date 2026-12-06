@@ -33,7 +33,7 @@ impl BoardHost for Rundr {
         let label = rundr_core::titles::terminal_label(&self.model, record, address, rundr_core::titles::ROW).unwrap_or_default();
         // An actor's terminal is a core address of this machine: what a terminal of another machine (qualified) says is never an actor's.
         let program = record.filter(|_| space.machine.is_none()).and_then(|r| r["program"]["name"].as_str()).map(str::to_owned);
-        Some(Seat { space: self.model.space_name(space, &self.home()), label, program, created: record.and_then(|r| r["created_ms"].as_i64()) })
+        Some(Seat { space: self.model.space_name(space, &self.home()), label, program, remote: space.machine.is_some(), created: record.and_then(|r| r["created_ms"].as_i64()) })
     }
 
     fn program_mark(&self, profile: &str, size: f32, color: Color) -> Option<El> {

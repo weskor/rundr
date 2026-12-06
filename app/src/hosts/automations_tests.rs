@@ -578,6 +578,41 @@ fn discarding_a_held_message_asks_from_the_row_the_strip_and_the_palette_and_onl
     }
 }
 
+/// A hold whose Edit dialog died with its window stays being edited, and the engine tells a person who presses Send or Discard to "choose Edit to open it again": so the Edit is on the pane's strip and on the
+/// Automations row in that state, and it opens the dialog on what is held, the hold unchanged (a second Edit while a dialog is open keeps what was typed in it).
+#[test]
+fn a_hold_whose_edit_dialog_is_gone_offers_edit_on_the_strip_and_the_row_and_edit_opens_it_again() {
+    for place in ["strip", "row"] {
+        let (mut rt, _home) = window(if place == "row" { "automations-held" } else { "automations-mark" }, (1280.0, 800.0));
+        let id = id_of(&rt.state, "Reviewer commented \u{2192} look");
+        let key = rundr_feature_automations_ui::autos_workspaces(&rt.state).into_iter().find(|(_, n)| n == "herdr-core").unwrap().0;
+        let edit = if place == "row" { format!("auto-held-edit-{id}") } else { "held-edit-p2".to_owned() };
+        let phase = |rt: &Runtime<Rundr>| rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().held_for("t2").map(|v| v.phase);
+        let before = rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().held_for("t2").expect("held").text;
+        let open = |rt: &mut Runtime<Rundr>| { let key = key.clone(); rt.update(move |s, tx| s.held_edit_open(&key, "t2", None, tx)); pump(rt); frames(rt, 3); };
+        open(&mut rt);
+        assert!(rt.state.delivery.held_edit.is_some() && phase(&rt) == Some(rundr_automations::engine::HeldPhase::Editing), "{place}: the dialog is open");
+        // A second Edit while it is open keeps what was typed.
+        rt.update(|s, _| s.delivery.held_edit.as_mut().unwrap().field = rune::TextEdit::new("typed"));
+        open(&mut rt);
+        assert_eq!(rt.state.delivery.held_edit.as_ref().map(|e| e.field.text.clone()).as_deref(), Some("typed"), "{place}");
+        // Its window closes with it open: the engine keeps the hold as being edited, and nothing here has the dialog.
+        rt.update(|s, _| {
+            s.delivery.held_edit = None;
+            s.finish_overlay(crate::overlay::machine::Kind::HeldEdit);
+        });
+        frames(&mut rt, 3);
+        assert_eq!(phase(&rt), Some(rundr_automations::engine::HeldPhase::Editing), "{place}: still being edited");
+        assert!(has(&rt, &edit), "{place}: the words say to choose Edit, so Edit is there");
+        tap(&mut rt, &edit);
+        pump(&mut rt);
+        frames(&mut rt, 3);
+        let now = rt.state.delivery.held_edit.as_ref().expect("the dialog is open again");
+        assert_eq!(format!("{}{}", now.field.text, now.data), before, "{place}: on what is held");
+        assert!(phase(&rt) == Some(rundr_automations::engine::HeldPhase::Editing) && rt.state.autos.scene_agents["t2"].submitted.is_empty(), "{place}: still held, nothing sent");
+    }
+}
+
 /// Send, Edit and Discard act on what the person was shown: a call that names it (`held`, the stamp the strip or the row was drawn with) is refused **to its caller**, in the engine's words, when what is held is
 /// not that, and nothing is sent, opened or dropped. A call the window's copy still agrees with is asked of the engine, whose refusal (it may know of a message the window does not) is the strip's words:
 /// the caller is told it was asked (`pending`), never that it was done.

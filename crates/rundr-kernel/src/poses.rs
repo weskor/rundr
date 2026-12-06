@@ -95,6 +95,11 @@ impl Pose {
         self.steps.iter().rev().find_map(|s| if let Step::Focus(key, _) = s { Some(*key) } else { None })
     }
 
+    /// The keys of the `Hover`, `Tap` and `Press` steps: each must be in the tree the pose drew, or its input never landed (`scripts/pose-check.mjs`).
+    pub fn expects_keys(&self) -> Vec<&'static str> {
+        self.steps.iter().filter_map(|s| if let Step::Hover(k) | Step::Tap(k) | Step::Press(k) = s { Some(*k) } else { None }).collect()
+    }
+
     /// The script Rune replays (`--script`), and the second at which the pose is drawn. [`Look::Blur`] ends it with the window not in front (no focus ring is drawn then); [`Look::NoFocus`] leaves
     /// out the steps that move the keyboard (Tab, a `Focus`, a key, a chord).
     pub fn script(&self, look: Look) -> (String, f64) {
@@ -168,12 +173,11 @@ pub fn rewrite_in(argv: &[String], poses: &[Pose], home: Option<&std::path::Path
     let (script, at) = pose.script(look);
     let file = home.join("pose-script.json");
     std::fs::write(&file, script).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-    // What the render must show (`scripts/pose-check.mjs`): the keyboard on the key of a `Focus` step.
+    // What the render must show (`scripts/pose-check.mjs`): the keyboard on the key of a `Focus` step, and the keys the pointer steps name. Always written (a look that leaves steps out expects nothing), so a
+    // run overwrites the one file it owns and deletes none.
     let expect = home.join("pose-expect.json");
-    match pose.expects_focus() {
-        Some(key) if look == Look::Plain => std::fs::write(&expect, serde_json::json!({ "focus": key }).to_string()).map_err(|e| format!("cannot write {}: {e}", expect.display()))?,
-        _ => drop(std::fs::remove_file(&expect)),
-    }
+    let (focus, keys) = if look == Look::Plain { (pose.expects_focus(), pose.expects_keys()) } else { (None, Vec::new()) };
+    std::fs::write(&expect, serde_json::json!({ "focus": focus, "keys": keys }).to_string()).map_err(|e| format!("cannot write {}: {e}", expect.display()))?;
     let mut out: Vec<String> = Vec::new();
     let mut rest = argv.iter();
     while let Some(a) = rest.next() {
@@ -332,6 +336,24 @@ mod tests {
         assert!(rewrite_in(&["--pose".to_owned(), "nope@x".to_owned()], &[P], Some(&dir)).is_err());
         assert!(rewrite_in(&argv, &[P], None).is_err());
         assert_eq!(rewrite_in(&["--scene".to_owned(), "x".to_owned()], &[P], None), Ok(None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What the tools check a render against (`scripts/pose-check.mjs`) is written by every run into the folder the person named: the keys the pointer steps name, and the keyboard's place; a run that leaves
+    /// steps out expects nothing of them. No file of the folder but the two it writes is touched.
+    #[test]
+    fn rewrite_writes_what_the_render_must_show_and_touches_no_other_file() {
+        let dir = std::env::temp_dir().join(format!("rundr-pose-expect-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+        let expect = |flag: &str| {
+            let argv: Vec<String> = ["--pose", "split@header-hover", flag].map(String::from).to_vec();
+            rewrite_in(&argv, &[P], Some(&dir)).unwrap().unwrap();
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(dir.join("pose-expect.json")).unwrap()).unwrap()
+        };
+        assert_eq!(expect("--theme"), serde_json::json!({ "focus": "sidebar-toggle", "keys": ["header-p2"] }));
+        assert_eq!(expect("--pose-nofocus"), serde_json::json!({ "focus": null, "keys": [] }), "steps that are left out are not expected");
+        assert_eq!(std::fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

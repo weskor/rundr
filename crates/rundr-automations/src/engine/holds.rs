@@ -81,7 +81,8 @@ impl HeldAction {
     }
 
     /// What the engine says when a Send or a Discard that carries a stamp meets a hold whose Edit dialog is open: the messages are being edited, and nothing was done. `one` says the dialog holds one queued
-    /// message, not the held ones. An Edit has no words (a second Edit changes nothing, and opens the dialog again where it is not on screen).
+    /// message, not the held ones. An Edit has no words here: where it asks for what the dialog holds, a second Edit changes nothing and opens the dialog again where it is not on screen
+    /// ([`Engine::editing_refusal`] says it for an Edit of anything else).
     pub fn editing_words(&self, one: bool) -> Option<&'static str> {
         match (self, one) {
             (HeldAction::SendAsked(_), false) => Some(SEND_EDITING),
@@ -111,6 +112,8 @@ pub const DISCARD_EDITING: &str = "These messages are open in the Edit dialog, s
 pub const SEND_EDITING_ONE: &str = "A queued message is open in the Edit dialog, so nothing was sent. Finish or cancel it there first. If the dialog is not on screen, choose Edit on that message to open it again.";
 /// What the engine says when a Discard is asked of messages while the Edit dialog holds one queued message.
 pub const DISCARD_EDITING_ONE: &str = "A queued message is open in the Edit dialog, so nothing was discarded. Finish or cancel it there first. If the dialog is not on screen, choose Edit on that message to open it again.";
+/// What the engine says when an Edit is asked of something other than what the Edit dialog holds (held messages while one queued message is open, a queued message while the held ones or another are open).
+pub const EDIT_ELSEWHERE: &str = "Other messages are open in the Edit dialog, so nothing was opened. Finish or cancel it there first. If the dialog is not on screen, choose Edit on what it holds to open it again.";
 /// What the engine says when a Discard was asked about messages that are no longer what is held.
 pub const DISCARD_CHANGED: &str = "What is held for this agent changed since you were asked, so nothing was discarded. Look at it and press Discard again.";
 /// What the engine says when a Send was asked about messages that are no longer what is held.
@@ -175,7 +178,20 @@ impl Engine {
     /// not hold until the dialog closes): none when no dialog is open for them.
     pub(crate) fn editing_refusal(&self, workspace: &str, terminal: &str, action: &HeldAction) -> Option<&'static str> {
         match self.slots.get(workspace)?.holds.get(terminal)? {
-            held::State::Editing { only, .. } => action.editing_words(only.is_some()),
+            held::State::Editing { only, .. } => {
+                // An Edit of what the dialog holds is the way back to a dialog that is not on screen: the state is as it was, and the window opens the dialog on what is held. Of anything else it is no way back.
+                let same = match (action, only) {
+                    (HeldAction::Edit | HeldAction::EditAsked(_), None) => Some(true),
+                    (HeldAction::EditOne(uid), Some(id)) => Some(self.hold_item(workspace, terminal, uid) == Some(*id)),
+                    (HeldAction::Edit | HeldAction::EditAsked(_) | HeldAction::EditOne(_), _) => Some(false),
+                    _ => None,
+                };
+                match same {
+                    Some(true) => None,
+                    Some(false) => Some(EDIT_ELSEWHERE),
+                    None => action.editing_words(only.is_some()),
+                }
+            }
             _ => None,
         }
     }

@@ -102,3 +102,39 @@ fn escape_on_a_pane_menu_gives_the_keyboard_to_the_terminal_with_the_changes_vie
     assert!(!ended.has("popup-menu"), "the menu is closed");
     assert!(ended.focused().is_some_and(|k| k.starts_with("rundr-term-")), "the keyboard is in a terminal: {:?}", ended.focused());
 }
+
+/// A pane's menu is a pane's menu however it was opened: the header's ⋯ or a right-click on the header. `open` is the script's step that opens the menu of pane `p1`.
+const BY_BUTTON: &str = r#"{"t": 0.6, "type": "tap", "key": "menu-p1"}"#;
+const BY_RIGHT_CLICK: &str = r#"{"t": 0.6, "type": "secondary-click", "key": "header-p1"}"#;
+
+/// The menu opened with `open`, closed by Escape (or a pick, in `then`), and what has the keyboard after.
+fn after_menu(scene: &str, name: &str, open: &str, then: &str) -> Ended {
+    let events = format!(r#"[{{"t": 0.3, "type": "move", "key": "header-p1"}}, {open}, {then}, {{"t": 1.8, "type": "move", "x": 300.0, "y": 600.0}}]"#);
+    run_in(scene, name, &events, 2.6)
+}
+
+const ESCAPE: &str = r#"{"t": 1.2, "type": "key", "name": "Escape"}"#;
+
+#[test]
+fn a_right_click_menu_closed_by_a_key_gives_the_keyboard_to_the_terminal_as_the_buttons_does() {
+    for (how, open) in [("button", BY_BUTTON), ("click", BY_RIGHT_CLICK)] {
+        let ended = after_menu("side-changes-terminal", &format!("terminal-{how}"), open, ESCAPE);
+        assert!(!ended.has("popup-menu"), "{how}: the menu is closed");
+        assert!(ended.focused().is_some_and(|k| k.starts_with("rundr-term-")), "{how}: the keyboard is in a terminal: {:?}", ended.focused());
+    }
+}
+
+/// With the keyboard in the Changes view beside the terminals, the header's ⋯ does not move it, and the menu closed by a key (or a pick) gives it back to the view's place for it (which takes no key): the next `j` or
+/// Enter is the view's, never typed into an agent's terminal. A right-click on a header gave that pane the keyboard itself (`pane.focus`, the ring is on the pane), and the keys after its menu are that pane's.
+#[test]
+fn a_pane_menu_from_the_changes_view_gives_the_keyboard_back_to_it_and_a_right_click_gives_it_to_its_pane() {
+    let pick = r#"{"t": 1.0, "type": "key", "name": "Down"}, {"t": 1.1, "type": "key", "name": "Down"}, {"t": 1.2, "type": "key", "name": "Enter"}"#;
+    for (closed, then) in [("escape", ESCAPE), ("pick", pick)] {
+        let ended = after_menu("side-changes", &format!("view-button-{closed}"), BY_BUTTON, then);
+        assert!(!ended.has("popup-menu"), "button/{closed}: the menu is closed");
+        // (The view's place for the keyboard is hidden from the accessibility tree: no element has it.)
+        assert!(!ended.focused().is_some_and(|k| k.starts_with("rundr-term-")), "button/{closed}: the keyboard is not in a terminal: {:?}", ended.focused());
+    }
+    let ended = after_menu("side-changes", "view-click-escape", BY_RIGHT_CLICK, ESCAPE);
+    assert!(ended.focused().is_some_and(|k| k.starts_with("rundr-term-")), "click: the pane that was clicked has the keyboard: {:?}", ended.focused());
+}

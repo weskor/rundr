@@ -9,12 +9,16 @@ use crate::common;
 
 /// The elements `--tree` wrote after `events` ran on `scene`.
 fn tree(scene: &str, events: &[Value]) -> Vec<Value> {
+    full(scene, events)["elements"].as_array().unwrap().clone()
+}
+
+/// The whole `--tree` (the elements and the accessibility tree) after `events` ran on `scene`.
+fn full(scene: &str, events: &[Value]) -> Value {
     let dir = common::tmp::Tmp::new("hit");
     let (tree, script) = (dir.join("tree.json"), dir.join("events.json"));
     std::fs::write(&script, serde_json::to_string(events).unwrap()).unwrap();
     common::run(scene, "dark", &[&"--tree", &tree, &"--script", &script, &"--at", &"2"]);
-    let tree: Value = serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap();
-    tree["elements"].as_array().unwrap().clone()
+    serde_json::from_str(&std::fs::read_to_string(&tree).unwrap()).unwrap()
 }
 
 /// The rect of the element keyed `key` (whose path ends in `end`).
@@ -83,5 +87,100 @@ fn a_tab_closes_from_2_pt_inside_its_close_box_and_the_press_2_pt_outside_it_is_
     }
     for at in [(cx, top + 0.5), (cx, top + 27.5), (right - 0.5, cy), (right - 28.0, cy)] {
         assert_eq!(tabs(&pressed("change-review", tab, at)), before, "{at:?} is outside the box: the tab stays");
+    }
+}
+
+/// The ring of four pieces round the kit's close button (`rundr_ui::widgets::hit_ring`, its numbers `TAB_H`, `TAB_SLOT` and `TAB_SLOT_END` in `views/titlebar.rs`) must sit on the kit's own button, 2 pt wide on
+/// each side: the test that fails when the kit's slot moves (a rune bump), instead of a ring that closes tabs from a place with no button.
+#[test]
+fn the_tab_s_hit_ring_is_round_the_kit_s_close_button_touching_it_on_every_side() {
+    let els = tree("change-review", &[]);
+    let button = els.iter().find(|e| e["role"] == "button" && e["path"].as_str().is_some_and(|p| p.ends_with("/t-tab2/pill/status/close/#0"))).expect("the kit's close button");
+    let [x, y, w, h]: [f32; 4] = serde_json::from_value(button["rect"].clone()).unwrap();
+    assert_eq!((w, h), (20.0, 20.0), "the kit's close is 20 pt");
+    let ring = |piece: &str| rect(&els, piece, &format!("t-tab2/{piece}"));
+    assert_eq!(ring("hit-ring-left"), [x - 2.0, y - 2.0, 2.0, h + 4.0]);
+    assert_eq!(ring("hit-ring-right"), [x + w, y - 2.0, 2.0, h + 4.0]);
+    assert_eq!(ring("hit-ring-top"), [x, y - 2.0, w, 2.0]);
+    assert_eq!(ring("hit-ring-bottom"), [x, y + h, w, 2.0]);
+}
+
+/// The sidebar's resize handle starts where the box of "New space" ends (4 pt from the edge, 24 wide): a press in the box adds a space, a press 2 pt into the handle adds none and the drag from it resizes.
+#[test]
+fn the_sidebar_edge_resizes_from_the_handle_and_adds_a_space_only_from_inside_the_new_space_box() {
+    let spaces = |els: &[Value]| els.iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("avatar-sp"))).count();
+    let box_ = rect(&tree("agents", &[]), "space-new", "space-new");
+    let handle = rect(&tree("agents", &[]), "sidebar-resize", "sidebar-resize");
+    assert_eq!(box_[0] + box_[2], handle[0], "the handle starts where the box ends");
+    let before = spaces(&tree("agents", &[]));
+    let cy = box_[1] + box_[3] / 2.0;
+    let drag = |x: f32| tree("agents", &[json!({"t": 0.4, "type": "move", "x": x, "y": cy}), json!({"t": 0.6, "type": "down", "x": x, "y": cy}), json!({"t": 0.8, "type": "move", "x": x + 40.0, "y": cy}), json!({"t": 1.0, "type": "up", "x": x + 40.0, "y": cy})]);
+    let at = (handle[0] - 2.0, cy);
+    let inside = pressed("agents", box_, at);
+    assert_eq!(spaces(&inside), before + 1, "2 pt inside the box: a space is added");
+    assert_eq!(rect(&inside, "sidebar-resize", "sidebar-resize")[0], handle[0], "and the sidebar is not resized");
+    assert_eq!(rect(&drag(handle[0] - 2.0), "sidebar-resize", "sidebar-resize")[0], handle[0], "a drag from inside the box does not resize either");
+    let edge = drag(handle[0] + 2.0);
+    assert_eq!(spaces(&edge), before, "2 pt into the handle: no space is added");
+    assert_eq!(rect(&edge, "sidebar-resize", "sidebar-resize")[0], handle[0] + 40.0, "the drag resized the sidebar");
+}
+
+/// The activity chevron's box (24 pt, in a 28 pt row) opens the agent's activity; a press 2 pt outside it, still on the row, is the row's own (it takes the agent's terminal): the activity does not open.
+#[test]
+fn the_activity_chevron_opens_the_activity_from_inside_its_box_and_a_press_outside_it_is_the_rows_own() {
+    let els = tree("agents", &[]);
+    let (toggle, row) = (rect(&els, "ag-toggle-t2", "ag-toggle-t2"), rect(&els, "ag-t2", "ag-t2"));
+    let cy = toggle[1] + toggle[3] / 2.0;
+    let on = |x: f32| pressed("agents", row, (x, cy));
+    for x in [toggle[0] + 2.0, toggle[0] + toggle[2] - 2.0] {
+        let after = on(x);
+        assert!(has(&after, "act-card-t2") && has(&after, "body-p1"), "{x}: inside the box the activity opens and the panes stay as they were");
+    }
+    for x in [toggle[0] - 2.0, toggle[0] + toggle[2] + 2.0] {
+        let after = on(x);
+        assert!(!has(&after, "act-card-t2") && !has(&after, "body-p1"), "{x}: outside the box the row took the press (its terminal's tab is in front) and the activity stays closed");
+    }
+}
+
+/// The toast's dismiss (24 pt box) and its "Copy details" take the press from inside their boxes and a press just outside them does nothing to the toast.
+#[test]
+fn a_toast_s_dismiss_and_its_action_press_from_inside_their_boxes_and_not_from_outside() {
+    let els = tree("toasts", &[]);
+    let (dismiss, copy) = (rect(&els, "toast-dismiss", "status-toast-3/toast-head/toast-dismiss"), rect(&els, "toast-copy-details", "toast-copy-details"));
+    let gone = |after: &[Value]| !has(after, "status-toast-3");
+    assert!(!gone(&els));
+    let front = rect(&els, "status-toast-3", "status-toast-3");
+    for (name, b) in [("dismiss", dismiss), ("action", copy)] {
+        let (inside, outside) = edges(b);
+        for at in [inside[1], inside[3]] {
+            assert!(gone(&pressed("toasts", front, at)), "{name} {at:?} is inside the box: the toast goes");
+        }
+        for at in [outside[1], outside[2]] {
+            let after = pressed("toasts", front, at);
+            assert!(!gone(&after) && has(&after, "status-toast-1") && has(&after, "status-toast-2"), "{name} {at:?} is outside the box: every toast stays");
+        }
+    }
+}
+
+/// A switch in a settings row: a press anywhere in its 24 pt box flips it once, not twice (the row and the track are one press target).
+#[test]
+fn a_switch_in_a_row_flips_once_from_its_middle_and_from_2_pt_inside_its_box() {
+    let checked = |after: &Value| {
+        fn walk(n: &Value) -> Option<bool> {
+            if n["role"] == "switch" && n["name"] == "Wrap long lines" {
+                return Some(n["states"].as_array().unwrap().iter().any(|s| s == "checked"));
+            }
+            n["children"].as_array()?.iter().find_map(walk)
+        }
+        walk(&after["accessibility"]).expect("the switch is in the tree")
+    };
+    let was = checked(&full("settings-changes", &[]));
+    let els = tree("settings-changes", &[]);
+    let switch = els.iter().find(|e| e["role"] == "switch" && e["label"] == "Wrap long lines").expect("the switch");
+    let b: [f32; 4] = serde_json::from_value(switch["rect"].clone()).unwrap();
+    let cy = b[1] + b[3] / 2.0;
+    for x in [b[0] + b[2] / 2.0, b[0] + 2.0, b[0] + b[2] - 2.0] {
+        let after = full("settings-changes", &[json!({"t": 0.4, "type": "move", "x": x, "y": cy}), json!({"t": 1.0, "type": "down", "x": x, "y": cy}), json!({"t": 1.1, "type": "up", "x": x, "y": cy})]);
+        assert_eq!(checked(&after), !was, "{x}: one press, one flip");
     }
 }

@@ -76,6 +76,8 @@ pub struct Seat {
     /// When the core created the terminal (its live record's `created_ms`), on the board's clock; none where the record has none. A terminal created after what an actor wrote or claimed is not the one that did: the
     /// address is another session's.
     pub created: Option<rundr_board::Ms>,
+    /// Whether the terminal is in a space of another machine: an actor's address is its own machine's, so the terminal found at it there is not the actor's.
+    pub remote: bool,
 }
 
 /// What the page keeps.

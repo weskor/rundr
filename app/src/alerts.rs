@@ -9,22 +9,9 @@ use rundr_ui::agent_mark::AgentState;
 use rundr_core::model::{Alert, Model};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 const DONE: &[u8] = include_bytes!("../assets/sounds/done.mp3");
 const BLOCKED: &[u8] = include_bytes!("../assets/sounds/request.mp3");
-
-/// Players that decode MP3, tried in order (never bare `aplay`: it plays MP3 bytes as noise).
-const PLAYERS: &[(&str, &[&str])] = &[
-    #[cfg(target_os = "macos")]
-    ("afplay", &[]),
-    ("paplay", &[]),
-    ("pw-play", &[]),
-    ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
-    ("mpg123", &["-q"]),
-    ("mpv", &["--no-video", "--really-quiet"]),
-];
-const PLAYER_LIMIT: Duration = Duration::from_secs(15); const PLAYER_POLL: Duration = Duration::from_millis(25);
 
 /// What went out, as a test or a scene sees it (`RUNDR_NOTIFY_LOG`): nothing real is posted or played then.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,54 +70,10 @@ pub fn play(alert: Alert) {
         return;
     }
     std::thread::spawn(move || {
-        if let Err(e) = bundled(alert).and_then(|p| play_file(&p)) {
+        if let Err(e) = bundled(alert).and_then(|p| rundr_service::sound::play_file(&p)) {
             tracing::warn!("alert sound: {e}");
         }
     });
-}
-
-#[cfg(not(windows))]
-fn play_file(path: &std::path::Path) -> Result<(), String> {
-    let mut errors = Vec::new();
-    for (program, args) in PLAYERS {
-        match run(program, args, path) {
-            Ok(()) => return Ok(()),
-            Err(e) => errors.push(format!("{program}: {e}")),
-        }
-    }
-    Err(format!("no MP3 player worked ({})", errors.join("; ")))
-}
-
-#[cfg(windows)]
-fn play_file(_path: &std::path::Path) -> Result<(), String> {
-    Err("sounds aren't played on Windows yet".into())
-}
-
-#[cfg(not(windows))]
-fn run(program: &str, args: &[&str], path: &std::path::Path) -> Result<(), String> {
-    use std::process::{Command, Stdio};
-    let mut child = Command::new(program)
-        .args(args)
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => return Err(format!("exited with {status}")),
-            Ok(None) if start.elapsed() > PLAYER_LIMIT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("took too long".into());
-            }
-            Ok(None) => std::thread::sleep(PLAYER_POLL),
-            Err(e) => return Err(e.to_string()),
-        }
-    }
 }
 
 /// A system notification: the OS's own where the app can post (a bundled app on macOS, a

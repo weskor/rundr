@@ -1,1 +1,3 @@
 
+keycaps-label:crates/rundr-ui/src/menu.rs | 1 | `widgets::chord_caps` + `key_caps` where a chord exists, `key_hint` for a literal sequence
+page-header:app/src/change/header.rs | 1 | `rundr_ui::page::Header` and `page::split`

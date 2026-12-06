@@ -91,16 +91,29 @@ fn pane_pick(s: &mut Rundr, pane: &str, picked: Option<&str>, tx: &mut Tx) {
 
 /// A right-click on a pane's header: the pane takes the keyboard and its menu opens at the press.
 pub fn pane_at(s: &mut Rundr, pane: &str, at: [f32; 2], tx: &mut Tx) {
+    let in_view = pane_opened(s, pane, tx);
     s.run("pane.focus", json!({ "pane": pane }), tx);
     let (menu, pane) = (pane_menu(s, pane), pane.to_owned());
-    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| pane_pick(s, &pane, picked, tx));
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| { pane_closed(s, &pane, in_view, tx); pane_pick(s, &pane, picked, tx) });
 }
 
-/// The header's ⋯: the same menu under the button (`menu-<pane>`). The pane's group stays built while it is open, however it closes (`rundr_ui::pane_lit`), and the keyboard goes back to the focused terminal.
+/// The header's ⋯: the same menu under the button (`menu-<pane>`).
 pub fn pane_under(s: &mut Rundr, pane: &str, tx: &mut Tx) {
-    let (menu, anchor, owned) = (pane_menu(s, pane), format!("menu-{pane}"), pane.to_owned());
-    s.show_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| { rundr_ui::pane_lit::step(&mut s.drag.lit, rundr_ui::pane_lit::Event::MenuClosed(owned.clone())); s.focus_element(tx); pane_pick(s, &owned, picked, tx) });
+    let (menu, anchor, owned, in_view) = (pane_menu(s, pane), format!("menu-{pane}"), pane.to_owned(), pane_opened(s, pane, tx));
+    s.show_menu(menu, &anchor, tx, move |s: &mut Rundr, picked, tx| { pane_closed(s, &owned, in_view, tx); pane_pick(s, &owned, picked, tx) });
+}
+
+/// A pane's menu opened, however (⋯ or right-click): its group stays built until it closes however it closes (`rundr_ui::pane_lit`, which `menu_key` reads to know a pane's menu); whether the keyboard is in the Changes view's place.
+fn pane_opened(s: &mut Rundr, pane: &str, tx: &Tx) -> bool {
     rundr_ui::pane_lit::step(&mut s.drag.lit, rundr_ui::pane_lit::Event::MenuOpened(pane.to_owned()));
+    tx.focused() == Some(crate::change::host::SINK)
+}
+
+/// A pane's menu closed, by a pick or any other way: the keyboard goes back to where it was, the Changes view's place if it was there (the next key is the view's, never typed into an agent's terminal), else the
+/// focused terminal; with none to take it, the view's place where the view is in front, never nothing.
+fn pane_closed(s: &mut Rundr, pane: &str, in_view: bool, tx: &mut Tx) {
+    rundr_ui::pane_lit::step(&mut s.drag.lit, rundr_ui::pane_lit::Event::MenuClosed(pane.to_owned()));
+    if in_view || (s.focused_key.is_none() && s.change_front().is_some()) { tx.focus(crate::change::host::SINK, false) } else { s.focus_element(tx) }
 }
 
 /// The place a path link of the terminal at `address` is: the file or folder itself, and, where it is in the folder of the terminal's space, its row in the Files pane

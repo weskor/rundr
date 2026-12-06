@@ -228,7 +228,7 @@ impl Rundr {
         if menus {
             let (pane_menu, taken) = (matches!(self.drag.lit, rundr_ui::pane_lit::State::Menu { .. }), popup::key(self, ev, tx));
             // Closed by this key: nothing takes the keyboard where the view's triggers are (the popup hands it to its trigger, which does not hold it, and Rune
-            // would pick a neighbour); a pane's menu asked for it itself when it closed (the terminal that had it), and a place of the view's would win that last-wins focus.
+            // would pick a neighbour); a pane's menu, however it was opened, put the keyboard back where it was when it closed (`menus::pane_menu_closed`), and this would win that last-wins focus.
             if !self.oc.popup.is_open() && !pane_menu && self.change_front().is_some() {
                 tx.focus(SINK, false);
             }

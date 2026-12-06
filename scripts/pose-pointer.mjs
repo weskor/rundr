@@ -1,6 +1,7 @@
 // Draws the pointer into the render of a pose, where the run left it: a still of a hover must show WHERE the pointer is. Called by scripts/look.sh after `rundr --pose NAME --snap IN --tree TREE`:
 //   node scripts/pose-pointer.mjs <image.png> <tree.json> <pose-script.json>
-// The pointer is drawn only when the pose's script moves or presses the pointer (a keyboard pose has none to show). The position is the tree's `pointer.at` (points); the arrow is white with a black edge.
+// The pointer is drawn only when the pose's script moves or presses the pointer (a keyboard pose has none to show); a script that does and a tree with no pointer fails (the input never landed). The
+// position is the tree's `pointer.at` (points); the arrow is white with a black edge.
 import { readFileSync, writeFileSync } from "node:fs";
 import { decode, encode } from "./census-png.mjs";
 
@@ -9,7 +10,10 @@ const events = JSON.parse(readFileSync(scriptFile, "utf8"));
 if (!events.some((e) => ["move", "down", "tap", "drag", "up"].includes(e.type))) process.exit(0);
 const tree = JSON.parse(readFileSync(treeFile, "utf8"));
 const at = tree.pointer?.at;
-if (!at) process.exit(0);
+if (!at) {
+  console.error("pose: the script moves or presses the pointer and the tree has no pointer: the input never landed, so the render is the scene at rest");
+  process.exit(1);
+}
 const img = decode(readFileSync(image));
 const scale = img.w / (tree.viewport?.[0] ?? img.w);
 const ARROW = [[0, 0], [0, 16], [4, 12.2], [7, 19], [9.6, 18], [6.8, 11.2], [12, 11]];

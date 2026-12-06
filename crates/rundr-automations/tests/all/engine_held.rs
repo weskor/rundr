@@ -137,6 +137,25 @@ fn a_send_or_discard_while_the_edit_dialog_is_open_says_so_and_does_nothing() {
     }
 }
 
+/// An Edit of what the dialog holds is the way back to a dialog that is not on screen (the hold is as it was, and the window opens the dialog on what is held). An Edit of anything else is not: it would open a
+/// dialog whose Send replaces what another dialog holds.
+#[test]
+fn an_edit_of_what_the_dialog_holds_is_taken_and_an_edit_of_anything_else_is_refused() {
+    use rundr_automations::engine::{By, Command, HeldPhase, stamp};
+    let (mut h, a, _) = setup("wait");
+    h.forge(&a, vec![failed_event("lint", "test", "e1")]);
+    act(&mut h, &a, HeldAction::Edit);
+    let press = |h: &mut Harness, action: HeldAction| h.engine.command(By::Window, Command::Held { workspace: a.key.clone(), terminal: "t1".into(), action }, h.now);
+    let shown = stamp(&h.engine.held_for("t1").expect("held").items);
+    for action in [HeldAction::Edit, HeldAction::EditAsked(shown)] {
+        press(&mut h, action).expect("the hold is being edited: Edit is the way back to its dialog");
+        assert_eq!(h.engine.held_for("t1").map(|v| (v.phase, v.items.len())), Some((HeldPhase::Editing, 1)), "as it was");
+    }
+    let why = press(&mut h, HeldAction::EditOne("nobody".into())).expect_err("no queued message is open in the dialog");
+    assert!(why.starts_with("Other messages are open in the Edit dialog") && why.contains("nothing was opened"), "{why}");
+    assert!(h.held_sent.is_empty() && h.typed.is_empty(), "nothing was sent");
+}
+
 #[test]
 fn a_message_held_past_its_time_expires_and_is_recorded_as_expired_and_never_sent() {
     let (mut h, a, _) = setup("wait");

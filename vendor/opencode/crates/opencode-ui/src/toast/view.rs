@@ -49,6 +49,8 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
     let narrow = width > 0.0 && width <= 600.0;
     let w = if narrow { (width - 32.0).max(0.0) } else { 320.0 };
     let mut reach = 0.0f32;
+    // The cards behind the front one: a collapsed stack shows only the front card, and the region says how many more there are and how to open them (rundr's patch).
+    let mut behind = 0usize;
     // Focusable outside the Tab order, so the hotkey can focus it and Escape there reaches it;
     // a press on a toast focuses it as one on a toast's `li` does.
     let mut stack = el()
@@ -56,7 +58,6 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
         // When the last toast leaves, its parent carries the exit instead of the card.
         .transition(exit_transition())
         .role("region")
-        .label("Notifications alt+T")
         .w(w)
         .focusable(true)
         .tab_index(-1)
@@ -70,6 +71,7 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
                 card
             }
         };
+        behind += usize::from(!at.content);
         if at.visible {
             reach = reach.max(at.lift + if at.content { at.height } else { at.height * at.scale + (1.0 - at.scale) * at.height * 0.5 });
         }
@@ -90,6 +92,7 @@ pub fn view<S: ToastHost>(s: &S, p: &Pal) -> Option<El> {
         );
     }
     let bottom = toast_bottom(s, narrow, w, reach);
+    let stack = stack.label(if behind == 0 { "Notifications alt+T".to_owned() } else { format!("Notifications: {behind} more behind, alt+T opens them") });
     let stack = stack.h(reach.max(1.0)).on_hover_change(|s: &mut S, inside, tx: &mut Tx| {
         let now = s.clock();
         let event = if inside { ToastEvent::PointerOver { now } } else { ToastEvent::PointerLeft { now } };
