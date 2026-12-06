@@ -228,6 +228,8 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
         .role("tab")
         .focus_selected(active)
         .label(t.name().to_owned())
+        // The card is the pointer's (`pointer_tip`): a screen reader hears it as the tab's description.
+        .description(tab_tip(t))
         .child(rundr_ui::widgets::pointer_tip(&tab_tip(t), None))
         .child(label)
         .child(close)

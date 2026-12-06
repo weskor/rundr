@@ -224,6 +224,8 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
             },
             v.look_of(n).map_or_else(String::new, |reason| format!(", look closely: {reason}"))
         ))
+        // The path is the pointer's tooltip (`pointer_tip`): a screen reader hears it as the row's description.
+        .description(step.path.clone())
         .child(rundr_ui::widgets::pointer_tip(&step.path, Some(rune::Side::Left)))
         .child(el().key("number").w(16.0).child(text((n + 1).to_string()).font(NUMBER).color(p.muted).single_line().a11y_hidden()))
         .child(title)

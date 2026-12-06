@@ -1117,8 +1117,10 @@ impl Rundr {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal, asked),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
                     _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => {
-                        // Asked from the pane's strip, the question hands the keyboard back to the strip's own Discard, which goes with the message: by key or by pointer the terminal has it again.
-                        let strip = self.overlays.openers().iter().any(|key| key.starts_with("held-"));
+                        // Asked from the pane's strip (the question that has just closed was opened from this terminal's own Discard), the question hands the keyboard back to that button, which goes with
+                        // the message: by key or by pointer the terminal has it again. A discard asked anywhere else moves the keyboard only as any press does.
+                        let own = self.model.pane_of(&terminal).map(|pane| format!("held-discard-{pane}"));
+                        let strip = own.is_some() && self.overlays.owed_opener() == own.as_deref();
                         rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
                         if strip { self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
                     }
