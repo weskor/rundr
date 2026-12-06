@@ -92,9 +92,10 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let lights = titlebar::lights(cx, zoom);
     s.lights.set(lights);
     cx.titlebar_height((titlebar::HEIGHT * zoom).max(30.0));
-    // The window's width in layout points (what the zoom leaves of it): under the breakpoint the layout is narrow (`narrow`). Its height, in layout points, is what a menu is fitted to.
-    let window = cx.layout_size("window").unwrap_or([0.0, 0.0]);
-    s.narrow.measure(window[0] / zoom.max(0.01), window[1]);
+    // The window's size in layout points (what the zoom leaves of it: the element keyed `window` is laid out inside the zoom's box, so its size is that already). Under the breakpoint of its width
+    // the layout is narrow (`narrow`); its height is what a menu is fitted to.
+    let size = cx.layout_size("window").unwrap_or([0.0, 0.0]);
+    s.narrow.measure(size[0], size[1]);
     // Reduce motion, decided here once a frame: the setting over the system's own preference (the XDG portal on Linux, the accessibility switch on macOS). rune lands everything at once with it, and what runs by hand asks `motion::reduced`.
     let reduced = force_reduced_motion() || s.settings.reduce_motion.resolve(cx.system_reduced_motion());
     cx.reduced_motion(reduced);

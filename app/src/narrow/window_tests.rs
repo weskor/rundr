@@ -50,3 +50,12 @@ fn the_switcher_shows_another_pane_and_the_focus_follows_it_without_closing_or_r
     assert!(!has(&rt, "pane-switcher"));
 }
 
+/// At 150 % a window 1280 wide has 853 points, over the breakpoint: the sidebar stays beside the panes. (The width was divided by the zoom twice, 569, and the layout went narrow.)
+#[test]
+fn a_zoomed_window_is_as_wide_as_the_zoom_leaves_it_and_no_narrower() {
+    let mut rt = window("split-three", (1280.0, 800.0));
+    rt.update(|s, _| s.settings.zoom = 1.5);
+    settle(&mut rt);
+    assert!((rt.state.narrow.width() - 1280.0 / 1.5).abs() < 1.0 && !rt.state.narrow.is_narrow(), "measured {}", rt.state.narrow.width());
+}
+
