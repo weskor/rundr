@@ -144,7 +144,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
     if has_request {
         options = options.item(row("discussion", "Show discussion", "space d", true).checked(st.change_discussion));
     }
-    let cramped = v.is_some_and(|v| v.split_wanted_but_cramped(st.change_layout));
+    let cramped = v.is_some_and(|v| v.split_no_room());
     for layout in ChangeLayout::ALL {
         let id = match layout {
             ChangeLayout::Unified => "unified",
@@ -152,7 +152,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         };
         let mut item = row(id, layout.label(), "", true).checked(st.change_layout == layout);
         if layout == ChangeLayout::Split && cramped {
-            item = item.hint(split_cramped());
+            item = item.hint(split_cramped(v.map_or(0.0, |v| v.body.diff_w)));
         }
         options = options.item(item);
     }

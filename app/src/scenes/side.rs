@@ -15,7 +15,7 @@ pub fn put(s: &mut Rundr, base: &str, state: State) {
     build(s);
     s.side_put("sp1", state);
     // `RUNDR_PANEL_W=352` draws the region's panel that wide (the terminals take the rest of a window `--size` wide), `max` maximises it: what the bar gives up at each width, looked at.
-    let window = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.split('x').next().and_then(|w| w.parse::<f32>().ok())).unwrap_or(1280.0);
+    let window = window_width();
     match super::seam("RUNDR_PANEL_W").as_deref() {
         Some("max") => s.side_put("sp1", State::Maximised { tabs: Tabs::one(Changes), by: rundr_feature_side::By::Person }),
         Some(w) => {
@@ -29,10 +29,34 @@ pub fn put(s: &mut Rundr, base: &str, state: State) {
     focus(s, "p1");
 }
 
+/// The width of the window this run draws (`--size`).
+fn window_width() -> f32 {
+    std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.split('x').next().and_then(|w| w.parse::<f32>().ok())).unwrap_or(1280.0)
+}
+
 /// Open beside the terminals: `front`, and `behind` if both are open, with the keyboard in `focus`.
 pub const fn beside(front: Panel, behind: Option<Panel>, focus: Focus) -> State {
     State::Open { tabs: Tabs { front, behind }, focus }
 }
+
+/// The panel in front beside the terminals, wide enough for what it holds (the Changes view's tree is the person's to open under 900 pt: it is open here, and the sidebar is the rail), the keyboard in the terminals: the scene
+/// the region's poses start from.
+pub fn wide(s: &mut Rundr, base: &str, panel: Panel) {
+    put(s, base, beside(panel, None, Focus::Terminal));
+    s.ui.sidebar_width = crate::state::SIDEBAR_MIN;
+    // Under about 1200 pt the card is under the 768 the tree needs: opened by hand it would be a sheet over the diff, which is another state.
+    if let Some(ui) = s.ui.change.get_mut("sp1").filter(|_| window_width() >= 1200.0) {
+        ui.tree = rundr_change::tree::Pref::Shown;
+    }
+    s.ui.side.entry("sp1".to_owned()).or_default().terminal_width = Some(200.0);
+}
+
+/// The scenes the side region's poses start from: the panel in front beside the terminals, the keyboard in the terminals (F6 goes from there).
+pub const SCENES: &[super::Scene] = &[
+    ("change-side", |s| wide(s, "change-review", Changes)),
+    ("change-overview-side", |s| wide(s, "change-discussion-overview", Changes)),
+    ("files-side", |s| wide(s, "files-tree", Panel::Files)),
+];
 
 /// A tab of two panes and the agent's, with the Changes view beside them.
 pub fn split(s: &mut Rundr) {

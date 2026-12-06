@@ -9,7 +9,8 @@ use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI};
 
 use super::state::DiffDocState;
-use super::view::{CellData, Inner, gutter_w, tints, view_w};
+use crate::notes::PlusRest;
+use super::view::{CellData, Inner, PLUS_SLOT, gutter_w, tints, view_w};
 use crate::fold::{FoldEffect, Reveal};
 use crate::notes::hand_off;
 use crate::{BAR_W, CodeLook, GAP_H, LINE_H, NOTE_H, expand_tabs};
@@ -405,7 +406,8 @@ impl<S: 'static> Inner<S> {
     pub(super) fn plus(&self, st: &DiffDocState, i: usize, f: usize, n: Option<u32>, side: Side, quiet: bool, row: El) -> El {
         let (Some(notes), Some(n), false) = (self.d.notes.clone(), n, quiet) else { return row };
         let path = st.files()[f].path().to_owned();
-        let cell_w = gutter_w(&self.look, st, f);
+        // rundr's patch: the `+` stands in the slot after the number cell.
+        let at = gutter_w(&self.look, st, f) - PLUS_SLOT;
         // rundr's patch: a range selected by a drag has its `+` on its last line, shown without the pointer, and its tooltip names the lines.
         let range = st.selection().filter(|sel| sel.file == f).and_then(|sel| {
             let last = st.selected_rows(&sel).is_some_and(|(_, b)| b as usize == i) && (st.mode() == DiffMode::Unified || side == sel.end.side);
@@ -415,10 +417,10 @@ impl<S: 'static> Inner<S> {
         let tip = range.map_or_else(|| label.to_string(), |(a, b)| format!("Note on lines {a}\u{2013}{b}"));
         row.hover_group().child(crate::notes::plus_button(
             &self.pal,
-            cell_w,
+            at,
             &label,
             &tip,
-            range.is_some(),
+            if range.is_some() { PlusRest::Filled } else if st.marked(i) { PlusRest::Quiet } else { PlusRest::Hidden },
             move |s: &mut S, tx: &mut Tx| {
                 notes.plus(s, &path, Some(side), n, tx);
             },

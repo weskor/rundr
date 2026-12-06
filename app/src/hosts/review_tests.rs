@@ -9,6 +9,7 @@ mod files_tests;
 mod fixes_tests;
 mod gate_tests;
 mod kinds_tests;
+mod note_tests;
 mod options_tests;
 mod send_tests;
 mod since_tests;

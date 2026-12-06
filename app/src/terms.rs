@@ -518,11 +518,12 @@ impl Rundr {
             return true;
         }
         // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.
-        if !in_terminal && self.change_has_keys() {
+        let away = !in_terminal && self.side_keys_elsewhere(tx);
+        if !in_terminal && !away && self.change_has_keys() {
             return self.change_key(ev, tx);
         }
         // The Files pane, where it has the keyboard: the same grammar over the pane, then the global keys.
-        if !in_terminal && rundr_feature_files::files_has_keys(self) && rundr_feature_files::files_key(self, ev, tx, false) {
+        if !in_terminal && !away && rundr_feature_files::files_has_keys(self) && rundr_feature_files::files_key(self, ev, tx, false) {
             return true;
         }
         // Escape in a region of the chrome (the sidebar, the titlebar, a pane header, a page) gives the keyboard back to the terminal it came from.

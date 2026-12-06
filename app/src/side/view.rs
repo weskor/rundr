@@ -41,7 +41,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     let remote = s.change_is_remote(space);
     let add = tabs.closed().filter(|panel| !(*panel == Panel::Files && remote)).map(|panel| &descs[Panel::ALL.iter().position(|p| *p == panel).unwrap_or(0)]);
     let strip = region::strip::<Rundr>(p, &Strip { tabs: &descs, open: tabs, owner: state.owner(), add, maximised, keymap: &s.keymap });
-    let card = region::card_of::<Rundr>(p, strip, content);
+    let card = rundr_ui::region::wrap("side", rundr_ui::region::Fill::Grow, region::card_of::<Rundr>(p, strip, content));
     if matches!(maximised, Some(By::Person | By::Narrow)) {
         return region::maximised(p, card);
     }

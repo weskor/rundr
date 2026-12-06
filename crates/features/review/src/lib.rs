@@ -143,8 +143,9 @@ const NAME_VALUE: &[Arg] = &[req("name"), opt("value")];
 const SCOPE: &[Arg] = &[req("scope")];
 const NONE: &[Arg] = &[];
 
-/// Deleting the note under the cursor from its menu: it asks first (`change.note_delete` without `confirmed` opens the confirm), and what the menu draws in the danger ink is decided by this field.
-pub const NOTE_DELETE: Command = internal("change.note_delete", &[opt("confirmed")], "In the Change view: delete the note under the cursor. It asks first; the confirm's Delete passes `confirmed`.").destroying();
+/// Deleting the note under the cursor, however it is asked (`d d`, the note's menu, the palette): it asks first (`change.note_delete` without `confirmed` opens the confirm about the note
+/// `note` names, the cursor's when none is), and what the menu draws in the danger ink is decided by this field.
+pub const NOTE_DELETE: Command = internal("change.note_delete", &[opt("confirmed"), opt("note")], "In the Change view: delete the note under the cursor. It asks first; the confirm's Delete passes `confirmed` and the note's id, and refuses when that note is not the cursor's.").destroying();
 const MAYBE_RECORD: &[Arg] = &[opt("record")];
 
 /// Lists the feature: its commands (the window keeps `change.open`, `change.close` and `change.mode`, which open, close and switch the view), its scenes and its `look.sh` area.

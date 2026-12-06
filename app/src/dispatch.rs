@@ -895,10 +895,7 @@ impl Rundr {
                 return;
             }
             "change.note_delete" => {
-                if a.get("confirmed") != Some(&json!(true)) {
-                    return self.confirm("Delete this note?", "The note is removed from the change. It was not sent anywhere.", "Delete", name, json!({ "confirmed": true }));
-                }
-                self.change_act(Act::NoteDelete, tx);
+                self.change_note_delete_cmd(a, tx);
                 return;
             }
             "change.option" => {

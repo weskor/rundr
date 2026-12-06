@@ -127,6 +127,8 @@ pub struct Body {
     /// The diff is drawn in the split layout: `settings.json`'s `change_layout` says split and the diff column has room for two halves (see
     /// [`Change::fit_layout`]). The stored choice is the window's; this is what it comes to at the width there is.
     pub split: bool,
+    /// The width of the diff column as it was last measured (0 while unknown): what the Split switch's reason says when there is no room for it.
+    pub diff_w: f32,
 }
 
 impl Default for Body {
@@ -149,6 +151,7 @@ impl Default for Body {
             hide_ws: false,
             wrap: false,
             split: false,
+            diff_w: 0.0,
         }
     }
 }

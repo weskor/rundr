@@ -30,6 +30,8 @@ pub fn dot(p: &Pal) -> El {
 /// What a card is made of, top to bottom: a row, or a list whose rows are built by index when they are in and near the view.
 pub enum Part<H> {
     Row(El),
+    /// Rows that press and are one roving group (one Tab stop, ↑ and ↓ between them), as "Needs you" is.
+    Group(Vec<El>),
     List(List<H>),
 }
 
@@ -82,6 +84,15 @@ pub fn section<H: OverviewHost>(p: &'static Pal, key: &'static str, head_key: &'
                 card = card.child(if over { ruled(p, r) } else { r });
                 over = true;
             }
+            Part::Group(rows) if !rows.is_empty() => {
+                let mut group = col().key(format!("{key}-group")).w_full();
+                for (i, r) in rows.into_iter().enumerate() {
+                    group = group.child(if over || i > 0 { ruled(p, r) } else { r });
+                }
+                card = card.child(rundr_ui::roving::list(group, title));
+                over = true;
+            }
+            Part::Group(_) => {}
             Part::List(list) if list.count > 0 => {
                 let (rule_first, estimate, count, keys) = (over, list.estimate, list.count, list.keys);
                 let (key_of, build) = (list.key, list.build);

@@ -81,6 +81,10 @@ fn measure(key: Rc<str>, slot: usize) -> impl Fn([f32; 4], &mut Tx) + 'static {
     }
 }
 
+/// The room a control brought into view by the keyboard keeps between its edge and the viewport's (`El::scroll_margin`): a focus ring is 2 pt and a control is whole, never flush with the edge
+/// that cuts it.
+const REVEAL_MARGIN: f32 = 8.0;
+
 /// A vertical scroll container keyed `key`: `viewport` (sized and styled, its handlers set; its key, scroll and fade are set here) scrolling `content`, with the
 /// gutter while it overflows, the pill and the cue. `content` is laid out in the viewport's full width less the gutter; its own padding and gap are its own.
 pub fn area(p: &Pal, key: &str, cue: Cue, viewport: El, content: El) -> El {
@@ -89,6 +93,7 @@ pub fn area(p: &Pal, key: &str, cue: Cue, viewport: El, content: El) -> El {
         .key(key.to_string())
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_fade(cue.fade())
+        .scroll_margin(REVEAL_MARGIN)
         .on_layout_any(measure(key.clone(), 0))
         .child(row().w_full().child(col().key(format!("{key}-rows")).grow(1.0).min_w(0.0).on_layout_any(measure(key.clone(), 1)).child(content)).children((gutter(&key) > 0.0).then(|| el().key(format!("{key}-gutter")).w(GUTTER).a11y_hidden())))
         .scroll_bar_styled(pill(p))

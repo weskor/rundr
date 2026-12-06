@@ -161,7 +161,7 @@ pub trait CardsActs: ReviewHost {
     /// do) and Copy reference. A key it does not use closes it and is the view's, and the wheel closes it.
     fn note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
         self.card_press(at, tx);
-        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(opencode_ui::popup::Item::new("delete", "Delete\u{2026}").danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", "Send to agent\u{2026}", "", true));
+        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete\u{2026}", "d d", true).danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", "Send to agent\u{2026}", "", true));
         self.show_menu(menu, &trigger_key(n), tx, move |s: &mut Self, id: Option<&str>, tx: &mut Tx| match id {
             Some("edit") => {
                 s.card_press(at, tx);
@@ -169,7 +169,8 @@ pub trait CardsActs: ReviewHost {
             }
             Some("delete") => {
                 s.card_press(at, tx);
-                s.run(crate::NOTE_DELETE.name, serde_json::Value::Null, tx);
+                let note = s.change_front().and_then(|id| s.view(id)).and_then(|v| v.writing.notes.get(n)).map(|note| note.id.clone());
+                s.run(crate::NOTE_DELETE.name, serde_json::json!({ "note": note }), tx);
             }
             Some("copy") => s.note_copy(n, tx),
             Some("tell") => {
@@ -377,7 +378,7 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
         head = head.child(quiet(p, "fold", "Collapse".to_owned(), "Collapse the resolved thread".to_owned(), None, move |s: &mut H, _tx: &mut Tx| s.change_thread_fold(t)));
     }
     // A thread opens on a press (the cursor goes to it): it takes the wash under the pointer; a note card, which a press only places the cursor on, takes none.
-    let mut c = leaves_keys(frame(p, at, here).hover(p.layer2).hover_motion(INSTANT, INSTANT).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
+    let mut c = leaves_keys(frame(p, at, here).hover(rundr_ui::tokens::colors(p.dark).surface(rundr_ui::tokens::Surface::Hover, rundr_ui::tokens::Ground::Layer1)).hover_motion(INSTANT, INSTANT).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
     c = c.child(head);
     if let Some(note) = first {
         // A long note shows its first words, not all of it: what is not shown is not drawn, so nothing is cut through (and nothing overlaps "Show all").

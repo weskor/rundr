@@ -14,7 +14,7 @@ crates/rundr-change/src/refresh/drift.rs | crates/rundr-change/src/refresh/drift
 crates/rundr-core/src/machine_add/target.rs | crates/rundr-core/src/machine_add/target_tests.rs | one machine being added
 crates/features/files/src/pass.rs | crates/features/files/src/pass_tests.rs | when the Files pane looks at the disk again
 crates/rundr-automations/src/phase.rs | crates/rundr-automations/src/phase_tests.rs | how a space's request polls are going: back-off, and given up after 8 hard failures (the window's watcher and the engine's)
-app/src/overlay/machine.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
+crates/rundr-core/src/overlays.rs | app/src/overlay/machine_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
 crates/rundr-change/src/generate/machine.rs | crates/rundr-change/src/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
 crates/rundr-change/src/plan/machine.rs | crates/rundr-change/src/plan/machine_tests.rs | which model a walkthrough run will use: looked for, found, stale, looked for again
 crates/rundr-change/src/uncommitted/look.rs | crates/rundr-change/src/uncommitted/look_tests.rs | the look at the working tree: nothing out, or a look out for one load of the range

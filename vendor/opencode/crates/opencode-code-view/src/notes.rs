@@ -202,25 +202,39 @@ static PLUS: Icon = Icon {
     body: r#"<path d="M6 2V10M2 6H10" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
-fn plus_button_shell(p: &Pal, cell_w: f32, label: &str, tip: &str, shown: bool) -> El {
+/// rundr's patch: how the gutter's `+` stands while the pointer is not on its row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlusRest {
+    /// Not there (every line but the cursor's and a range's last).
+    Hidden,
+    /// The line cursor's: the `+` in the `icon` ink with no fill, so the line says it takes a note and nothing is loud; filled under the pointer.
+    Quiet,
+    /// The last line of a selected range: filled, as under the pointer.
+    Filled,
+}
+
+fn plus_button_shell(p: &Pal, at: f32, label: &str, tip: &str, rest: PlusRest) -> El {
     // rundr's patch: the pointer's box is the row's 24 pt (`HIT`), the drawn 20 pt square stays in its middle. The row is 24 high, so the box meets the next row's and never covers it.
     // Out of the Tab order: the keyboard comments from the line itself (Return or C).
-    let drawn = shadow_xs(p.dark)
+    let filled = shadow_xs(p.dark)
         .into_iter()
         .rev()
         .fold(el().key("comment-plus-drawn").size(20.0, 20.0).radius(6.0).center().fill(p.interactive), El::box_shadow)
         .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
         .a11y_hidden();
     // rundr's patch: the tooltip says what the `+` does (a range's last line names its lines), and the `+` of a selected range is there without the pointer.
-    let plus = el().key("comment-plus").role("button").label(label.to_owned()).help(tip.to_owned()).tab_index(-1).absolute(cell_w + 8.0, 0.0).size(24.0, 24.0).center();
-    (if shown { plus } else { plus.group_opacity(0.0, 1.0) }).child(drawn)
+    let plus = el().key("comment-plus").role("button").label(label.to_owned()).help(tip.to_owned()).tab_index(-1).absolute(at, 0.0).size(24.0, 24.0).center();
+    match rest {
+        PlusRest::Filled => plus.child(filled),
+        PlusRest::Hidden => plus.group_opacity(0.0, 1.0).child(filled),
+        PlusRest::Quiet => plus.child(filled.group_opacity(0.0, 1.0)).child(el().key("comment-plus-quiet").size(20.0, 20.0).center().child(icon(&PLUS, 12.0).color(p.icon)).group_opacity(1.0, 0.0).inert().a11y_hidden()),
+    }
 }
 
-/// The gutter's `+` for a line's number cell `cell_w` wide: 20 square, its left edge 10 past
-/// the cell's right one, on `--icon-interactive-base` with `--shadow-xs`, shown while the cell's
-/// row is under the pointer.
-pub fn plus_button<S: 'static>(p: &Pal, cell_w: f32, label: &str, tip: &str, shown: bool, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    plus_button_shell(p, cell_w, label, tip, shown).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+/// The gutter's `+`, its 24 pt box's left edge `at` from the row's (rundr's patch: the diff has a slot of its own there, the file view puts it 8 past its number cell): 20 square, on
+/// `--icon-interactive-base` with `--shadow-xs`, shown while the row is under the pointer or as `rest` says.
+pub fn plus_button<S: 'static>(p: &Pal, at: f32, label: &str, tip: &str, rest: PlusRest, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    plus_button_shell(p, at, label, tip, rest).on_press_tx(move |s: &mut S, tx: &mut Tx| {
         tx.instant();
         on(s, tx);
     })

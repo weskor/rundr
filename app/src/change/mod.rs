@@ -27,6 +27,7 @@ pub mod seams;
 pub mod views;
 pub mod state;
 pub mod poll;
+mod notedelete;
 #[cfg(test)]
 mod polish_tests;
 #[cfg(test)]
@@ -392,6 +393,10 @@ impl Rundr {
         let Some((place, ready)) = self.changes.get(&id).map(|v| (place::of(v.mode, self.walk_is_read()), v.ready_to_read())) else { return };
         if !rundr_settings::grammar::honours(place, act) {
             return;
+        }
+        // Deleting a note asks, whoever asked (`d d`, the note's menu, `change.note`): see `notedelete`.
+        if act == Act::NoteDelete {
+            return self.change_note_delete_cmd(&serde_json::Value::Null, tx);
         }
         // The toolbar's expand-all and collapse-all pair.
         if matches!(act, Act::ExpandAll | Act::CollapseAll) {

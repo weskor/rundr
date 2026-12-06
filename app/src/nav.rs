@@ -115,7 +115,7 @@ impl Rundr {
         }
         let page = crate::views::page_open(self);
         let sidebar = !crate::narrow::is(self) || self.narrow.drawer_open();
-        [(Region::Sidebar, sidebar), (Region::Titlebar, true), (Region::Headers, !page && self.model.active_tab().is_some()), (Region::Side, !page && self.side_state() != rundr_feature_side::machine::State::Closed), (Region::Page, page), (Region::Tips, self.tip_card_in_front())]
+        [(Region::Sidebar, sidebar), (Region::Titlebar, true), (Region::Headers, !page && self.model.active_tab().is_some() && !self.side_state().is_maximised()), (Region::Side, !page && self.side_state() != rundr_feature_side::machine::State::Closed), (Region::Page, page), (Region::Tips, self.tip_card_in_front())]
             .into_iter()
             .filter_map(|(r, on)| on.then_some(r))
             .collect()
@@ -130,16 +130,29 @@ impl Rundr {
         self.oc.toast.current().is_some_and(|e| e.buttons.iter().any(|b| b.key == Some(key)))
     }
 
-    /// The region the keyboard is in, and the stop that has it: none while a terminal has it.
+    /// The region the keyboard is in, and the stop that has it: none while a terminal has it. It is where rune's focus IS (the region whose wrapper holds it), not what the side machine says: Tab does
+    /// not stop at a region's end, so the ring can be on a sidebar row while the machine still has the panel owning the keys.
     fn region_here(&self, tx: &Tx) -> Option<At> {
         let key = tx.focused()?.to_owned();
-        if self.side_keys() {
-            return Some((Region::Side, key));
-        }
         if key.starts_with("toast-tip-") {
             return Some((Region::Tips, key));
         }
-        [Region::Sidebar, Region::Titlebar, Region::Headers, Region::Page].into_iter().find(|r| tx.focus_within(&rundr_ui::region::key(r.word()))).map(|r| (r, key))
+        [Region::Sidebar, Region::Titlebar, Region::Headers, Region::Side, Region::Page].into_iter().find(|r| tx.focus_within(&rundr_ui::region::key(r.word()))).map(|r| (r, key))
+    }
+
+    /// Where F6 lands in the side region: the tree of the panel in front where one is drawn (Files', or Review's when the card has room for it), else the region's first stop.
+    fn side_entry(&self) -> String {
+        let review_tree = || self.change_front().is_some_and(|id| self.changes.get(id).is_some_and(|v| self.change_tree_width(v, id).is_some()));
+        match self.side_state().front() {
+            Some(rundr_ui::window::Panel::Files) => rundr_feature_files::tree::KEY.to_owned(),
+            Some(rundr_ui::window::Panel::Changes) if review_tree() => rundr_change::tree::KEY.to_owned(),
+            _ => rundr_ui::region::key(Region::Side.word()),
+        }
+    }
+
+    /// The ring is in another region of the window while the side machine still has the panel owning the keys: the panel's views get none of them (Escape there is the region's).
+    pub fn side_keys_elsewhere(&self, tx: &Tx) -> bool {
+        self.side_keys() && self.region_here(tx).is_some_and(|(r, _)| r != Region::Side)
     }
 
     /// The keyboard goes where the region machine says. Leaving the side region gives its keyboard back to the terminals first, so the window's owner of the keyboard is never behind rune's focus.
@@ -153,6 +166,9 @@ impl Rundr {
                     if from != Some(Region::Side) {
                         self.side_event(rundr_feature_side::machine::Event::FocusPanel, tx);
                     }
+                    // The machine's own focus is the card; the keyboard lands on the stop it left, else on what the panel is for: the tree's cursor row where the panel in front draws one, else the region's first stop.
+                    let key = if let RegionEffect::Stop(_, key) = effect { key } else { self.side_entry() };
+                    tx.focus(key, true);
                 }
                 RegionEffect::Enter(Region::Tips) => tx.focus(if self.tip_button_in_front("toast-tip-do") { "toast-tip-do" } else { "toast-tip-off" }, true),
                 // The stop a region is entered on is never a control that ends something (`rundr_core::regions::entry_key`). A header's buttons are built while the keyboard or pointer is in it.
@@ -165,7 +181,13 @@ impl Rundr {
                     tx.focus(rundr_core::regions::entry_key(r, at).unwrap_or_else(|| rundr_ui::region::key(r.word())), true)
                 }
                 RegionEffect::Stop(_, key) => tx.focus(key, true),
-                RegionEffect::Terminal => self.focus_element_ringed(tx, false),
+                RegionEffect::Terminal => {
+                    // The side machine may still have the panel owning the keys (Tab walked out of it): the terminals get them back.
+                    if self.side_keys() {
+                        self.side_leave(tx);
+                    }
+                    self.focus_element_ringed(tx, false);
+                }
             }
         }
     }

@@ -1235,7 +1235,7 @@ document: controls (button, icon button, text input and area, switch, segmented 
 Behaviour with modes or phases is one explicit state machine, one `State` enum and one pure `step` ([`docs/architecture.md`](architecture.md), "Explicit state machines", with the
 list of the machines). A view reads its look off the state and never keeps a second flag beside it.
 
-**Overlays and where the keyboard goes** (`app/src/overlay/machine.rs`): the dialogs, the palette, the keys help, the peek and the previews are the layers of one stack. Opening one records what
+**Overlays and where the keyboard goes** (`crates/rundr-core/src/overlays.rs`): the dialogs, the palette, the keys help, the peek and the previews are the layers of one stack. Opening one records what
 held the keyboard; closing it by Escape, the cross, a press outside or its Cancel gives the keyboard back to that control, or to the view's root (`host::SINK`, which takes no key) when the control
 has gone from the window, never to a neighbour that would act on Enter or Space. A close that did the work (a confirm that ran its command, a send that ended) asks for nothing: the work says
 where the keyboard goes. What a command of the palette or a drawn menu opens goes back to where the palette or menu was opened from. Every footer button of a dialog takes focus (Tab reaches it,

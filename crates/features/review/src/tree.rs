@@ -36,7 +36,12 @@ pub trait TreeActs: ReviewHost {
     fn change_card_laid_out(&mut self, space: &str, w: f32, tx: &mut Tx) {
         match self.view_mut(space) {
             Some(v) if (v.browse.tree.card_w - w).abs() > 0.5 => v.browse.tree.card_w = w,
-            _ => tx.live_only(),
+            _ => return tx.live_only(),
+        }
+        // The diff column is the card less the tree: measured here, where the card is, so what the layout switch says of Split is true in the frame the card lands in.
+        let diff_w = self.change_diff_width(space);
+        if let Some(v) = self.view_mut(space) {
+            v.body.diff_w = diff_w;
         }
     }
 

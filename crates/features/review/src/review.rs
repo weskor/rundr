@@ -198,11 +198,11 @@ fn fold_group<H: ReviewHost>(p: &Pal, words: bool) -> El {
 fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, words: bool) -> El {
     let _ = s;
     let now = if v.drawn_split() { ChangeLayout::Split } else { ChangeLayout::Unified };
-    let cramped = v.split_wanted_but_cramped(ChangeLayout::Split);
+    let cramped = v.split_no_room();
     let side = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, what: &'static str, which: ChangeLayout, name: &'static str| {
         // A layout the panel has no room for is drawn unavailable: no wash under the pointer, and its tooltip is the reason alone.
         let off = which == ChangeLayout::Split && cramped;
-        let (tip, keys): (String, &[&str]) = if off { (split_cramped(), &[]) } else { (what.to_owned(), &["space", "v"]) };
+        let (tip, keys): (String, &[&str]) = if off { (split_cramped(v.body.diff_w), &[]) } else { (what.to_owned(), &["space", "v"]) };
         half(p, Half { key, glyph, label, tip, keys, on: now == which, off, words }, move |s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "layout", "value": name }), tx))
     };
     group(p, "change-layout", "Layout", side("layout-unified", &ic::UNIFIED, "Unified", "One column: removed lines above the added", ChangeLayout::Unified, "unified"), side("layout-split", &ic::SPLIT, "Split", "Two columns: before beside after", ChangeLayout::Split, "split"))

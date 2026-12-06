@@ -63,18 +63,33 @@ pub trait NoteActs: ReviewHost {
         self.change_remember(tx);
     }
 
-    /// `d d`: deletes the note under the cursor, or the list's.
-    fn change_note_delete(&mut self, id: &str, tx: &mut Tx) {
-        let now = tx.clock();
-        let Some(v) = self.view_mut(id) else { return };
+    /// The note `d d` deletes (the notes list's active one, else the one under the cursor): its number, or why there is none.
+    fn note_to_delete(&self, id: &str) -> Result<usize, String> {
+        let v = self.view(id).ok_or("No Change view is shown.")?;
         let n = match v.writing.panel {
             Panel::Notes { active } => v.listed_notes().get(active).copied(),
             _ => v.note_at_cursor(),
         };
-        let Some(n) = n else { return self.toast("Notes", "No note under the cursor to delete.", false) };
-        if let Some((sha, _)) = self.view(id).and_then(|v| v.writing.notes.foreign_of(n)) {
-            return self.toast("Notes", &format!("Written in commit {}: delete it there.", rundr_change::commits::short(&sha)), false);
+        let n = n.ok_or("No note under the cursor to delete.")?;
+        match v.writing.notes.foreign_of(n) {
+            Some((sha, _)) => Err(format!("Written in commit {}: delete it there.", rundr_change::commits::short(&sha))),
+            None => Ok(n),
         }
+    }
+
+    /// The id of the note Delete would remove now: what the confirm asks about and carries, so that it can refuse when it is another note by then.
+    fn note_delete_target(&self, id: &str) -> Result<String, String> {
+        let n = self.note_to_delete(id)?;
+        self.view(id).and_then(|v| v.writing.notes.get(n)).map(|note| note.id.clone()).ok_or_else(|| "No note under the cursor to delete.".to_owned())
+    }
+
+    /// Deletes the note `note_to_delete` names (the question was asked: see `change.note_delete`).
+    fn change_note_delete(&mut self, id: &str, tx: &mut Tx) {
+        let now = tx.clock();
+        let n = match self.note_to_delete(id) {
+            Ok(n) => n,
+            Err(why) => return self.toast("Notes", &why, false),
+        };
         let Some(v) = self.view_mut(id) else { return };
         v.note_delete(n, now);
         if let Panel::Notes { active } = &mut v.writing.panel {

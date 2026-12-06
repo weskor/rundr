@@ -229,7 +229,7 @@ const SCENES: &[Scene] = &[
 
 /// Lists the window's own scenes (the features list theirs in their `register`).
 pub fn register(r: &mut crate::hosts::Registry) {
-    for (name, build) in SCENES.iter().chain(boot::SCENES).chain(term::STARTING).chain(automations::SCENES) {
+    for (name, build) in SCENES.iter().chain(boot::SCENES).chain(term::STARTING).chain(automations::SCENES).chain(side::SCENES) {
         r.scene(name, *build);
     }
 }

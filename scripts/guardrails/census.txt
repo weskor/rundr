@@ -77,30 +77,30 @@ changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempt
 changes/disabled-text:light | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 changes/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
-changes/pose-far-stops | 1 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
+changes/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 changes/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 changes/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 changes/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 changes/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-changes/pose-text-runs:dark | 2115 | text runs of the poses measured: a floor, it may not fall without --update
-changes/pose-text-runs:light | 2115 | text runs of the poses measured: a floor, it may not fall without --update
+changes/pose-text-runs:dark | 2273 | text runs of the poses measured: a floor, it may not fall without --update
+changes/pose-text-runs:light | 2273 | text runs of the poses measured: a floor, it may not fall without --update
 changes/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 changes/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 changes/pose-text-under-4.5:dark | 2 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
 changes/pose-text-under-4.5:light | 4 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
-changes/pose-trees | 56 | trees of the poses (dark and light): a floor, it may not fall without --update
+changes/pose-trees | 60 | trees of the poses (dark and light): a floor, it may not fall without --update
 changes/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 changes/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 changes/pose-warnings | 0 | framework warnings of the poses
-changes/small-hit-boxes | 122 | pressable boxes under 24 pt on a side
+changes/small-hit-boxes | 124 | pressable boxes under 24 pt on a side
 changes/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-changes/text-runs:dark | 4007 | text runs measured: a floor, it may not fall without --update
-changes/text-runs:light | 4007 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:dark | 4085 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:light | 4085 | text runs measured: a floor, it may not fall without --update
 changes/text-under-3:dark | 0 | text runs under 3:1
 changes/text-under-3:light | 0 | text runs under 3:1
 changes/text-under-4.5:dark | 2 | text runs under 4.5:1 on what is under them
 changes/text-under-4.5:light | 1 | text runs under 4.5:1 on what is under them
-changes/trees | 144 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+changes/trees | 146 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 changes/type-styles | 17 | distinct type styles of the scenes' text
 changes/type-weights | 3 | distinct weights of the scenes' text
 changes/unnamed-controls | 0 | pressable or editable controls with no accessible name
@@ -148,12 +148,12 @@ dialogs/disabled-text:light | 2 | text runs under a disabled control (WCAG exemp
 dialogs/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 dialogs/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 dialogs/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
-dialogs/pose-focus-clipped | 2 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
+dialogs/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 dialogs/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 dialogs/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 dialogs/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-dialogs/pose-text-runs:dark | 207 | text runs of the poses measured: a floor, it may not fall without --update
-dialogs/pose-text-runs:light | 207 | text runs of the poses measured: a floor, it may not fall without --update
+dialogs/pose-text-runs:dark | 206 | text runs of the poses measured: a floor, it may not fall without --update
+dialogs/pose-text-runs:light | 206 | text runs of the poses measured: a floor, it may not fall without --update
 dialogs/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 dialogs/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 dialogs/pose-text-under-4.5:dark | 5 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
@@ -217,30 +217,30 @@ files/disabled-text:dark | 17 | text runs under a disabled control (WCAG exempts
 files/disabled-text:light | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 files/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 files/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
-files/pose-far-stops | 3 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
+files/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 files/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 files/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 files/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 files/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-files/pose-text-runs:dark | 494 | text runs of the poses measured: a floor, it may not fall without --update
-files/pose-text-runs:light | 494 | text runs of the poses measured: a floor, it may not fall without --update
+files/pose-text-runs:dark | 503 | text runs of the poses measured: a floor, it may not fall without --update
+files/pose-text-runs:light | 503 | text runs of the poses measured: a floor, it may not fall without --update
 files/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 files/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 files/pose-text-under-4.5:dark | 1 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
 files/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
-files/pose-trees | 18 | trees of the poses (dark and light): a floor, it may not fall without --update
+files/pose-trees | 20 | trees of the poses (dark and light): a floor, it may not fall without --update
 files/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 files/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 files/pose-warnings | 0 | framework warnings of the poses
-files/small-hit-boxes | 49 | pressable boxes under 24 pt on a side
+files/small-hit-boxes | 50 | pressable boxes under 24 pt on a side
 files/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
-files/text-runs:dark | 1701 | text runs measured: a floor, it may not fall without --update
-files/text-runs:light | 1701 | text runs measured: a floor, it may not fall without --update
+files/text-runs:dark | 1728 | text runs measured: a floor, it may not fall without --update
+files/text-runs:light | 1728 | text runs measured: a floor, it may not fall without --update
 files/text-under-3:dark | 0 | text runs under 3:1
 files/text-under-3:light | 0 | text runs under 3:1
 files/text-under-4.5:dark | 3 | text runs under 4.5:1 on what is under them
 files/text-under-4.5:light | 9 | text runs under 4.5:1 on what is under them
-files/trees | 72 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+files/trees | 74 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 files/type-styles | 16 | distinct type styles of the scenes' text
 files/type-weights | 2 | distinct weights of the scenes' text
 files/unnamed-controls | 1 | pressable or editable controls with no accessible name
@@ -292,25 +292,25 @@ overview/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is mis
 overview/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 overview/pose-small-hit-boxes | 3 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 overview/pose-small-hit-kinds | 3 | kinds of pressable thing of the poses under 24 pt on a side
-overview/pose-text-runs:dark | 280 | text runs of the poses measured: a floor, it may not fall without --update
-overview/pose-text-runs:light | 280 | text runs of the poses measured: a floor, it may not fall without --update
+overview/pose-text-runs:dark | 438 | text runs of the poses measured: a floor, it may not fall without --update
+overview/pose-text-runs:light | 438 | text runs of the poses measured: a floor, it may not fall without --update
 overview/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 overview/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 overview/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
 overview/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
-overview/pose-trees | 8 | trees of the poses (dark and light): a floor, it may not fall without --update
+overview/pose-trees | 12 | trees of the poses (dark and light): a floor, it may not fall without --update
 overview/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 overview/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 overview/pose-warnings | 0 | framework warnings of the poses
-overview/small-hit-boxes | 33 | pressable boxes under 24 pt on a side
+overview/small-hit-boxes | 35 | pressable boxes under 24 pt on a side
 overview/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-overview/text-runs:dark | 598 | text runs measured: a floor, it may not fall without --update
-overview/text-runs:light | 598 | text runs measured: a floor, it may not fall without --update
+overview/text-runs:dark | 661 | text runs measured: a floor, it may not fall without --update
+overview/text-runs:light | 661 | text runs measured: a floor, it may not fall without --update
 overview/text-under-3:dark | 0 | text runs under 3:1
 overview/text-under-3:light | 0 | text runs under 3:1
 overview/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
 overview/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
-overview/trees | 16 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+overview/trees | 18 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 overview/type-styles | 15 | distinct type styles of the scenes' text
 overview/type-weights | 5 | distinct weights of the scenes' text
 overview/unnamed-controls | 0 | pressable or editable controls with no accessible name
@@ -444,8 +444,8 @@ shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 shell/pose-warnings | 0 | framework warnings of the poses
 shell/small-hit-boxes | 110 | pressable boxes under 24 pt on a side
 shell/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2420 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2420 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2418 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2418 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 22 | text runs under 4.5:1 on what is under them
@@ -537,8 +537,8 @@ walkthrough/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is 
 walkthrough/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 walkthrough/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 walkthrough/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-walkthrough/pose-text-runs:dark | 472 | text runs of the poses measured: a floor, it may not fall without --update
-walkthrough/pose-text-runs:light | 472 | text runs of the poses measured: a floor, it may not fall without --update
+walkthrough/pose-text-runs:dark | 526 | text runs of the poses measured: a floor, it may not fall without --update
+walkthrough/pose-text-runs:light | 526 | text runs of the poses measured: a floor, it may not fall without --update
 walkthrough/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 walkthrough/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 walkthrough/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
@@ -549,8 +549,8 @@ walkthrough/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the
 walkthrough/pose-warnings | 0 | framework warnings of the poses
 walkthrough/small-hit-boxes | 54 | pressable boxes under 24 pt on a side
 walkthrough/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-walkthrough/text-runs:dark | 1609 | text runs measured: a floor, it may not fall without --update
-walkthrough/text-runs:light | 1609 | text runs measured: a floor, it may not fall without --update
+walkthrough/text-runs:dark | 1607 | text runs measured: a floor, it may not fall without --update
+walkthrough/text-runs:light | 1607 | text runs measured: a floor, it may not fall without --update
 walkthrough/text-under-3:dark | 0 | text runs under 3:1
 walkthrough/text-under-3:light | 0 | text runs under 3:1
 walkthrough/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them

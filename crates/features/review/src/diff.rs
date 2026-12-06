@@ -219,7 +219,7 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
 }
 /// The host of the code view's line notes: which lines carry a note, what hangs under a line, and what a gesture on the line numbers means.
 pub struct Notes {
-    space: String,
+    pub space: String,
 }
 
 impl Notes {
@@ -285,11 +285,14 @@ impl<H: ReviewHost> LineNotes<H> for Notes {
         }
     }
 
-    /// The gutter's `+`: the line is selected and the composer opens on it.
+    /// The gutter's `+`: the composer opens on it. A `+` inside the selection (the last line of a range says "Note on lines a–b") keeps the selection, so the
+    /// note is anchored to the range; a `+` on any other line selects that line.
     fn plus(&self, s: &mut H, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
         let Some(v) = s.view_mut(&self.space) else { return };
         let Some(f) = v.body.diff.file_index(path) else { return };
-        v.select_lines(f, LineRange::line(line, side));
+        if !selection_holds(v, f, side.unwrap_or(Side::New), line) {
+            v.select_lines(f, LineRange::line(line, side));
+        }
         s.run("change.note", serde_json::json!({ "scope": "line" }), tx);
     }
 
@@ -298,6 +301,12 @@ impl<H: ReviewHost> LineNotes<H> for Notes {
     }
 
     fn pointer_moved(&self, _s: &mut H, _tx: &mut Tx) {}
+}
+
+/// Whether the selection is in file `f` and holds line `n` of `side`.
+fn selection_holds<V: ReviewViews>(v: &Change<V>, f: usize, side: Side, n: u32) -> bool {
+    let Some(sel) = v.writing.selection.filter(|s| s.f as usize == f) else { return false };
+    v.code_line_at(f, side, n).is_some_and(|(h, i)| h == sel.h && (sel.range().0..=sel.range().1).contains(&i))
 }
 
 /// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.

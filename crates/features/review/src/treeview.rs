@@ -39,6 +39,10 @@ fn model_mut<H: ReviewHost>(s: &mut H) -> &mut Model {
 /// What the rows know that the model does not.
 struct Decor {
     dark: bool,
+    /// The file the diff shows (`Change::followed_path`) and the inks of its mark: the tree's two marks never merge, the shown file keeps its wash and its `text` wherever the cursor is.
+    shown: Option<String>,
+    shown_wash: rune::Color,
+    text: rune::Color,
     faint: rune::Color,
     accent: rune::Color,
     /// The status letters' words: added, deleted, renamed, each reading 4.5:1 on the selected row (the worst ground a row has); a file pushed to since has the caveat mark, not a letter.
@@ -172,6 +176,9 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
     let words = |hue| c.words_on(hue, Surface::Pressed, Ground::Base);
     let decor = Rc::new(Decor {
         dark: p.dark,
+        shown: v.followed_path(),
+        shown_wash: p.pressed,
+        text: p.text,
         kit: nk,
         faint: c.faint,
         accent: p.accent,
@@ -183,8 +190,10 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
     });
     let mut style = rundr_ui::theme::tree_style(nk);
     style.row_height = ROW_H;
+    // The kit washes the row its selection (which the arrows move with the cursor) is on: the wash is the shown file's, drawn by `file_item`, and the cursor's mark is `roving::cursor_row`.
+    style.selected = rune::Color::TRANSPARENT;
     Tree::new(model_ref, model_mut, Node::label)
-        .row(move |n, row| item(&decor, n, row.selected, row.cursor.then_some(p)))
+        .row(move |n, row| item(&decor, n, row.cursor.then_some(p)))
         .on_select(|s: &mut H, path: &str, tx: &mut Tx| s.change_tree_select(path, tx))
         .on_menu(|s: &mut H, path: &str, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Path(path.to_owned()), [press.x, press.y], tx))
         .style(style)
@@ -203,8 +212,8 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
 
 /// One row: a folder is its name behind a chevron alone; a file its badge and name and a slot at the end for what is notable: the letter of a file added, deleted or renamed, the check of
 /// one viewed, the caveat mark for one pushed to since. The counts are in the row's tooltip (`docs/window-features.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
-fn item(d: &Decor, n: &Node, selected: bool, cursor: Option<&'static Pal>) -> TreeItem {
-    let item = file_item(d, n, selected);
+fn item(d: &Decor, n: &Node, cursor: Option<&'static Pal>) -> TreeItem {
+    let item = file_item(d, n, !n.dir && d.shown.as_deref() == Some(n.path.as_str()));
     // The tree's cursor row, while the keyboard is on the tree: `row_active` and the inset ring (`rundr_ui::roving::cursor_row`).
     match cursor {
         Some(p) => item.trailing(rundr_ui::roving::cursor_row(p, rundr_change::tree::KEY)),
@@ -212,7 +221,7 @@ fn item(d: &Decor, n: &Node, selected: bool, cursor: Option<&'static Pal>) -> Tr
     }
 }
 
-fn file_item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
+fn file_item(d: &Decor, n: &Node, shown: bool) -> TreeItem {
     if n.dir {
         return tree_icons::item(&n.name, &n.path, true, false, d.dark);
     }
@@ -226,7 +235,9 @@ fn file_item(d: &Decor, n: &Node, selected: bool) -> TreeItem {
     if viewed || e.dimmed {
         item = item.icon_color(d.faint);
     }
-    if viewed && !selected {
+    if shown {
+        item = item.trailing(el().key("shown-wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(rundr_ui::tokens::radius::CONTROL).fill(d.shown_wash).a11y_hidden()).label_color(d.text);
+    } else if viewed {
         item = item.label_color(d.faint);
     }
     let (letter, ink) = match e.mark {

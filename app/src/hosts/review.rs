@@ -4,7 +4,7 @@
 
 use crate::change::ChangeView;
 use rundr_feature_walkthrough::traits::*;
-use crate::overlay::machine::{How, Kind};
+use crate::overlay::machine::{How, Kind, TellNotes as _};
 use crate::state::{Overlay, Rundr};
 use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_change::tellnotes::Preview;

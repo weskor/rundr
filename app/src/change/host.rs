@@ -17,8 +17,7 @@ use rune_knobs::Knobs;
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
-/// The element focus rests on when a menu closes: 1 pt, never in the Tab order, no ring, and with no handler of its own, so a key goes on to the view's.
-pub const SINK: &str = "oc-focus-sink";
+pub use rundr_core::overlays::SINK;
 
 /// What a toast's button does: the buttons the toasts of the app have (`ToastView`'s `show`, `open` and `agent`), and a failure's "Copy details".
 #[derive(Clone, Debug, PartialEq)]

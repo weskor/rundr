@@ -10,8 +10,10 @@ pub const POSES: &[Pose] = &[
     Pose::new("files-tabs", "tabs-focus", &[Tap("files-filter"), Key("shift+Tab"), Expect("files-tab-src/lib.rs")]),
     Pose::new("files-tabs", "tabs-arrows", &[Tap("files-filter"), Key("shift+Tab"), Key("Left"), Expect("files-tab-src/parse.rs")]),
     Pose::new("files-tree", "tree-row-hover", &[Hover("src/lib.rs")]),
-    Pose::new("files-tree", "tree-focus", &[Focus("files-tree")]),
+    // The side region beside the terminals: F6 lands in it and the tree is a few Tabs on (a scene of the panel alone has no region to land in).
+    Pose::new("files-side", "region-side", &[Region("side"), Expect("files-tree")]),
+    Pose::new("files-side", "tree-focus", &[Region("side"), Focus("files-tree")]),
+    Pose::new("files-side", "filter-focus", &[Region("side"), Key("shift+Tab"), Expect("files-filter")]),
     Pose::new("files-tree", "tree-focus-arrows", &[Tap("files-filter"), Key("Tab"), Key("Down"), Expect("files-tree")]),
-    Pose::new("files-tree", "filter-focus", &[Focus("files-filter")]),
-    Pose::new("files-goto", "goto-focus-with-text", &[Focus("input"), Type("par")]),
+    Pose::new("files-goto", "goto-focus-with-text", &[Tap("input"), Type("par")]),
 ];

@@ -54,6 +54,7 @@ impl<V: Views> Change<V> {
     /// unified. True when that changed what is drawn: the rows are made again, the cursor stays on its line, the search's place is
     /// forgotten (it was a place in the other rows).
     pub fn fit_layout(&mut self, want: ChangeLayout, width: f32) -> bool {
+        self.body.diff_w = width;
         let split = want == ChangeLayout::Split && layout::split_fits(width);
         if split == self.body.split {
             return false;
@@ -66,8 +67,8 @@ impl<V: Views> Change<V> {
         }
         true
     }
-    /// Whether the split layout is the person's choice but there is no room for it, so the diff is unified for now.
-    pub fn split_wanted_but_cramped(&self, want: ChangeLayout) -> bool {
-        want == ChangeLayout::Split && !self.body.split
+    /// Whether the diff column, as last measured, has no room for two halves: Split is unavailable whatever the person's choice is, and says why (`options::split_cramped`).
+    pub fn split_no_room(&self) -> bool {
+        !layout::split_fits(self.body.diff_w)
     }
 }

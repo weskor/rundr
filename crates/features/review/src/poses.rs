@@ -6,7 +6,11 @@ use rundr_kernel::poses::{Pose, Step::*};
 pub const POSES: &[Pose] = &[
     // Changes: a tree row, a diff line (its "+"), a range selected by a drag, the bar's controls, the count's tooltip, a note card, a note's menu, the source picker, a menu item, the Summary.
     Pose::new("change-tree", "tree-row-hover", &[Hover("src/review/parse.rs")]),
-    Pose::new("change-tree", "tree-focus", &[Focus("change-tree")]),
+    // The side region beside the terminals: F6 lands in it and the tree is a few Tabs on (a scene of the panel alone has no region to land in).
+    Pose::new("change-side", "region-side", &[Region("side"), Expect("change-tree")]),
+    Pose::new("change-side", "tree-focus", &[Region("side"), Focus("change-tree")]),
+    // Split is unavailable where the diff column is under two halves: its tooltip says what is measured against what it needs.
+    Pose::new("change-side", "layout-split-hover", &[Hover("layout-split")]),
     Pose::new("change-tree", "tree-focus-arrows", &[Tap("change-tree-filter-field"), Key("Tab"), Key("Tab"), Key("Down"), Expect("change-tree")]),
     Pose::new("change-tree", "funnel-focus", &[Tap("change-tree-filter-field"), Key("Tab"), Expect("change-tree-funnel")]),
     Pose::new("change-review", "diff-line-hover", &[Hover("df0.c11")]),

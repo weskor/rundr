@@ -85,6 +85,7 @@ pub mod model;
 pub mod ports;
 pub mod process_cwd;
 pub mod programs;
+pub mod overlays;
 pub mod regions;
 pub mod sound;
 pub mod spawn;

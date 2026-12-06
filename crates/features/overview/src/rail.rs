@@ -69,7 +69,7 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
                 shell(p, format!("needs-{key}"), false, H_LIST, 12.0).child(mark).child(body)
             };
             let glyph = |g: &'static rune::Icon, color: Color| el().key("mark").size(16.0, 16.0).center().child(icon(g, 16.0).color(color));
-            Part::<H>::Row(match need {
+            match need {
                 Need::Failing { at, name, stage } => {
                     let r = line(&format!("check-{n}"), glyph(&ic::XMARK_SMALL, p.danger), format!("{name} failed"), stage).label(format!("{name}, failed"));
                     pressable(p, r, "Open this check").on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(at), tx))
@@ -86,10 +86,11 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
                     let (command, help) = if changes && !needs_you { ("sends.show_changes", "Show what changed since your note") } else { ("sends.show_terminal", "Show the agent's terminal") };
                     pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run(command, serde_json::json!({ "record": record }), tx))
                 }
-            })
+            }
         })
         .collect();
-    section::<H>(p, "overview-needs", "overview-needs-head", "Needs you", None, None, rows)
+    // The rows that press are one roving group: one Tab stop, ↑ and ↓ between them.
+    section::<H>(p, "overview-needs", "overview-needs-head", "Needs you", None, None, vec![Part::Group(rows)])
 }
 
 // ---- the request ------------------------------------------------------------------------------------------------------------------------------

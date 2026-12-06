@@ -519,23 +519,40 @@ pub trait ReadActs: WalkHost {
         tx.focus(rundr_change::ids::COMPOSE_INPUT, false);
     }
 
-    /// `d d` on a focused line: the note written on it is deleted (the same notes as Review's, one that was written in a commit's view is not
-    /// deleted from here). Says why when there is nothing to delete.
+    /// The note `d d` deletes on a focused line (the same notes as Review's; one that was written in a commit's view is not deleted from here): its number,
+    /// or the words that say why there is none.
+    fn read_note_to_delete(&self, id: &str) -> Result<usize, String> {
+        let v = self.view(id).filter(|v| v.walk_ready()).ok_or("No walkthrough is shown.")?;
+        let Some(Stop::Line(i, k)) = v.read_cursor() else {
+            return Err("Move to a line of an excerpt (the arrows) with a note on it to delete the note.".to_owned());
+        };
+        let e = v.steps().get(v.lesson.walk.step).and_then(|s| s.excerpt_at(i)).ok_or("No excerpt under the cursor.")?;
+        let line = e.line_start + k;
+        let (f, h) = v.excerpt_place(&e).ok_or("No note under the cursor to delete.")?;
+        let found = rundr_change::index_hunk(&v.subject.index, &v.body.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.writing.notes.find(hunk, rundr_change::notes::Scope::Lines { start: line, end: line }));
+        let n = found.ok_or("No note under the cursor to delete.")?;
+        match v.writing.notes.foreign_of(n) {
+            Some((sha, _)) => Err(format!("Written in commit {}: delete it there.", rundr_change::commits::short(&sha))),
+            None => Ok(n),
+        }
+    }
+
+    /// The id of the note Delete would remove now (see `NoteActs::note_delete_target`).
+    fn read_note_delete_target(&self, id: &str) -> Result<String, String> {
+        let n = self.read_note_to_delete(id)?;
+        self.view(id).and_then(|v| v.writing.notes.get(n)).map(|note| note.id.clone()).ok_or_else(|| "No note under the cursor to delete.".to_owned())
+    }
+
+    /// Deletes that note (the question was asked: see `change.note_delete`).
     fn read_note_delete(&mut self, id: &str, tx: &mut Tx) {
         let now = tx.clock();
-        let Some(v) = self.view_mut(id).filter(|v| v.walk_ready()) else { return };
-        let Some(Stop::Line(i, k)) = v.read_cursor() else {
-            return self.toast("Notes", "Move to a line of an excerpt (the arrows) with a note on it to delete the note.", false);
+        let n = match self.read_note_to_delete(id) {
+            Ok(n) => n,
+            Err(why) => return self.toast("Notes", &why, false),
         };
-        let Some(e) = v.steps().get(v.lesson.walk.step).and_then(|s| s.excerpt_at(i)) else { return };
-        let line = e.line_start + k;
-        let Some((f, h)) = v.excerpt_place(&e) else { return };
-        let found = rundr_change::index_hunk(&v.subject.index, &v.body.file_map, f as usize, h as usize).and_then(|(_, hunk)| v.writing.notes.find(hunk, rundr_change::notes::Scope::Lines { start: line, end: line }));
-        let Some(n) = found else { return self.toast("Notes", "No note under the cursor to delete.", false) };
-        if let Some((sha, _)) = v.writing.notes.foreign_of(n) {
-            return self.toast("Notes", &format!("Written in commit {}: delete it there.", rundr_change::commits::short(&sha)), false);
+        if let Some(v) = self.view_mut(id) {
+            v.note_delete(n, now);
         }
-        v.note_delete(n, now);
     }
 }
 impl<H: WalkHost> ReadActs for H {}

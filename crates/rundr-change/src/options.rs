@@ -56,7 +56,9 @@ pub fn other_layout(now: ChangeLayout) -> ChangeLayout {
     }
 }
 
-/// What the menu and the layout switch say of Split when the diff has no room for it: the reason alone, with the width it needs.
-pub fn split_cramped() -> String {
-    format!("Needs a wider panel ({} pt)", 2.0 * crate::layout::MIN_HALF)
+/// What the menu and the layout switch say of Split when the diff has no room for it: the reason alone, with what is measured against what it needs (the diff column, which is the panel less the
+/// tree, against two halves; 0, not yet laid out, is not said).
+pub fn split_cramped(measured: f32) -> String {
+    let need = 2.0 * crate::layout::MIN_HALF;
+    if measured > 0.0 { format!("Needs {need:.0} pt for the two sides; the diff has {measured:.0}") } else { format!("Needs {need:.0} pt for the two sides") }
 }

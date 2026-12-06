@@ -474,7 +474,7 @@ impl<S: 'static> Inner<S> {
         if let Some(notes) = self.v.notes.as_ref().filter(|_| !quiet) {
             let notes = notes.clone();
             let path = st.path().to_owned();
-            line = line.hover_group().child(crate::notes::plus_button(&self.pal, l.number_w(st.digits()), &opencode_i18n::t!("ui.lineComment.submit"), &opencode_i18n::t!("ui.lineComment.submit"), false, move |s: &mut S, tx: &mut Tx| {
+            line = line.hover_group().child(crate::notes::plus_button(&self.pal, l.number_w(st.digits()) + 8.0, &opencode_i18n::t!("ui.lineComment.submit"), &opencode_i18n::t!("ui.lineComment.submit"), crate::notes::PlusRest::Hidden, move |s: &mut S, tx: &mut Tx| {
                 notes.plus(s, &path, None, n, tx);
             }));
         }

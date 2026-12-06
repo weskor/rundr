@@ -294,10 +294,10 @@ fn fill(look: &CodeLook, kind: LineKind, wash: Wash) -> Color {
     }
 }
 
-/// One unwrapped line's width: its number cell, then its code 1ch in from each side.
+/// One unwrapped line's width: its number cell, the slot for the `+`, then its code 1ch in from each side.
 fn content_width(look: &CodeLook, st: &DiffDocState) -> f32 {
     let digits = (0..st.files().len()).map(|f| st.digits(f)).max().unwrap_or(3);
-    look.number_w(digits) + (st.columns() + 2) as f32 * look.adv
+    look.number_w(digits) + PLUS_SLOT + (st.columns() + 2) as f32 * look.adv
 }
 
 pub(super) fn view_w(st: &DiffDocState) -> Option<f32> {
@@ -305,9 +305,17 @@ pub(super) fn view_w(st: &DiffDocState) -> Option<f32> {
     (w > 0.0 && !st.wraps()).then_some(w)
 }
 
-/// Pierre's gutter: one number column, in unified mode as in each half of a split row.
+/// rundr's patch: the slot between a line's number cell and its code that the gutter's `+` lives in (the box of the `+` is the row's 24 pt, `notes::plus_button`). Every line reserves it, shown
+/// or not, so no character of code is ever covered or moved by the `+`: a hidden `-` or `!` is a wrong reading in a review tool.
+pub(super) const PLUS_SLOT: f32 = 24.0;
+
+/// Pierre's gutter (one number column, in unified mode as in each half of a split row) and, rundr's patch, the slot of the `+`: where the code starts.
 pub(super) fn gutter_w(look: &CodeLook, st: &DiffDocState, f: usize) -> f32 {
-    look.number_w(st.digits(f))
+    look.number_w(st.digits(f)) + PLUS_SLOT
+}
+
+fn plus_slot() -> El {
+    el().key("plus-slot").w(PLUS_SLOT).self_stretch().inert().a11y_hidden()
 }
 
 fn wrap_diff_scroll(root_key: String, wrap: bool, p: &Pal, bar: rune_kit::ScrollBarStyle, list: El) -> El {
@@ -652,7 +660,8 @@ impl<S: 'static> Inner<S> {
             .self_stretch()
             .items_stretch()
             // rundr's patch: a number cell has its row's number in its key (`nn-12`), so a pose can press and drag on the numbers.
-            .child(self.number_cell(st, i, f, n, side, c.kind, wash == Wash::Picked, digits).key(format!("nn-{i}")));
+            .child(self.number_cell(st, i, f, n, side, c.kind, wash == Wash::Picked, digits).key(format!("nn-{i}")))
+            .child(plus_slot());
         // Unwrapped, the numbers hold to the left edge over the code scrolling under them.
         if !st.wraps() {
             gutter = gutter.fill(fill(&self.look, c.kind, wash)).sticky_left(0.0);
@@ -707,6 +716,7 @@ impl<S: 'static> Inner<S> {
             h = h
                 .fill(fill(l, kind, wash))
                 .child(self.number_cell(st, i, f, n, side, kind, wash == Wash::Picked, digits).key("n"))
+                .child(plus_slot())
                 .child(self.code_cell(st, f, &cell, copy, side, n.map(|n| LineRef::new(side, n))).key("code"));
             self.plus(st, i, f, n, side, quiet, h)
         };
