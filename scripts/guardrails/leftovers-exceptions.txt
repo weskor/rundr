@@ -1,3 +1,7 @@
 
 keycaps-label:crates/rundr-ui/src/menu.rs | 1 | `widgets::chord_caps` + `key_caps` where a chord exists, `key_hint` for a literal sequence
+keys-as-text:crates/features/review/src/review.rs | 3 | `widgets::help_keys` for a tooltip (the keys as caps), `key_hint` or `key_line` for a hint
+keys-as-text:crates/features/review/src/treeview.rs | 1 | `widgets::help_keys` for a tooltip (the keys as caps), `key_hint` or `key_line` for a hint
+keys-as-text:crates/features/walkthrough/src/generate.rs | 2 | `widgets::help_keys` for a tooltip (the keys as caps), `key_hint` or `key_line` for a hint
+keys-as-text:crates/features/walkthrough/src/stepsview.rs | 4 | `widgets::help_keys` for a tooltip (the keys as caps), `key_hint` or `key_line` for a hint
 page-header:app/src/change/header.rs | 1 | `rundr_ui::page::Header` and `page::split`

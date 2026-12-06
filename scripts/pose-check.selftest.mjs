@@ -21,6 +21,8 @@ try {
   cases.push(["a Hover, Tap or Press whose key is not in the tree fails", check({ focus: null, keys: ["header-p2", "menu-p2"] }, ["header-p2"]), 1]);
   cases.push(["a Focus whose key has the keyboard passes", check({ focus: "on", keys: [] }, ["on"]), 0]);
   cases.push(["a Focus whose key has not the keyboard fails", check({ focus: "other", keys: [] }, ["on", "other"]), 1]);
+  const focused = write("focused.json", { elements: [{ key: "input", focused: true, focusVisible: false }] });
+  cases.push(["a field that opens with the keyboard (focused, no ring yet) passes an Expect on it", run("pose-check.mjs", focused, write("expect.json", { focus: "input", keys: [] })).status, 0]);
   cases.push(["a pose with nothing to expect passes", check({ focus: null, keys: [] }, []), 0]);
   const pointer = (script, treeFile) => run("pose-pointer.mjs", join(dir, "none.png"), treeFile, write("script.json", script)).status;
   const move = [{ t: 0.3, type: "move", key: "header-p2" }];

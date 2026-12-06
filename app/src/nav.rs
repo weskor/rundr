@@ -2,8 +2,10 @@
 //! The machine is `rundr_core::nav` (one enum and one `step`, with its table test); this is its driver.
 
 use rundr_core::nav::{Detail, Effect, Event, Place, Where, step};
+use rundr_core::regions::{At, Effect as RegionEffect, Event as RegionEvent, Region, step as region_step};
 use rundr_feature_review::traits::*;
 use crate::state::Rundr;
+use rune::Tx;
 use serde_json::{Value, json};
 
 impl Rundr {
@@ -100,5 +102,86 @@ impl Rundr {
             }
         }
         self.narrow_drawer(crate::narrow::Event::Chose, tx);
+    }
+}
+
+// ---- the regions: where F6 goes (`rundr_core::regions`) ----------------------------------------------------------------------------------------------------
+
+impl Rundr {
+    /// The regions on screen: what `focus.next_region` walks. A dialog, the palette or a menu holds the keyboard until it closes, so with one open there are none.
+    fn regions_present(&self) -> Vec<Region> {
+        if !self.overlays.is_empty() || self.change_menu_open() {
+            return Vec::new();
+        }
+        let page = crate::views::page_open(self);
+        let sidebar = !crate::narrow::is(self) || self.narrow.drawer_open();
+        [(Region::Sidebar, sidebar), (Region::Titlebar, true), (Region::Headers, !page && self.model.active_tab().is_some()), (Region::Side, !page && self.side_state() != rundr_feature_side::machine::State::Closed), (Region::Page, page), (Region::Tips, self.tip_card_in_front())]
+            .into_iter()
+            .filter_map(|(r, on)| on.then_some(r))
+            .collect()
+    }
+
+    /// Whether the front toast is the tip card (its buttons are keyed `toast-tip-do` and `toast-tip-off`).
+    fn tip_card_in_front(&self) -> bool {
+        self.tip_button_in_front("toast-tip-off")
+    }
+
+    fn tip_button_in_front(&self, key: &str) -> bool {
+        self.oc.toast.current().is_some_and(|e| e.buttons.iter().any(|b| b.key == Some(key)))
+    }
+
+    /// The region the keyboard is in, and the stop that has it: none while a terminal has it.
+    fn region_here(&self, tx: &Tx) -> Option<At> {
+        let key = tx.focused()?.to_owned();
+        if self.side_keys() {
+            return Some((Region::Side, key));
+        }
+        if key.starts_with("toast-tip-") {
+            return Some((Region::Tips, key));
+        }
+        [Region::Sidebar, Region::Titlebar, Region::Headers, Region::Page].into_iter().find(|r| tx.focus_within(&rundr_ui::region::key(r.word()))).map(|r| (r, key))
+    }
+
+    /// The keyboard goes where the region machine says. Leaving the side region gives its keyboard back to the terminals first, so the window's owner of the keyboard is never behind rune's focus.
+    fn regions_do(&mut self, effects: Vec<RegionEffect>, from: Option<Region>, tx: &mut Tx) {
+        for effect in effects {
+            if from == Some(Region::Side) && !matches!(effect, RegionEffect::Enter(Region::Side) | RegionEffect::Stop(Region::Side, _)) {
+                self.side_leave(tx);
+            }
+            match effect {
+                RegionEffect::Enter(Region::Side) | RegionEffect::Stop(Region::Side, _) => {
+                    if from != Some(Region::Side) {
+                        self.side_event(rundr_feature_side::machine::Event::FocusPanel, tx);
+                    }
+                }
+                RegionEffect::Enter(Region::Tips) => tx.focus(if self.tip_button_in_front("toast-tip-do") { "toast-tip-do" } else { "toast-tip-off" }, true),
+                // The titlebar is entered on the selected tab, the stop of its group, as Tab would.
+                RegionEffect::Enter(Region::Titlebar) if self.model.active_tab().is_some() => tx.focus(format!("t-{}", self.model.active_tab().map(|t| t.id.as_str()).unwrap_or_default()), true),
+                RegionEffect::Enter(r) => tx.focus(rundr_ui::region::key(r.word()), true),
+                RegionEffect::Stop(_, key) => tx.focus(key, true),
+                RegionEffect::Terminal => self.focus_element(tx),
+            }
+        }
+    }
+
+    /// `focus.next_region` and `focus.prev_region`.
+    pub fn focus_region(&mut self, forward: bool, tx: &mut Tx) {
+        let (present, at) = (self.regions_present(), self.region_here(tx));
+        let from = at.as_ref().map(|(r, _)| *r);
+        let event = if forward { RegionEvent::Next { present, at } } else { RegionEvent::Prev { present, at } };
+        let effects = region_step(&mut self.narrow.regions, event);
+        self.regions_do(effects, from, tx);
+    }
+
+    /// Escape in a region (not the side region, which has its own Escape): the keyboard goes back to the terminal it came from. False where no region has it.
+    pub fn leave_region(&mut self, tx: &mut Tx) -> bool {
+        let at = self.region_here(tx).filter(|(r, _)| *r != Region::Side);
+        let from = at.as_ref().map(|(r, _)| *r);
+        if from.is_none() {
+            return false;
+        }
+        let effects = region_step(&mut self.narrow.regions, RegionEvent::Leave { at });
+        self.regions_do(effects, from, tx);
+        true
     }
 }

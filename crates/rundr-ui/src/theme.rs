@@ -236,7 +236,9 @@ fn readable(base: &'static Pal) -> &'static Pal {
     }
     let mut p = *base;
     (p.text, p.muted, p.faint) = crate::tokens::text_steps(base);
-    p.pressed = crate::tokens::selected_wash(base);
+    // The wash under the pointer first: the selected one is a step over it.
+    p.hover = crate::tokens::hover_wash(base);
+    p.pressed = crate::tokens::selected_wash(&p);
     diff_inks(&mut p);
     p.generation ^= 1 << 62;
     let p: &'static Pal = Box::leak(Box::new(p));

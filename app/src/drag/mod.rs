@@ -91,6 +91,10 @@ pub fn tab(e: El, id: &str, lifted: bool) -> El {
             if step(&mut s.drag.state, Event::Press) == Effect::Click {
                 s.run("tab.select", json!({ "id": press_id }), tx);
                 tx.scroll_into_view_in("tabs-scroll", format!("t-{press_id}"));
+                // An arrow between the tabs selects the one it lands on and the keyboard stays on the strip (a roving group); a press on a tab gives the keyboard to its terminal, as it did.
+                if tx.focus_visible() && tx.focused().is_some_and(|k| k.starts_with("t-")) {
+                    tx.focus(format!("t-{press_id}"), true);
+                }
             }
         });
     if lifted { e.opacity(0.35).cursor(Cursor::Grabbing) } else { e }

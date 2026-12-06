@@ -117,7 +117,8 @@ render_one() {
   file=${file//@/+}
   # A pose is rendered once more (its image, for `focus-unseen`, dark and light) and its `--at` is its own (the rewrite of `--pose`).
   case "$kind" in story) flag=--story ;; pose) flag=--pose; [ -n "$suffix" ] || snap=(--snap "$out/shown/$file@$t.png") ;; *) flag=--scene ;; esac
-  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@$file@$t$suffix.json" "${snap[@]}" >"$home/log" 2>&1 || {
+  local tabs=(); [ "$kind" != pose ] || [ ! -s "$out/tabs/$file" ] || tabs=(--pose-tabs "$(cat "$out/tabs/$file")")
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" $flag "$name" --theme "$t" --size "$size" --at 2 --tree "$out/trees/$kind@$file@$t$suffix.json" "${snap[@]}" "${tabs[@]}" >"$home/log" 2>&1 || {
     # At 860 pt the window is narrow (its sidebar is a drawer): an element a pose names may not be on screen there. That pose has no narrow tree, and the run says which: only when its log says the key is
     # not on screen (rune's `no element with key` or `is not shown`); a crash, a timeout or any other failure fails the run.
     if [ "$kind" = pose ] && [ -n "$suffix" ] && grep -Eq 'no element with key|is not shown' "$home/log"; then : >"$out/skipped/$file@$t"; rm -f "$out/trees/$kind@$file@$t$suffix.json"; else echo "FAILED $kind $name $t: $(tail -n 2 "$home/log" | tr '\n' ' ')"; fi
@@ -128,23 +129,33 @@ render_one() {
 }
 # The same pose with the window not in front (no focus ring is drawn): $1 the pose's name as in its tree file (`scene+label`), $2 theme.
 blur_one() {
-  local home name=${1/+/@}
+  local home name=${1/+/@} tabs=()
+  [ ! -s "$out/tabs/$1" ] || tabs=(--pose-tabs "$(cat "$out/tabs/$1")")
   home=$(mktemp -d /var/tmp/rundr-census-home.XXXXXX) || return 1
-  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" --pose "$name" --pose-blur --theme "$2" --size 1280x800 --snap "$out/blurred/$1@$2.png" >/dev/null 2>&1 || echo "FAILED blur $name $2"
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" --pose "$name" "${tabs[@]}" --pose-blur --theme "$2" --size 1280x800 --snap "$out/blurred/$1@$2.png" >/dev/null 2>&1 || echo "FAILED blur $name $2"
   rm -rf "$home"
 }
 # The same, without the steps that move the keyboard (for a lit menu row, which stays lit in a window that is not in front): into plain/.
 plain_one() {
-  local home name=${1/+/@}
+  local home name=${1/+/@} tabs=()
+  [ ! -s "$out/tabs/$1" ] || tabs=(--pose-tabs "$(cat "$out/tabs/$1")")
   home=$(mktemp -d /var/tmp/rundr-census-home.XXXXXX) || return 1
-  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" --pose "$name" --pose-nofocus --theme "$2" --size 1280x800 --snap "$out/plain/$1@$2.png" >/dev/null 2>&1 || echo "FAILED plain $name $2"
+  RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 timeout 60 "$bin" --pose "$name" "${tabs[@]}" --pose-nofocus --theme "$2" --size 1280x800 --snap "$out/plain/$1@$2.png" >/dev/null 2>&1 || echo "FAILED plain $name $2"
   rm -rf "$home"
 }
-export -f render_one blur_one plain_one
-export bin out
-mkdir -p "$out/trees" "$out/shown" "$out/blurred" "$out/plain" "$out/skipped"
+# How many Tabs the `Focus` step of a pose takes (scripts/pose-tabs.sh: the runner presses Tab until the key has the keyboard): one probe a pose, kept in tabs/ (empty: no Focus step) for its renders.
+tabs_one() {
+  local name=$1 file=${1//[\/ ]/_} n
+  file=${file//@/+}
+  n=$(RUNDR_BIN=$bin "$root/scripts/pose-tabs.sh" "$name" 2>&1) || { echo "FAILED tabs $name: $n"; return 0; }
+  printf '%s' "$n" >"$out/tabs/$file"
+}
+export -f render_one blur_one plain_one tabs_one
+export bin out root
+mkdir -p "$out/trees" "$out/shown" "$out/blurred" "$out/plain" "$out/skipped" "$out/tabs"
 start=$(date +%s)
-failures=$(while read -r kind name; do for t in dark light dark860; do printf '%s %s %s\n' "$kind" "$name" "$t"; done; done <"$items" | xargs -P "$jobs" -L 1 bash -c 'render_one "$@"' _)
+failures=$(grep '^pose ' "$items" | awk '{ print $2 }' | xargs -P "$jobs" -L 1 bash -c 'tabs_one "$@"' _)
+[ -n "$failures" ] || failures=$(while read -r kind name; do for t in dark light dark860; do printf '%s %s %s\n' "$kind" "$name" "$t"; done; done <"$items" | xargs -P "$jobs" -L 1 bash -c 'render_one "$@"' _)
 made=$(ls "$out/trees" | wc -l)
 if [ -z "$failures" ] && [ -n "$(ls "$out/shown")" ]; then
   # focus-unseen: the poses that leave the keyboard visibly on an element are drawn again without the window's keyboard, and the pixels round the element are compared (scripts/census-focus.mjs).
@@ -156,6 +167,7 @@ if [ -z "$failures" ] && [ -n "$(ls "$out/shown")" ]; then
   fi
   [ -n "$failures" ] || node scripts/census-focus.mjs check "$out/trees" "$out/shown" "$out/blurred" "$out/plain" || exit 2
 fi
+node scripts/census-focus.mjs tabs "$out/tabs" "$out/trees" || exit 2
 echo "census: $made trees in $(($(date +%s) - start)) s" >&2
 [ "$(ls "$out/skipped" | wc -l)" = 0 ] || { echo "census: $(ls "$out/skipped" | wc -l) poses have no tree at 860 pt wide (an element they name is not on screen in the narrow window):" >&2; ls "$out/skipped" | sed 's/^/census:   /' >&2; }
 [ -z "$failures" ] || { printf '%s\n' "$failures" >&2; echo "census: some trees failed" >&2; exit 2; }

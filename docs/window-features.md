@@ -23,6 +23,16 @@ Code: `crates/features/side` (the machine, the divider's gesture, the widths, th
 - **Resizes** are told to the core as the grid changes; while the divider is dragged they are held (`hold.rs`): at most one flush every 50 ms and one at the end, so a 1 s drag sends at most 21 per terminal and never more than the columns it crossed.
 - **Scenes**: `side-closed`, `side-changes`, `side-changes-terminal` (keyboard in the terminal), `side-changes-split` (beside three panes), `side-files`, `side-both-changes`, `side-both-files`, `side-maximised`, `side-narrow` (the same state as `side-changes`: at `--size 700x500` it maximises itself), `side-dragging` (the divider's pill). `scripts/look.sh shell` draws them; the region is in `look.sh changes` and `files` through the scenes from before it (maximised).
 
+## Regions and the keyboard (`focus.next_region`, `focus.prev_region`)
+
+Code: `crates/rundr-core/src/regions.rs` (the machine: which region is next and what each remembers; table test `regions_tests.rs`), `crates/rundr-ui/src/region.rs` and `roving.rs` (the region's element, the group that is one Tab stop) and `app/src/nav.rs` (the driver: `focus_region`, `leave_region`). The design system's "Keyboard: regions, Tab and roving groups" is the rule; this is what the window does.
+
+- **`focus.next_region` (F6) and `focus.prev_region` (Shift+F6)** are in the keymap (`app/assets/keys.json`, `keys.macos.json`), the palette ("Next region", "Previous region") and the keys help. From a terminal F6 goes to the first region on screen and Shift+F6 to the last; from a region to the next or previous one, round the ends. The regions are the sidebar (`region-sidebar`), the titlebar (`region-titlebar`), the pane headers of the shown tab (`region-headers`), the side region (the machine's own `side.focus` gives it the keyboard) and a page (`region-page`), and the tip card while it is the front toast (`toast-tip-do`, `toast-tip-off`). With a dialog, the palette or a menu open there is none.
+- **The stop** a region lands on is the one the keyboard had when it last left it (by F6 or Escape), else its first stop. A roving group is one stop, so that is the group's selected member.
+- **Escape** in a region other than the side region gives the keyboard back to the terminal it came from (`Rundr::focus_element`); the side region's Escape is `side_leave`.
+- **Roving groups in the window:** the sidebar's spaces, its agents and its footer (one each; → and ← on an agent's row open and close its activity), the titlebar's tabs (← and → select the tab they land on and the keyboard stays on the strip; a press gives it to the terminal) and its buttons, and a pane header's controls. The ports chip is pointer-only (the palette has "Open the port of this terminal…").
+- **Poses:** `split@region-*`, `names@space-row-focus` and `-group-end`, `agents-open@agent-row-arrows`, `tabs-many@tab-arrows`, `split@open-files-focus`, `split@footer-arrows`, `tools-tip@do-focus`, `worktree@opens` (the keyboard is in "Branch name" as the dialog opens).
+
 ## Verification
 
 Scenes are synthetic states in `app/src/scenes.rs`: they build the model, the core's records

@@ -9,6 +9,9 @@
 //   own-command  a copy button made by hand (a control's press, `.on_press…(`, whose body runs `tx.copy(` however it is nested): `rundr_ui::command::command_block`, `copy_button`. A command that copies its result and says so in a toast is not one.
 //   accent-fill  a fill in the accent blue that is not the unread dot (`.fill(..interactive)`, `bg_accent`): the neutral contrast primary, or `agent_mark` Done (the accent check).
 //   keycaps-label `widgets::keycaps(label)` (`rundr_ui`'s menu row adapts a literal sequence: listed, one call): split a label into caps only where no chord is behind it; a chord is `widgets::chord_caps` and `key_caps`; a literal sequence `key_hint`.
+//   keys-as-text a key written as text where a cap goes: in a string a tooltip, a hint or a sentence shows, a key in parentheses (`(space n)`, `(] d)`, `(esc)`), a chord in a sentence (`press Ctrl+Shift+G`), or the Esc key
+//                as a word after keys (`esc resume`): `widgets::help_keys` (a tooltip), `key_hint`, `key_caps`, `key_line` (a hint or a line of keys). A chord alone as a cap's argument (`key_hint(p, "Ctrl+Enter", ..)`), a command's own description
+//                (`cmd(..)`) and the keys' tables are not it.
 //   by-hand      a state drawn by hand: a 7×7 disc (`.size(7.0, 7.0)`) that is not filled with the `accent` (the unread dot), `Mark::Dot` and the like: `rundr_ui::agent_mark::agent_mark` (an agent's or a task's state); a solid accent disc is unread, nothing else.
 // A listed line says what replaces it. The four area tasks bring their part of the list to zero. `-v` lists every call by file and line with what replaces it.
 // Usage: scripts/guardrails.sh leftovers [-v] [--update [--allow-raise]]
@@ -37,6 +40,9 @@ function* pressCopies(src) {
 }
 const WORD_HUE = new RegExp(String.raw`\b(?:text|rich)${ARGS}${CHAIN}\s*\.\s*color\(\s*${HUE}\s*\)|\bSpan::new${ARGS}${CHAIN}\s*\.\s*color\(\s*${HUE}\s*\)`, "g");
 
+// The files whose strings are keys on purpose or are not shown to a person as a hint: the keys' own tables and their tests, the commands' descriptions (`cmd(..)` in the command tables), what the engine types into a terminal.
+const KEYS_AS_TEXT_SKIP = (f) => /(?:^|\/)(?:keys|keyfile|seq|recorder)\.rs$|^crates\/rundr-(?:settings|automations|core|term|explain)\/|\/commands\.rs$|\/lib\.rs$/.test(f);
+
 // [kind, regex (or a function of the source that yields `{ index, 0 }` hits), flavour ("bare": strings blanked, "code": strings kept), what replaces it, extra test on the file]
 const KINDS = [
   ["word-hue", WORD_HUE, "bare", "a `*_text` role of `tokens::Colors` (`words_on` on a layer or a wash), or `agent_mark` for a state"],
@@ -47,6 +53,8 @@ const KINDS = [
   ["own-command", pressCopies, "bare", "`rundr_ui::command::command_block` or `copy_button` (a copy of text the person selected is the terminal's own)", (f) => f !== "crates/rundr-ui/src/command.rs" && /(?:automations-ui|board|settings|walkthrough|overview|review)\//.test(f)],
   ["accent-fill", /\.fill\(\s*[\w.]*\b(?:interactive|bg_accent)\b/g, "bare", "the neutral contrast primary (`dialog::primary`, `page::primary`) or `agent_mark` Done (the accent check)"],
   ["keycaps-label", /\bwidgets::keycaps\s*\(/g, "bare", "`widgets::chord_caps` + `key_caps` where a chord exists, `key_hint` for a literal sequence"],
+  ["keys-as-text", new RegExp(String.raw`(?<=[(,\s=\[{>])"[^"\n]*\((?:space|esc|ctrl|alt|shift|cmd|enter|tab|[\]\[])(?: \S{1,6}){0,2}\)[^"\n]*"`, "g"), "code", "`widgets::help_keys` for a tooltip (the keys as caps), `key_hint` or `key_line` for a hint", (f) => !KEYS_AS_TEXT_SKIP(f)],
+  ["keys-as-text", /"[^"\n]*[A-Za-z,.:] (?:Ctrl|Alt|Shift|Cmd|Super|Option)\+[A-Za-z\]\[][^"\n]*"|"[^"\n]*\b(?:←→|⇧|⌥) [a-z][^"\n]* esc [a-z][^"\n]*"/g, "code", "`widgets::help_keys`, `key_hint`, `key_caps` or `key_line`", (f) => !KEYS_AS_TEXT_SKIP(f)],
   ["by-hand", new RegExp(String.raw`\.size\(\s*7\.0\s*,\s*7\.0\s*\)(?!${CHAIN}\s*\.fill\(\s*[\w.]*\baccent\s*\))`, "g"), "bare", "`rundr_ui::agent_mark::agent_mark` (a state) or, for the unread dot, the one solid accent disc", (f) => f !== "crates/rundr-ui/src/agent_mark.rs"],
 ];
 

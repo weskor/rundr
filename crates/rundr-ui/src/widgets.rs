@@ -171,6 +171,21 @@ pub fn tip(e: El, label: &str) -> El {
     e.help(label)
 }
 
+/// The tooltip of a row of a list (a space, an agent, a footer entry, a check, a step): on the trailing side of the row, 8 pt past its end and centred down it (Rune places a side tooltip so), and never under it, where
+/// it would cover the next row and the target of the next arrow key. Where there is no room on the trailing side it goes to the leading one. A control in a bar keeps [`tip`]: under it.
+pub fn tip_row(e: El, label: &str) -> El {
+    e.help(label).help_side(rune::Side::Right)
+}
+
+/// A tooltip of keys alone, for a control whose words are on it (a row or a button that says "Settings" needs no tooltip that says it again): the keys as caps, placed as [`tip_row`] is when `row` is true and under
+/// the control when not. Rune has no tooltip without words, so the first cap starts the tooltip's text (`\u{1f}` is the mark Rune's `help_keys` puts before a key).
+pub fn tip_keys_only<S: AsRef<str>>(e: El, keys: impl IntoIterator<Item = S>, row: bool) -> El {
+    let mut keys = keys.into_iter().map(|k| spell(k.as_ref()));
+    let Some(first) = keys.next() else { return e };
+    let e = e.help(format!("\u{1f}{first}")).help_keys(keys.collect::<Vec<_>>());
+    if row { e.help_side(rune::Side::Right) } else { e }
+}
+
 /// How tooltips look in a window: the kit's, with its keys drawn as OpenCode's small caps (`keycap::Size::Sm`, the row tone) like every other key hint. Also tells the in-tree caps (palette, menus,
 /// the keys help) the window's pixel scale, which they centre their glyphs on (`keycap::set_scale`): the one place both roots of the window (the app and a story) pass every frame. A tooltip's own
 /// caps are drawn by rune's `HelpLook`, which does not read that scale.

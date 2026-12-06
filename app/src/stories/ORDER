@@ -2,20 +2,9 @@
 # One name a line; a line that starts with # is a comment. `app/src/stories/tests.rs` and `scripts/check-stories.sh` hold the list in
 # `app/src/stories/*.rs` to this file: a story cannot be added, renamed, moved or dropped without this file saying so.
 
-# Controls
-buttons
-button-states
+# Controls (the window's: they need its keymap)
 icon-buttons
-text-input
-text-area
-switch
-segmented-control
-keybind
 tooltip
-focus-ring
-chips
-code-weights
-scroller
 
 # Menus and overlays
 menu
@@ -63,6 +52,20 @@ command-block
 time-words
 dialog-buttons
 hit-boxes
+
+# The controls (crates/rundr-ui/src/control_stories.rs)
+buttons
+button-states
+text-input
+text-area
+switch
+segmented-control
+keybind
+focus-ring
+roving
+chips
+code-weights
+scroller
 
 # Automations
 automation-row

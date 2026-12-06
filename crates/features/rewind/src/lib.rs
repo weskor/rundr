@@ -260,7 +260,8 @@ pub fn overlay<H: RewindHost + 'static>(s: &H, p: &'static opencode_ui::palette:
     let State::Scrubbing { scrub, .. } = &s.rewind().state else { return };
     layer.push(scrub.view(lens::<H>, on_send::<H>));
     let save = rundr_ui::buttons::ghost_button(p, "rewind-save", "Save").on_press_tx(|s: &mut H, tx: &mut Tx| save(s, tx));
-    let hint = rune::text("Send sends the folder's path to the space's agent. Save only writes it.").font(opencode_ui::style::UI_SMALL).color(p.muted).key("rewind-hint");
+    // The scrubber takes every key (the note is typed, Enter sends, Ctrl+S saves), so what it does is said in caps, not as words that name keys.
+    let hint = rundr_ui::widgets::key_line(p, "rewind-hint", &[("Enter", "sends the folder's path to the space's agent"), ("Ctrl+S", "only writes it")], rundr_ui::tokens::On::LAYER1);
     layer.push(rune::row().key("rewind-extras").pin(None, None, Some(12.0), Some(BAR_H + 8.0)).gap(10.0).center_y().px(10.0).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).child(hint).child(save));
 }
 

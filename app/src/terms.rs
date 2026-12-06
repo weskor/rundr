@@ -520,6 +520,10 @@ impl Rundr {
         if !in_terminal && rundr_feature_files::files_has_keys(self) && rundr_feature_files::files_key(self, ev, tx, false) {
             return true;
         }
+        // Escape in a region of the chrome (the sidebar, the titlebar, a pane header, a page) gives the keyboard back to the terminal it came from.
+        if !in_terminal && ev.key == rune::Key::Escape && self.leave_region(tx) {
+            return true;
+        }
         let focus = if in_terminal { Focus::Terminal } else { Focus::Global };
         let Some(binding) = self.keymap.find(ev, tx, focus).cloned() else { return false };
         match binding.action {

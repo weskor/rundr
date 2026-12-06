@@ -6,7 +6,7 @@ use rundr_kernel::poses::{Pose, Step::*};
 pub const POSES: &[Pose] = &[
     // Changes: a tree row, a diff line (its "+"), a range selected by a drag, the bar's controls, the count's tooltip, a note card, a note's menu, the source picker, a menu item, the Summary.
     Pose::new("change-tree", "tree-row-hover", &[Hover("src/review/parse.rs")]),
-    Pose::new("change-tree", "tree-focus", &[Focus("change-tree", 14)]),
+    Pose::new("change-tree", "tree-focus", &[Focus("change-tree")]),
     Pose::new("change-review", "diff-line-hover", &[Hover("df0.c11")]),
     Pose::new("change-review", "diff-range-drag", &[Drag("df0.c11", "df0.c14")]),
     Pose::new("change-review", "layout-split-hover", &[Hover("layout-split")]),

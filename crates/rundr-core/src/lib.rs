@@ -85,6 +85,7 @@ pub mod model;
 pub mod ports;
 pub mod process_cwd;
 pub mod programs;
+pub mod regions;
 pub mod spawn;
 pub mod start;
 #[cfg(test)]

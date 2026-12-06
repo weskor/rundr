@@ -172,7 +172,7 @@ function analyse(file) {
 // ---- scopes -------------------------------------------------------------------------------------------------------------------------------
 
 const safe = (s) => s.replace(/[\/ ]/g, "_").replace(/@/g, "+");
-const files = readdirSync(treesDir).filter((f) => f.endsWith(".json") && f !== "focus.json").sort();
+const files = readdirSync(treesDir).filter((f) => f.endsWith(".json") && !["focus.json", "clipped.json", "tabs.json"].includes(f)).sort();
 let failed = false;
 const trees = files.map((f) => {
   try {
@@ -201,6 +201,11 @@ const inScope = (scope, t) => scope === "all" || areaOf.get(scope)?.has(`${t.kin
 const POSE_METRICS = ["text-under-4.5:dark", "text-under-4.5:light", "text-under-3:dark", "text-under-3:light", "small-hit-boxes", "small-hit-kinds", "covered-controls", "covered-by-floating", "unnamed-controls", "unnamed-kinds", "warnings"];
 const focusFile = join(treesDir, "focus.json");
 const unseenPoses = existsSync(focusFile) ? JSON.parse(readFileSync(focusFile, "utf8")) : null;
+const readOr = (name, fallback) => (existsSync(join(treesDir, name)) ? JSON.parse(readFileSync(join(treesDir, name), "utf8")) : fallback);
+const clippedPoses = readOr("clipped.json", []);
+// The Tabs a pose's `Focus` step took (scripts/pose-tabs.sh), and the most that is not a finding: `rundr_kernel::poses::FAR`.
+const tabsTaken = readOr("tabs.json", {});
+const FAR = 6;
 
 function measurePoses(scope, all) {
   const ts = all.filter((t) => !t.narrow);
@@ -221,8 +226,12 @@ function measurePoses(scope, all) {
   if (!unseenPoses) { console.error("census: poses were measured but scripts/census.sh left no focus.json: focus-unseen would read 0 for a run that did not look"); process.exit(2); }
   const unseen = (unseenPoses ?? []).filter((u) => scope === "all" || areaOf.get(scope)?.has(`pose@${u.name}`));
   m["pose-focus-unseen"] = unseen.length;
+  const clipped = clippedPoses.filter((u) => scope === "all" || areaOf.get(scope)?.has(`pose@${u.name}`));
+  m["pose-focus-clipped"] = clipped.length;
+  const far = Object.entries(tabsTaken).filter(([name, n]) => n > FAR && (scope === "all" || areaOf.get(scope)?.has(`pose@${name}`)));
+  m["pose-far-stops"] = far.length;
   const floor = { "pose-trees": ts.length, "pose-text-runs:dark": ts.flatMap((t) => t.runs).filter((r) => r.theme === "dark").length, "pose-text-runs:light": ts.flatMap((t) => t.runs).filter((r) => r.theme === "light").length };
-  return { all, ts, m, floor, unseen, names: new Set(ts.map((t) => t.name)).size };
+  return { all, ts, m, floor, unseen, clipped, far, names: new Set(ts.map((t) => t.name)).size };
 }
 
 function measure(scope) {
@@ -308,6 +317,8 @@ function report(scope, s) {
   [...fl].sort((a, b) => b[1].n - a[1].n).slice(0, verbose ? 1e9 : 10).forEach(([k, e]) => p(`- ${k}: ${e.n}\u00d7, e.g. ${e.ex} \`${e.path}\` under \`${e.by}\``));
   if (s.pose) {
     p(`\n### Poses: ${s.pose.floor["pose-trees"]} trees of ${s.pose.names} poses; ${Object.entries(s.pose.m).map(([k, n]) => `${k.slice(5)} ${n}`).join(", ")}`);
+    s.pose.clipped.forEach((u) => p(`- focus-clipped: ${u.name} (${u.theme}): the ring on \`${u.key}\` is missing on its ${u.sides.join(" and ")} side`));
+    s.pose.far.forEach(([name, n]) => p(`- far-stops: ${name} takes ${n} Tabs (more than ${FAR}): a roving group or a region would bring it closer`));
     s.pose.unseen.forEach((u) => p(`- focus-unseen: ${u.name} (${u.theme}): the keyboard is on \`${u.key}\` and ${u.changed} pixels within 4 pt of it change when the window loses the keyboard`));
   }
   const w = new Map();
@@ -342,6 +353,8 @@ const NOTES = {
   "pose-warnings": "framework warnings of the poses",
   "pose-covered-controls": "pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)",
   "pose-covered-by-floating": "pressable or editable controls of the poses under a toast or the float",
+  "pose-focus-clipped": "poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)",
+  "pose-far-stops": "poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)",
   "pose-focus-unseen": "poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)",
   "pose-trees": "trees of the poses (dark and light): a floor, it may not fall without --update",
   "pose-text-runs": "text runs of the poses measured: a floor, it may not fall without --update",

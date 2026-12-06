@@ -42,7 +42,7 @@ pub fn header(k: &Kit, id: &str, lead: El, title: &str, focused: bool, marks: Ve
     let c = &k.c;
     // An unfocused title is `faint` on dark and `muted` on light, where `faint` is under 4.5:1 on the card.
     let (font, ink) = if focused { (ty::UI_MED, c.text_base) } else if k.dark { (ty::UI, c.text_faint) } else { (ty::UI, c.text_muted) };
-    motion::fade_group(row().key(format!("header-{id}")))
+    crate::roving::around(motion::fade_group(row().key(format!("header-{id}"))))
         .w_full()
         .h(HEADER)
         .px(space::S4)

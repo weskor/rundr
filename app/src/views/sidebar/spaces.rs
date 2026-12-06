@@ -92,7 +92,7 @@ pub(super) fn list(cx: &Ctx) -> El {
         return col().key("spaces").w_full().h(space::H_CONTROL + space::S4).min_h(0.0).child(rundr_ui::rows::empty_line(k, "spaces-none", "No spaces yet"));
     }
     // As tall as the rows, up to the cap; the agents have the rest, and each list scrolls on its own.
-    col().key("spaces").w_full().h((used + space::S4).min(cx.spaces_cap)).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::INSET, false, rows))
+    col().key("spaces").w_full().h((used + space::S4).min(cx.spaces_cap)).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::INSET, false, rows))
 }
 
 /// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the
@@ -144,7 +144,8 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
         _ if !waiting.is_empty() => Mark::Glyph(&rundr_ui::icons::CLOCK, tokens::colors(k.dark).warning),
         _ => counts(&tail),
     };
-    let mut tip = vec![name.clone()];
+    // The row says its name, so the tooltip starts with what it does not: the folder.
+    let mut tip: Vec<String> = Vec::new();
     tip.extend((!tail.place.is_empty()).then(|| tail.place.clone()));
     tip.extend((tail.ahead > 0).then(|| format!("{} ahead of its upstream", tail.ahead)));
     tip.extend((tail.behind > 0).then(|| format!("{} behind its upstream", tail.behind)));
@@ -180,7 +181,9 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
     if lifted {
         e = e.opacity(0.35).cursor(Cursor::Grabbing);
     }
-    space_menu(rundr_ui::widgets::tip(drop_row(s, e, &id, movable), &tip.join("\n")), id, request.is_some_and(|r| r.url.is_some()))
+    let e = drop_row(s, e, &id, movable);
+    let e = if tip.is_empty() { e } else { rundr_ui::widgets::tip_row(e, &tip.join("\n")) };
+    space_menu(e, id, request.is_some_and(|r| r.url.is_some()))
 }
 
 /// A space's chip: a progress ring for the share of the files viewed (empty for a worktree that is ahead with no session yet); pressed it opens the space's Changes view (the row's
@@ -265,7 +268,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
         let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
-        rows.push(rundr_ui::widgets::tip(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
+        rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
-    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", space::S2, true, rows))
+    col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::S2, true, rows))
 }

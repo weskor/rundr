@@ -27,8 +27,11 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
             row = row.mark(Mark::State(rundr_ui::agent_mark::AgentState::NeedsYou)).mark_key("footer-automations-mark");
         }
         let row = row.build(k).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
-        let row = if let Some(words) = off { row.help(words) } else { row };
-        rundr_settings::keys::tip_keys(&s.keymap, row, label, Some(command))
+        // The row says its name: its tooltip is the reason it carries a dot, else its keys alone, on the row's trailing side.
+        match off {
+            Some(words) => rundr_ui::widgets::tip_row(row, words),
+            None => rundr_settings::keys::tip_keys_only(&s.keymap, row, Some(command), true),
+        }
     };
     let items = [
         entry(0, &ic::CHECKLIST, "Board", "footer-board", "board.open"),
@@ -37,6 +40,6 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
         entry(3, &ic::PLUS, "Add machine", "footer-add-machine", "machine.add"),
     ];
     let list = col().key("footer-list").w_full().px(if rail { 0.0 } else { space::INSET }).py(space::S3);
-    let list = if rail { list.items_center() } else { list }.children(items);
+    let list = rundr_ui::roving::list(if rail { list.items_center() } else { list }.children(items), "Automations, Settings and more");
     col().key("footer").w_full().child(rule).child(list)
 }

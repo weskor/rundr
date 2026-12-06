@@ -2159,6 +2159,8 @@ put crates/features/review/src/view.rs <<'EOF'
 pub fn fine(c: &Colors, p: &Pal) -> El {
     // A word keyed like a failure is one line of text; a command that copies its result says so in a toast; the one solid accent disc is unread.
     let note = text(error.explain()).font(BODY).key("send-failure");
+    let said = help_keys(tip(row(), "Notes of the change"), ["space", "n"]);
+    let chord = key_hint(p, "Ctrl+Shift+P", KeySize::Md, KeyTone::Row);
     let dot = el().key("side-tab-dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(p.accent);
     row().child(note).child(dot)
 }
@@ -2184,6 +2186,8 @@ pub fn bad(c: &Colors, k: &Kit) -> El {
     let dot = el().size(7.0, 7.0).fill(c.success);
     let copy = row().key("copy").on_press_tx(move |_: &mut H, tx: &mut Tx| tx.copy(body.clone()));
     let caps = rundr_ui::widgets::keycaps("space w");
+    let tip = tip(row(), "Notes of the change (space n)");
+    let said = tip(row(), "Search the repository, Ctrl+Shift+G opens it");
     row().child(failed).child(empty).child(dot).child(copy)
 }
 EOF
@@ -2192,6 +2196,7 @@ fails "leftovers: a column keyed -failed or -empty is an own state" "own-state:c
 fails "leftovers: a 7 by 7 disc that is not the accent is by hand" "by-hand:crates/features/review/src/view.rs"
 fails "leftovers: a press that copies is an own command" "own-command:crates/features/review/src/view.rs"
 fails "leftovers: keycaps outside rundr-ui is a label split" "keycaps-label:crates/features/review/src/view.rs"
+fails "leftovers: a key in parentheses or a chord in a sentence is a key written as text" "keys-as-text:crates/features/review/src/view.rs"
 # The shapes the narrowing let through, each alone in an empty list: a key set on a variable, a nested brace before the copy, a header sized another way, keycaps in another file of rundr-ui.
 shape() { # shape <file> <kind> <what>, the source on stdin
   clean_tree

@@ -64,6 +64,8 @@
     "ctrl-shift-d": "change.open",
     "ctrl-shift-l": "side.focus",
     "ctrl-shift-enter": "side.maximize",
+    "f6": "focus.next_region",
+    "shift-f6": "focus.prev_region",
     "f2": "tab.rename",
     "shift-f2": "space.rename",
     "ctrl-shift-g": "files.search",

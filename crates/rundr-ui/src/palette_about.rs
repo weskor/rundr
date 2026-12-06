@@ -110,6 +110,8 @@ const ABOUT: &[(&str, &str)] = &[
     ("request.open", "Open the pull request in your browser"),
     ("requests.refresh", "Look for pull requests again"),
     ("sidebar.toggle", "Show the sidebar or fold it to its rail"),
+    ("focus.next_region", "Move the keys to the next part of the window; Escape goes back to the terminal"),
+    ("focus.prev_region", "Move the keys to the previous part of the window"),
     ("app.help", "What each key does"),
     #[cfg(feature = "dev")]
     ("app.frame_times", "A graph of the last second of frames, for developers"),

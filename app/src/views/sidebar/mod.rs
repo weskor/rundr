@@ -120,10 +120,11 @@ pub fn resize_handle(s: &Rundr) -> El {
         })
 }
 
-/// A list with a scroll of its own, `inset` in from the sidebar's edges; its rows centred when it is the rail's cells.
-fn scroll_list(k: &Kit, key: &'static str, inset: f32, center: bool, rows: Vec<El>) -> El {
+/// A list with a scroll of its own, `inset` in from the sidebar's edges, named `label` as a group; its rows centred when it is the rail's cells.
+fn scroll_list(k: &Kit, key: &'static str, label: &str, inset: f32, center: bool, rows: Vec<El>) -> El {
     // At least 8 pt tall, as the list was with its own 8 pt of bottom padding: a window squeezed short leaves the first row a sliver to press.
-    let content = col().w_full().px(inset).pb(space::S4).children(rows);
+    // One Tab stop (`rundr_ui::roving`): ↑ and ↓ move between the rows, Home and End go to the ends, the stop is the selected row.
+    let content = rundr_ui::roving::list(col().w_full().px(inset).pb(space::S4).children(rows), label);
     let content = if center { content.items_center() } else { content };
     rundr_ui::scrolls::area(rundr_ui::theme::pal(k.dark), key, rundr_ui::scrolls::Cue::Side, col().w_full().grow(1.0).min_h(space::S4), content)
 }

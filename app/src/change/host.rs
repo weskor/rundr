@@ -182,7 +182,8 @@ impl Rundr {
     /// drawn in the window on every platform and closes at once on a pick.
     pub fn show_menu(&mut self, menu: Menu, anchor: &str, tx: &mut Tx, pick: impl FnOnce(&mut Rundr, Option<&str>, &mut Tx) + 'static) {
         self.oc.clock = tx.clock();
-        popup::open_drawn(self, menu, anchor.to_owned(), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
+        // Tagged with its trigger: the trigger stays pressed while the menu is open (`menu_open_at`, `rundr_ui::menu::trigger`).
+        popup::open_drawn(self, menu.tag(anchor), anchor.to_owned(), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
             // Whichever way it closed, the view has the keys. The popup hands focus back to its trigger, which does not take it (a button that did would press
             // itself again on `Space`, the leader of the view's sequences), and Rune would then give it to a neighbour in the diff; a request for this
             // element, which is a place for focus to rest and takes no key, is a request already made, so none of that happens.
@@ -207,6 +208,11 @@ impl Rundr {
             s.overlays_opened_from(was);
         });
         rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Popover);
+    }
+
+    /// Whether the menu that opens from the element keyed `anchor` is showing: its trigger is drawn pressed (`rundr_ui::menu::trigger`).
+    pub fn menu_open_at(&self, anchor: &str) -> bool {
+        self.oc.popup.tag_str() == Some(anchor)
     }
 
     /// Whether a menu of the view is open: the view has no keys then.

@@ -1009,6 +1009,7 @@ impl Rundr {
                 self.toggle_sidebar();
                 self.narrow_effects(tx);
             }
+            "focus.next_region" | "focus.prev_region" => self.focus_region(name == "focus.next_region", tx),
             "app.help" => self.open_overlay(Overlay::Help),
             #[cfg(feature = "dev")]
             "app.frame_times" => {

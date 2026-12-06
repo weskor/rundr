@@ -161,6 +161,8 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
     let close = row()
         .key("toast-dismiss")
         .role("button")
+        // rundr's patch: a button of the card is a Tab stop (the stack is reached with Alt+T, or from rundr's `focus.next_region`), so a card that asks something can be answered from the keyboard.
+        .focusable(true)
         .label_static(opencode_i18n::t!("ui.common.dismiss"))
         .help(opencode_i18n::t!("ui.common.dismiss"))
         // rundr's patch: the pointer's box is 24 pt (the 20 pt square's wash is drawn as it was, the pressed one covers the box), its 2 pt more on each side taking no room.
@@ -178,10 +180,9 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
             // `ToastOptions.onDismiss`: the person closed it.
             s.on_dismissed(id, tx);
         })
-        // `icon-muted` at rest, `icon-base` under the pointer.
-        .child(el().key("toast-dismiss-wash").pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0)).radius(4.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
-        .child(icon(&CLOSE, 16.0).color(p.icon_muted))
-        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(4.0, 4.0).group_opacity(0.0, 1.0));
+        // rundr's patch: `icon` at rest (the close was `icon-muted`, which is faint on the card's `layer1`) and a `hover` wash over the whole 24 pt box under the pointer, so the control a person is about to press shows.
+        .child(el().key("toast-dismiss-wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
+        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(4.0, 4.0));
 
     // rundr's patch: behind the front toast of a collapsed stack the contents are hidden (opacity 0) and the card is drawn at 95 % or 90 %: its controls are not there to press, so they are
     // not controls (no role, no press) until the card is in front.
@@ -231,7 +232,9 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
                 .border_sides([0.0, 0.0, 0.0, 2.0], p.border)
                 .child(text(q.clone()).font(DESC).color(p.text).wrap().w_full())
         }))
-        .children(entry.next.as_ref().map(|next| text(next.clone()).key("toast-next").font(DESC).color(p.muted).wrap().w_full().mt(4.0)));
+        .children(entry.next.as_ref().map(|next| text(next.clone()).key("toast-next").font(DESC).color(p.muted).wrap().w_full().mt(4.0)))
+        // rundr's patch: the keys the toast teaches, as caps.
+        .children((!entry.keys.is_empty()).then(|| crate::keycap::chord(p, &entry.keys, crate::keycap::Size::Sm, crate::keycap::Tone::Row).key("toast-keys").mt(4.0)));
     if let Some(btn) = action_btn {
         content = content.child(row().key("toast-actions").mt(8.0).gap(8.0).child(btn).child(spacer().fill(Color::TRANSPARENT)));
     } else if !entry.buttons.is_empty() {
@@ -279,6 +282,7 @@ fn action_button<S: ToastHost>(s: &S, p: &Pal, id: u64, action: &ToastAction<S::
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label.clone())
         .h(24.0)
         .px(9.0)
@@ -308,7 +312,7 @@ fn extra_button<S: ToastHost>(p: &Pal, id: u64, i: usize, button: &ToastButton<S
     let key = button.key.map(str::to_owned).unwrap_or_else(|| format!("toast-action-{i}"));
     let label = button.label.clone();
     let action = button.action.clone();
-    let base = row().key(key).role("button").label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
+    let base = row().key(key).role("button").focusable(true).label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
     // A ghost button's words, not its box, line up with the toast's words when it is the first of the row.
     let styled = if button.secondary { if i == 0 { base.ml(-9.0) } else { base } } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
     styled

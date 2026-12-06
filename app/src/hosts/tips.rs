@@ -33,6 +33,7 @@ impl TipsHost for Rundr {
     fn show_card(&mut self, card: &Card) -> u64 {
         let mut entry: Entry<ToastAct> = Entry::new(card.title, Some(card.body.clone()), true);
         entry.icon = Some(&ic::HELP);
+        entry.keys = card.keys.clone();
         entry.buttons = card
             .action
             .map(|(label, action)| ToastButton::primary(label, ToastAct::TipDo { label: label.to_owned(), action: action.to_owned() }).with_key("toast-tip-do"))

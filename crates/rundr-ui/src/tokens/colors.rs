@@ -83,6 +83,20 @@ pub fn ease_all(ink: Color, down: Color, on: &[(Color, f64)]) -> Color {
     at(hi)
 }
 
+/// How far from its ground the hover wash is on `deep`, at least, in a light theme: the least a person sees a row or a button take the pointer on the titlebar and the footer. OpenCode's light `hover` is 4 % of the
+/// ink, 1.08:1; dark themes' washes are lit enough already.
+pub const HOVER_MIN: f64 = 1.2;
+
+/// The wash under the pointer (`hover`) for a palette: the theme's own, and in a light theme at least [`HOVER_MIN`] over `deep`. The selected wash ([`selected_wash`]) is made after it, so it stays a [`STEP`] over it.
+pub fn hover_wash(p: &Pal) -> Color {
+    let mut hover = p.hover;
+    // A wash past a fifth of the ink is a fill, not a wash: it stops there.
+    while !p.dark && contrast(flat(hover, p.bg_deep), p.bg_deep) < HOVER_MIN && hover.a < 0.2 {
+        hover.a += 0.004;
+    }
+    hover
+}
+
 /// The selected row's wash (`pressed`) for a palette: the theme's own where it can be told from the wash of a row under the pointer (`hover`), else made stronger by the least that can.
 /// Laid over `base`, `deep` and `layer1`, `pressed` is at least [`STEP`] times `hover` in contrast, so a hovered row beside the selected one never looks chosen. A theme's two washes are
 /// about 1.09:1 apart in OpenCode's tokens (4 % and 8 % of the ink in light), which a person cannot see between two rows.
@@ -599,5 +613,20 @@ mod tests {
         }
         assert!(failures.is_empty(), "{} theme grounds where selected is not a step over hover:\n{}", failures.len(), failures.join("\n"));
         assert!(most < 0.2, "the strongest selected wash is {most:.3} of the ink: a wash, not a fill");
+    }
+
+    /// The wash under the pointer shows on the titlebar and the footer (`deep`) in a light theme, and the selected wash is still a step over it.
+    #[test]
+    fn the_hover_wash_shows_on_deep_in_every_light_theme() {
+        let mut failures: Vec<String> = Vec::new();
+        for t in themes::all().iter() {
+            theme::set_color_theme(&t.id);
+            let c = colors(false);
+            let r = contrast(flat(c.hover, theme::pal(false).bg_deep), theme::pal(false).bg_deep);
+            if r < HOVER_MIN {
+                failures.push(format!("{}: {r:.3}", t.id));
+            }
+        }
+        assert!(failures.is_empty(), "{} light themes where the hover wash is under {HOVER_MIN}:1 on deep:\n{}", failures.len(), failures.join("\n"));
     }
 }

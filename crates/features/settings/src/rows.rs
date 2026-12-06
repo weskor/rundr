@@ -43,6 +43,15 @@ pub fn shown(value: String, default: String) -> Shown {
     Shown { value, default }
 }
 
+/// A setting's label in the middle of a sentence ("Increase background opacity", not "Increase Background opacity"): its first letter lower-case, unless the word is an acronym ("UI zoom").
+fn in_a_sentence(label: &str) -> String {
+    let mut chars = label.chars();
+    match (chars.next(), chars.next()) {
+        (Some(first), Some(second)) if first.is_uppercase() && !second.is_uppercase() => format!("{}{}", first.to_lowercase(), &label[first.len_utf8()..]),
+        _ => label.to_owned(),
+    }
+}
+
 /// The control of a stepper row: minus, the value, plus, and a quiet reset icon while the value is not the default (its place is kept, so the buttons stay where they are).
 /// `set(settings, step, reset)` changes the setting by one step (`step` is 1 or -1), or puts it back to its default when `reset`.
 pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, shown: Shown, set: fn(&mut Settings, f32, bool)) -> El {
@@ -81,9 +90,9 @@ pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, sho
         .key(format!("{key}-stepper"))
         .gap(4.0)
         .center_y()
-        .child(button(&ic::MINUS, format!("Decrease {label}"), false))
+        .child(button(&ic::MINUS, format!("Decrease {}", in_a_sentence(label)), false))
         .child(row().w(64.0).justify_center().child(text(shown.value).key(format!("{key}-value")).font(rundr_ui::tokens::ty::UI_TNUM).color(c.text_base)))
-        .child(button(&ic::PLUS, format!("Increase {label}"), true))
+        .child(button(&ic::PLUS, format!("Increase {}", in_a_sentence(label)), true))
         .child(reset)
 }
 

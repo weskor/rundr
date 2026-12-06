@@ -27,7 +27,7 @@ use rundr_core::boot;
 use crate::state::Rundr;
 use rune::{Anim, Color, Cx, El, col, el, row};
 use rune_kit::Kit;
-use rundr_ui::motion;
+use rundr_ui::{motion, region};
 use rundr_ui::widgets::tooltips;
 
 /// Tests and headless runs force Reduce motion on with `RUNDR_REDUCE_MOTION=1` (or `true`), whatever the setting says. Read once.
@@ -61,6 +61,11 @@ fn root(base: El, layer: Vec<El>, zoom: f32, window: Option<[f32; 2]>) -> El {
         }
         _ => rune_kit::root(base, layer),
     }
+}
+
+/// Whether a page (Settings, Automations, the Board) is in the place of the panes.
+pub(crate) fn page_open(s: &Rundr) -> bool {
+    rundr_feature_settings::settings_open(s) || s.autos.is_open() || rundr_feature_board::BoardHost::board(s).is_open()
 }
 
 pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
@@ -108,7 +113,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     };
     let mut layer = Vec::new();
     let band = titlebar::band(cx, zoom);
-    let bar = titlebar::build(s, cx, k, &mut layer, lights);
+    let bar = region::wrap("titlebar", region::Fill::Width, titlebar::build(s, cx, k, &mut layer, lights));
     // Right of the sidebar: the tabs over the panes with the side region beside them (or the panel alone while it is maximised), or the Settings page while it is open.
     let main = if rundr_feature_settings::settings_open(s) {
         rundr_feature_settings::build(s, cx, k, &mut layer)
@@ -119,6 +124,8 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     } else {
         crate::side::view::build(s, cx, k, &mut layer)
     };
+    // A page (Settings, Automations, the Board) is a region of its own; the side region is the machine's (`side.focus`).
+    let main = if page_open(s) { region::wrap("page", region::Fill::Grow, main) } else { main };
     let main = crate::float::wrap(s, cx, k, main);
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
     let body = row().key("body").w_full().grow(1.0).min_h(0.0);
@@ -127,7 +134,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         crate::narrow::drawer(s, cx, k, band, lights, &mut layer);
         body.child(work)
     } else {
-        body.child(sidebar::build(s, cx, k, &mut layer, band, lights)).child(work).child(sidebar::resize_handle(s))
+        body.child(region::wrap("sidebar", region::Fill::Height, sidebar::build(s, cx, k, &mut layer, band, lights))).child(work).child(sidebar::resize_handle(s))
     };
     // The lifted tab or pane of a drag, and what it would land on (`drag`).
     crate::drag::overlay(s, k, &mut layer);

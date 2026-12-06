@@ -171,8 +171,15 @@ render_one() {
   home=$(mktemp -d /var/tmp/rundr-look-home.XXXXXX) || return 1
   case "$kind" in story) flag=--story ;; pose) flag=--pose ;; *) flag=--scene ;; esac
   # A pose is also written as a tree, which says where its pointer ended; the pointer is drawn into the render (a still of a hover must show where the pointer is).
-  local tree=() ; [ "$kind" != pose ] || tree=(--tree "$home/tree.json")
-  if RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 "$bin" $flag "$name" --theme "$t" --size "$size" --at "$at" --snap "$out/$kind-$name-$t.png" "${tree[@]}" >"$out/.log-$kind-$name-$t" 2>&1 \
+  local tree=() tabs=() log="$out/.log-$kind-$name-$t"
+  : >"$log"
+  [ "$kind" != pose ] || tree=(--tree "$home/tree.json")
+  # A pose's `Focus` step has no declared count: the runner finds it (scripts/pose-tabs.sh), and a pose whose key the keyboard never reaches fails here.
+  if [ "$kind" = pose ]; then
+    n=$(RUNDR_BIN=$bin "$root/scripts/pose-tabs.sh" "$name" --theme "$t" 2>>"$log") || { echo "FAIL $kind $name $t"; rm -rf "$home"; return; }
+    [ -z "$n" ] || tabs=(--pose-tabs "$n")
+  fi
+  if RUNDR_HOME=$home RUNDR_NO_SOUND=1 RUNDR_NO_NOTIFY=1 "$bin" $flag "$name" --theme "$t" --size "$size" --at "$at" --snap "$out/$kind-$name-$t.png" "${tree[@]}" "${tabs[@]}" >>"$log" 2>&1 \
     && { [ "$kind" != pose ] || { node "$root/scripts/pose-check.mjs" "$home/tree.json" "$home/pose-expect.json" && node "$root/scripts/pose-pointer.mjs" "$out/$kind-$name-$t.png" "$home/tree.json" "$home/pose-script.json"; } >>"$out/.log-$kind-$name-$t" 2>&1; }; then
     rm -f "$out/.log-$kind-$name-$t"
     echo "ok $kind $name $t"

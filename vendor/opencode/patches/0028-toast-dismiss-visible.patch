@@ -1,0 +1,16 @@
+--- a/crates/opencode-ui/src/toast/view.rs
++++ b/crates/opencode-ui/src/toast/view.rs
+@@ -178,10 +178,9 @@
+             // `ToastOptions.onDismiss`: the person closed it.
+             s.on_dismissed(id, tx);
+         })
+-        // `icon-muted` at rest, `icon-base` under the pointer.
+-        .child(el().key("toast-dismiss-wash").pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0)).radius(4.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
+-        .child(icon(&CLOSE, 16.0).color(p.icon_muted))
+-        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(4.0, 4.0).group_opacity(0.0, 1.0));
++        // rundr's patch: `icon` at rest (the close was `icon-muted`, which is faint on the card's `layer1`) and a `hover` wash over the whole 24 pt box under the pointer, so the control a person is about to press shows.
++        .child(el().key("toast-dismiss-wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(p.hover).group_opacity(0.0, 1.0).a11y_hidden())
++        .child(icon(&CLOSE, 16.0).color(p.icon).absolute(4.0, 4.0));
+ 
+     // rundr's patch: behind the front toast of a collapsed stack the contents are hidden (opacity 0) and the card is drawn at 95 % or 90 %: its controls are not there to press, so they are
+     // not controls (no role, no press) until the card is in front.

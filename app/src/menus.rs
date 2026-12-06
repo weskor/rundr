@@ -131,7 +131,7 @@ fn file_link_place(s: &Rundr, address: &str, link: &rundr_term::PathLink) -> run
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
     let mut menu = Menu::new("Space").min_width(280.0).item(Item::new("tab", "New tab here")).item(Item::new("change", "Open changes"));
     // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
-    menu = if s.change_is_remote(space) { menu.width(400.0).item(Item::new("files", "Open files").enabled(false).note(rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
+    menu = if s.change_is_remote(space) { menu.width(400.0).item(rundr_ui::menu::off("files", "Open files", rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
     // Only for a space whose repository is on this computer: the instructions are kept per repository.
     if s.instructions_repo(space).is_some() {
         menu = menu.item(Item::new("instructions", rundr_feature_walkthrough::instructions::MENU_LABEL));
@@ -139,7 +139,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     // A worktree is made on this computer, in a repository there: a space on another machine shows the row off with its reason, one outside git has none.
     if s.change_is_remote(space) {
         // Wide enough for each disabled row's label and its reason side by side ("Open in Cursor" is the longest).
-        menu = menu.width(400.0).item(Item::new("worktree", rundr_feature_worktree::dialog::MENU_LABEL).enabled(false).note(rundr_feature_worktree::dialog::REMOTE_ONLY));
+        menu = menu.width(400.0).item(rundr_ui::menu::off("worktree", rundr_feature_worktree::dialog::MENU_LABEL, rundr_feature_worktree::dialog::REMOTE_ONLY));
     } else if s.worktree_repo_known(space) {
         menu = menu.item(keyed(s, "worktree", rundr_feature_worktree::dialog::MENU_LABEL, "worktree.new"));
     }

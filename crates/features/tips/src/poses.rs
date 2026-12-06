@@ -6,4 +6,7 @@ use rundr_kernel::poses::{Pose, Step::*};
 pub const POSES: &[Pose] = &[
     // The tip card's two buttons.
     Pose::new("tools-tip", "do-hover", &[Hover("toast-tip-do")]),
+    // Both are Tab stops, so a keyboard can act on a tip and turn tips off.
+    Pose::new("tools-tip", "do-focus", &[Region("tips"), Expect("toast-tip-do")]),
+    Pose::new("tools-tip", "off-focus", &[Region("tips"), Focus("toast-tip-off")]),
 ];

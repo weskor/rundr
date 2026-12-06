@@ -36,8 +36,8 @@ pub(super) fn unfold(s: &Rundr, k: &Kit, kids: &[Kid], address: &str, pane: &str
     Some(Unfold { chevron: chevron(k, address, open), card: open.then(|| card(s, k, address, pane, &activity)) })
 }
 
-/// The kit's stroke chevron in a 16 point button: it is a button of the row, reached by Tab and pressed with Enter or Space like
-/// the other row controls, and its tooltip says what it does.
+/// The kit's stroke chevron in a 16 point button, pressed with the pointer. It is not a Tab stop (the row is one stop of the agents' list): → on the row opens the activity and ← closes it, and
+/// its tooltip says so in caps.
 fn chevron(k: &Kit, address: &str, open: bool) -> El {
     let label = if open { "Hide activity" } else { "Show activity" };
     let address = address.to_owned();
@@ -46,13 +46,11 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
     // 16 pt drawn, 24 pt to hit (`hit_box`): the agent's rows are 28 apart, so the box stays inside its own.
     let button = rundr_ui::widgets::hit_box(arrow, Some(CHEVRON), CHEVRON, c.hover, c.pressed, radius::SMALL)
         .key(format!("ag-toggle-{address}"))
-        .focusable(true)
-        .focus_ring(opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, tokens::colors(k.dark).focus)
         .role("button")
         .label(label)
         .expanded(open)
         .on_press(move |s: &mut Rundr| s.toggle_activity(&address));
-    rundr_ui::widgets::tip(button, label)
+    rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(button, label), [if open { "Left" } else { "Right" }])
 }
 
 /// The card of an open agent: its last line, then its sub-agents depth first, on `layer1`, `radius::CARD_INNER`, raised.
@@ -74,7 +72,7 @@ fn last_line(k: &Kit, address: &str, pane: &str, line: &str, since: Option<u64>)
         r = r.mark(Mark::Time(rundr_ui::when::short(ms))).mark_key(format!("act-time-{address}"));
     }
     let e = r.build(k).label(line.to_owned()).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
-    rundr_ui::widgets::tip(e, &since.map_or_else(|| line.to_owned(), |ms| format!("{line}\n{} in this state", rundr_ui::when::duration(ms))))
+    rundr_ui::widgets::tip_row(e, &since.map_or_else(|| line.to_owned(), |ms| format!("{line}\n{} in this state", rundr_ui::when::duration(ms))))
 }
 
 fn word(mark: Status) -> &'static str {
@@ -125,5 +123,5 @@ fn sub_row(s: &Rundr, k: &Kit, sub: &Sub) -> El {
             move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::sub_agent(s, &address, [press.x, press.y], tx)
         });
     let took = sub.elapsed_ms.map(|ms| format!("{} running", rundr_ui::when::duration(ms)));
-    rundr_ui::widgets::tip(e, &said.into_iter().map(str::to_owned).chain(took).collect::<Vec<_>>().join("\n"))
+    rundr_ui::widgets::tip_row(e, &said.into_iter().map(str::to_owned).chain(took).collect::<Vec<_>>().join("\n"))
 }

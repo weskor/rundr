@@ -15,6 +15,8 @@
     "cmd-[": "agent.prev",
     "cmd-shift-r": "change.open",
     "cmd-shift-l": "side.focus",
+    "f6": "focus.next_region",
+    "shift-f6": "focus.prev_region",
     "cmd-shift-i": "pane.float",
     "cmd-alt-enter": "side.maximize",
     "cmd-n": "space.new",

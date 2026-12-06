@@ -6,7 +6,7 @@ use rundr_kernel::poses::{Pose, Step::*};
 pub const POSES: &[Pose] = &[
     // The Board: a row hovered and focused, a command block's copy button.
     Pose::new("board", "row-hover", &[Hover("board-row-3")]),
-    Pose::new("board", "row-focus", &[Focus("board-row-3", 21)]),
+    Pose::new("board", "row-focus", &[Focus("board-row-3")]),
     Pose::new("board", "command-copy-hover", &[Hover("board-read-copy")]),
-    Pose::new("board", "command-copy-focus", &[Focus("board-read-copy", 31)]),
+    Pose::new("board", "command-copy-focus", &[Focus("board-read-copy")]),
 ];

@@ -152,6 +152,8 @@ pub struct Entry<C = ()> {
     pub buttons: Vec<ToastButton<C>>,
     /// Optional caller-assigned handle (e.g. a plugin's `ToastHandle`) for update/dismiss lookup.
     pub handle: Option<u64>,
+    /// rundr's patch: the keys the toast teaches, as caps (`keycap::chord`) on a line of their own under the description: a key in a sentence is a cap, never text.
+    pub keys: Vec<String>,
 }
 
 impl<C> Entry<C> {
@@ -169,6 +171,7 @@ impl<C> Entry<C> {
             persistent,
             buttons: Vec::new(),
             handle: None,
+            keys: Vec::new(),
         }
     }
 }

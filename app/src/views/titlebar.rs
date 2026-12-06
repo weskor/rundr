@@ -149,10 +149,16 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static st
 /// A 28 pt ghost icon button of the titlebar, named by its label. `on` is a toggled panel button's state while its view is in front (OpenCode's): the glyph `icon`, on the `layer2`
 /// fill the active panel tab has.
 fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+    end_button_open(k, key, glyph, label, on, false, press)
+}
+
+/// [`end_button`] that is the trigger of a menu: `open` while its menu shows (`rundr_ui::menu::trigger`).
+fn end_button_open(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, open: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     let button = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press);
     let button = if on { button.state(rune_kit::State::Pressed) } else { button };
     let built = button.build(k).key(key);
-    if on { built.fill(tokens::colors(k.dark).layer2) } else { built }
+    let built = if on { built.fill(tokens::colors(k.dark).layer2) } else { built };
+    rundr_ui::menu::trigger(built, tokens::colors(k.dark), open)
 }
 
 /// The Changes and Files toggles: the icon and, from [`WORDS_FROM`] points of window, the label beside it (`UI`, `muted`; 28 pt, the ghost button's hover wash), as OpenCode's titlebar has them; the same fill while on.
@@ -192,7 +198,8 @@ fn panel_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Ico
     let on = state.has(panel);
     let label = if !on { labels[0] } else if state.front() == Some(panel) { labels[1] } else { labels[2] };
     let button = panel_toggle(s, k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run("side.toggle", json!({ "panel": panel.word() }), tx));
-    rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command))
+    // From `WORDS_FROM` the button says its words and its tooltip is its keys alone; narrower it is an icon, and the tooltip names it.
+    if s.narrow.width() >= WORDS_FROM { rundr_settings::keys::tip_keys_only(&s.keymap, button, Some(command), false) } else { rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command)) }
 }
 
 /// The trailing "Files" toggle, beside "Changes", always there. For a space on another machine it is there and off, and says why in its tooltip (the folder is on that machine, which this one does not read).
@@ -250,6 +257,8 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.rename", json!({ "id": id }), tx))
         // A real tab is dragged by the machine of `drag` (its tabs carry its handler), which says what a drop does; the strip's own reorder is not used.
         .build_layered(&tab_kit(k), layer);
+    // The tabs and the new-tab button are one Tab stop: the selected tab, with ← and → between them.
+    let strip = rundr_ui::roving::around(strip);
     // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge. The window zooms its own
     // layout (`root`'s scale, not `Cx::zoom`), so the insets are window points and the kit, which no longer takes a zoom, is given layout points.
     let mut insets = cx.chrome_insets();
@@ -269,10 +278,10 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let scrolls = room.is_some_and(|room| overflows(count, room));
     // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
     // shows that view's tab again, as it does while the view is open behind another tab.
-    let all = scrolls.then(|| end_button(k, "tabs-all", &ic::MENU, "All tabs", false, |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)));
+    let all = scrolls.then(|| rundr_ui::widgets::tip(end_button_open(k, "tabs-all", &ic::MENU, "All tabs", false, s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));
     let buttons: Vec<El> = [all, Some(panel_button(s, k, "titlebar-changes", &rundr_ui::icons::CHANGES, Panel::Changes, ["Open changes", "Hide changes", "Show changes"], "change.open")), Some(files_button(s, k))].into_iter().flatten().collect();
     let built = match s.model.active_space() {
-        Some(_) => bar.trailing(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons)).build(k),
+        Some(_) => bar.trailing(rundr_ui::roving::toolbar(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons), "Views")).build(k),
         _ => bar.build(k),
     };
     // The band is where a tab or a pane header dragged onto it lands among the tabs (`drag`).

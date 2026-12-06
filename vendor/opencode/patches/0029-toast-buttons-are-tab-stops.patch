@@ -1,0 +1,28 @@
+--- a/crates/opencode-ui/src/toast/view.rs
++++ b/crates/opencode-ui/src/toast/view.rs
+@@ -161,6 +161,8 @@
+     let close = row()
+         .key("toast-dismiss")
+         .role("button")
++        // rundr's patch: a button of the card is a Tab stop (the stack is reached with Alt+T, or from rundr's `focus.next_region`), so a card that asks something can be answered from the keyboard.
++        .focusable(true)
+         .label_static(opencode_i18n::t!("ui.common.dismiss"))
+         .help(opencode_i18n::t!("ui.common.dismiss"))
+         // rundr's patch: the pointer's box is 24 pt (the 20 pt square's wash is drawn as it was, the pressed one covers the box), its 2 pt more on each side taking no room.
+@@ -278,6 +280,7 @@
+     row()
+         .key(key)
+         .role("button")
++        .focusable(true)
+         .label(label.clone())
+         .h(24.0)
+         .px(9.0)
+@@ -307,7 +310,7 @@
+     let key = button.key.map(str::to_owned).unwrap_or_else(|| format!("toast-action-{i}"));
+     let label = button.label.clone();
+     let action = button.action.clone();
+-    let base = row().key(key).role("button").label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
++    let base = row().key(key).role("button").focusable(true).label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
+     // A ghost button's words, not its box, line up with the toast's words when it is the first of the row.
+     let styled = if button.secondary { if i == 0 { base.ml(-9.0) } else { base } } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
+     styled

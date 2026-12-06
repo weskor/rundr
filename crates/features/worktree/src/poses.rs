@@ -5,6 +5,9 @@ use rundr_kernel::poses::{Pose, Step::*};
 
 pub const POSES: &[Pose] = &[
     // New worktree: its field focused, its switch focused.
-    Pose::new("worktree", "name-field-focus", &[Focus("input", 5)]),
-    Pose::new("worktree", "switch-focus", &[Focus("worktree-open-space", 2)]),
+    // The dialog opens with the keyboard in its first field, "Branch name": no Tab; and its filled button under a press.
+    Pose::new("worktree", "opens", &[Expect("input")]),
+    Pose::new("worktree", "name-field-focus", &[Focus("input")]),
+    Pose::new("worktree", "create-pressed", &[Press("worktree-create")]),
+    Pose::new("worktree", "switch-focus", &[Focus("worktree-open-space")]),
 ];

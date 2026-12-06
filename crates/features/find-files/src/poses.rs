@@ -5,7 +5,7 @@ use rundr_kernel::poses::{Pose, Step::*};
 
 pub const POSES: &[Pose] = &[
     // Search: the field focused, a result row lit by the pointer and by keys.
-    Pose::new("tools-find", "field-focus", &[Focus("find-input", 1)]),
+    Pose::new("tools-find", "field-focus", &[Focus("find-input")]),
     Pose::new("tools-find", "result-row-hover", &[Hover("find-row-3")]),
     Pose::new("tools-find", "result-row-keys", &[Key("Down"), Key("Down")]),
 ];

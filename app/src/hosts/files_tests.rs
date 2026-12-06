@@ -307,7 +307,7 @@ fn the_pane_is_off_for_a_space_on_another_machine_and_says_why() {
     frames(&mut rt, 30);
     let marker = "/popup-item-files/";
     let words: Vec<String> = rt.elements().iter().filter(|e| e.path.contains(marker) || e.key.as_deref() == Some("popup-item-files")).filter_map(|e| e.text.clone()).collect();
-    assert!(words.iter().any(|w| w == "Open files") && words.iter().any(|w| w == REMOTE), "{words:?}");
+    assert!(words.iter().any(|w| w == "Open files") && words.iter().any(|w| w.ends_with(REMOTE)), "{words:?}");
 }
 
 // ---- keys --------------------------------------------------------------------------------------------------------------------------------------

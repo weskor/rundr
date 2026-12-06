@@ -3,6 +3,7 @@
 //! an inert placeholder naming the mod. Dividers resize, a pane's header drags it to a new
 //! place, zoom shows one pane alone.
 
+use opencode_ui::focus::FocusExt as _;
 use rundr_core::geometry;
 use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
@@ -256,7 +257,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
             f.clone()
         };
         let mut inner = rundr_ui::motion::instant(col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay)));
-        inner = inner.child(header(s, k, n, content, tab, focused, fill));
+        inner = inner.child(rundr_ui::region::wrap("headers", rundr_ui::region::Fill::Width, header(s, k, n, content, tab, focused, fill)));
         // The element that has the keyboard for the pane: its terminal, or, while it starts, the placeholder.
         let holder = s.terms.get(&s.pane_key(&n.id)).map(|slot| slot.term.key().to_owned()).or_else(|| s.starts.get(&n.id).map(|_| crate::starts::element_key(&n.id)));
         let ring = holder.filter(|_| multi).map(|holder| {
@@ -287,7 +288,9 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
 fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: bool, fill: rune::Color) -> El {
     /// One of the header's 24 pt icon buttons; `keys` is the command whose keys its tooltip shows (they act on the focused pane, so only its header passes one).
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-        rundr_settings::keys::tip_keys(&s.keymap, IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key), label, keys)
+        // The header is the top of a clipped card: the ring is drawn inside the button, as a row's is (an outer ring was cut to its bottom arc: census `pose-focus-clipped`).
+        let button = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key).focus_inset(rundr_ui::theme::pal(k.dark));
+        rundr_settings::keys::tip_keys(&s.keymap, button, label, keys)
     }
     let id = n.id.clone();
     let (title, icon) = face(s, n, content);
@@ -305,7 +308,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .center_y()
         .child(action(s, k, zoom_icon, zoom_label, format!("zoom-{id}"), focused.then_some("pane.zoom"), move |s, tx| s.run("pane.zoom", json!({ "pane": zoom_id }), tx)))
         .child(action(s, k, &ic::SPLIT, "Split right", format!("split-{id}"), focused.then_some("pane.split:right"), move |s, tx| s.run("pane.split", json!({ "direction": "right", "pane": split_id }), tx)))
-        .child(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx)));
+        .child(rundr_ui::menu::trigger(action(s, k, &ic::OUTLINE_DOTS, "Pane menu", format!("menu-{id}"), None, move |s, tx| crate::menus::pane_under(s, &menu_id, tx)), rundr_ui::tokens::colors(k.dark), s.menu_open_at(&format!("menu-{id}"))));
     let close = action(s, k, &ic::XMARK_SMALL, "Close pane", format!("close-{id}"), focused.then_some("pane.close"), move |s, tx| s.run("pane.close", json!({ "pane": close_id }), tx));
     let actions = pane::Actions { mic, revealed: s.drag.lit.shows(&id).then_some(revealed), always: close, fill };
     let dragging = s.drag.state.dragging_pane() == Some(id.as_str());

@@ -47,15 +47,15 @@ pub fn chip<H: PortsHost>(s: &H, k: &Kit, pane: &str, address: &str, room: Optio
         Form::Short => short,
         Form::Hidden => return None,
     };
-    let tip = if ports.len() == 1 { format!("{} ({}): open in the browser", first.address(), first.process) } else { ports.iter().map(|p| format!("{} ({})", p.address(), p.process)).collect::<Vec<_>>().join("\n") };
+    // The chip is the pointer's way (not a Tab stop of the header); the keyboard's is the palette's entry, which the tooltip names.
+    let others = "The palette has it too: Open the port of this terminal\u{2026}";
+    let tip = if ports.len() == 1 { format!("{} ({}): open in the browser\n{others}", first.address(), first.process) } else { format!("{}\n{others}", ports.iter().map(|p| format!("{} ({})", p.address(), p.process)).collect::<Vec<_>>().join("\n")) };
     let (press_pane, press_address, context_pane, context_address) = (pane.to_owned(), address.to_owned(), pane.to_owned(), address.to_owned());
     // 16 pt drawn, 24 to hit (`widgets::hit_box`).
     let drawn = row().px(space::S3).h(space::ICON).radius(radius::MARK).edge(edge).center().child(text(words.clone()).font(ty::COUNT).color(c.text_muted).single_line());
     let chip = rundr_ui::widgets::hit_box(drawn, None, space::ICON, c.hover, c.pressed, radius::MARK)
         .key(anchor(pane))
         .role("button")
-        .focusable(true)
-        .preserve_focus_on_press(false)
         .label(format!("Ports: {words}"))
         .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &press_pane, &press_address, tx))
         .on_secondary_press(move |s: &mut H, _at, tx: &mut Tx| context(s, &context_pane, &context_address, tx));

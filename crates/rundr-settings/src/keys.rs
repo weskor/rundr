@@ -145,6 +145,15 @@ pub fn tip_keys(keymap: &Keymap, e: rune::El, label: &str, action: Option<&str>)
     }
 }
 
+/// The tooltip of a control that has its words on it (a footer row, a titlebar button that says "Open changes"): only the keycaps of `action`'s key, since the label is already there; no tooltip when the command has
+/// no key. `row`: the control is a row of a list, so its tooltip is on its trailing side (`widgets::tip_row`).
+pub fn tip_keys_only(keymap: &Keymap, e: rune::El, action: Option<&str>, row: bool) -> rune::El {
+    match action.and_then(|a| keymap.label_for(a).zip(keymap.caps_for(a))) {
+        Some((binding, caps)) => rundr_ui::widgets::tip_keys_only(e.shortcut_hint(binding), caps, row),
+        None => e,
+    }
+}
+
 /// What the keys know of the window's commands, which are the window's and its features' (`Registry::commands`): the shipped keys over them, a person's file over those, and the
 /// palette's list of what a key may run. The window installs it once at the start ([`install`]); the shortcut editor reads it ([`catalog`]).
 pub trait Catalog: Sync {

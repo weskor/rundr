@@ -8,7 +8,7 @@ pub const POSES: &[Pose] = &[
     Pose::new("files-tabs", "tab-hover", &[Hover("files-tab-src/main.rs")]),
     Pose::new("files-tabs", "more-menu-open", &[Tap("files-more")]),
     Pose::new("files-tree", "tree-row-hover", &[Hover("src/lib.rs")]),
-    Pose::new("files-tree", "tree-focus", &[Focus("files-tree", 15)]),
-    Pose::new("files-tree", "filter-focus", &[Focus("files-filter", 14)]),
-    Pose::new("files-goto", "goto-focus-with-text", &[Focus("input", 16), Type("par")]),
+    Pose::new("files-tree", "tree-focus", &[Focus("files-tree")]),
+    Pose::new("files-tree", "filter-focus", &[Focus("files-filter")]),
+    Pose::new("files-goto", "goto-focus-with-text", &[Focus("input"), Type("par")]),
 ];

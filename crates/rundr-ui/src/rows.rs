@@ -47,13 +47,15 @@ pub struct Row {
     mark: Mark,
     mark_key: Option<String>,
     action: Option<El>,
+    /// The action is a time: the slot is the 40 pt column of a [`Mark::Time`], with the mark at its end, so the revealed time never runs past the row's padding.
+    wide: bool,
     chevron: Option<(El, bool)>,
     ground: Ground,
 }
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, chevron: None, ground: Ground::Deep }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, ground: Ground::Deep }
     }
 
     /// The faint words after the name, in the same run: what a program is called, what an agent is doing.
@@ -109,6 +111,14 @@ impl Row {
         self
     }
 
+    /// [`Row::action`] that is a time (an agent's age): the row's end is the 40 pt column of a time, in which the mark stays at the end and the time is right-aligned, so on hover and focus the title gives way
+    /// (it fades at its cut) and the time stays whole inside the row's padding.
+    pub fn action_time(mut self, e: El) -> Row {
+        self.action = Some(e);
+        self.wide = true;
+        self
+    }
+
     /// What the list sits on, which the dim words are chosen for: the sidebar's `deep` (the default), a card's `base`, or the activity card's `layer1`.
     pub fn ground(mut self, ground: Ground) -> Row {
         self.ground = ground;
@@ -157,7 +167,7 @@ impl Row {
         if let Some((chevron, open)) = self.chevron {
             r = r.child(if open { chevron } else { motion::reveal(chevron) });
         }
-        r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action));
+        r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action, self.wide));
         if grouped { r.hover_group_focus() } else { r }
     }
 }
@@ -205,17 +215,19 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
 }
 
 /// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover.
-fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>) -> El {
+fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>, wide: bool) -> El {
     let shown = mark_el(k, &format!("{key}-mark"), mark, dim).map(|e| match mark_key {
         Some(key) => e.key(key),
         None => e,
     });
-    let mut slot = row().key("mark").min_w(space::H_SLOT).h(space::H_SLOT).center().a11y_hidden();
+    let mut slot = row().key("mark").min_w(if wide { TIME_W } else { space::H_SLOT }).h(space::H_SLOT).center_y().a11y_hidden();
+    slot = if wide { slot.justify_end() } else { slot.center() };
     if let Some(mark) = shown {
         slot = slot.child(if action.is_some() { motion::conceal(mark) } else { mark });
     }
     if let Some(action) = action {
-        slot = slot.child(el().key("action").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(motion::reveal(action)));
+        let place = if wide { row().justify_end().center_y() } else { row().center() };
+        slot = slot.child(place.key("action").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(motion::reveal(action)));
     }
     slot
 }

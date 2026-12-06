@@ -66,6 +66,8 @@ const COMMANDS: &[Command] = &[
     cmd("agent.next", &[], "Show the next agent, in the order the agents list shows them."),
     cmd("agent.prev", &[], "Show the previous agent."),
     cmd("sidebar.toggle", &[], "Collapse the sidebar to its rail, or open it again."),
+    cmd("focus.next_region", &[], "Move the keyboard to the next region of the window (the sidebar, the titlebar, the pane headers, the side panel, a page), on the stop it had when it left; Escape gives it back to the terminal."),
+    cmd("focus.prev_region", &[], "Move the keyboard to the previous region of the window."),
     // The Change view: what a space's branch has done, read in the window.
     cmd("change.open", &[opt("space")], "Open the Change view of a space (default: the selected one) in its side panel, beside the terminals: its commits not yet in the branch it merges into. The keyboard goes to it."),
     cmd("change.close", &[], "Close the Change view of the selected space: its tab leaves the side panel, which shows the Files pane or closes.").keeping(),
@@ -235,6 +237,8 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Open request in browser", "request.open");
     add("Refresh requests", "requests.refresh");
     add("Toggle sidebar", "sidebar.toggle");
+    add("Next region: sidebar, titlebar, pane headers, side panel", "focus.next_region");
+    add("Previous region", "focus.prev_region");
     add("Keyboard shortcuts", "app.help");
     #[cfg(feature = "dev")]
     add("Developer: frame times", "app.frame_times");

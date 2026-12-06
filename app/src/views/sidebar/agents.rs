@@ -53,7 +53,7 @@ pub(super) fn section(cx: &Ctx) -> El {
     if rows.is_empty() {
         return section.grow(1.0).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
     }
-    section.grow(1.0).child(super::scroll_list(k, "agents-list", space::INSET, false, rows))
+    section.grow(1.0).child(super::scroll_list(k, "agents-list", "Agents", space::INSET, false, rows))
 }
 
 /// What the agent is doing: the terminal's own title first, a tab's name only when a person named the tab, the program last (`titles::agent_label`).
@@ -112,12 +112,13 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         _ => Mark::None,
     };
     let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
+    let unfolds = unfold.is_some();
     let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark);
     if let Some(words) = &row_words {
         r = r.detail(words.clone());
     }
     if let Some(age) = &age {
-        r = r.action(text(age.clone()).key("age").font(ty::UI_SMALL_TNUM).color(c.muted_on(Surface::Hover, Ground::Deep)).single_line());
+        r = r.action_time(text(age.clone()).key("age").font(ty::UI_SMALL_TNUM).color(c.muted_on(Surface::Hover, Ground::Deep)).single_line());
     }
     let mut card = None;
     if let Some(u) = unfold {
@@ -130,7 +131,26 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
     let tip = [Some(name.clone()), Some(said_words), Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let e = r.build(k).label(format!("{name} {status}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
-    let mut out = vec![agent_menu(rundr_ui::widgets::tip(e, &tip), a.address.clone())];
+    // → opens the row's activity and ← closes it (the chevron is the pointer's way: it is not a Tab stop).
+    let e = if unfolds {
+        {
+            let address = a.address.clone();
+            e.on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, _tx: &mut Tx| {
+                let wanted = match ev.key {
+                    rune::Key::Right => true,
+                    rune::Key::Left => false,
+                    _ => return false,
+                };
+                if s.activity_open(&address) != wanted {
+                    s.toggle_activity(&address);
+                }
+                true
+            })
+        }
+    } else {
+        e
+    };
+    let mut out = vec![agent_menu(rundr_ui::widgets::tip_row(e, &tip), a.address.clone())];
     out.extend(card);
     out
 }

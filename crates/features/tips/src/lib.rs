@@ -54,6 +54,8 @@ pub struct Card {
     pub body: String,
     /// The card's one button: its label and the action it runs (a command).
     pub action: Option<(&'static str, &'static str)>,
+    /// The key the tip teaches, as caps (what the keymap binds the tip's command to now; none where it has none): the card shows them under its words, never in them.
+    pub keys: Vec<String>,
 }
 
 /// At most one card in this long (a day).
@@ -100,7 +102,7 @@ impl Tip {
 
     pub fn title(self) -> &'static str {
         match self {
-            Tip::Keys => "Press ? for keys",
+            Tip::Keys => "Every key in one list",
             Tip::SpaceMenu => "Right-click a space",
             Tip::Requests => "Watch requests in Settings",
             Tip::Files => "Browse a space's files",
@@ -111,18 +113,27 @@ impl Tip {
         }
     }
 
-    /// The words under the title. `key` is a command's key as the window's keymap has it now (nothing where it has none): a tip names the key that is bound, not the one shipped.
-    pub fn body(self, key: &dyn Fn(&str) -> Option<String>) -> String {
-        let with = |action: &str, then: &str, none: &str| key(action).map_or_else(|| none.to_owned(), |k| format!("{k} {then}"));
+    /// The words under the title: never a key written as text (the keys are [`Tip::key_command`]'s, shown as caps by the card).
+    pub fn body(self) -> String {
         match self {
-            Tip::Keys => "Every key rundr answers to, in one list: ? in the Changes view, the palette elsewhere.".to_owned(),
+            Tip::Keys => "Every key rundr answers to: in the Changes view, the palette elsewhere.".to_owned(),
             Tip::SpaceMenu => "Open its folder, make a worktree, rename or close it.".to_owned(),
             Tip::Requests => "rundr shows the request of each space's branch under the space.".to_owned(),
             Tip::Files => "A space's folder as a tree, with previews of Markdown, pictures and tables.".to_owned(),
-            Tip::SearchFiles => with("files.search", "searches every file of the space, grouped by file.", "Search every file of the space, grouped by file."),
-            Tip::TermFind => with("terminal.find", "searches a terminal's screen and what scrolled off it.", "Search a terminal's screen and what scrolled off it."),
-            Tip::AskAgent => "In the Changes view, a asks about the lines you are on, c writes a note.".to_owned(),
+            Tip::SearchFiles => "Search every file of the space, grouped by file.".to_owned(),
+            Tip::TermFind => "Search a terminal's screen and what scrolled off it.".to_owned(),
+            Tip::AskAgent => "In the Changes view, ask about the lines you are on or write a note on them.".to_owned(),
             Tip::Themes => "Each has a light and a dark half; the terminal follows.".to_owned(),
+        }
+    }
+
+    /// The command whose key the tip teaches, if it teaches one: its caps are on the card.
+    pub fn key_command(self) -> Option<&'static str> {
+        match self {
+            Tip::Keys => Some("app.help"),
+            Tip::SearchFiles => Some("files.search"),
+            Tip::TermFind => Some("terminal.find"),
+            _ => None,
         }
     }
 
@@ -406,10 +417,10 @@ fn apply(s: &mut dyn TipsHost, event: Event) -> bool {
     changed
 }
 
-/// The card in the stack: the tip's title and words, naming the key that is bound now.
+/// The card in the stack: the tip's title and words, and the key that is bound now as caps.
 fn show(s: &mut dyn TipsHost, tip: Tip) -> u64 {
-    let body = tip.body(&|action: &str| s.keymap().sentence_for(action));
-    s.show_card(&Card { title: tip.title(), body, action: tip.action() })
+    let keys = tip.key_command().and_then(|action| s.keymap().caps_for(action)).unwrap_or_default();
+    s.show_card(&Card { title: tip.title(), body: tip.body(), action: tip.action(), keys })
 }
 
 /// "Don't show tips": the setting goes off (and the card, being closed, is handled).

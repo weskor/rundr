@@ -40,6 +40,8 @@ pub struct Narrow {
     width: Cell<f32>,
     state: Cell<State>,
     pending: RefCell<Vec<Effect>>,
+    /// What the window's regions remember of the keyboard (`nav`, `focus.next_region`).
+    pub regions: rundr_core::regions::State,
 }
 
 impl Narrow {

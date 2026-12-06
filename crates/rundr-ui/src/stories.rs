@@ -33,6 +33,7 @@ pub fn register<H: 'static>(r: &mut Registry<H>) {
     ] {
         r.story(story);
     }
+    crate::control_stories::register(r);
 }
 
 fn status_dots<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {

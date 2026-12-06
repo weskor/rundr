@@ -12,6 +12,7 @@
 //! - [`buttons`]: the 28 pt text, ghost and icon buttons of the bars and dialogs.
 //! - [`dialog`]: the dialog presets (`Spec`, `layer`, `cancel`, `primary`) and the keys of a dialog's body, generic over the window's state ([`dialog::DialogHost`]).
 //! - [`fuzzy`]: the match every list filtered by typing ranks with.
+//! - [`roving`]: the group that is one Tab stop with arrows inside (a list, a row of controls, tabs, a grid); [`region`]: the element of a region of the window (`focus.next_region`).
 //! - [`rows`]: the one 28 pt row of every sidebar list (a lead, a name that fades, one trailing mark) and its section heads.
 //! - [`tab_preview`] and [`preview`]: the machine that decides when a tab's hover card shows, and the card.
 //! - [`agent_mark`]: an agent's state, one mark for every surface (`agent_mark`, `AgentState`, `MarkSize`).
@@ -33,6 +34,7 @@ pub mod agent_mark;
 pub mod buttons;
 pub mod caveat;
 pub mod command;
+pub mod control_stories;
 pub mod card;
 pub mod checkbox;
 pub mod switch;
@@ -62,8 +64,10 @@ pub mod progress_row;
 pub mod palette_about;
 pub mod palette_list;
 pub mod quick_open;
+pub mod region;
 pub mod richview;
 pub mod ring;
+pub mod roving;
 pub mod rows;
 pub mod scrolls;
 pub mod send_line;
