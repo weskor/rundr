@@ -148,6 +148,7 @@ fn every_control_of_every_section_is_reached_by_tab_and_the_arrows_from_the_page
     for section in Section::ALL.into_iter().filter(|s| *s != Section::Shortcuts && *s != Section::Developer) {
         let (mut rt, _home) = window(&format!("keys-{}", section.id()), section);
         rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
+        let settings_before = serde_json::to_string(&rt.state.settings).expect("the settings write");
         let controls: BTreeSet<String> = rt.elements().iter().filter(|e| e.focusable && !e.exiting && !e.inert && e.path.contains("-card/") && e.rect[2] > 0.0).map(|e| e.path.clone()).collect();
         assert!(!controls.is_empty(), "{section:?} has controls");
         // The page's region is the last one on screen: Ctrl+Shift+F6 from nothing.
@@ -182,6 +183,8 @@ fn every_control_of_every_section_is_reached_by_tab_and_the_arrows_from_the_page
             }
             go(&mut rt, Key::Tab, &mut reached);
         }
+        // Only Tab and the arrows were pressed: a setting an arrow changed would be a silent change.
+        assert_eq!(serde_json::to_string(&rt.state.settings).expect("the settings write"), settings_before, "{}: Tab and the arrows changed a setting", section.id());
         missed.extend(controls.difference(&reached).map(|p| format!("{}: {p}", section.id())));
     }
     assert!(missed.is_empty(), "controls the keyboard cannot reach:\n{}", missed.join("\n"));

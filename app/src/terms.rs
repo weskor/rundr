@@ -458,13 +458,33 @@ impl Rundr {
 
     /// [`Self::focus_element`] with the ring (`ring`) of a keyboard focus or without it: Escape from a region gives the keyboard back with none, as a terminal that has it at rest shows none.
     pub fn focus_element_ringed(&mut self, tx: &mut Tx, ring: bool) {
-        let Some(key) = self.focused_key.clone() else { return };
-        // A pane that is starting holds the keyboard itself: what is typed in it is held for it, and the terminal beside it never gets it.
-        if self.starts.get(&key).is_some() {
-            return tx.focus(crate::starts::element_key(&key), ring);
+        if let Some(element) = self.keyboard_element() {
+            tx.focus(element, ring);
         }
-        let Some(slot) = self.terms.get(&key) else { return };
-        tx.focus(slot.term.key(), ring);
+    }
+
+    /// The element of the focused terminal: a pane that is starting holds the keyboard itself (what is typed in it is held for it, and the terminal beside it never gets it).
+    pub(crate) fn keyboard_element(&self) -> Option<String> {
+        let key = self.focused_key.as_ref()?;
+        if self.starts.get(key).is_some() {
+            return Some(crate::starts::element_key(key));
+        }
+        self.terms.get(key).map(|slot| slot.term.key())
+    }
+
+    /// A control of ours that a key pressed is about to go, or its dialog is: Rune would hand the keyboard to a neighbour, which may end or send something (Close pane). It goes back to the terminal it came from, with no ring, as Escape
+    /// gives it back (design system, "Keyboard": where the keyboard goes when its control goes). A pointer press leaves the keyboard where it was.
+    pub fn keyboard_back(&mut self, tx: &mut Tx) {
+        if tx.by_keys() {
+            self.focus_element_ringed(tx, false);
+        }
+    }
+
+    /// [`Self::keyboard_back`] where no key brought the change (an engine's answer closes the dialog): asked to wait for the terminal, as a closing dialog gives the keyboard to nothing after it.
+    pub fn keyboard_to_terminal(&mut self, tx: &mut Tx) {
+        if let Some(element) = self.keyboard_element() {
+            tx.focus_when_shown(element, false);
+        }
     }
 
     /// Pushes new settings (font, colours, padding) into every terminal.

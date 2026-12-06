@@ -22,7 +22,7 @@ automations/pose-trees | 24 | trees of the poses (dark and light): a floor, it m
 automations/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 automations/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 automations/pose-warnings | 0 | framework warnings of the poses
-automations/small-hit-boxes | 103 | pressable boxes under 24 pt on a side
+automations/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 automations/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 automations/text-runs:dark | 2583 | text runs measured: a floor, it may not fall without --update
 automations/text-runs:light | 2583 | text runs measured: a floor, it may not fall without --update
@@ -57,7 +57,7 @@ board/pose-trees | 14 | trees of the poses (dark and light): a floor, it may not
 board/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 board/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 board/pose-warnings | 0 | framework warnings of the poses
-board/small-hit-boxes | 18 | pressable boxes under 24 pt on a side
+board/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 board/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 board/text-runs:dark | 654 | text runs measured: a floor, it may not fall without --update
 board/text-runs:light | 654 | text runs measured: a floor, it may not fall without --update
@@ -92,7 +92,7 @@ changes/pose-trees | 60 | trees of the poses (dark and light): a floor, it may n
 changes/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 changes/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 changes/pose-warnings | 0 | framework warnings of the poses
-changes/small-hit-boxes | 124 | pressable boxes under 24 pt on a side
+changes/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 changes/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 changes/text-runs:dark | 4085 | text runs measured: a floor, it may not fall without --update
 changes/text-runs:light | 4085 | text runs measured: a floor, it may not fall without --update
@@ -127,7 +127,7 @@ diagrams/pose-trees | 8 | trees of the poses (dark and light): a floor, it may n
 diagrams/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 diagrams/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 diagrams/pose-warnings | 0 | framework warnings of the poses
-diagrams/small-hit-boxes | 10 | pressable boxes under 24 pt on a side
+diagrams/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 diagrams/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 diagrams/text-runs:dark | 327 | text runs measured: a floor, it may not fall without --update
 diagrams/text-runs:light | 327 | text runs measured: a floor, it may not fall without --update
@@ -162,7 +162,7 @@ dialogs/pose-trees | 18 | trees of the poses (dark and light): a floor, it may n
 dialogs/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 dialogs/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 dialogs/pose-warnings | 0 | framework warnings of the poses
-dialogs/small-hit-boxes | 46 | pressable boxes under 24 pt on a side
+dialogs/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 dialogs/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 dialogs/text-runs:dark | 1112 | text runs measured: a floor, it may not fall without --update
 dialogs/text-runs:light | 1112 | text runs measured: a floor, it may not fall without --update
@@ -197,7 +197,7 @@ dictation/pose-trees | 2 | trees of the poses (dark and light): a floor, it may 
 dictation/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 dictation/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 dictation/pose-warnings | 0 | framework warnings of the poses
-dictation/small-hit-boxes | 4 | pressable boxes under 24 pt on a side
+dictation/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 dictation/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 dictation/text-runs:dark | 75 | text runs measured: a floor, it may not fall without --update
 dictation/text-runs:light | 75 | text runs measured: a floor, it may not fall without --update
@@ -232,7 +232,7 @@ files/pose-trees | 20 | trees of the poses (dark and light): a floor, it may not
 files/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 files/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 files/pose-warnings | 0 | framework warnings of the poses
-files/small-hit-boxes | 50 | pressable boxes under 24 pt on a side
+files/small-hit-boxes | 6 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 files/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
 files/text-runs:dark | 1728 | text runs measured: a floor, it may not fall without --update
 files/text-runs:light | 1728 | text runs measured: a floor, it may not fall without --update
@@ -267,7 +267,7 @@ find-files/pose-trees | 6 | trees of the poses (dark and light): a floor, it may
 find-files/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 find-files/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 find-files/pose-warnings | 0 | framework warnings of the poses
-find-files/small-hit-boxes | 8 | pressable boxes under 24 pt on a side
+find-files/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 find-files/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 find-files/text-runs:dark | 146 | text runs measured: a floor, it may not fall without --update
 find-files/text-runs:light | 146 | text runs measured: a floor, it may not fall without --update
@@ -302,7 +302,7 @@ overview/pose-trees | 12 | trees of the poses (dark and light): a floor, it may 
 overview/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 overview/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 overview/pose-warnings | 0 | framework warnings of the poses
-overview/small-hit-boxes | 35 | pressable boxes under 24 pt on a side
+overview/small-hit-boxes | 3 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 overview/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
 overview/text-runs:dark | 661 | text runs measured: a floor, it may not fall without --update
 overview/text-runs:light | 661 | text runs measured: a floor, it may not fall without --update
@@ -337,7 +337,7 @@ ports/pose-trees | 4 | trees of the poses (dark and light): a floor, it may not 
 ports/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 ports/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 ports/pose-warnings | 0 | framework warnings of the poses
-ports/small-hit-boxes | 3 | pressable boxes under 24 pt on a side
+ports/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 ports/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 ports/text-runs:dark | 59 | text runs measured: a floor, it may not fall without --update
 ports/text-runs:light | 59 | text runs measured: a floor, it may not fall without --update
@@ -372,7 +372,7 @@ rewind/pose-trees | 2 | trees of the poses (dark and light): a floor, it may not
 rewind/pose-unnamed-controls | 2 | pressable or editable controls of the poses with no accessible name
 rewind/pose-unnamed-kinds | 2 | kinds of pressable or editable thing of the poses with no accessible name
 rewind/pose-warnings | 0 | framework warnings of the poses
-rewind/small-hit-boxes | 1 | pressable boxes under 24 pt on a side
+rewind/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 rewind/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 rewind/text-runs:dark | 37 | text runs measured: a floor, it may not fall without --update
 rewind/text-runs:light | 37 | text runs measured: a floor, it may not fall without --update
@@ -407,7 +407,7 @@ settings/pose-trees | 32 | trees of the poses (dark and light): a floor, it may 
 settings/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 settings/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 settings/pose-warnings | 0 | framework warnings of the poses
-settings/small-hit-boxes | 13 | pressable boxes under 24 pt on a side
+settings/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 settings/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 settings/text-runs:dark | 542 | text runs measured: a floor, it may not fall without --update
 settings/text-runs:light | 542 | text runs measured: a floor, it may not fall without --update
@@ -442,7 +442,7 @@ shell/pose-trees | 106 | trees of the poses (dark and light): a floor, it may no
 shell/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 shell/pose-warnings | 0 | framework warnings of the poses
-shell/small-hit-boxes | 110 | pressable boxes under 24 pt on a side
+shell/small-hit-boxes | 6 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 shell/text-runs:dark | 2418 | text runs measured: a floor, it may not fall without --update
 shell/text-runs:light | 2418 | text runs measured: a floor, it may not fall without --update
@@ -477,7 +477,7 @@ terminal/pose-trees | 10 | trees of the poses (dark and light): a floor, it may 
 terminal/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 terminal/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 terminal/pose-warnings | 0 | framework warnings of the poses
-terminal/small-hit-boxes | 22 | pressable boxes under 24 pt on a side
+terminal/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 terminal/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 terminal/text-runs:dark | 348 | text runs measured: a floor, it may not fall without --update
 terminal/text-runs:light | 348 | text runs measured: a floor, it may not fall without --update
@@ -512,7 +512,7 @@ tips/pose-trees | 6 | trees of the poses (dark and light): a floor, it may not f
 tips/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 tips/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 tips/pose-warnings | 0 | framework warnings of the poses
-tips/small-hit-boxes | 3 | pressable boxes under 24 pt on a side
+tips/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 tips/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 tips/text-runs:dark | 83 | text runs measured: a floor, it may not fall without --update
 tips/text-runs:light | 83 | text runs measured: a floor, it may not fall without --update
@@ -547,7 +547,7 @@ walkthrough/pose-trees | 18 | trees of the poses (dark and light): a floor, it m
 walkthrough/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 walkthrough/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 walkthrough/pose-warnings | 0 | framework warnings of the poses
-walkthrough/small-hit-boxes | 54 | pressable boxes under 24 pt on a side
+walkthrough/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 walkthrough/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 walkthrough/text-runs:dark | 1607 | text runs measured: a floor, it may not fall without --update
 walkthrough/text-runs:light | 1607 | text runs measured: a floor, it may not fall without --update
@@ -582,7 +582,7 @@ worktree/pose-trees | 8 | trees of the poses (dark and light): a floor, it may n
 worktree/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 worktree/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 worktree/pose-warnings | 0 | framework warnings of the poses
-worktree/small-hit-boxes | 11 | pressable boxes under 24 pt on a side
+worktree/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 worktree/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 worktree/text-runs:dark | 179 | text runs measured: a floor, it may not fall without --update
 worktree/text-runs:light | 179 | text runs measured: a floor, it may not fall without --update

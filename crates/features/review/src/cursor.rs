@@ -9,10 +9,10 @@ use rune::Tx;
 use rundr_change::Mode;
 use std::ops::Range;
 
-/// What a code character is wide in the code view, and what its gutter (the line number's cell, the bar and the paddings) takes beside the digits: the estimate
-/// the scroll margin counts wrapped lines with (see `ChangeView::row_height`).
+/// What a code character is wide in the code view, and what its gutter (the line number's cell, the bar and the paddings, and the slot of the `+`, vendor patch 0032) takes beside the digits:
+/// the estimate the scroll margin counts wrapped lines with (see `ChangeView::row_height`).
 pub const CODE_ADV: f32 = 7.8;
-pub const GUTTER: f32 = 56.0;
+pub const GUTTER: f32 = 56.0 + opencode_code_view::diff::view::PLUS_SLOT;
 
 
 pub trait CursorActs: ReviewHost {

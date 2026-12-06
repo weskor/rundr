@@ -84,7 +84,7 @@ impl Rundr {
     }
 
     /// The engine's answer to a command the window sent for itself (the page's own are `autos_answered`'s): what a yes opens, closes or says, and what a refusal does.
-    pub(super) fn engine_answered_here(&mut self, key: &str, result: Result<(), String>, tx: &mut Tx) {
+    pub(crate) fn engine_answered_here(&mut self, key: &str, result: Result<(), String>, tx: &mut Tx) {
         let kind = key.split_once(':').map_or(key, |(kind, _)| kind);
         match (kind, result) {
             ("held-edit", Ok(())) => self.held_edit_opened(),
@@ -96,6 +96,8 @@ impl Rundr {
             ("held-send", Ok(())) => {
                 if self.delivery.held_edit.take().is_some() {
                     self.finish_overlay(Kind::HeldEdit);
+                    // The Edit button the dialog came from is gone with the message: the keyboard goes back to the terminal, not to the strip's neighbour.
+                    self.keyboard_to_terminal(tx);
                 }
             }
             ("held-cancel", Err(why)) => {

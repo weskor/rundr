@@ -114,7 +114,6 @@ pub trait NoteActs: ReviewHost {
             Act::NoteLine => self.change_compose(id, false, false, tx),
             Act::NoteHunk => self.change_compose(id, true, false, tx),
             Act::NoteEdit => self.change_compose(id, false, true, tx),
-            Act::NoteDelete => self.change_note_delete(id, tx),
             _ => return false,
         }
         true

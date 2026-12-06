@@ -363,6 +363,21 @@ fn enter_with_the_ring_on_a_held_messages_send_sends_nothing_and_space_sends_it(
     assert!(ring.as_deref().is_some_and(|k| k.starts_with("rundr-term")), "the keyboard is back in the terminal: {ring:?}");
 }
 
+/// The same by pointer: a press focuses the button, the button goes, and the keyboard must not be left on Close pane (with no ring to show it).
+#[test]
+fn after_a_pointer_press_on_a_held_messages_send_the_keyboard_is_in_the_terminal() {
+    let (s, _home) = state("automations-mark");
+    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
+    frames(&mut rt, 4);
+    tap(&mut rt, "held-send-p2");
+    frames(&mut rt, 3);
+    pump(&mut rt);
+    frames(&mut rt, 3);
+    let at = rt.elements().into_iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key);
+    assert!(at.as_deref().is_none_or(|k| k.starts_with("rundr-term")), "the keyboard is in the terminal or nowhere: {at:?}");
+}
+
 // ---- the editor ---------------------------------------------------------------------------------------------------------------------------
 
 #[test]

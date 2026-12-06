@@ -120,8 +120,13 @@ impl ToastHost for Rundr {
         rundr_feature_tips::closed(self, id);
     }
 
+    fn on_dismissed(&mut self, _id: u64, tx: &mut Tx) {
+        self.keyboard_back(tx);
+    }
+
     fn on_custom_action(&mut self, id: u64, action: ToastAct, tx: &mut Tx) {
         toast::dismiss_id(self, id);
+        self.keyboard_back(tx);
         match action {
             ToastAct::Show(address) | ToastAct::Agent(address) => self.run("agent.focus", json!({ "terminal": address }), tx),
             ToastAct::Changes { space, id } => self.record_show_changes(&space, &id, tx),
@@ -294,11 +299,11 @@ impl Rundr {
     }
 }
 
-/// `menu` that grows to the window's free height, from `top` (in layout points, under zoom) to 16 pt above the bottom, before its rows scroll (`Menu::rows_before_scroll`): never to less than the 11.5 rows it has by default.
+/// `menu` that grows to the window's free height, from `top` (in window points: a rect `rune::memo::layout_*` reads, or a press) to 16 pt above the bottom, before its rows scroll (`Menu::rows_before_scroll`): never to less than the 11.5 rows it has by default.
 fn fitted(menu: Menu, top: f32, zoom: f32) -> Menu {
     let (zoom, look) = (zoom.max(0.1), opencode_ui::popover::MENU);
     // Before the first frame (a scene opens its menu while it builds) there is no window to measure: the scenes' own 800.
-    let free = rune::memo::layout_size("window").map_or(800.0, |[_, h]| h / zoom) - top / zoom - 16.0;
+    let free = (rune::memo::layout_size("window").map_or(800.0, |[_, h]| h) - top) / zoom - 16.0;
     let rows = ((free - 2.0 * look.inset) / look.row_h).floor();
     if rows > 11.5 { menu.rows_before_scroll(rows) } else { menu }
 }

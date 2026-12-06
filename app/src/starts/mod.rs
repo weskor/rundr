@@ -165,9 +165,10 @@ impl Rundr {
 
     /// A key pressed in the pane `pane` that is starting. A chord of the window's is the window's (false: it goes on); text and Enter are held for this pane; any other key is not sent, and the pane says so.
     pub fn start_key(&mut self, pane: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        use rundr_settings::keys::Focus;
+        use rundr_settings::keys::{Action, Focus};
         let hatch = rundr_settings::keys::chord_of(rundr_settings::keys::ESCAPE_HATCH).is_ok_and(|c| c.matches_tx(ev, tx));
-        if hatch || self.keymap.find(ev, tx, Focus::Global).is_some() {
+        // As a terminal asks: the keys that are the program's (F6, `terminal` in the keymap) are not the window's here either.
+        if hatch || self.keymap.find(ev, tx, Focus::Terminal).is_some_and(|b| b.action != Action::Terminal) {
             return false;
         }
         let chord = ev.mods.cmd || ev.mods.ctrl || ev.mods.logo;

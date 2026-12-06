@@ -1116,7 +1116,10 @@ impl Rundr {
                 match name {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal, asked),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
-                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked),
+                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => {
+                        rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
+                        self.keyboard_back(tx);
+                    }
                     _ => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),
                 }
                 // The engine answers off the UI thread, and may still refuse (what it holds is newer than the window's copy): the caller is told it was asked, not that it was done. A refusal is the strip's words.

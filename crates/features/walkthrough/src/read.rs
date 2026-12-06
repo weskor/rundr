@@ -326,7 +326,6 @@ pub trait ReadActs: WalkHost {
         }
         match act {
             Act::NoteLine => self.read_note(id, tx),
-            Act::NoteDelete => self.read_note_delete(id, tx),
             Act::Down | Act::Up | Act::HalfDown | Act::HalfUp | Act::Top | Act::Bottom | Act::NextHunk | Act::PrevHunk | Act::Activate => self.read_act(id, act, tx),
             other => {
                 if let Some(walk) = crate::playback::WalkAct::of(other) {

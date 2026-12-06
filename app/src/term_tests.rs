@@ -402,6 +402,47 @@ fn f6_belongs_to_the_program_in_a_terminal_and_to_the_windows_regions_elsewhere_
     assert_eq!(typed(&rt).len(), 2, "nothing more reached a program");
 }
 
+/// A person who unbound F6 (`"none"`) does not get Rune's own F6 back: with a card up it would jump to the card's buttons.
+#[test]
+fn an_unbound_f6_does_not_jump_to_a_toast_card() {
+    let (mut rt, _home) = window("term-find");
+    rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
+    let (keymap, problems) = crate::keys::with_overrides(r#"{"global": {"f6": "none", "shift-f6": "none"}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    rt.update(|s, tx| {
+        s.set_keymap(keymap);
+        s.focus_element(tx);
+        assert!(rundr_feature_tips::force(s, rundr_feature_tips::Tip::SearchFiles));
+    });
+    frames(&mut rt, 6);
+    chord(&mut rt, Key::Function(6), false, true);
+    assert_eq!(region_of_focus(&rt), Some("sidebar"));
+    chord(&mut rt, Key::Function(6), false, false);
+    chord(&mut rt, Key::Function(6), true, false);
+    assert_eq!(region_of_focus(&rt), Some("sidebar"), "the keyboard did not move");
+}
+
+/// A person who bound F6 or Shift+F6 in their `global` section keeps them in a terminal: the shipped `terminal` entry that hands the chord to the program goes with their entry.
+#[test]
+fn a_persons_own_f6_binding_works_in_a_terminal() {
+    let (mut rt, _home) = window("term-find");
+    rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
+    let (keymap, problems) = crate::keys::with_overrides(r#"{"global": {"f6": "app.palette", "shift-f6": "app.help"}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    rt.update(|s, tx| {
+        s.set_keymap(keymap);
+        s.focus_element(tx);
+    });
+    frames(&mut rt, 3);
+    let before = typed(&rt).len();
+    chord(&mut rt, Key::Function(6), false, false);
+    assert!(open_dialog(&rt, |o| matches!(o, Overlay::Palette)), "F6 was the person's command in a terminal");
+    press(&mut rt, Key::Escape);
+    chord(&mut rt, Key::Function(6), true, false);
+    assert!(open_dialog(&rt, |o| matches!(o, Overlay::Help)), "so was Shift+F6");
+    assert_eq!(typed(&rt).len(), before, "the program got neither key");
+}
+
 /// Rune presses a focused button on Space only; Enter would go on to the Changes keys (`enter` expands at the diff's cursor). With the ring on "Cancel" of the note composer Enter cancels it.
 #[test]
 fn enter_presses_the_button_that_has_the_ring_and_nothing_else_happens() {

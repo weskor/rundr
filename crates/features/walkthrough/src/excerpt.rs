@@ -467,7 +467,8 @@ impl<H: WalkHost> LineNotes<H> for Notes {
     fn annotations(&self, s: &H, p: &Pal, _path: &str, side: Side, line: u32) -> Vec<El> {
         let Some((_, ex)) = self.ex(s) else { return Vec::new() };
         let Some(k) = ex.by_line.get(&(side, line)).copied() else { return Vec::new() };
-        let indent = opencode_code_view::CodeLook::new(p).number_w(ex.doc.digits(0)) + 12.0;
+        // Under the number cell and the slot of the `+` (vendor patch 0032), where the code starts, and its 12 pt padding.
+        let indent = opencode_code_view::CodeLook::new(p).number_w(ex.doc.digits(0)) + opencode_code_view::diff::view::PLUS_SLOT + 12.0;
         let mut out: Vec<El> = ex.notes.iter().enumerate().filter(|(_, n)| n.line == k).map(|(n, note)| remark(p, self.i, n, note, line, indent)).collect();
         if let Some(rows) = ex.under.get(&k) {
             for r in rows {

@@ -1055,7 +1055,7 @@ the key off the command), Enter commits what is typed. A key that starts a Chang
 tab. Give it to this command instead?" with Cancel and Reassign (`shortcut-clash-reassign`). A key that would break the Changes view's grammar (one key, one
 meaning in every mode: `change::grammar`) is refused with the words of the table, and nothing is written. The result is `keys.json` as the loader reads it
 (`Editor::keymap` is the one parse, so what is shown is what loads): `mod-shift-t` words (`mod` is Ctrl on Linux and ⌘ on a Mac), an action named `none` to
-take a key away, a `change` key of several words, `"space f": "change.files"`, as a sequence, and `seq:<name>` for a sequence with no command of its own. The
+take a key away (an entry of your `global` section for a chord also takes the shipped `terminal` entry that hands that chord to the program, so your own `f6` or `shift-f6` works in a terminal too), a `change` key of several words, `"space f": "change.files"`, as a sequence, and `seq:<name>` for a sequence with no command of its own. The
 sequencer reads its table from the keymap (`change::keys::use_table`), so a person's sequences work in the view at once; the shipped table is the default.
 "Reset all" asks first ("Reset all shortcuts?", the recorder's state `Asking`: Cancel and the danger button), then renames the file to `keys.old-<time>.json`. An unassigned key is the quietest thing on its row; a reset is a 28 pt icon. A file that does not parse is said (`shortcuts-problem`) and never written over.
 

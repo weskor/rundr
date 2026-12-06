@@ -451,7 +451,7 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     // What the buttons act on is what this strip shows: each carries the stamp it was drawn with.
     let shown = rundr_automations::engine::stamp(&held.items);
     let (send, edit, discard) = ((workspace.clone(), terminal.clone(), shown.clone()), (workspace.clone(), terminal.clone(), shown.clone()), (workspace, terminal, shown));
-    // The strip's buttons go while it sends, and Rune would hand the keyboard to a neighbour (Close pane): it goes back to the terminal it came from, as Escape gives it back.
+    // The strip's buttons go while it sends, and a press, by key or by pointer, put the keyboard on Send: it goes back to the terminal, never to the neighbour Rune picks (Close pane).
     let send = pane::held_send(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
         rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2));
         s.focus_element_ringed(tx, false);

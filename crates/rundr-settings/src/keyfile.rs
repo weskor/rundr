@@ -134,6 +134,13 @@ pub fn with_overrides(shipped: &str, text: &str, table: &dyn Table) -> (Keymap, 
                     } else if let Ok(chord) = chord_of(&k) {
                         // An entry takes the key over from whatever else had it in the section, however the two are spelled.
                         map.retain(|(s, key), _| !(*s == section && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current()))));
+                        // A terminal with the keyboard asks its own section first: a shipped `terminal` entry that only hands the chord to the program
+                        // (`"f6": "terminal"`) would keep it from the person's global binding, so the binding takes that entry with it.
+                        if section == "global" {
+                            map.retain(|(s, key), text| {
+                                !(s == "terminal" && text == "terminal" && chord_of(key).is_ok_and(|c| c.same_keys(&chord, KeyPlatform::current())))
+                            });
+                        }
                         map.insert((section.clone(), k), a);
                     }
                 }

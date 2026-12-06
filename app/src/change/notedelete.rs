@@ -15,16 +15,21 @@ impl Rundr {
         self.changes.get(id).is_some_and(|v| v.mode == Mode::Walkthrough) && self.walk_is_read()
     }
 
-    /// What the question says of the note named. Deleting removes it here and nowhere else: a comment already posted stays on the request and what an agent was told stays told, and the words
-    /// must not say otherwise.
-    fn note_delete_detail(&self, id: &str, target: &str) -> &'static str {
-        let (posted, told) = self.changes.get(id).and_then(|v| v.writing.notes.all().iter().find(|n| n.id == target).map(|n| (n.posted.is_some(), n.told.is_some()))).unwrap_or_default();
-        match (posted, told) {
+    /// What the question says of the note named: which note it is (its first words and `path:line`), then where it already went. Deleting removes it here and nowhere else: a comment already
+    /// posted stays on the request and what an agent was told stays told, and the words must not say otherwise.
+    fn note_delete_detail(&self, id: &str, target: &str) -> String {
+        let all = self.changes.get(id).map(|v| v.writing.notes.all());
+        let Some(note) = all.as_ref().and_then(|all| all.iter().find(|n| n.id == target)) else { return String::new() };
+        let words: Vec<&str> = note.body.split_whitespace().collect();
+        let first = words.iter().take(8).copied().collect::<Vec<_>>().join(" ");
+        let place = note.new_no.or(note.old_no).map_or_else(|| note.path.clone(), |n| format!("{}:{n}", note.path));
+        let went = match (note.posted.is_some(), note.told.is_some()) {
             (true, true) => "Removed here only. It stays on the request as the comment you posted, and the agent already has it.",
             (true, false) => "Removed here only. It stays on the request as the comment you posted.",
             (false, true) => "Removed here only. The agent already has it.",
             (false, false) => "The note is removed from the change. It was not sent anywhere.",
-        }
+        };
+        format!("\u{201c}{first}{}\u{201d}\n{place}\n{went}", if words.len() > 8 { "\u{2026}" } else { "" })
     }
 
     /// `change.note_delete`, with `note` (a note's id) and `confirmed` as arguments: without `confirmed` it opens the question about the note named (the cursor's when none is);
@@ -40,7 +45,7 @@ impl Rundr {
             return self.toast("Notes", "That note is not the one under the cursor now: nothing was deleted.", false, None);
         }
         if a.get("confirmed") != Some(&json!(true)) {
-            let detail = self.note_delete_detail(&id, &target).to_owned();
+            let detail = self.note_delete_detail(&id, &target);
             return self.open_overlay(Overlay::Confirm { title: "Delete this note?".into(), detail, action: "Delete".into(), command: "change.note_delete".into(), args: json!({ "confirmed": true, "note": target }) });
         }
         if named.is_none() {

@@ -112,6 +112,12 @@ fn the_delete_question_says_where_the_note_already_went() {
     let state = |s: &Rundr| s.changes["sp1"].writing.notes.all().iter().find(|n| n.id == id).map(|n| (n.posted.is_some(), n.told.is_some())).unwrap();
     assert_eq!(state(&s), (false, false), "the scene's first note went nowhere yet");
     assert!(detail.contains("not sent anywhere"), "{detail}");
+    // Which note is asked about comes first: its first words and where it is, then where it went.
+    let note = s.changes["sp1"].writing.notes.all().iter().find(|n| n.id == id).cloned().unwrap();
+    let place = format!("{}:{}", note.path, note.new_no.or(note.old_no).expect("a note on a line"));
+    let first: String = note.body.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+    let (at_first, at_place, at_went) = (detail.find(&first), detail.find(&place), detail.find("not sent anywhere"));
+    assert!(at_first.is_some() && at_place.is_some() && at_first < at_went && at_place < at_went, "{detail}");
     let ids = [id.clone()];
     s.changes["sp1"].writing.notes.mark_told(&ids, &rundr_explain::model::TellMark { at: "2000-01-01T00:00:00.000Z".into(), agent: "Claude Code".into() }, 0.0);
     let (detail, _) = ask(&mut s, &mut tx);

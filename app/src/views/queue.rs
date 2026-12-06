@@ -46,8 +46,8 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
                 .gap(4.0)
                 .center_y()
                 .child(act(format!("queue-edit-{n}"), "Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_edit(n, tx)))
-                .child(act(format!("queue-now-{n}"), "Send now").on_press(move |s: &mut Rundr| s.queue_do(n, QueueAct::SendNow)))
-                .child(act(format!("queue-remove-{n}"), "Remove").on_press(move |s: &mut Rundr| s.queue_do(n, QueueAct::Remove)));
+                .child(act(format!("queue-now-{n}"), "Send now").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_do(n, QueueAct::SendNow, tx)))
+                .child(act(format!("queue-remove-{n}"), "Remove").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_do(n, QueueAct::Remove, tx)));
             row()
                 .key(format!("queue-row-{n}"))
                 .w_full()
@@ -85,14 +85,14 @@ fn queue_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(active) = s.delivery.queue.as_ref().map(|q| q.active) else { return false };
     let plain = !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.logo && !ev.mods.shift;
     match ev.key {
-        Key::Up if plain && ev.mods.alt => s.queue_do(active, QueueAct::Up),
-        Key::Down if plain && ev.mods.alt => s.queue_do(active, QueueAct::Down),
+        Key::Up if plain && ev.mods.alt => s.queue_do(active, QueueAct::Up, tx),
+        Key::Down if plain && ev.mods.alt => s.queue_do(active, QueueAct::Down, tx),
         Key::Up if plain => s.queue_select(active.saturating_sub(1)),
         Key::Down if plain => s.queue_select(active + 1),
         Key::Enter if plain && !ev.mods.alt => s.queue_edit(active, tx),
         Key::Text(ref t) if plain && !ev.mods.alt && t.eq_ignore_ascii_case("e") => s.queue_edit(active, tx),
-        Key::Text(ref t) if plain && !ev.mods.alt && t.eq_ignore_ascii_case("s") => s.queue_do(active, QueueAct::SendNow),
-        Key::Delete | Key::Backspace if plain && !ev.mods.alt => s.queue_do(active, QueueAct::Remove),
+        Key::Text(ref t) if plain && !ev.mods.alt && t.eq_ignore_ascii_case("s") => s.queue_do(active, QueueAct::SendNow, tx),
+        Key::Delete | Key::Backspace if plain && !ev.mods.alt => s.queue_do(active, QueueAct::Remove, tx),
         _ => return false,
     }
     true

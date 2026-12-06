@@ -57,7 +57,7 @@ impl Rundr {
     }
 
     /// What the person chose for the message at `n`: asked of the engine. A move follows the message with the keyboard.
-    pub fn queue_do(&mut self, n: usize, act: QueueAct) {
+    pub fn queue_do(&mut self, n: usize, act: QueueAct, tx: &mut Tx) {
         let items = self.queue_items();
         let Some(item) = items.get(n) else { return };
         let (uid, only) = (item.uid.clone(), items.len() == 1);
@@ -78,7 +78,10 @@ impl Rundr {
         self.queue_select(moved);
         // The engine's copy shows the change at the next look: the last message sent or removed is the end of the queue.
         if only && act != QueueAct::Up && act != QueueAct::Down {
-            self.queue_close();
+            // The strip's Show, where a cancelled dialog hands the keyboard back, goes with the queue: the dialog is done, and the keyboard goes back to the terminal.
+            self.delivery.queue = None;
+            self.finish_overlay(Kind::Queue);
+            self.keyboard_back(tx);
         }
     }
 

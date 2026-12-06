@@ -50,6 +50,16 @@ fn type_text(s: &mut Rundr, pane: &str, text: &str) {
     }
 }
 
+/// A plain function key is a program's: in a pane that is still starting F6 is held like any other key (the pane says it was not sent); only Ctrl+F6 is the window's, as in a terminal.
+#[test]
+fn f6_in_a_starting_pane_is_not_the_windows_region_move() {
+    let (mut s, _fake, _home) = world(RunReply::Never);
+    let pane = run(&mut s, "tab.new", json!({}));
+    let f6 = |ctrl| KeyEvent { key: Key::Function(6), mods: Mods { ctrl, ..Mods::default() } };
+    assert!(s.start_key(&pane, &f6(false), &mut Tx::default()), "F6 is taken by the pane: not held, and said so");
+    assert!(!s.start_key(&pane, &f6(true), &mut Tx::default()), "Ctrl+F6 goes on to the window");
+}
+
 fn is_starting(s: &Rundr, pane: &str) -> bool {
     rundr_core::starts::is_starting(&s.model, pane)
 }

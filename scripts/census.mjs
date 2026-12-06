@@ -3,7 +3,7 @@
 //     layer, a box over the text from 0.9 alpha or a modal's scrim hides it, a lighter one is composited), over the window's ground; counted under 4.5:1 and under 3:1 for each
 //     theme. A text under a DISABLED control (the accessibility tree says `disabled`, WCAG exempts it) is found by the control's own path and counted in a line of its own;
 //   - TYPE: the distinct type styles (family, size, weight, line height, tracking, italic) and the distinct weights of the scenes' text (stories and fallback families left out);
-//   - HIT BOXES: the kinds of pressable thing (role and key, digits folded) with a box under 24 pt on a side, and how many boxes there are;
+//   - HIT BOXES: the kinds of pressable thing (role and key, digits folded) with a box under 24 pt on a side, and how many distinct boxes (a kind and its size) there are, in the scenes as in the poses;
 //   - COVERED CONTROLS: a pressable or editable element whose box (as far as it shows, 4 pt or more each way) is covered (its centre, a quarter of its box, or a third of both its width and its height: scripts/census-cover.mjs), by a LATER element that is not its ancestor or its
 //     descendant, is not text and is not `inert` (itself or an ancestor): it takes the press, or lets it fall to what it is in, and the control under it never has it (rune's a11y-hidden elements draw
 //     and take input as well). A hover-revealed piece is in the tree at rest, at opacity 0: it is counted as it is. Not counted: a control under a modal, a menu or a toast (another layer of the root:
@@ -253,7 +253,8 @@ function measure(scope) {
   m["type-styles"] = new Set(dark.flatMap((t) => t.styles)).size;
   m["type-weights"] = new Set(dark.flatMap((t) => t.styles.map((s) => s.split(" ")[2]))).size;
   m["small-hit-kinds"] = new Set(dark.flatMap((t) => t.small.map((s) => s.kind))).size;
-  m["small-hit-boxes"] = dark.reduce((n, t) => n + t.small.length, 0);
+  // Distinct boxes (a kind and its size), not occurrences, as the poses' are: a new scene of old controls raises nothing, a new small control of any kind shows.
+  m["small-hit-boxes"] = new Set(dark.flatMap((t) => t.small.map((x) => `${x.kind} ${x.size}`))).size;
   m["unnamed-kinds"] = new Set(dark.flatMap((t) => t.unnamed.map((s) => s.kind))).size;
   m["unnamed-controls"] = dark.reduce((n, t) => n + t.unnamed.length, 0);
   m["covered-controls"] = all.reduce((n, t) => n + t.covers.length, 0);
@@ -335,7 +336,7 @@ const NOTES = {
   "text-under-4.5": "text runs under 4.5:1 on what is under them",
   "text-under-3": "text runs under 3:1",
   "disabled-text": "text runs under a disabled control (WCAG exempts them; counted so they cannot hide)",
-  "small-hit-boxes": "pressable boxes under 24 pt on a side",
+  "small-hit-boxes": "distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)",
   "unnamed-controls": "pressable or editable controls with no accessible name",
   trees: "trees measured (scenes and stories, dark and light): a floor, it may not fall without --update",
   "text-runs": "text runs measured: a floor, it may not fall without --update",

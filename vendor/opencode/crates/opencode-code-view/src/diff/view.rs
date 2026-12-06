@@ -307,7 +307,7 @@ pub(super) fn view_w(st: &DiffDocState) -> Option<f32> {
 
 /// rundr's patch: the slot between a line's number cell and its code that the gutter's `+` lives in (the box of the `+` is the row's 24 pt, `notes::plus_button`). Every line reserves it, shown
 /// or not, so no character of code is ever covered or moved by the `+`: a hidden `-` or `!` is a wrong reading in a review tool.
-pub(super) const PLUS_SLOT: f32 = 24.0;
+pub const PLUS_SLOT: f32 = 24.0;
 
 /// Pierre's gutter (one number column, in unified mode as in each half of a split row) and, rundr's patch, the slot of the `+`: where the code starts.
 pub(super) fn gutter_w(look: &CodeLook, st: &DiffDocState, f: usize) -> f32 {
