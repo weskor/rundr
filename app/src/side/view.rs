@@ -27,7 +27,7 @@ pub(crate) fn describe(s: &Rundr, panel: Panel, space: &str) -> TabDesc {
 /// The main area under the titlebar: the selected space's terminals, with its side region beside them or in their place.
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El {
     let state = s.side_state();
-    let (Some(tabs), Some(space)) = (state.tabs(), s.model.active.as_deref()) else { return crate::views::main_area::build(s, cx, k, space::INSET) };
+    let (Some(tabs), Some(space)) = (state.tabs(), s.model.active.as_deref()) else { return rundr_ui::region::terminals(crate::views::main_area::build(s, cx, k, space::INSET)) };
     let p = rundr_ui::theme::pal(k.dark);
     let descs: Vec<TabDesc> = Panel::ALL.into_iter().map(|panel| describe(s, panel, space)).collect();
     let content = match tabs.front {
@@ -47,6 +47,6 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     }
     // The terminals are told their new width once, where the layout lands: the card slides in on the panel spring and the terminals' column does not move with it.
     let enter = rundr_ui::motion::transition(Transition::opacity().springs(SpringPair::new(motion::PANEL, motion::PANEL)));
-    let terminals = crate::views::main_area::build(s, cx, k, 0.0);
+    let terminals = rundr_ui::region::terminals(crate::views::main_area::build(s, cx, k, 0.0));
     region::row_of::<Rundr>(p, enter, terminals, card, &s.side_widths(), s.side_stored_width(), s.side.resize.dragging())
 }

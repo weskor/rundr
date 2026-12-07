@@ -21,13 +21,34 @@ pub fn key(region: &str) -> String {
     format!("region-{region}")
 }
 
+/// The landmark a region is, for a screen reader and for Rune: its role and its name. The pane headers are none (each is the toolbar of its pane, inside the terminals' `main`). Rune's own F6
+/// cycles landmarks; the window keeps that key for its one way across (`focus.next_region`, which also works from inside a terminal, where a plain F6 is the program's), so the roles change no key.
+fn landmark(region: &str) -> Option<(&'static str, &'static str)> {
+    match region {
+        "sidebar" => Some(("navigation", "Sidebar")),
+        "titlebar" => Some(("banner", "Title bar")),
+        "side" => Some(("complementary", "Side panel")),
+        "page" => Some(("main", "Page")),
+        _ => None,
+    }
+}
+
 /// `inner` in the element of the region named by `region`.
 pub fn wrap(region: &str, fill: Fill, inner: El) -> El {
     let e = col().key(key(region)).min_w(0.0).min_h(0.0);
+    let e = match landmark(region) {
+        Some((role, name)) => e.role(role).label(name),
+        None => e,
+    };
     match fill {
         Fill::Height => e.h_full(),
         Fill::Width => e.w_full(),
         Fill::Grow => e.w_full().grow(1.0),
     }
     .child(inner)
+}
+
+/// The terminals' area as the window's `main` landmark (a page is `main` in its place while one is open). It is no region of the keyboard's: the terminals are where the keyboard lives.
+pub fn terminals(area: El) -> El {
+    area.role("main").label("Terminals")
 }
