@@ -41,9 +41,9 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 |---|---|---|
 | `scripts/test.sh fast` | every unit and integration test that starts no window and waits no second; the one to run while working | ~20 s after the build |
 | `scripts/test.sh changed` | the same tests, only of the crates your diff touches and the crates that depend on them; prints what it chose (`--plan`: only print) | seconds to ~20 s |
-| `scripts/test.sh gate` | what must pass before a push: all tests with a fresh TMPDIR and a leak check, tripwire, guardrails and their self-test, clippy, macOS check | ~90 s |
+| `scripts/test.sh gate` | what must pass before a push: all tests with a fresh TMPDIR and a leak check, tripwire, guardrails and their self-test, clippy, macOS check; and the frame budgets (`perf`) when the branch changes `Cargo.lock` | ~90 s; ~5 min with `perf` |
 | `scripts/test.sh mac` | `cargo check` for macOS from Linux (a Mac-only build break); part of the gate | seconds; ~2 min cold |
-| `scripts/test.sh perf` | frame, startup and engine budgets (release build); only for a change to a view, a list or the start | ~2 min |
+| `scripts/test.sh perf` | frame, startup and engine budgets (release build); for a change to a view, a list or the start (the gate runs it for a changed `Cargo.lock`) | ~2 min |
 | `scripts/census.sh <area>` | counts what an area's element trees say (text under 4.5:1, type styles, small hit boxes, unnamed controls; for the poses `pose-focus-unseen`) against ratchets that only fall; `scripts/test.sh census` for everything (about 2 min, not in the gate) | seconds |
 | `scripts/look.sh <area>` | renders an area's scenes and poses (hover, focus, open states, the pointer drawn) dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
