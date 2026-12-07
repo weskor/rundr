@@ -5,7 +5,9 @@
 //!
 //! **Where it goes.** One agent: typed into it, or, while it works, queued for when it is idle (the pane's queue lists it, with Send now and Remove). Several: the list "Which agent?",
 //! one press on an agent. None: copied. With no note that is unsent or written to since, nothing is sent: a toast says so and that a note's `⋯` sends it again. The notes on their way (typed,
-//! queued or waiting for the choice of an agent) count as sent, so a second press never sends them twice.
+//! held, queued or waiting for the choice of an agent) are not sent again, not even from a note's `⋯`: "on their way" is read when asked, from what carries them (the window's records of a send, and the
+//! list of agents the front view holds), never kept in a set of its own. The control's label is carried into the press: a press whose route is not the label's sends nothing. A key the person binds to
+//! `change.tell_notes` sends on one stroke: there is no default key and nothing to confirm.
 //!
 //! **The message** is one line of plain text (`rundr_automations::text::clean`: a line break typed into a terminal would submit the line it ends):
 //!
@@ -21,7 +23,7 @@
 use crate::prelude::*;
 use rundr_change::tellnotes::{MESSAGE_MAX, Preview};
 
-use rundr_automations::ask::{Payload, Told};
+use rundr_automations::ask::{Ask, Payload, Told};
 use rundr_explain::model::{Sha, TellMark};
 use rundr_explain::store;
 
@@ -53,7 +55,12 @@ pub trait TellnotesActs: ReviewHost {
     fn tell_notes_preview(&self, single: Option<usize>) -> Result<Preview, String> {
         let space = self.change_front().map(str::to_owned).ok_or("no Change view is shown")?;
         let v = self.view(&space).ok_or("the change is not loaded yet")?;
-        let mut items = v.tell_items();
+        // On its way: what the window's records hold (typed, held, queued) and what the list of agents waits with. Nothing else says so.
+        let mut flying = self.tell_flying(&space);
+        if let Some(Ask::Pick(pending)) = &v.ask {
+            flying.extend(pending.payload.told.iter().map(|t| t.id.clone()));
+        }
+        let mut items = v.tell_items(&flying);
         if let Some(n) = single {
             let id = v.writing.notes.get(n).map(|note| note.id.clone()).ok_or("that note is not there")?;
             items.retain(|i| i.told.id == id);
@@ -65,33 +72,34 @@ pub trait TellnotesActs: ReviewHost {
         Ok(Preview { space, source: v.source_words(), items, single: single.is_some(), base, head })
     }
 
-    /// The button, the menu item and the command: the notes go at once, by the seam Ask uses (typed into the agent, queued while it works, copied, or the person picks the agent).
-    /// Nothing goes when no note is new.
+    /// The command: the notes go at once, by the seam Ask uses (typed into the agent, queued while it works, copied, or the person picks the agent), wherever the person's keys put it.
     fn change_tell_notes(&mut self, single: Option<usize>, tx: &mut rune::Tx) {
+        self.change_tell_notes_as(single, None, tx);
+    }
+
+    /// The button, the menu item and the command: the notes go at once. Nothing goes when no note is new. `shown`: where the control said the press goes (`tell::way` when it was drawn); a press whose
+    /// route is another now (the agents changed since) sends nothing and says so, and the view draws the new label. The command from the palette has no label (`None`) and routes as it finds.
+    fn change_tell_notes_as(&mut self, single: Option<usize>, shown: Option<crate::tell::Way>, tx: &mut rune::Tx) {
+        if let (Some(shown), Some(space)) = (shown, self.change_front().map(str::to_owned))
+            && shown != crate::tell::way(self, &space)
+        {
+            return self.toast(TITLE, "This space\u{2019}s agents changed since the button was drawn. Press it again: it says where the notes go now.", false);
+        }
         let preview = match self.tell_notes_preview(single) {
             Ok(preview) => preview,
             Err(why) => return self.toast(TITLE, &why, false),
         };
         let draft = preview.draft();
         if draft.included.is_empty() {
+            if preview.items.iter().any(|i| i.flying) {
+                return self.toast(TITLE, "Those notes are already on their way.", false);
+            }
             return self.toast(TITLE, "Every note was sent already. A note\u{2019}s \u{22ef} menu sends it again.", false);
         }
         if draft.left > 0 {
             self.toast(TITLE, &format!("{} did not fit in {MESSAGE_MAX} characters and stay for the next press.", notes(draft.left)), false);
         }
-        if let Some(v) = self.view_mut(&preview.space) {
-            v.told_flying.extend(draft.included.iter().map(|t| t.id.clone()));
-        }
         self.ask_route(&preview.space, draft.text, true, Payload { told: draft.included, seed: Some(draft.seed), now: false }, tx);
-    }
-
-    /// The notes of `told` are no longer on their way: they were typed (and stamped), queued, copied instead, or the send was given up.
-    fn tell_release(&mut self, space: &str, told: &[Told]) {
-        if let Some(v) = self.view_mut(space) {
-            for t in told {
-                v.told_flying.remove(&t.id);
-            }
-        }
     }
 
     /// Notes that were queued for an agent and never went in (removed from its queue, or expired) are not "sent": the stamp comes off.
@@ -107,7 +115,6 @@ pub trait TellnotesActs: ReviewHost {
 
     /// The notes were typed into `agent`: stamped, at once (a note that went must not look unsent because a write was late).
     fn tell_mark(&mut self, space: &str, told: &[Told], agent: &str, now: f64) {
-        self.tell_release(space, told);
         if told.is_empty() {
             return;
         }

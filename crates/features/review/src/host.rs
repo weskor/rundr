@@ -64,10 +64,10 @@ pub trait ReviewHost:
 /// The agents of a space and how a text reaches one (typed into its terminal, copied where it has none): Ask and telling the agent about the notes share them with the Files pane.
 pub trait ReviewAgents {
     fn ask_agents(&self, space: &str) -> Vec<Agent>;
-    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx);
     fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, copied: &str, tx: &mut Tx);
-    fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx);
     fn ask_unreachable_as(&mut self, choice: &Choice, text: String, copied: &str, tx: &mut Tx);
+    /// The ids of the notes of `space` that a send of the window's is carrying (typed, held for the person's typing, or being queued), read from those sends when asked.
+    fn tell_flying(&self, space: &str) -> Vec<String>;
     fn set_main_agent(&mut self, space: &str, agent: &Agent);
     /// The icon of an agent's program, as the window draws it.
     fn agent_icon(&self, nk: &rune_kit::Kit, name: &str, tint: bool, size: f32, color: rune::Color) -> rune::El;

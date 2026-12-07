@@ -89,6 +89,11 @@ impl Sends {
         self.sends.iter().find(|(_, (send, state))| state.is_waiting() && send.agent.address == address).map(|(t, _)| *t)
     }
 
+    /// The ids of the notes of `space` that a send still here carries (typed, held for the person's typing, asking a question): they are on their way until it is done, failed, copied or cancelled.
+    pub fn flying<'a>(&'a self, space: &'a str) -> impl Iterator<Item = &'a str> {
+        self.sends.values().filter(move |(s, _)| s.space == space).flat_map(|(s, _)| s.payload.told.iter().map(|t| t.id.as_str()))
+    }
+
     /// The send the open dialog is about.
     pub fn asked_send(&self) -> Option<&Send> {
         self.asked.as_ref().and_then(|a| self.sends.get(&a.ticket)).map(|(send, _)| send)
@@ -292,14 +297,11 @@ impl Rundr {
             }
             Effect::Copy { ticket, text } => {
                 if let Some((send, _)) = self.sends.sends.remove(&ticket) {
-                    self.tell_release(&send.space, &send.payload.told);
                     self.ask_copy(text, format!("Not sent to {} \u{b7} {}", send.agent.name, send.copied), tx);
                 }
             }
             Effect::Cancelled { ticket } => {
-                if let Some((send, _)) = self.sends.sends.remove(&ticket) {
-                    self.tell_release(&send.space, &send.payload.told);
-                }
+                self.sends.sends.remove(&ticket);
             }
             // The window stopped waiting and does not know. There is no "Try again" (the core has no message id and may still type it): the person is told, with the button that shows the terminal. The send stays,
             // so an answer that comes later still lands (a delivery is recorded; a refusal is shown).
@@ -311,7 +313,6 @@ impl Rundr {
             Effect::WakeAt(at) => tx.wake_at(at),
             Effect::Failed { ticket, why, text } => {
                 if let Some((send, _)) = self.sends.sends.remove(&ticket) {
-                    self.tell_release(&send.space, &send.payload.told);
                     self.ask_copy(text, format!("Could not send to {} ({}) \u{b7} {}", send.agent.name, why.words, send.copied), tx);
                 }
             }

@@ -17,7 +17,7 @@ fn new_numbers(s: &Rundr) -> (String, Vec<u32>) {
 
 /// What a send to the agent would say of the notes: `place` of each, in the notes list's order.
 fn places(s: &Rundr) -> Vec<String> {
-    s.changes["sp1"].tell_items().into_iter().map(|i| i.place).collect()
+    s.changes["sp1"].tell_items(&[]).into_iter().map(|i| i.place).collect()
 }
 
 #[test]

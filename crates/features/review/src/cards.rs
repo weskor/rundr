@@ -161,7 +161,7 @@ pub trait CardsActs: ReviewHost {
     /// do), Copy reference and Send to agent (that note alone). A key it does not use closes it and is the view's, and the wheel closes it.
     fn note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
         self.card_press(at, tx);
-        let tell = crate::tell::label(self);
+        let (tell, shown) = (crate::tell::label(self), self.change_front().map(|space| crate::tell::way(self, space)));
         let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete\u{2026}", "d d", true).danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", &tell, "", true));
         self.show_menu(menu, &trigger_key(n), tx, move |s: &mut Self, id: Option<&str>, tx: &mut Tx| match id {
             Some("edit") => {
@@ -174,7 +174,7 @@ pub trait CardsActs: ReviewHost {
                 s.run(crate::NOTE_DELETE.name, serde_json::json!({ "note": note }), tx);
             }
             Some("copy") => s.note_copy(n, tx),
-            Some("tell") => s.change_tell_notes(Some(n), tx),
+            Some("tell") => s.change_tell_notes_as(Some(n), shown.clone(), tx),
             _ => {}
         });
     }

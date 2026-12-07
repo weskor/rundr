@@ -109,9 +109,7 @@ pub trait AskActs: ReviewHost {
     /// Escape in the prompt, or in the list of agents: nothing is sent.
     fn change_ask_cancel(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
-        let ask = self.view_mut(&id).and_then(|v| v.ask.take());
-        if let Some(ask) = ask {
-            self.ask_dropped(&id, ask);
+        if self.view_mut(&id).and_then(|v| v.ask.take()).is_some() {
             self.change_ask_leave(&id, tx);
         }
     }
@@ -119,15 +117,8 @@ pub trait AskActs: ReviewHost {
     /// The list of agents was closed by its own button or a press outside it: nothing is sent.
     fn change_ask_dismiss(&mut self) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
-        if let Some(ask) = self.view_mut(&id).and_then(|v| v.ask.take()) {
-            self.ask_dropped(&id, ask);
-        }
-    }
-
-    /// `ask` was closed without a send: the notes a list of agents waited with are not on their way any more.
-    fn ask_dropped(&mut self, id: &str, ask: Ask) {
-        if let Ask::Pick(pending) = ask {
-            self.tell_release(id, &pending.payload.told);
+        if let Some(v) = self.view_mut(&id) {
+            v.ask = None;
         }
     }
 
@@ -140,25 +131,16 @@ pub trait AskActs: ReviewHost {
     /// [`Self::ask_the_agent`] for a text made of notes (`told`, see `tellnotes`): the same seam and rules, and the notes are stamped once the text was typed (not
     /// when it was copied instead).
     fn ask_route(&mut self, id: &str, text: String, question: bool, payload: Payload, tx: &mut Tx) {
-        let copied = (!payload.told.is_empty()).then(|| crate::tellnotes::copied(payload.told.len()));
+        let copied = copied_words(&payload);
         match choose(self.ask_agents(id)) {
-            Choice::One(agent) => match copied {
-                Some(copied) => self.ask_deliver_as(id, &agent, text, payload, &copied, tx),
-                None => self.ask_deliver(id, &agent, text, payload, tx),
-            },
+            Choice::One(agent) => self.ask_deliver_as(id, &agent, text, payload, &copied, tx),
             Choice::Many(agents) => {
                 if let Some(v) = self.view_mut(id) {
                     v.ask = Some(Ask::Pick(Pending { text, question, agents, active: 0, payload, always: false }));
                     tx.focus(PICKER, false);
                 }
             }
-            unreachable => match copied {
-                Some(copied) => {
-                    self.ask_unreachable_as(&unreachable, text, &copied, tx);
-                    self.tell_release(id, &payload.told);
-                }
-                None => self.ask_unreachable(&unreachable, text, tx),
-            },
+            unreachable => self.ask_unreachable_as(&unreachable, text, &copied, tx),
         }
     }
 
@@ -198,14 +180,17 @@ pub trait AskActs: ReviewHost {
             if pending.always {
                 self.set_main_agent(&id, agent);
             }
-            if pending.payload.told.is_empty() {
-                self.ask_deliver(&id, agent, pending.text.clone(), pending.payload.clone(), tx);
-            } else {
-                self.ask_deliver_as(&id, agent, pending.text.clone(), pending.payload.clone(), &crate::tellnotes::copied(pending.payload.told.len()), tx);
-            }
+            let copied = copied_words(&pending.payload);
+            self.ask_deliver_as(&id, agent, pending.text.clone(), pending.payload.clone(), &copied, tx);
         }
     }
 }
+
+/// What the toast says was copied where a text could not be typed: the notes' count, or the question.
+fn copied_words(payload: &Payload) -> String {
+    if payload.told.is_empty() { "question copied".to_owned() } else { crate::tellnotes::copied(payload.told.len()) }
+}
+
 impl<H: ReviewHost> AskActs for H {}
 
 /// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.

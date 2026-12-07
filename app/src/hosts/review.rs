@@ -89,20 +89,16 @@ impl ReviewAgents for Rundr {
         Rundr::ask_agents(self, space)
     }
 
-    fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx) {
-        Rundr::ask_deliver(self, space, agent, text, payload, tx);
-    }
-
     fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, copied: &str, tx: &mut Tx) {
         Rundr::ask_deliver_as(self, space, agent, text, payload, copied, tx);
     }
 
-    fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx) {
-        Rundr::ask_unreachable(self, choice, text, tx);
-    }
-
     fn ask_unreachable_as(&mut self, choice: &Choice, text: String, copied: &str, tx: &mut Tx) {
         Rundr::ask_unreachable_as(self, choice, text, copied, tx);
+    }
+
+    fn tell_flying(&self, space: &str) -> Vec<String> {
+        self.sends.flying(space).chain(self.queuing_told(space)).map(str::to_owned).collect()
     }
 
     fn set_main_agent(&mut self, space: &str, agent: &Agent) {

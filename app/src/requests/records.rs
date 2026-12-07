@@ -23,15 +23,15 @@ fn fact_of(live: &HashMap<String, Value>, address: &str) -> Option<TerminalFact>
 
 /// A message on its way into the queue: what the record and the engine's command are made of.
 pub(crate) struct Queued {
-    space: String,
-    key: String,
-    agent: rundr_automations::ask::Agent,
-    text: String,
-    payload: rundr_automations::ask::Payload,
-    record: Option<Record>,
-    dir: Option<PathBuf>,
-    stored: bool,
-    applied: Option<Applied>,
+    pub(crate) space: String,
+    pub(crate) key: String,
+    pub(crate) agent: rundr_automations::ask::Agent,
+    pub(crate) text: String,
+    pub(crate) payload: rundr_automations::ask::Payload,
+    pub(crate) record: Option<Record>,
+    pub(crate) dir: Option<PathBuf>,
+    pub(crate) stored: bool,
+    pub(crate) applied: Option<Applied>,
 }
 
 impl Rundr {
@@ -61,6 +61,11 @@ impl Rundr {
             let applied = dir.as_ref().filter(|_| stored).and_then(|d| ledger::apply(d, now, Vec::new()).ok());
             host.post(move |s: &mut Rundr, tx: &mut Tx| s.queued_to_agent(Queued { space, key, agent, text, payload, record, dir, stored, applied }, tx));
         });
+    }
+
+    /// The ids of the notes of `space` in a message that is being queued (the engine has not said yes or no): on their way until it does.
+    pub(crate) fn queuing_told<'a>(&'a self, space: &'a str) -> impl Iterator<Item = &'a str> {
+        self.delivery.queuing.values().filter(move |q| q.space == space).flat_map(|q| q.payload.told.iter().map(|t| t.id.as_str()))
     }
 
     /// The record is written: the engine is asked to hold the message (off the UI thread; its answer is [`Rundr::queued_to_agent_answered`]). Nothing is sent here.
@@ -100,7 +105,6 @@ impl Rundr {
                         let _ = rundr_automations::ledger::drop_in(&dir, now, &id);
                     });
                 }
-                self.tell_release(&q.space, &q.payload.told);
                 self.toast("Send when it\u{2019}s idle", why, true, None);
             }
         }

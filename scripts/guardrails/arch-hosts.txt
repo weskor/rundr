@@ -33,7 +33,7 @@ rundr-feature-review::NoteExt | 1
 rundr-feature-review::OpenInReviewExt | 2
 rundr-feature-review::OptionsExt | 1
 rundr-feature-review::RestExt | 5
-rundr-feature-review::ReviewAgents | 7
+rundr-feature-review::ReviewAgents | 6
 rundr-feature-review::ReviewHost | 12
 rundr-feature-review::ReviewModes | 5
 rundr-feature-review::ReviewScenes | 1

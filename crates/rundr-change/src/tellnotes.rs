@@ -1,6 +1,6 @@
 //! What "Send to agent" sends (the press and where it goes are `rundr_feature_review::tellnotes`): the notes of the shown view as items, and the one-line message made of the ones to send, cut at
-//! [`MESSAGE_MAX`] characters (the notes that do not fit stay for the next press). A note is left out when it was sent to an agent, or is on its way, and was not written to since; a note
-//! sent from its own `⋯` goes alone, whatever its mark says.
+//! [`MESSAGE_MAX`] characters (the notes that do not fit stay for the next press). A note is left out when it was sent to an agent and not written to since, or is on its way; a note
+//! sent from its own `⋯` goes alone, whatever its mark says, unless it is on its way.
 
 use rundr_explain::model::Note;
 use rundr_explain::notes::{anchor_text, note_anchor};
@@ -17,8 +17,10 @@ pub struct Item {
     /// The hunk's signature (`fn parse`), or empty.
     pub signature: String,
     pub body: String,
-    /// It was sent to an agent (or is on its way) and has not been written to since.
+    /// It was sent to an agent (it carries the stamp) and has not been written to since.
     pub sent: bool,
+    /// It is on its way to an agent right now (typed, held, queued, or waiting for the choice of an agent): nothing sends it again, not even its own `⋯`.
+    pub flying: bool,
     /// Where it is, as a send record keeps it.
     pub at: Place,
 }
@@ -52,7 +54,7 @@ pub struct Draft {
 impl Preview {
     /// The notes this send would hold, before the length is looked at.
     fn chosen(&self) -> impl Iterator<Item = &Item> {
-        self.items.iter().filter(|i| self.single || !i.sent)
+        self.items.iter().filter(|i| !i.flying && (self.single || !i.sent))
     }
 
     /// The text of the notes in `parts` (each `1) path:line (in fn): words`), as the message says them: a line of plain words with no full stop of its own, so
@@ -107,7 +109,8 @@ impl<V: Views> Change<V> {
         Seed { kind: rundr_automations::sendrec::Kind::Ask, source: about.source.clone(), base, head, places: vec![about.place_of()] }
     }
 
-    pub fn tell_items(&self) -> Vec<Item> {
+    /// `flying`: the ids of the notes on their way (the caller reads them from what carries them).
+    pub fn tell_items(&self, flying: &[String]) -> Vec<Item> {
         let hunk_of = |note: &Note| self.subject.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
         self.listed_notes()
             .into_iter()
@@ -122,7 +125,8 @@ impl<V: Views> Change<V> {
                     place: anchor_text(&anchor),
                     signature: hunk.map(|h| h.section.trim().trim_end_matches('{').trim_end().to_owned()).unwrap_or_default(),
                     body: note.body.clone(),
-                    sent: self.told_flying.contains(&note.id) || (note.told.is_some() && !note.edited_since_told()),
+                    sent: note.told.is_some() && !note.edited_since_told(),
+                    flying: flying.contains(&note.id),
                 })
             })
             .collect()

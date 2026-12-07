@@ -144,7 +144,7 @@ fn recorded(s: &mut Rundr, state: State, ago_ms: i64, changed: Option<u32>, touc
     claude(s);
     let now = rundr_service::system_now();
     let v = s.changes.get_mut("sp1").expect("the view");
-    let item = v.tell_items().into_iter().next().expect("a note");
+    let item = v.tell_items(&[]).into_iter().next().expect("a note");
     let seed = Seed { kind: SendKind::Notes, source: "all changes".to_owned(), base: "b".repeat(40), head: "c".repeat(40), places: vec![item.at.clone()] };
     let mut record = Record::of(seed, "local:/work/rundr", "[rundr] 1 review note on all changes", "t1", "Claude Code", now - ago_ms, Some("d".repeat(40)), state);
     record.changed = changed;
