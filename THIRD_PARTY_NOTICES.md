@@ -5,7 +5,7 @@
 `vendor/opencode/` holds source from [anomalyco/opencode-rune](https://github.com/anomalyco/opencode-rune) at revision
 `ed687345f2486bd971338b92f0fd32c7101e1cf6` (`vendor/opencode/REV`): the crates `opencode-ui` and `opencode-code-view`, the files
 `path.rs`, `path/directories.rs` and `plain_error.rs` of `opencode-kit`, and `apps/desktop/assets/theme.json` and `themes.json`. rundr's changes to them are the patches in
-`vendor/opencode/patches/`, described in `vendor/opencode/PATCHES.md`. `opencode-i18n`, `opencode-search` and `rune-parts` of the revision before it (`vendor/opencode/GIT_REV`; see `Cargo.toml`) are built as git
+`vendor/opencode/patches/`, described in `vendor/opencode/PATCHES.md`. `opencode-i18n`, `opencode-search` and `rune-parts` of the same revision (see `Cargo.toml`) are built as git
 dependencies; `opencode-search`'s `fuzzysort` ranks the command palette; `rune-parts`'s outline checker and renderer draw the generated `ui` blocks of the Read page. The recording of a key press in the Settings page's shortcut editor (`app/src/keyedit.rs`,
 `stroke_of`) is adapted from that revision's `features/settings/src/pages/shortcuts.rs`, under the same licence.
 

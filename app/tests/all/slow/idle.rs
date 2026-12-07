@@ -170,17 +170,17 @@ fn the_seam_the_quiet_test_points_at_is_there_and_resizes_the_panes_when_dragged
 }
 
 /// A terminal's grid is fitted when it is first shown and again once for each layout change that resizes it, never for the frames of the animation on the way: a program is told its
-/// size with SIGWINCH, and a redraw per frame would flicker it. One terminal on a pane: once; a split halves it: twice; a zoom refits the one terminal that changes size and an unzoom
-/// the same one again, and no other; the terminal on a peek card is fitted once and keeping the peek as a tab does not refit it.
+/// size with SIGWINCH, and a redraw per frame would flicker it. One terminal on a pane: once; a split halves it and fits the new one: three; a zoom refits the one terminal that changes size and an unzoom
+/// the same one again, and no other; the terminal on a peek card is fitted once and keeping the peek as a tab does not refit it (the tab's own terminal is fitted once).
 #[test]
 fn each_terminal_is_fitted_once_when_first_shown_and_once_per_layout_change() {
     const ZOOM_AND_BACK: &str = r#"[{"t": 0.3, "type": "move", "key": "header-p2"}, {"t": 0.5, "type": "tap", "key": "zoom-p2"}, {"t": 1.5, "type": "tap", "key": "zoom-p2"}]"#;
     assert_eq!(grid_changes("pane", NOTHING, 2.0), 1, "the one terminal is fitted once, when it first fills its card");
-    assert_eq!(grid_changes("pane", SPLIT, 2.0), 2, "the split halves it: one more");
+    assert_eq!(grid_changes("pane", SPLIT, 2.0), 3, "the split halves the first terminal (one more) and fits the new terminal once, when it first fills its card");
     let quiet = grid_changes("split", NOTHING, 2.0);
     assert_eq!(quiet, 2, "two panes, two terminals");
     assert_eq!(grid_changes("split", ZOOM, 2.0), quiet + 1, "a zoom refits only the zoomed terminal");
     assert_eq!(grid_changes("split", ZOOM_AND_BACK, 3.0), quiet + 2, "and the unzoom refits it again");
     assert_eq!(grid_changes("peek", NOTHING, 2.0), 2, "the pane beside and the peeked terminal");
-    assert_eq!(grid_changes("peek", KEEP, 3.0), 2, "keeping the peek as a tab does not refit it");
+    assert_eq!(grid_changes("peek", KEEP, 3.0), 3, "keeping the peek as a tab refits neither terminal that was there, and fits the tab's new terminal once, when it first fills its card");
 }

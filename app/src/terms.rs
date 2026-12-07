@@ -90,9 +90,9 @@ impl Rundr {
         if self.swapped.contains_key(pane) { format!("{pane}{SWAP}") } else { pane.to_owned() }
     }
 
-    /// Creates what's visible, drops what isn't.
+    /// Creates what's visible, drops what isn't. A scene has no core: its panes (those a script split, kept from a peek or switched to) get a terminal with nothing attached, as a pane the core has answered for does, so none waits forever (a wait is a spinner, which draws a frame for each frame shown).
     pub fn sync_terms(&mut self) {
-        if self.core.is_none() {
+        if self.core.is_none() && !crate::scenes::requested() {
             return;
         }
         let wanted = self.wanted_terms();
