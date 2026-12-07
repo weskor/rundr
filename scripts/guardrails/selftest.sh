@@ -1714,15 +1714,28 @@ run arch
 passes "arch: fewer lines than at the base pass (a shrink needs no action)"
 says "app-lines $((L - 3)) (base [0-9a-f]*: $L)" "arch: ... and show the lower value against the base"
 
-arch_repo; arch_branch
+# The app's test files are not counted, by name and by how they are declared: a module with a test's name that the app ships is code.
+arch_tree
+put app/src/part/mod.rs <<'EOT'
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod window_tests;
+mod sly_tests;
+EOT
+g init -q; g add -A; g commit -q -m base; arch_branch
 lines 40 | put app/src/part/tests.rs
 lines 40 | put app/src/part/window_tests.rs
 run arch
 passes "arch: lines in the app's test files are not counted: tests of the window may be written"
-says "app-lines $L (base [0-9a-f]*: $L)" "arch: ... and the count is the code's, as at the base"
+says "app-lines $((L + 5)) (base [0-9a-f]*: $((L + 5)))" "arch: ... and the count is the code's, as at the base"
 lines 2 | put app/src/part/code.rs
 run arch
 fails "arch: ... while code beside them still counts" "app-lines grew by 2 since the base"
+rm "$T/app/src/part/code.rs"
+lines 7 | put app/src/part/sly_tests.rs
+run arch
+fails "arch: a file with a test's name that is not declared under cfg(test) is code, and is named" "app/src/part/sly_tests.rs is named as a test and is compiled into the app"
 
 arch_repo; arch_branch
 put app/src/extra.rs <<'EOT'

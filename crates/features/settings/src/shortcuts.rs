@@ -316,7 +316,8 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
             }
             card = card.child(command_row(s, k, r));
         }
-        out.push(card);
+        // The commands of an area are a list of items, so a real group: one Tab stop, and the arrows walk its keys and buttons (a page of some hundred Tab stops otherwise).
+        out.push(rundr_ui::roving::list(card, area.title()));
     }
     if !any {
         out.push(col().key("shortcuts-none").w_full().py(16.0).child(text(format!("No shortcut matches \u{201c}{query}\u{201d}")).font(k.ty.ui).color(c.text_muted)));

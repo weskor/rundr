@@ -16,8 +16,10 @@
 # (the trees, the text runs) is a floor: it may not fall except with --update. A tree that is missing or does not parse fails the run. How the contrast is measured: scripts/census.mjs.
 #
 #   scripts/census.sh <area> [<area> ...]   the area's scenes and stories: seconds. Checks that area's lines of census.txt
-#   scripts/census.sh --changed             the areas whose files the working tree's diff touches (`git diff HEAD` and untracked files; the table of `--areas`): what `scripts/test.sh gate`
-#                                           and `changed` run. Nothing when no area's files changed
+#   scripts/census.sh --changed             the areas whose files the working tree's diff touches (`git diff HEAD` and untracked files; the table of `--areas`): what `scripts/test.sh changed`
+#                                           runs. Nothing when no area's files changed
+#   scripts/census.sh --branch              the same for everything the branch adds, committed or not (the diff against `git merge-base HEAD origin/main`, $RUNDR_RATCHET_BASE in its
+#                                           place when set): what `scripts/test.sh gate` runs, so that a commit is measured before it is pushed and not only an edit before it is committed
 #   scripts/census.sh --all                 every scene and story (about 400 items, 800 trees): a minute and a half on 4 jobs. Checks each area's lines and reports the total
 #   scripts/census.sh ... --update          rewrites the lines of the areas run with their lower numbers (their floors with what was measured), adds the ones that are not there, refuses a rise
 #   scripts/census.sh ... --update --allow-raise   also writes a rise: only when the way of measuring changed (say so in the commit)
@@ -31,7 +33,7 @@ set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 root=$PWD
 
-jobs=4 build=1 all=0 keep=0 list=0 changed=0
+jobs=4 build=1 all=0 keep=0 list=0 changed=0 from=HEAD
 scopes=() pass=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -39,6 +41,7 @@ while [ $# -gt 0 ]; do
     --all) all=1 ;;
     --areas) list=1 ;;
     --changed) changed=1 ;;
+    --branch) changed=1; from=$(git merge-base HEAD "${RUNDR_RATCHET_BASE:-origin/main}" 2>/dev/null || echo HEAD) ;;
     --jobs) jobs=${2:?--jobs N}; shift ;;
     --no-build) build=0 ;;
     --keep) keep=1 ;;
@@ -68,7 +71,7 @@ if [ "$list" = 1 ]; then "$bin" --list-areas | cut -f1,2; exit 0; fi
 # the clock's own milliseconds (two runs of the census would differ in its text).
 areas_all=$("$bin" --list-areas | cut -f1 | grep -vx perf)
 if [ "$changed" = 1 ]; then
-  touched=$({ git diff HEAD --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | sort -u)
+  touched=$({ git diff "$from" --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | sort -u)
   while IFS=$'\t' read -r a _ paths; do
     [ "$a" = perf ] && continue
     for pre in $paths; do

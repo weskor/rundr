@@ -160,9 +160,10 @@ else
   say FAIL tests "$tier: $failed_n failed of $((passed + failed_n)), $secs s (rerun a failing test by its name)"
 fi
 
-# The census of the areas the diff touches (scripts/census.sh --changed): a number that rose, a floor that fell, a tree that is missing or does not parse. Seconds for each area.
+# The census of the areas the diff touches: a number that rose, a floor that fell, a tree that is missing or does not parse. Seconds for each area. The gate measures what the branch adds, committed or
+# not (`scripts/census.sh --branch`); `changed`, the working tree's own diff (`--changed`).
 if [ "$tier" = gate ] || [ "$tier" = changed ]; then
-  if LOOK_CARGO_ARGS="${cargo_args[*]:-}" scripts/census.sh --changed --jobs 4 >"$root/census.log" 2>&1; then
+  if LOOK_CARGO_ARGS="${cargo_args[*]:-}" scripts/census.sh "$([ "$tier" = gate ] && echo --branch || echo --changed)" --jobs 4 >"$root/census.log" 2>&1; then
     say ok census "$(grep -E '^census: (the areas|no area)' "$root/census.log" | tail -1 | sed 's/^census: //')"
   else
     grep -E '^(WORSE|NEW|FELL|census:)' "$root/census.log" | head -40 >&2

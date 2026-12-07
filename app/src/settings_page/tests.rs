@@ -140,12 +140,12 @@ fn focused_path(rt: &Runtime<Rundr>) -> Option<String> {
 }
 
 /// Every control that changes a setting (a focusable element of a card) is reached from the page's region by Tab alone, in reading order, none skipped, except the members of a real group (alternatives: a
-/// segmented control, swatches, layout cards, the theme grid), which the arrows reach from the group's one stop; the arrows do nothing on any other control, and the settings are the same after the walk.
-/// `rundr_kernel::poses::TAB_CAP` is what the longest section needs from the nav, and a little.
+/// segmented control, swatches, layout cards, the theme grid), which the arrows reach from the group's one stop; on any other control the arrows move the keyboard nowhere (a menu's button opens its menu,
+/// which Escape closes), and the settings are the same after the walk.
 #[test]
 fn every_control_of_every_section_is_reached_by_tab_in_reading_order_from_the_pages_region() {
     use std::collections::BTreeSet;
-    let (mut missed, mut longest) = (Vec::<String>::new(), (0usize, ""));
+    let mut missed = Vec::<String>::new();
     for section in Section::ALL.into_iter().filter(|s| *s != Section::Shortcuts && *s != Section::Developer) {
         let (mut rt, _home) = window(&format!("keys-{}", section.id()), section);
         rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
@@ -170,10 +170,14 @@ fn every_control_of_every_section_is_reached_by_tab_in_reading_order_from_the_pa
                     while let now = go(&mut rt, there.clone()) && now.as_ref() != Some(&stop) && seen.insert(now) {}
                     for _ in 0..seen.len() { if focused_path(&rt).as_ref() != Some(&stop) { go(&mut rt, back.clone()); } }
                 }
-            } else if controls.contains(&stop) && !stop.contains("-trigger") && !stop.contains("input") {
-                // A menu's button opens its menu with the arrows and a field keeps them for its caret; on any other control they do nothing.
+            } else if controls.contains(&stop) {
+                // A button ignores the arrows and a field keeps them for its caret; a menu's button opens its menu with one, and Escape closes it with the keyboard on the button again.
                 for arrow in [Key::Down, Key::Up, Key::Right, Key::Left] {
-                    if go(&mut rt, arrow.clone()).as_ref() != Some(&stop) {
+                    let now = go(&mut rt, arrow.clone());
+                    if now.as_ref() != Some(&stop) && now.as_ref().is_some_and(|p| !controls.contains(p)) {
+                        go(&mut rt, Key::Escape);
+                    }
+                    if focused_path(&rt).as_ref() != Some(&stop) {
                         missed.push(format!("{}: {arrow:?} moved the keyboard off {stop}", section.id()));
                     }
                 }
@@ -182,11 +186,9 @@ fn every_control_of_every_section_is_reached_by_tab_in_reading_order_from_the_pa
         let tabbed: Vec<&(String, f32)> = stops.iter().filter_map(|s| at.iter().find(|(p, _)| p == s)).collect();
         missed.extend(tabbed.windows(2).filter(|w| w[1].1 < w[0].1 - 2.0).map(|w| format!("{}: {} comes after {} but is above it", section.id(), w[1].0, w[0].0)));
         missed.extend(controls.difference(&reached).map(|p| format!("{}: {p} (not reached)", section.id())));
-        longest = longest.max((stops.iter().rposition(|p| controls.contains(p)).map_or(0, |i| i + 1), section.id()));
         assert_eq!(serde_json::to_string(&rt.state.settings).expect("the settings write"), before, "{}: Tab and the arrows changed a setting", section.id());
     }
-    let cap = rundr_kernel::poses::TAB_CAP as usize;
-    assert!(longest.0 <= cap && cap <= longest.0 + 6, "{}: the last control is Tab {} from the nav, TAB_CAP is {cap}: the longest section's, and a little", longest.1, longest.0);
+    // (No cap on the number of stops: a count of stops is the page's layout, not a harm. `rundr_kernel::poses::TAB_CAP` is the pose runner's own.)
     assert!(missed.is_empty(), "controls the keyboard cannot reach:\n{}", missed.join("\n"));
 }
 

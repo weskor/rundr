@@ -225,9 +225,38 @@ for (const [key, e] of readExceptions(EXCEPTIONS)) {
 }
 let rootFiles = 0;
 let lines = 0;
+/** A test file of the app by its name: under a `tests/` folder, or named `tests.rs` or `*_tests.rs` (narrower than `isTestPath`, which also takes a `latest.rs`). */
+const appTestName = (f) => isTestPath(f) && (/(^|\/)tests\//.test(f) || /(^|\/)(tests|[^/]*_tests)\.rs$/.test(f));
+
+/** Whether the module of `f` (a `.rs` file under app/src), or a module above it, is declared under `#[cfg(test)]`: `a/b/c.rs` is `mod c` in `a/b.rs` or `a/b/mod.rs` (or named there by `#[path = "c.rs"]`), a file of app/src
+ *  itself in `main.rs`. A file with a test's name that the app ships is code, and counts. */
+function testOnly(f) {
+  for (let file = f; file.startsWith("app/src/") && !/^app\/src\/(main|lib)\.rs$/.test(file); ) {
+    const parts = file.slice("app/src/".length).split("/");
+    const fileName = parts.pop();
+    let name = fileName.slice(0, -3);
+    if (name === "mod") {
+      if (!parts.length) return false;
+      name = parts.pop();
+    }
+    const dir = ["app/src", ...parts].join("/");
+    const parent = (parts.length ? [`${dir}.rs`, `${dir}/mod.rs`] : ["app/src/main.rs", "app/src/lib.rs"]).find(exists);
+    if (!parent) return false;
+    const rows = text(parent).split("\n");
+    const at = rows.findIndex((r) => new RegExp(`^\\s*(?:pub(?:\\([a-z:]+\\))?\\s+)?mod\\s+${name}\\s*;`).test(r) || r.includes(`#[path = "${fileName}"]`));
+    if (at < 0) return false;
+    // The attributes of the declaration: the `#[..]` lines right above it (and, for a `#[path]`, the line it is on).
+    let from = at;
+    while (from > 0 && /^\s*#\[/.test(rows[from - 1])) from--;
+    if (rows.slice(from, at + 1).some((r) => /#\[cfg\((?:all\(|any\()?\s*test\b/.test(r))) return true;
+    file = parent;
+  }
+  return false;
+}
 for (const f of files()) {
   if (!f.endsWith(".rs") || !f.startsWith("app/src/")) continue;
-  if (!isTestPath(f)) lines += countLines(text(f));
+  if (appTestName(f) && !testOnly(f)) report.error(`${f} is named as a test and is compiled into the app (no \`#[cfg(test)]\` on its module or one above it): it counts as code; declare it under \`#[cfg(test)]\` or rename it`);
+  if (!appTestName(f) || !testOnly(f)) lines += countLines(text(f));
   if (!f.slice("app/src/".length).includes("/")) rootFiles++;
 }
 
@@ -290,7 +319,7 @@ function valuesAt(base) {
     const at = row.lastIndexOf(":");
     const path = row.slice(base.length + 1, at);
     if (at < 0 || !path.endsWith(".rs") || !path.startsWith("app/src/")) continue;
-    if (!isTestPath(path)) baseLines += Number(row.slice(at + 1));
+    if (!appTestName(path)) baseLines += Number(row.slice(at + 1));
     if (!path.slice("app/src/".length).includes("/")) baseRoot++;
   }
   const state = git("show", `${base}:${STATE}`);

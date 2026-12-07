@@ -48,7 +48,8 @@ pub fn wrap(region: &str, fill: Fill, inner: El) -> El {
     .child(inner)
 }
 
-/// The terminals' area as the window's `main` landmark (a page is `main` in its place while one is open). It is no region of the keyboard's: the terminals are where the keyboard lives.
+/// The terminals' area as the window's `main` landmark (a page is `main` in its place while one is open). It is no region of the keyboard's: the terminals are where the keyboard lives. While the
+/// side panel is maximised there is no `main`: the panel stays `complementary`, as it is beside the terminals.
 pub fn terminals(area: El) -> El {
     area.role("main").label("Terminals")
 }

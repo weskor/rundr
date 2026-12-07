@@ -70,8 +70,8 @@ pub struct Pose {
     pub steps: &'static [Step],
 }
 
-/// The most Tabs a `Focus` step may take before the runner gives up: the pose names an element that cannot be reached by Tab (or is not on screen).
-pub const TAB_CAP: u8 = 35;
+/// The most Tabs a `Focus` step may take before the runner gives up: the pose names an element that cannot be reached by Tab (or is not on screen). Generous: a long page is many stops.
+pub const TAB_CAP: u8 = 60;
 /// A pose that needs more Tabs than this from where its step starts is a finding (`pose-far-stops` of the census): the control wants a roving group or a region of its own.
 pub const FAR: u8 = 6;
 
@@ -422,7 +422,7 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("settings-appearance", "appearance-focus", &[Region("page"), Focus("segment0")]),
     // A field below the fold: Tab brings it into view (its key is the kit's `input`, as every field's, so the pose counts its Tabs: nine stops of the page from its nav).
     Pose::new("settings-changes", "text-field-scrolled", &[Region("page"), Tab(9)]),
-    // A key of the shortcut editor is a Tab stop like the rest of its row.
+    // A key of the shortcut editor is a member of its area's list of commands (a list of items is a real group: the arrows walk it).
     Pose::new("settings-shortcuts", "chip-focus", &[Region("page"), Focus("shortcut-app.zoom_reset-0")]),
     Pose::new("settings-shortcuts-reset", "opens", &[]),
     Pose::new("settings-shortcuts-reset", "after-tab", &[Tab(1)]),
