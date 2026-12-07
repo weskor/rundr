@@ -269,10 +269,11 @@ impl Rundr {
                     self.record_send(&send, &delivered, tx);
                     // The agent is beside the panel the person sent from (or in the tab they are at): its pane says so for a moment, and the keyboard stays where it was. An agent they cannot see
                     // (another tab, another space, the panel maximised over it) is said in the toast, with the button that shows it: nothing switches tabs for them.
+                    let went = |place: &str| rundr_feature_review::tellnotes::went(send.payload.told.len(), "sent to", &format!("{}{place}", send.agent.name));
                     if self.terminal_in_view(&send.agent.address) {
                         self.sends.marks.insert(send.agent.address.clone(), tx.clock() + MARK_SECS);
                         tx.wake_after(std::time::Duration::from_secs_f64(MARK_SECS));
-                        self.toast(format!("Sent to {}", send.agent.name), "", false, None);
+                        self.toast(went(""), "", false, None);
                     } else {
                         let pane = self.model.pane_of(&send.agent.address);
                         let space = pane.as_deref().and_then(|p| self.model.space_of(p)).map(|sp| sp.id.clone());
@@ -284,18 +285,21 @@ impl Rundr {
                         } else {
                             ""
                         };
-                        self.toast_show(format!("Sent to {}{place}", send.agent.name), &send.agent.address);
+                        self.toast_show(went(place), &send.agent.address);
                     }
                     self.tell_mark(&send.space, &send.payload.told, &send.agent.name, tx.clock());
                 }
             }
             Effect::Copy { ticket, text } => {
                 if let Some((send, _)) = self.sends.sends.remove(&ticket) {
+                    self.tell_release(&send.space, &send.payload.told);
                     self.ask_copy(text, format!("Not sent to {} \u{b7} {}", send.agent.name, send.copied), tx);
                 }
             }
             Effect::Cancelled { ticket } => {
-                self.sends.sends.remove(&ticket);
+                if let Some((send, _)) = self.sends.sends.remove(&ticket) {
+                    self.tell_release(&send.space, &send.payload.told);
+                }
             }
             // The window stopped waiting and does not know. There is no "Try again" (the core has no message id and may still type it): the person is told, with the button that shows the terminal. The send stays,
             // so an answer that comes later still lands (a delivery is recorded; a refusal is shown).
@@ -307,6 +311,7 @@ impl Rundr {
             Effect::WakeAt(at) => tx.wake_at(at),
             Effect::Failed { ticket, why, text } => {
                 if let Some((send, _)) = self.sends.sends.remove(&ticket) {
+                    self.tell_release(&send.space, &send.payload.told);
                     self.ask_copy(text, format!("Could not send to {} ({}) \u{b7} {}", send.agent.name, why.words, send.copied), tx);
                 }
             }

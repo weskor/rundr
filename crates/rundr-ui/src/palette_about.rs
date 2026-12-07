@@ -78,7 +78,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("change.commit:worktree", "Read what is not committed yet"),
     ("change.commit:since-stopped", "What is new in the tree this turn"),
     ("change.commit:since-look", "What changed while you were away"),
-    ("change.tell_notes", "Type your notes into its terminal"),
+    ("change.tell_notes", "Send the notes not yet sent to its agent"),
     ("sends.show_changes", "What changed since you sent your note"),
     ("sends.show_terminal", "Go to the agent your note went to"),
     ("sends.queue", "What waits for the agent to be idle"),

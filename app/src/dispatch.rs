@@ -944,9 +944,7 @@ impl Rundr {
                 return;
             }
             "change.tell_notes" => {
-                if let Err(e) = self.change_tell_notes_open(None) {
-                    return self.fail(e);
-                }
+                self.change_tell_notes(None, tx);
                 return;
             }
             "change.commit" => {

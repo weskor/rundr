@@ -74,8 +74,6 @@ pub enum Overlay {
     LinkConfirm,
     /// Making a git worktree of the repository a space is in (`rundr_feature_worktree`).
     NewWorktree,
-    /// The preview of "Send notes to the agent": the exact message, where it goes and the notes it holds (`change::tellnotes`).
-    TellNotes(Box<rundr_change::tellnotes::Preview>),
     /// "Search in files" over one space's folder (`toolbox::find_files`; its state is `Rundr.toolbox.find`).
     FindFiles,
     /// A person's own send that was not typed: what rundr sees, and Copy instead, Type anyway (only where it cannot answer anything) and Cancel (`requests::send`, `views::send_refused`); the question is `Rundr.sends.asked`.

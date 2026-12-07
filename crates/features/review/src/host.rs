@@ -8,7 +8,6 @@ use crate::{CV, State};
 use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_change::host::ChangeHost;
 use rundr_change::request::RequestFacts;
-use rundr_change::tellnotes::Preview;
 use rundr_kernel::host::Opener;
 use rundr_settings::SettingsHost;
 use opencode_ui::popup::PopupHost;
@@ -86,13 +85,8 @@ pub trait ReviewAgents {
     fn agent_icon(&self, nk: &rune_kit::Kit, name: &str, tint: bool, size: f32, color: rune::Color) -> rune::El;
 }
 
-/// The dialogs Review opens on the window's overlay stack: the preview of telling the agent about the notes, and the review being sent.
+/// The dialogs Review opens on the window's overlay stack: the review being sent.
 pub trait ReviewDialogs {
-    fn open_tell_notes(&mut self, preview: Box<Preview>);
-    fn tell_notes(&self) -> Option<&Preview>;
-    fn tell_notes_mut(&mut self) -> Option<&mut Preview>;
-    fn finish_tell_notes(&mut self);
-    fn cancel_tell_notes(&mut self);
     fn open_send_dialog(&mut self);
     fn finish_send_dialog(&mut self);
     fn cancel_send_dialog(&mut self);

@@ -23,7 +23,6 @@ impl Overlay {
             Overlay::PasteGuard => Kind::PasteGuard,
             Overlay::LinkConfirm => Kind::LinkConfirm,
             Overlay::NewWorktree => Kind::NewWorktree,
-            Overlay::TellNotes(_) => Kind::TellNotes,
             Overlay::FindFiles => Kind::FindFiles,
             Overlay::SendRefused => Kind::SendRefused,
             Overlay::HeldEdit => Kind::HeldEdit,
@@ -36,16 +35,5 @@ impl Overlay {
 impl From<&Overlay> for Kind {
     fn from(overlay: &Overlay) -> Kind {
         overlay.kind()
-    }
-}
-
-/// The preview of "Send notes to the agent" that is open, to edit what its box says.
-pub trait TellNotes {
-    fn tell_notes_mut(&mut self) -> Option<&mut rundr_change::tellnotes::Preview>;
-}
-
-impl TellNotes for State {
-    fn tell_notes_mut(&mut self) -> Option<&mut rundr_change::tellnotes::Preview> {
-        self.layers_mut().rev().find_map(|l| if let Overlay::TellNotes(p) = &mut l.overlay { Some(&mut **p) } else { None })
     }
 }

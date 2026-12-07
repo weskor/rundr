@@ -201,7 +201,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Show uncommitted changes", "change.commit:worktree");
     add("Show changes since the agent stopped", "change.commit:since-stopped");
     add("Show changes since my last look", "change.commit:since-look");
-    add("Send notes to the agent\u{2026}", "change.tell_notes");
+    add("Send notes to the agent", "change.tell_notes");
     add("Show changes since my last note", "sends.show_changes");
     add("Show the agent my last note went to", "sends.show_terminal");
     add("Show the messages queued for the agent", "sends.queue");

@@ -59,6 +59,8 @@ pub struct Change<V> {
     pub lesson: Lesson,
     /// The prompt asking the agent about lines, or the list of agents it waits on ([`ask`]).
     pub ask: Option<rundr_automations::ask::Ask>,
+    /// The ids of the notes on their way to an agent (typed and not answered yet, queued, or waiting for the choice of an agent): they count as sent, so a second press does not send them twice.
+    pub told_flying: std::collections::BTreeSet<String>,
     /// While a commit is shown, the range's own view, parked here (see [`commits`]).
     pub parked: Option<Box<Change<V>>>,
     /// The request's existing discussion on this view's diff: its threads, where they sit among the rows and which are unfolded (see `discuss`).
@@ -83,6 +85,7 @@ impl<V: Views> Change<V> {
             browse: Browse::default(),
             lesson: Lesson::default(),
             ask: None,
+            told_flying: Default::default(),
             parked: None,
             discuss: crate::discuss::Threads::default(),
             sends: crate::sends::View::default(),

@@ -94,13 +94,13 @@ changes/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the pos
 changes/pose-warnings | 0 | framework warnings of the poses
 changes/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 changes/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-changes/text-runs:dark | 4085 | text runs measured: a floor, it may not fall without --update
-changes/text-runs:light | 4085 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:dark | 4551 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:light | 4551 | text runs measured: a floor, it may not fall without --update
 changes/text-under-3:dark | 0 | text runs under 3:1
 changes/text-under-3:light | 0 | text runs under 3:1
 changes/text-under-4.5:dark | 2 | text runs under 4.5:1 on what is under them
 changes/text-under-4.5:light | 1 | text runs under 4.5:1 on what is under them
-changes/trees | 146 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+changes/trees | 158 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 changes/type-styles | 17 | distinct type styles of the scenes' text
 changes/type-weights | 3 | distinct weights of the scenes' text
 changes/unnamed-controls | 0 | pressable or editable controls with no accessible name
@@ -164,13 +164,13 @@ dialogs/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the pos
 dialogs/pose-warnings | 0 | framework warnings of the poses
 dialogs/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 dialogs/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-dialogs/text-runs:dark | 1112 | text runs measured: a floor, it may not fall without --update
-dialogs/text-runs:light | 1112 | text runs measured: a floor, it may not fall without --update
+dialogs/text-runs:dark | 939 | text runs measured: a floor, it may not fall without --update
+dialogs/text-runs:light | 939 | text runs measured: a floor, it may not fall without --update
 dialogs/text-under-3:dark | 0 | text runs under 3:1
 dialogs/text-under-3:light | 0 | text runs under 3:1
 dialogs/text-under-4.5:dark | 13 | text runs under 4.5:1 on what is under them
 dialogs/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
-dialogs/trees | 78 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+dialogs/trees | 68 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 dialogs/type-styles | 15 | distinct type styles of the scenes' text
 dialogs/type-weights | 2 | distinct weights of the scenes' text
 dialogs/unnamed-controls | 0 | pressable or editable controls with no accessible name

@@ -44,7 +44,6 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::PasteGuard => layer.extend(rundr_feature_terminal_safety::paste_dialog(s, theme::pal(k.dark))),
             Overlay::LinkConfirm => layer.extend(rundr_feature_terminal_safety::link_dialog(s, theme::pal(k.dark))),
             Overlay::NewWorktree => layer.extend(rundr_feature_worktree::view::view(s, rundr_feature_review::pal(s))),
-            Overlay::TellNotes(p) => layer.extend(rundr_feature_review::tell::dialog(s, rundr_feature_review::pal(s), p)),
             Overlay::FindFiles => rundr_feature_find_files::view::dialog(s, k, layer),
             Overlay::SendRefused => layer.extend(super::send_refused::dialog(s, theme::pal(k.dark))),
             Overlay::HeldEdit => layer.extend(super::held_edit::dialog(s, theme::pal(k.dark))),

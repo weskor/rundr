@@ -1,3 +1,7 @@
+//! What "Send to agent" sends (the press and where it goes are `rundr_feature_review::tellnotes`): the notes of the shown view as items, and the one-line message made of the ones to send, cut at
+//! [`MESSAGE_MAX`] characters (the notes that do not fit stay for the next press). A note is left out when it was sent to an agent, or is on its way, and was not written to since; a note
+//! sent from its own `⋯` goes alone, whatever its mark says.
+
 use rundr_explain::model::Note;
 use rundr_explain::notes::{anchor_text, note_anchor};
 use crate::{Change, Views};
@@ -13,21 +17,19 @@ pub struct Item {
     /// The hunk's signature (`fn parse`), or empty.
     pub signature: String,
     pub body: String,
-    /// It was sent to an agent and has not been written to since.
+    /// It was sent to an agent (or is on its way) and has not been written to since.
     pub sent: bool,
     /// Where it is, as a send record keeps it.
     pub at: Place,
 }
 
-/// What the preview shows and what is typed: the notes the message holds, in order, and what it leaves out.
+/// What a press of "Send to agent" sends: the notes of the view, from which the message is made ([`Preview::draft`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preview {
     pub space: String,
     /// What the notes are about, as Ask says it: "all changes", "commit 1a2b3c4", "uncommitted".
     pub source: String,
     pub items: Vec<Item>,
-    /// Sent notes go again.
-    pub again: bool,
     /// One note, sent from its `⋯`: it goes whatever its mark says.
     pub single: bool,
     /// The ids of the diff the notes are on (its base and head), for the send's record.
@@ -43,8 +45,6 @@ pub struct Draft {
     pub included: Vec<Told>,
     /// Notes that did not fit in [`MESSAGE_MAX`].
     pub left: usize,
-    /// Notes already sent and left out.
-    pub skipped: usize,
     /// What the send is about: where each included note is, in which diff.
     pub seed: Seed,
 }
@@ -52,12 +52,7 @@ pub struct Draft {
 impl Preview {
     /// The notes this send would hold, before the length is looked at.
     fn chosen(&self) -> impl Iterator<Item = &Item> {
-        self.items.iter().filter(|i| self.again || self.single || !i.sent)
-    }
-
-    /// Notes already sent that this send leaves out (and the person may include).
-    pub fn sent_count(&self) -> usize {
-        if self.single { 0 } else { self.items.iter().filter(|i| i.sent).count() }
+        self.items.iter().filter(|i| self.single || !i.sent)
     }
 
     /// The text of the notes in `parts` (each `1) path:line (in fn): words`), as the message says them: a line of plain words with no full stop of its own, so
@@ -70,7 +65,6 @@ impl Preview {
     /// The message: the chosen notes in order, as many whole ones as fit in [`MESSAGE_MAX`] (the first is cut to fit if it alone is too long).
     pub fn draft(&self) -> Draft {
         let chosen: Vec<&Item> = self.chosen().collect();
-        let skipped = self.items.len() - chosen.len();
         let (mut parts, mut included): (Vec<String>, Vec<Told>) = (Vec::new(), Vec::new());
         for item in &chosen {
             let mut part = format!("{}) {}", parts.len() + 1, item.place);
@@ -87,7 +81,7 @@ impl Preview {
         }
         let text = if parts.is_empty() { String::new() } else { rundr_automations::text::clean(&self.render(&parts), MESSAGE_MAX) };
         let seed = Seed { kind: rundr_automations::sendrec::Kind::Notes, source: self.source.clone(), base: self.base.clone(), head: self.head.clone(), places: chosen.iter().take(included.len()).map(|i| i.at.clone()).collect() };
-        Draft { text, left: chosen.len() - included.len(), included, skipped, seed }
+        Draft { text, left: chosen.len() - included.len(), included, seed }
     }
 }
 
@@ -128,7 +122,7 @@ impl<V: Views> Change<V> {
                     place: anchor_text(&anchor),
                     signature: hunk.map(|h| h.section.trim().trim_end_matches('{').trim_end().to_owned()).unwrap_or_default(),
                     body: note.body.clone(),
-                    sent: note.told.is_some() && !note.edited_since_told(),
+                    sent: self.told_flying.contains(&note.id) || (note.told.is_some() && !note.edited_since_told()),
                 })
             })
             .collect()

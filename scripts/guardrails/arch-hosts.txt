@@ -34,7 +34,7 @@ rundr-feature-review::OpenInReviewExt | 2
 rundr-feature-review::OptionsExt | 1
 rundr-feature-review::RestExt | 5
 rundr-feature-review::ReviewAgents | 8
-rundr-feature-review::ReviewDialogs | 8
+rundr-feature-review::ReviewDialogs | 3
 rundr-feature-review::ReviewHost | 12
 rundr-feature-review::ReviewModes | 5
 rundr-feature-review::ReviewRequests | 3

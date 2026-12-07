@@ -77,17 +77,39 @@ fn claude(s: &mut Rundr) {
     s.live.insert("t1".to_owned(), json!({ "title": "rundr", "program": { "name": "Claude Code", "key": "claude-code", "icon": "claude", "tint": false, "shell": false, "agent": true } }));
 }
 
-/// The two notes of `change-notes` and the preview of sending them to the agent that runs in the space: the exact message, where it goes and the notes it holds.
-pub fn tell(s: &mut Rundr) {
+/// The notes' popover over `change-notes`, which the buttons of "Send to agent" are in: the two notes, and the button named for where one press sends them.
+fn notes_list(s: &mut Rundr) {
     change_notes(s);
-    claude(s);
-    let _ = s.change_tell_notes_open(None);
+    if let Some(v) = s.changes.get_mut("sp1") {
+        v.writing.selection = None;
+        v.writing.panel = Panel::Notes { active: 0 };
+    }
 }
 
-/// The same with no agent in the space: the message is copied, and the button says so.
+/// Claude Code runs in the space: the button says "Send to Claude Code".
+pub fn tell(s: &mut Rundr) {
+    notes_list(s);
+    claude(s);
+}
+
+/// The same with no agent in the space: the button says "Copy notes".
 pub fn tell_none(s: &mut Rundr) {
-    change_notes(s);
-    let _ = s.change_tell_notes_open(None);
+    notes_list(s);
+}
+
+/// Claude Code and omp run in the space: one press opens the list of agents, and the button says so.
+pub fn tell_many(s: &mut Rundr) {
+    notes_list(s);
+    claude(s);
+    s.live.insert("t2".to_owned(), json!({ "title": "rundr", "program": { "name": "omp", "key": "omp", "icon": "omp", "tint": true, "shell": false, "agent": true } }));
+}
+
+/// Claude Code is working and the person's queue runs: the button says "Send when it\u{2019}s idle".
+pub fn tell_busy(s: &mut Rundr) {
+    notes_list(s);
+    claude(s);
+    super::automations::report_as(s, "t1", "working", None);
+    super::automations::attach_engine(s, "tell-busy", false);
 }
 
 /// One of the two notes was sent, the other not: the card of the sent note says so, and so does the notes' list, which is open.
@@ -109,19 +131,6 @@ pub fn sent_card(s: &mut Rundr) {
     if let Some(v) = s.changes.get_mut("sp1") {
         v.writing.panel = Panel::None;
     }
-}
-
-/// Every note was sent already: the preview opens with them included, so there is something to see, and says how many were sent.
-pub fn tell_again(s: &mut Rundr) {
-    sent(s);
-    if let Some(v) = s.changes.get_mut("sp1") {
-        v.writing.panel = Panel::None;
-        let rest = v.listed_notes().get(1).and_then(|&n| v.writing.notes.get(n).map(|note| note.id.clone()));
-        if let Some(id) = rest {
-            v.writing.notes.mark_told(&[id], &rundr_explain::model::TellMark { at: rundr_explain::store::now_iso(), agent: "Claude Code".to_owned() }, 0.0);
-        }
-    }
-    let _ = s.change_tell_notes_open(None);
 }
 
 // ---- what came of the notes sent to an agent ---------------------------------------------------------------------------------------------------

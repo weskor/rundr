@@ -91,7 +91,7 @@ impl Rundr {
                     }
                 }
                 self.tell_mark(&q.space, &q.payload.told, &q.agent.name, tx.clock());
-                self.toast(format!("Queued for {}", q.agent.name), "It is sent when the agent is idle, after anything queued before it.".to_owned(), false, None);
+                self.toast(rundr_feature_review::tellnotes::went(q.payload.told.len(), "queued for", &q.agent.name), "It is sent when the agent is idle, after anything queued before it.".to_owned(), false, None);
             }
             Err(why) => {
                 // Nothing was queued: the record that waits for it goes too.
@@ -100,6 +100,7 @@ impl Rundr {
                         let _ = rundr_automations::ledger::drop_in(&dir, now, &id);
                     });
                 }
+                self.tell_release(&q.space, &q.payload.told);
                 self.toast("Send when it\u{2019}s idle", why, true, None);
             }
         }

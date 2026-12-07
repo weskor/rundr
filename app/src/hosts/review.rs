@@ -4,10 +4,9 @@
 
 use crate::change::ChangeView;
 use rundr_feature_walkthrough::traits::*;
-use crate::overlay::machine::{How, Kind, TellNotes as _};
+use crate::overlay::machine::{How, Kind};
 use crate::state::{Overlay, Rundr};
 use rundr_automations::ask::{Agent, Choice, Payload};
-use rundr_change::tellnotes::Preview;
 use rundr_feature_review::scenes::Scene;
 use rundr_feature_review::{OpenSpot, ReviewAgents, ReviewDialogs, ReviewHost, ReviewModes, ReviewRequests, ReviewScenes, State, WalkRead};
 use rune::{El, Tx};
@@ -136,29 +135,6 @@ impl ReviewAgents for Rundr {
 }
 
 impl ReviewDialogs for Rundr {
-    fn open_tell_notes(&mut self, preview: Box<Preview>) {
-        self.open_overlay(Overlay::TellNotes(preview));
-    }
-
-    fn tell_notes(&self) -> Option<&Preview> {
-        self.overlays.iter().rev().find_map(|o| match o {
-            Overlay::TellNotes(p) => Some(&**p),
-            _ => None,
-        })
-    }
-
-    fn tell_notes_mut(&mut self) -> Option<&mut Preview> {
-        self.overlays.tell_notes_mut()
-    }
-
-    fn finish_tell_notes(&mut self) {
-        self.finish_overlay(Kind::TellNotes);
-    }
-
-    fn cancel_tell_notes(&mut self) {
-        self.cancel_overlay(Kind::TellNotes);
-    }
-
     fn open_send_dialog(&mut self) {
         self.open_overlay(Overlay::SendReview);
     }

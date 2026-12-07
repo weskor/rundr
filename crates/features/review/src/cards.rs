@@ -158,10 +158,11 @@ fn reference<V: ReviewViews>(v: &Change<V>, n: usize) -> Option<String> {
 
 pub trait CardsActs: ReviewHost {
     /// A press on a card's `⋯`: the cursor goes to the card, and its menu opens under the button (`opencode-ui`'s popup): Edit and Delete (what `e` and `d d`
-    /// do) and Copy reference. A key it does not use closes it and is the view's, and the wheel closes it.
+    /// do), Copy reference and Send to agent (that note alone). A key it does not use closes it and is the view's, and the wheel closes it.
     fn note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
         self.card_press(at, tx);
-        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete\u{2026}", "d d", true).danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", "Send to agent\u{2026}", "", true));
+        let tell = crate::tell::label(self);
+        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete\u{2026}", "d d", true).danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", &tell, "", true));
         self.show_menu(menu, &trigger_key(n), tx, move |s: &mut Self, id: Option<&str>, tx: &mut Tx| match id {
             Some("edit") => {
                 s.card_press(at, tx);
@@ -173,11 +174,7 @@ pub trait CardsActs: ReviewHost {
                 s.run(crate::NOTE_DELETE.name, serde_json::json!({ "note": note }), tx);
             }
             Some("copy") => s.note_copy(n, tx),
-            Some("tell") => {
-                if let Err(why) = s.change_tell_notes_open(Some(n)) {
-                    s.toast("Send notes to the agent", &why, false);
-                }
-            }
+            Some("tell") => s.change_tell_notes(Some(n), tx),
             _ => {}
         });
     }

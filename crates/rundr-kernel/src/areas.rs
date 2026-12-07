@@ -10,7 +10,7 @@ pub const FIRST: &[Area] = &[
         name: "dialogs",
         about: "dialogs, sheets and menus: confirmations, sends, composers, worktree, open in, machines",
         paths: &["crates/rundr-ui/src/dialog.rs", "crates/features/open-in/", "app/src/hosts/", "app/src/open_in", "app/src/requests/", "app/src/overlay/", "app/src/menus.rs", "app/src/machine_add"],
-        scenes: &["confirm", "add-machine", "machines", "openin-*", "send-refused-*", "change-compose", "change-send-review", "change-confirm", "change-ask", "change-instructions-dialog", "tell-*"],
+        scenes: &["confirm", "add-machine", "machines", "openin-*", "send-refused-*", "change-compose", "change-send-review", "change-confirm", "change-ask", "change-instructions-dialog"],
         stories: &["Menus and overlays"],
     },
 ];

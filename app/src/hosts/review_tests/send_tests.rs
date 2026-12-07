@@ -522,14 +522,14 @@ fn no_bound_key_no_sequence_and_no_palette_command_sends_and_the_one_command_tha
         }
     }
     assert!(used > 60, "{used} presses were used by the view");
-    // The palette: the one entry that is about sending a review opens the preview; no other entry sends one. The other is "Send notes to the agent…", which
-    // opens its own preview and types into an agent's terminal (never a forge call: see tellnotes_tests).
+    // The palette: the one entry that is about sending a review opens the preview; no other entry sends one. The other is "Send notes to the agent", which
+    // types into an agent's terminal or copies (never a forge call: see tellnotes_tests).
     let entries = crate::commands::palette_entries();
     // `sends.*` are the commands that show what came of a send (the changes since a note, the agent's terminal, the queue's list): they type nothing and send nothing; the queue's own Send now is a press in its dialog.
     let sending: Vec<&(String, String)> = entries.iter().filter(|(_, action)| !action.starts_with("sends.")).filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).collect();
     assert_eq!(sending.len(), 3, "{sending:?}");
     assert_eq!((sending[0].0.as_str(), sending[0].1.as_str()), ("Send review\u{2026}", "change.send"));
-    assert_eq!((sending[1].0.as_str(), sending[1].1.as_str()), ("Send notes to the agent\u{2026}", "change.tell_notes"));
+    assert_eq!((sending[1].0.as_str(), sending[1].1.as_str()), ("Send notes to the agent", "change.tell_notes"));
     // The third sends what an automation holds for the agent in front (an agent's terminal, never a forge): `automations.held_send`.
     assert_eq!((sending[2].0.as_str(), sending[2].1.as_str()), ("Automations: send the held message", "automations.held_send"));
     let mut commands: Vec<&str> = crate::commands::all().map(|c| c.name).filter(|n| !n.starts_with("sends.") && (n.contains("send") || n.contains("post") || n.contains("publish"))).collect();

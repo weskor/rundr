@@ -109,15 +109,25 @@ pub trait AskActs: ReviewHost {
     /// Escape in the prompt, or in the list of agents: nothing is sent.
     fn change_ask_cancel(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
-        if self.view_mut(&id).is_some_and(|v| v.ask.take().is_some()) {
+        let ask = self.view_mut(&id).and_then(|v| v.ask.take());
+        if let Some(ask) = ask {
+            self.ask_dropped(&id, ask);
             self.change_ask_leave(&id, tx);
         }
     }
 
     /// The list of agents was closed by its own button or a press outside it: nothing is sent.
     fn change_ask_dismiss(&mut self) {
-        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.view_mut(&id)) {
-            v.ask = None;
+        let Some(id) = self.change_front().map(str::to_owned) else { return };
+        if let Some(ask) = self.view_mut(&id).and_then(|v| v.ask.take()) {
+            self.ask_dropped(&id, ask);
+        }
+    }
+
+    /// `ask` was closed without a send: the notes a list of agents waited with are not on their way any more.
+    fn ask_dropped(&mut self, id: &str, ask: Ask) {
+        if let Ask::Pick(pending) = ask {
+            self.tell_release(id, &pending.payload.told);
         }
     }
 
@@ -130,10 +140,10 @@ pub trait AskActs: ReviewHost {
     /// [`Self::ask_the_agent`] for a text made of notes (`told`, see `tellnotes`): the same seam and rules, and the notes are stamped once the text was typed (not
     /// when it was copied instead).
     fn ask_route(&mut self, id: &str, text: String, question: bool, payload: Payload, tx: &mut Tx) {
-        let copied = if payload.told.is_empty() { None } else { Some(crate::tellnotes::COPIED) };
+        let copied = (!payload.told.is_empty()).then(|| crate::tellnotes::copied(payload.told.len()));
         match choose(self.ask_agents(id)) {
             Choice::One(agent) => match copied {
-                Some(copied) => self.ask_deliver_as(id, &agent, text, payload, copied, tx),
+                Some(copied) => self.ask_deliver_as(id, &agent, text, payload, &copied, tx),
                 None => self.ask_deliver(id, &agent, text, payload, tx),
             },
             Choice::Many(agents) => {
@@ -143,7 +153,10 @@ pub trait AskActs: ReviewHost {
                 }
             }
             unreachable => match copied {
-                Some(copied) => self.ask_unreachable_as(&unreachable, text, copied, tx),
+                Some(copied) => {
+                    self.ask_unreachable_as(&unreachable, text, &copied, tx);
+                    self.tell_release(id, &payload.told);
+                }
                 None => self.ask_unreachable(&unreachable, text, tx),
             },
         }
@@ -188,7 +201,7 @@ pub trait AskActs: ReviewHost {
             if pending.payload.told.is_empty() {
                 self.ask_deliver(&id, agent, pending.text.clone(), pending.payload.clone(), tx);
             } else {
-                self.ask_deliver_as(&id, agent, pending.text.clone(), pending.payload.clone(), crate::tellnotes::COPIED, tx);
+                self.ask_deliver_as(&id, agent, pending.text.clone(), pending.payload.clone(), &crate::tellnotes::copied(pending.payload.told.len()), tx);
             }
         }
     }
