@@ -2,7 +2,7 @@
 
 `vendor/opencode/` is [anomalyco/opencode-rune](https://github.com/anomalyco/opencode-rune) at the revision in `REV`, plus the patches in `patches/`.
 `scripts/vendor-opencode.sh --check` clones that revision, applies the patches in order and fails if the tree here differs; without `--check` it rewrites
-the tree. `opencode-i18n`, `opencode-search` and `rune-parts` are not vendored: they are git dependencies of the root `Cargo.toml` at `REV` (`scripts/guardrails.sh tables-check` holds them to it). A git dependency takes the Rune pin of the workspace it lives in, so rundr's `rune` is at `REV`'s own pin (the build has one `rune-core`: `cargo tree -d` lists no rune crate). Move them, and `rune`, with `REV`.
+the tree. `opencode-i18n`, `opencode-search` and `rune-parts` are not vendored: they are git dependencies of the root `Cargo.toml` and stay at the revision before `REV` that `vendor/opencode/GIT_REV` names (`scripts/guardrails.sh tables-check` holds them to it). A git dependency takes the Rune pin of the workspace it lives in, and at `REV` that is a newer Rune than rundr's (`opencode-i18n`'s `rune-i18n` would pull a second `rune-core` and `rune-motion`). The strings and the one file they gained since belong to screens rundr does not have. Move them with `REV` when rundr's Rune pin moves.
 
 To change a vendored file, edit it here, then regenerate the patch file it belongs to with `diff -uN` against the upstream file (the headers are
 `a/crates/…` and `b/crates/…`, applied with `patch -p1` from `vendor/opencode/`), and run `--check`.

@@ -143,7 +143,6 @@ pub fn chord_words(chord: &Chord) -> String {
                 ChordMod::Alt => "alt",
                 ChordMod::Shift => "shift",
                 ChordMod::Super => "super",
-                ChordMod::Hyper => "hyper",
             }
             .to_owned()
         })

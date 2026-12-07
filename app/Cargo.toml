@@ -42,9 +42,9 @@ rundr-feature-review.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
 # The counting allocator (`dev/on.rs`: allocations per frame, for `--measure`): a developer build's (`dev`), the same crate and revision as rune's own `frame-profile`.
-procwatch = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2", optional = true }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421", optional = true }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b649516825047b695fab7287605cc3ec5e0d6421" }
 # OpenCode (Rune)'s design system and diff viewer, for the Changes view (`change/`). The viewer is vendored with patches
 # (`vendor/opencode/PATCHES.md`), and so is the design system.
 opencode-ui.workspace = true
