@@ -451,10 +451,10 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     // What the buttons act on is what this strip shows: each carries the stamp it was drawn with.
     let shown = rundr_automations::engine::stamp(&held.items);
     let (send, edit, discard) = ((workspace.clone(), terminal.clone(), shown.clone()), (workspace.clone(), terminal.clone(), shown.clone()), (workspace, terminal, shown));
-    // The strip's buttons go while it sends. A keyboard that was on one of them (a key had reached it) is the terminal's again, by Space or by a press, never the neighbour Rune picks (Close pane); one that was elsewhere stays there.
+    // The strip's buttons go while it sends. A keyboard that was on one of them (a key had reached it) is the strip's own terminal's again, by Space or by a press, never the neighbour Rune picks (Close pane); one that was elsewhere stays there.
     let send = pane::held_send(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
         rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2));
-        if tx.focused().is_some_and(|key| key.starts_with("held-")) { s.focus_element_ringed(tx, false) }
+        if tx.focused().is_some_and(|key| key.starts_with("held-")) { s.model.focus_pane_of(&send.1); s.follow_focus(tx); s.focus_element_ringed(tx, false) }
     });
     let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx));
     let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx));

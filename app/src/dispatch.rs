@@ -1120,9 +1120,9 @@ impl Rundr {
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
                     _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => {
                         rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
-                        // The message's strip goes with it. Asked from the strip with a key, the question hands the keyboard back to the strip's Discard, which is gone; asked with a press, the keyboard may be nowhere. Either way the terminal has it (never nothing, never Close pane).
-                        let strip = self.model.pane_of(&terminal).is_some_and(|pane| self.overlays.owed_opener() == Some(format!("held-discard-{pane}").as_str()));
-                        if strip || self.focused_address().as_deref() == Some(terminal.as_str()) { self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
+                        // The message's strip goes with it. Asked from the strip with a key (the keyboard was on one of its buttons), the question hands the keyboard back to a button that is gone; asked with a press, the keyboard may be nowhere. Either way the strip's own terminal has it (never nothing, never Close pane).
+                        let strip = self.model.pane_of(&terminal).is_some_and(|pane| self.overlays.owed_opener().is_some_and(|k| k.starts_with("held-") && k.ends_with(&format!("-{pane}"))));
+                        if strip || self.focused_address().as_deref() == Some(terminal.as_str()) { self.model.focus_pane_of(&terminal); self.follow_focus(tx); self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
                     }
                     _ => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),
                 }

@@ -462,6 +462,11 @@ impl Model {
         self.tabs().flat_map(|c| c.root.terminals()).find(|n| n.terminal() == Some(address)).map(|n| n.id.clone())
     }
 
+    /// Focuses the pane that shows the terminal `address`, if one does (`focus_pane`).
+    pub fn focus_pane_of(&mut self, address: &str) -> bool {
+        self.pane_of(address).is_some_and(|pane| self.focus_pane(&pane))
+    }
+
     /// Every terminal in every tab, in space → tab → pane order.
     pub fn all_addresses(&self) -> Vec<String> {
         self.tabs().flat_map(|c| addresses(&c.root)).collect()
