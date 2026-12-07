@@ -78,8 +78,6 @@ impl RequestFacts for Rundr {
             event: Rundr::request_event(self, space),
             problem: self.requests.problem(space),
             watch: if self.requests.is_given_up(space) { Watch::GivenUp } else { Watch::Watching },
-            origin: self.requests.known_of(space).map(|k| &k.origin),
-            top: self.model.space(space).and_then(|sp| self.model.space_info(sp)).map(|info| info.top.as_str()),
         }
     }
 }

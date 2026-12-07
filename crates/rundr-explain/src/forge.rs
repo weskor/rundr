@@ -33,7 +33,6 @@ use crate::model::Forge;
 
 pub mod events;
 pub mod glab;
-pub mod post;
 pub mod space_requests;
 mod details;
 mod discussions;

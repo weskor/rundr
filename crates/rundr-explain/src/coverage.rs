@@ -437,7 +437,7 @@ pub fn step_done(step: &Step, diff: &DiffIndex, coverage: &CoverageFile, exclude
     read
 }
 
-/// A remark of a look-closely step, as the closing summary and the export list it.
+/// A remark of a look-closely step, as the closing summary lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LookNote {
     /// A, B, C... across the step's excerpts, in order.
@@ -448,7 +448,7 @@ pub struct LookNote {
     pub body: String,
 }
 
-/// One step that asks for a close look, as the closing summary and the export list it.
+/// One step that asks for a close look, as the closing summary lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LookEntry {
     /// The step's index in the walkthrough.

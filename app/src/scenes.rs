@@ -310,7 +310,6 @@ pub fn review(s: &mut Rundr, scene: rundr_feature_review::scenes::Scene) {
         Scene::ChangeGit => change_git(s),
         Scene::ChangeAsk => send::change_ask(s),
         Scene::ChangeAskAgents => send::change_ask_agents(s),
-        Scene::ChangeSendReview => change_send_review(s),
         Scene::ChangeMenu => change_menu(s),
         Scene::ChangeNotesPop => change_notes_pop(s),
         Scene::ChangeFiles => change_files(s),
@@ -1317,8 +1316,7 @@ fn change_summary_look(s: &mut Rundr) {
     s.changes.insert("sp1".into(), v);
 }
 
-/// [`change_summary_look`] over `fixture::walkthrough_rich`: the closing summary also lists the fourth step, which has two excerpts and three notes, and the export
-/// (`notes-export-rich.md`) names both of its excerpts' lines and its lettered notes.
+/// [`change_summary_look`] over `fixture::walkthrough_rich`: the closing summary also lists the fourth step, which has two excerpts and three notes.
 fn change_summary_rich(s: &mut Rundr) {
     use rundr_change::layers::Panel;
     use rundr_change::fixture;
@@ -1327,34 +1325,6 @@ fn change_summary_rich(s: &mut Rundr) {
     let mut v = s.change_view(1, fixture::loaded(&explain_root(), seed));
     v.writing.panel = Panel::Summary { active: None };
     s.changes.insert("sp1".into(), v);
-}
-
-/// The preview of sending a review (a golden at 1280x800): Review with the Change view's dialog open over it: "Send 5 comments to !565?", the request's
-/// title and target, "As weskor on gitlab.com", the five comments as they will be posted (a line, a selection, a removed line, a whole hunk, and a note
-/// whose hunk is gone, which goes as a comment on the request with its place quoted) and, under "Not sent", an empty note and a note that was sent and
-/// edited since ("Send again"), with a line for the one that was sent and is as it was. The request is fixed data and the send is
-/// [`rundr_feature_review::send::scene_post`]: a scene calls no forge, and a script can press the buttons (`RUNDR_SEND_OUTCOME` says how it ends). The session's
-/// notes are the scene's own (`fixture::send_notes`).
-fn change_send_review(s: &mut Rundr) {
-    use rundr_change::{fixture, fixture_overview};
-    use rundr_explain::forge::{Checks, DiffRefs, Review};
-    use rundr_explain::model::Forge;
-    change_space(s, 3);
-    s.settings.allow_posting = true;
-    let now = rundr_core::model::now_ms();
-    let root = explain_root();
-    if let Ok(dir) = rundr_explain::paths::session_dir_in(&root, &fixture::change()) {
-        let _ = rundr_explain::store::save_notes(&dir, &fixture::send_notes(now));
-    }
-    let seed = fixture::Seed { reading: fixture::Reading::Marked, ..Default::default() };
-    put_view(s, 1, fixture::loaded(&root, seed));
-    found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Passing, Review::Pending, "develop"));
-    let mut details = fixture_overview::details(now);
-    details.head_sha = Some(fixture::HEAD.to_owned());
-    details.diff_refs = Some(DiffRefs { base_sha: fixture::BASE.to_owned(), start_sha: fixture::BASE.to_owned(), head_sha: fixture::HEAD.to_owned() });
-    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(details)));
-    s.requests.know_viewer("gitlab.com", "weskor");
-    let _ = s.change_send_open();
 }
 
 // ---- the Changes view ------------------------------------------------------------
@@ -1405,7 +1375,7 @@ fn change_remote(s: &mut Rundr) {
 /// Toasts: three at once, one with an action, as the stack shows them at the window's lower right.
 fn change_toasts(s: &mut Rundr) {
     change_review(s);
-    s.toast("Notes exported", "Nine notes were written to .rundr/review-notes.md", false, None);
+    s.toast("Reference copied", "src/review/parse.rs:10 is on the clipboard", false, None);
     s.toast("Could not save coverage", "The coverage file is read-only. Reading carries on; nothing is saved until it is fixed.", true, None);
     s.toast("Search", "No match for \u{201c}fold_all\u{201d}", false, None);
     let mut tx = rune::Tx::default();

@@ -33,9 +33,7 @@ pub mod options;
 pub mod pop;
 pub mod refresh;
 pub mod review;
-pub mod send;
 pub mod sends;
-pub mod sendview;
 pub mod since;
 pub mod source;
 pub mod splitview;
@@ -60,11 +58,11 @@ mod test_views;
 
 use rundr_change::Change;
 use rundr_change::host::ChangeHost;
-use rundr_kernel::command::{Arg, Command, cmd, internal, opt, req, unkeyed};
+use rundr_kernel::command::{Arg, Command, cmd, internal, opt, req};
 use rundr_kernel::registry::Area;
 use rundr_ui::story::Registry;
 pub use sends::ReviewSends;
-pub use host::{OpenSpot, ReviewAgents, ReviewDialogs, ReviewHost, ReviewModes, ReviewRequests, ReviewScenes, ReviewViews, WalkRead};
+pub use host::{OpenSpot, ReviewAgents, ReviewHost, ReviewModes, ReviewScenes, ReviewViews, WalkRead};
 pub use state::State;
 
 /// The Change view of a host.
@@ -99,7 +97,6 @@ pub mod traits {
     pub use crate::options::{OptionsActs, OptionsExt};
     pub use crate::refresh::{RefreshActs};
     pub use crate::review::{ReviewActs};
-    pub use crate::send::{SendActs};
     pub use crate::sends::{SendsActs, SendsExt};
     pub use crate::since::{SinceActs, SinceExt};
     pub use crate::splitview::{SplitviewActs};
@@ -133,7 +130,6 @@ pub mod prelude {
     pub use crate::options::{OptionsActs, OptionsExt};
     pub use crate::refresh::{RefreshActs};
     pub use crate::review::{ReviewActs};
-    pub use crate::send::{SendActs};
     pub use crate::since::{SinceActs, SinceExt};
     pub use crate::splitview::{SplitviewActs};
     pub use crate::summary::{SummaryActs};
@@ -183,8 +179,7 @@ pub fn register<H: ReviewScenes + rundr_kernel::host::SceneHost>(r: &mut Registr
     r.command(cmd("sends.queue", NONE, "Show the messages you queued for the agent that has the keyboard (else the first agent of the selected space that has some), in the order they go: Edit, Send now, Remove, and Alt+Up and Alt+Down to move one. They are typed one at a time, each when the agent is idle; opening the list types nothing."));
     r.command(cmd("change.reload", NONE, "In the Change view: read the uncommitted changes again now (they are read again by themselves while they are shown, unless a note composer, a selection or a panel is open: the sub-bar's \"Changed on disk\" chip, whose popover has Refresh, is this)."));
     r.command(cmd("change.grep", NONE, "In the Change view: search the whole repository at the head of the change (prefix re: for a regular expression)."));
-    r.command(cmd("change.summary", NONE, "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen, notes, and exporting the notes."));
-    r.command(unkeyed("change.send", NONE, "In the Change view: open the preview of a review made of your notes, to be sent to the space's GitLab merge request under your account. It sends nothing itself: only the preview's confirm button sends, and only with Allow sending reviews to GitLab on in Settings. Never approves, merges, replies or resolves. No key is bound to it."));
+    r.command(cmd("change.summary", NONE, "In the Change view: the closing summary: hunks reviewed, only scrolled past and pending, lines seen and notes."));
     r.command(cmd("change.tree", MAYBE_TO, "In the Change view: show the file tree beside the diff or hide it (\"toggle\", the default), or move the keys into it and back (\"focus\"). It follows the file being read; Enter or a press on a file jumps the diff to it."));
     r.command(cmd("change.option", NAME_VALUE, "In the Change view: a Diff option, as the Diff options menu has them. \"whitespace\" hides the changes that are only whitespace or shows them again (value \"on\", \"off\" or \"toggle\", the default): a display filter, so hunk ids, notes and stored coverage do not change, and those lines are outside the totals while it is on. \"tests\" hides the files of kind tests (in the diff and the file tree; a bar at the end says how many, and a jump to one shows it for that visit) or lists them again (the same values): they stay in every total. \"wrap\" wraps long lines inside the text column (the same values). \"layout\" is \"unified\" or \"split\" (old text left, new right; \"toggle\", the default): split needs a diff column of two halves and is drawn unified where there is less, keeping the choice. \"discussion\" shows the request's existing review threads under the lines they are on, read-only, or hides them (the same values as \"whitespace\"; on by default). Each is remembered in settings.json for every Change view."));
     scenes::register(r);

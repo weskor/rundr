@@ -1,6 +1,6 @@
 //! What Review asks of the window, as traits named for what each is. [`ReviewHost`] is what the window is to Review (its state, the Change views' map, the keys of the view, Open in); the rest
-//! of what Review needs is a capability of its own: the request watcher ([`ReviewRequests`], and the facts it holds as data: `rundr_change::request::RequestFacts`), the agents a question
-//! reaches ([`ReviewAgents`]), the dialogs on the overlay stack ([`ReviewDialogs`]), the other two modes of the view ([`ReviewModes`]) and, for a scene only, [`ReviewScenes`]. What
+//! of what Review needs is a capability of its own: the request facts (`rundr_change::request::RequestFacts`), the agents a question
+//! reaches ([`ReviewAgents`]), the other two modes of the view ([`ReviewModes`]) and, for a scene only, [`ReviewScenes`]. What
 //! Review shares with the Walkthrough and the Overview is declared once, below the features: the Change views (`rundr_change::host::ChangeHost`), the effects (`rundr_ui::window`), the
 //! system's opener (`rundr_kernel::host::Opener`).
 
@@ -36,7 +36,7 @@ pub trait ReviewViews: rundr_change::Views {
 
 /// What the window is to Review. Each method is there for a call site of this crate.
 pub trait ReviewHost:
-    ChangeHost<Views: ReviewViews> + RequestFacts + ReviewRequests + ReviewAgents + crate::sends::ReviewSends + ReviewDialogs + ReviewModes + Effects + Opener + SettingsHost + DialogHost + PopupHost
+    ChangeHost<Views: ReviewViews> + RequestFacts + ReviewAgents + crate::sends::ReviewSends + ReviewModes + Effects + Opener + SettingsHost + DialogHost + PopupHost
 {
     /// The window-level state of Review.
     fn review(&self) -> &State;
@@ -61,16 +61,6 @@ pub trait ReviewHost:
     fn change_sequence(&mut self, space: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> bool;
 }
 
-/// What sending a review needs of the request watcher besides its facts: read the request's details now, read every request again, who the account is on a forge.
-pub trait ReviewRequests {
-    /// Wants the space's details read (`unread`: nothing has asked for them yet) and starts the reads that are due.
-    fn read_request_details(&mut self, space: &str, unread: bool);
-    /// `requests.refresh`: look at every space now; the words say why it could not.
-    fn refresh_requests(&mut self) -> Result<(), String>;
-    /// The account's login on `host`, once it was asked for (the first read of a request on it asks).
-    fn request_viewer(&self, host: &str) -> Option<String>;
-}
-
 /// The agents of a space and how a text reaches one (typed into its terminal, copied where it has none): Ask and telling the agent about the notes share them with the Files pane.
 pub trait ReviewAgents {
     fn ask_agents(&self, space: &str) -> Vec<Agent>;
@@ -79,17 +69,8 @@ pub trait ReviewAgents {
     fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx);
     fn ask_unreachable_as(&mut self, choice: &Choice, text: String, copied: &str, tx: &mut Tx);
     fn set_main_agent(&mut self, space: &str, agent: &Agent);
-    /// A toast with one button, "Show terminal", for the terminal at `address`.
-    fn toast_open(&mut self, title: &str, body: &str, address: Option<String>);
     /// The icon of an agent's program, as the window draws it.
     fn agent_icon(&self, nk: &rune_kit::Kit, name: &str, tint: bool, size: f32, color: rune::Color) -> rune::El;
-}
-
-/// The dialogs Review opens on the window's overlay stack: the review being sent.
-pub trait ReviewDialogs {
-    fn open_send_dialog(&mut self);
-    fn finish_send_dialog(&mut self);
-    fn cancel_send_dialog(&mut self);
 }
 
 /// What Review asks of the other two modes of the view: the Walkthrough's player goes to a step, says whether it is the Read layout and where that page's cursor is; the Overview scrolls to its

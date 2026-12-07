@@ -4,7 +4,7 @@
 use rundr_feature_overview::Item;
 use super::tests::runtime;
 use super::view_tests::{has, window, settle};
-use crate::state::{Overlay, Rundr};
+use crate::state::Rundr;
 use rune::{Key, KeyEvent, Mods, Runtime, Tx};
 
 fn frames(rt: &mut Runtime<Rundr>, n: usize) {
@@ -54,20 +54,6 @@ fn a_dirty_tree_is_the_row_before_the_commits_and_the_commits_count_from_the_fir
 }
 
 // ---- dialogs -------------------------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn escape_closes_the_send_preview_and_sends_nothing_and_the_keys_are_the_view_s() {
-    let mut rt = live(window("dlg-send", "change-send-review"), (1280.0, 800.0));
-    assert!(rt.state.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "the preview is open");
-    // Enter does not send: only the one filled button does.
-    press(&mut rt, Key::Enter);
-    assert!(rt.state.changes.review.send.as_ref().is_some_and(|s| !s.working()), "Enter does not send");
-    assert!(rt.state.overlays.iter().any(|o| matches!(o, Overlay::SendReview)), "and the preview is still there");
-    press(&mut rt, Key::Escape);
-    assert!(rt.state.overlays.is_empty(), "Escape closes it");
-    assert!(rt.state.changes.review.send.is_none(), "nothing was sent");
-    assert!(rt.state.change_has_keys());
-}
 
 #[test]
 fn the_replace_dialog_replaces_only_on_its_button_and_escape_keeps_the_walkthrough() {

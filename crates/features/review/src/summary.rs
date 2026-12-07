@@ -1,17 +1,16 @@
 //! The summary (`space e`) in OpenCode's usage dialog's language: a Normal dialog of three rows on one filled card (the settings pattern: 0.5 pt rules between the
 //! rows, no tiles), each a label in the medium weight, its figure at the right and a 4 pt bar under it: files viewed, changed lines seen; a third,
-//! look-closely steps done, where the walkthrough has any. Under the card the notes as one link (it opens the notes list), with what is done with them beside it: `Send to agent…` and `Export notes`. `Continue review`
-//! (the first thing not read) is the one filled button and `Close summary` a ghost beside it (where all of it is read, `Close summary` is the filled one); `Send review…` (where sending is allowed, and as ever it only opens its preview) is a ghost at the footer's left. The change by kind is
+//! look-closely steps done, where the walkthrough has any. Under the card the notes as one link (it opens the notes list), `Continue review`
+//! (the first thing not read) is the one filled button and `Close summary` a ghost beside it (where all of it is read, `Close summary` is the filled one) The change by kind is
 //! the Overview's now, and the lists of hunks of the old summary are gone: a press on a row (or `j` `k` and Enter) goes to the first thing of it not read yet.
 
 use crate::prelude::*;
 use rundr_ui::tokens::ty;
 use rundr_change::layers::Panel;
-use crate::sendview as send;
 use rundr_ui::dialog::{self, Spec, cancel, primary};
 use rundr_ui::buttons::ghost_button;
 use rundr_ui::progress_row::{self, Progress};
-use opencode_ui::palette::{Pal, kit};
+use opencode_ui::palette::Pal;
 use opencode_ui::style::UI;
 use rundr_explain::coverage::{Standing, Tick};
 use opencode_ui::dialog::DialogSize as Size;
@@ -132,7 +131,6 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<u
     if rows.is_empty() {
         return Vec::new();
     }
-    let nk = kit(p);
     let active = active.map(|a| a.min(rows.len() - 1));
     let mut card = col().key("summary-card").w_full().radius(rundr_ui::tokens::radius::CONTROL).fill(p.bg_base).clip_rounded(rundr_ui::tokens::radius::CONTROL);
     for (n, r) in rows.iter().enumerate() {
@@ -157,18 +155,13 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<u
             .help("Open the list of notes")
     };
     let mut body = col().key("summary-body").w_full().gap(12.0).child(card).child(row().key("summary-notes-row").w_full().center_y().gap(4.0).child(notes_row).child(icon(&ic::CHEVRON_RIGHT, 16.0).color(p.icon_muted)));
-    // A walkthrough carried from an earlier range says so here and in the export: how many of its excerpts no longer match.
+    // A walkthrough carried from an earlier range says so here: how many of its excerpts no longer match.
     if let Some(words) = v.all_ref().lesson.walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note) {
         body = body.child(text(words).font(ty::BODY).color(p.muted).wrap().key("summary-stale"));
     }
     let mut spec = Spec::new("change-summary", "Summary", Size::Normal, H::change_panel_close).own_keys().body(body);
-    // "Send review…" at the footer's left where sending is allowed (it opens a preview and sends nothing itself).
-    let send = s.change_front().and_then(|id| send_button(s, nk, p, id));
     // The one thing the summary asks is to go on reading what is not read; where all of it is read, it only closes.
     let left = rows.iter().any(|r| r.go != Go::Nowhere);
-    if send.is_some() {
-        spec = spec.lead(row().key("summary-lead").center_y().gap(8.0).children(send));
-    }
     spec = if left {
         spec.button(cancel(p, "summary-close", "Close summary", H::change_panel_close)).button(primary(p, "summary-continue", "Continue review", |s: &mut H, tx: &mut Tx| {
             s.change_panel_close();
@@ -178,39 +171,4 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<u
         spec.button(primary(p, "summary-close", "Close summary", |s: &mut H, _tx: &mut Tx| s.change_panel_close()))
     };
     dialog::layer(s, p, s.window_size(), spec)
-}
-
-/// "Send review…" as a ghost, where sending is allowed (Settings): it opens a preview and sends nothing itself. Off, it says why in the shared caveat mark beside
-/// it; "Refresh first" where the request has moved on.
-pub fn send_button<H: ReviewHost>(s: &H, nk: &'static rune_kit::Kit, p: &Pal, space: &str) -> Option<El> {
-    use rundr_change::send::Ready;
-    let ready = s.send_ready(space)?;
-    let (label, enabled) = match &ready {
-        Ready::Go(_) => ("Send review\u{2026}", true),
-        Ready::Refresh => ("Refresh first", true),
-        Ready::No(_) => ("Send review\u{2026}", false),
-    };
-    let mut button = ghost_button(p, send::BUTTON, label);
-    button = match &ready {
-        Ready::Refresh => button.on_press_tx(|s: &mut H, tx: &mut Tx| s.change_send_refresh(tx)),
-        _ => button.on_press(|s: &mut H| {
-            if let Err(why) = s.change_send_open() {
-                s.toast("Send review", &why, false);
-            }
-        }),
-    };
-    if !enabled {
-        button = button.opacity(0.5).inert();
-    }
-    let mut group = row().key("send-review-group").center_y().gap(8.0);
-    match &ready {
-        Ready::Go(n) => button = button.help(format!("Preview {} to send as one review", rundr_change::send::comments(*n))),
-        Ready::Refresh => {
-            let why = "The request is not at the commit you read, so nothing can be placed on it. Refresh, then send.";
-            button = button.help(why);
-            group = group.child(rundr_ui::caveat::mark(nk, send::CAVEAT, why));
-        }
-        Ready::No(why) => group = group.child(rundr_ui::caveat::mark(nk, send::CAVEAT, why.clone())),
-    }
-    Some(group.child(button))
 }

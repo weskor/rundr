@@ -334,8 +334,6 @@ fn what_was_read_of_a_hunk_that_did_not_change_is_read_after_a_reload_and_a_hunk
     assert_eq!(listed.len(), 1);
     assert!(v.note_unanchored(listed[0]));
     assert_eq!(v.writing.notes.get(listed[0]).unwrap().body, "is this the right number?");
-    let md = rundr_explain::notes::notes_to_markdown(v.subject.change.as_ref().unwrap(), v.subject.index.as_ref().unwrap(), &v.writing.notes.file());
-    assert!(md.contains("## Unanchored") && md.contains("is this the right number?"), "{md}");
 }
 
 // ---- schedule ---------------------------------------------------------------------------------------------------------------------

@@ -22,7 +22,6 @@ crates/features/files/src/menu.rs | 2 | seam: `files_rel_of`: two `canonicalize`
 crates/features/files/src/safe.rs | 6 | seam: reading one file safely (`O_NOFOLLOW`, a size cap, never a pipe): called only inside `files_job` workers
 crates/features/open-in/src/lib.rs | 3 | seam: the editors found on PATH (`which`, `runs`): run once on the `rundr-open-in-detect` worker; the Recorder appends to a log only when `RUNDR_TEST_OPEN_IN_LOG` is set (tests)
 crates/features/open-in/src/menu.rs | 2 | seam: one stat of the folder or file each row of the Open in menu opens, when the menu opens (a handler)
-crates/features/review/src/layers.rs | 1 | seam: one small atomic write of the person's notes and coverage, debounced (a few seconds after the last change), and at quit
 crates/features/rewind/src/lib.rs | 3 | seam: Ctrl+S in the frame scrubber writes the frames it kept (three files, one a PNG of the window) and prunes beyond twenty folders: the person's own command, a developer tool
 crates/features/settings/src/shortcuts.rs | 3 | seam: the keys.json editor: one small read when the page opens or the file changed (`shortcuts_reload`), one small atomic write per edit, a rename for "Reset all": the person's own commands
 crates/features/tips/src/lib.rs | 1 | seam: `tips.json`: one small atomic write when a tip is shown or dismissed, and at quit

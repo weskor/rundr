@@ -15,7 +15,7 @@ sends through herdr-core's `terminal.send` and `terminal.run`. The window is a c
 | Where | What runs |
 |---|---|
 | the engine (`rundr automation serve`) | timers (`at`, `every`, `cron`), `forge` polls for each workspace an **active** automation listens to, `git` facts every 30 s where an automation listens, the agents' events, every run, every send, held messages and their expiry, the history, the desktop notification |
-| the window | the Automations page, the sidebar's request line (its own watcher, for the line under a space: while the window is open both look at the forge), toasts for what the engine did while you looked on, your own sends (the Ask picker, Send review, Rewind), the "Edit" dialog of a held message, the keyboard's presence (`Present`: so `awayFor` knows you were at the keyboard) |
+| the window | the Automations page, the sidebar's request line (its own watcher, for the line under a space: while the window is open both look at the forge), toasts for what the engine did while you looked on, your own sends (the Ask picker, Rewind), the "Edit" dialog of a held message, the keyboard's presence (`Present`: so `awayFor` knows you were at the keyboard) |
 
 **How it starts.** The window ensures an engine at launch once herdr-core is connected: none running, one is started as a terminal in the core (`terminal.run`, name `rundr-automations`, label `rundr.role=engine`, no parent,
 not kept); an older build is asked to hand over (it takes no new run, finishes the one in flight, releases the lease) and a new one starts. **It never starts herdr-core**: the engine waits for a core (2 s, growing to 30 s) and

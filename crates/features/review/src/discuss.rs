@@ -6,7 +6,7 @@
 //! The threads are the forge's and are not trusted: a note's body is drawn as Markdown after `rundr_change::safe::sanitize` has read it (an image is its alt
 //! text and address as text, so nothing is fetched; a link that is not `https://` is not a link), and a link that is left opens only through
 //! `Rundr::change_open_link`, with its whole address in its tooltip first. Nothing here writes anywhere: no reply, no resolving, no note in
-//! `notes.json`, nothing in the export. Coverage is untouched: a thread row is not a line, so reading past it counts for nothing.
+//! `notes.json`, nothing sent anywhere. Coverage is untouched: a thread row is not a line, so reading past it counts for nothing.
 //!
 //! Threads live on the view of the range (All changes): a commit's view and the uncommitted changes have none of their own.
 use crate::prelude::*;

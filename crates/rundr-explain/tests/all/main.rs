@@ -23,7 +23,6 @@ mod for_space;
 mod forge_discussions;
 mod forge_events;
 mod forge_joblog;
-mod forge_post;
 mod forge_watch;
 mod gen_catalogue;
 mod gen_custom;

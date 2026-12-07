@@ -559,16 +559,6 @@ impl Watcher {
     pub fn known_of(&self, space: &str) -> Option<&Known> {
         self.slots.get(space).and_then(|s| s.known.as_ref())
     }
-
-    /// The account's login on `host`, once it was asked for (the first read of a request on it asks).
-    pub fn viewer_of(&self, host: &str) -> Option<&str> {
-        self.viewers.get(host).map(String::as_str)
-    }
-
-    /// Says who the account is on `host`, as a read of a request would have found out (a scene or a test: it never asks a forge).
-    pub fn know_viewer(&mut self, host: &str, login: &str) {
-        self.viewers.insert(host.to_owned(), login.to_owned());
-    }
 }
 
 /// Settled good news: the checks passed, an approval, merged.

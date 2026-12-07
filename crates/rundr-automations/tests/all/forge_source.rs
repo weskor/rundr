@@ -26,7 +26,6 @@ fn watched(head: &str) -> Watched {
             source_branch: "fix".into(),
             target_branch: "main".into(),
             head_sha: Some(head.into()),
-            diff_refs: None,
             created_at: None,
             updated_at: None,
             reviewers: Vec::new(),

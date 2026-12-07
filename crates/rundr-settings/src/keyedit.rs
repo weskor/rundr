@@ -336,7 +336,7 @@ fn home_of(id: &str, defaults: &Keymap) -> &'static str {
         return "change";
     }
     let name = id.split(':').next().unwrap_or(id);
-    if name.starts_with("change.") && !matches!(name, "change.open" | "change.close" | "change.instructions" | "change.generate" | "change.send") {
+    if name.starts_with("change.") && !matches!(name, "change.open" | "change.close" | "change.instructions" | "change.generate") {
         "change"
     } else if matches!(name, "terminal.copy" | "terminal.paste" | "terminal.paste_image" | "terminal.find" | "terminal.prompt-prev" | "terminal.prompt-next") {
         "terminal"

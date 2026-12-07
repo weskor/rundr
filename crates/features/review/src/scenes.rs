@@ -36,7 +36,6 @@ pub enum Scene {
     ChangeGit,
     ChangeAsk,
     ChangeAskAgents,
-    ChangeSendReview,
     ChangeMenu,
     ChangeNotesPop,
     ChangeFiles,
@@ -88,7 +87,6 @@ pub fn register<H: ReviewScenes + SceneHost>(r: &mut Registry<H>) {
     r.scene("change-git", |s: &mut H| s.scene(Scene::ChangeGit));
     r.scene("change-ask", |s: &mut H| s.scene(Scene::ChangeAsk));
     r.scene("change-ask-agents", |s: &mut H| s.scene(Scene::ChangeAskAgents));
-    r.scene("change-send-review", |s: &mut H| s.scene(Scene::ChangeSendReview));
     r.scene("change-menu", |s: &mut H| s.scene(Scene::ChangeMenu));
     r.scene("change-notes-pop", |s: &mut H| s.scene(Scene::ChangeNotesPop));
     r.scene("change-files", |s: &mut H| s.scene(Scene::ChangeFiles));

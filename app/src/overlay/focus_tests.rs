@@ -1,8 +1,6 @@
 //! Where the keyboard goes when an overlay closes, in the window: every scene that opens one, every way of closing it. The keyboard is the opener's again, or rests at
 //! the view's root (`host::SINK`: no key reaches a control there), and Enter or Space then does nothing.
 
-use rundr_feature_review::traits::*;
-use super::machine::Kind;
 use crate::change::host::SINK;
 use crate::state::{Host, Overlay, Rundr};
 use rune::{AppSpec, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
@@ -63,10 +61,6 @@ fn world(rt: &Runtime<Rundr>) -> (usize, usize, Option<String>) {
     (m.spaces.len(), m.spaces.iter().map(|s| s.tabs.len()).sum(), m.active.clone())
 }
 
-fn kinds(rt: &Runtime<Rundr>) -> Vec<Kind> {
-    rt.state.overlays.iter().map(Overlay::kind).collect()
-}
-
 #[test]
 fn an_opener_that_goes_while_the_dialog_is_open_leaves_the_keyboard_at_the_root_not_on_a_neighbour_that_acts_on_space() {
     let mut rt = window_of({
@@ -91,26 +85,5 @@ fn an_opener_that_goes_while_the_dialog_is_open_leaves_the_keyboard_at_the_root_
     press(&mut rt, Key::Text(" ".into()));
     press(&mut rt, Key::Enter);
     assert_eq!((world(&rt), rt.state.overlays.is_empty()), (before, true), "Space and Enter did nothing");
-}
-
-#[test]
-fn the_send_previews_cancel_has_the_keyboard_enter_on_it_sends_nothing_space_closes_it_and_the_keyboard_then_rests_at_the_root() {
-    let mut s = state_of("change-send-review");
-    s.changes.review.send = None;
-    s.overlays.clear();
-    let mut rt = window_of(s);
-    rt.update(|s, _| s.change_send_open().expect("the preview opens"));
-    frames(&mut rt, 8);
-    assert_eq!(kinds(&rt), [Kind::SendReview]);
-    assert_eq!(focused(&rt).as_deref(), Some("send-cancel"), "the dialog opens on Cancel");
-    press(&mut rt, Key::Enter);
-    assert_eq!(kinds(&rt), [Kind::SendReview], "Enter on Cancel is no press: it neither sends nor closes");
-    press(&mut rt, Key::Text(" ".into()));
-    assert!(rt.state.overlays.is_empty() && rt.state.changes.review.send.is_none(), "Space on Cancel closes the preview and sends nothing");
-    assert!(matches!(focused(&rt).as_deref(), None | Some(SINK)), "nothing held the keyboard before the preview: {:?}", focused(&rt));
-    let before = world(&rt);
-    press(&mut rt, Key::Enter);
-    press(&mut rt, Key::Text(" ".into()));
-    assert_eq!((world(&rt), rt.state.overlays.is_empty()), (before, true), "Enter and Space then do nothing");
 }
 

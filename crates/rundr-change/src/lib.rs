@@ -31,7 +31,6 @@ pub mod note;
 pub mod options;
 pub mod rest;
 pub mod safe;
-pub mod send;
 pub mod sends;
 pub mod since;
 pub mod tellnotes;

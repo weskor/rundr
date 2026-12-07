@@ -64,7 +64,6 @@ pub fn watched_of(info: &RequestInfo) -> Watched {
             source_branch: "fix".into(),
             target_branch: info.target_branch.clone(),
             head_sha: info.head_sha.clone(),
-            diff_refs: None,
             created_at: None,
             updated_at: None,
             reviewers: Vec::new(),

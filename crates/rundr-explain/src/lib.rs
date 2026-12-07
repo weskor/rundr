@@ -1,5 +1,5 @@
 //! The core of rundr's change review ("explain MR"): the data model, git access, diff parsing, sessions on disk,
-//! coverage, notes export, repository search and the flag parser. A Rust port of the logic of
+//! coverage, note anchors, repository search and the flag parser. A Rust port of the logic of
 //! `tools/explain-mr/` (the Electron reference). No UI and no async: every call blocks, so the app runs them on a
 //! worker thread. No dependency on rune.
 //!
@@ -7,8 +7,7 @@
 //! - [`git`]: every child process (`run_git`, `run_tool`): argument arrays, cleaned env, byte cap, timeout.
 //! - [`diff`]: [`diff::parse`] and [`diff::load`] build a [`model::DiffIndex`]; hunk ids and refs are defined there.
 //! - [`change`]: [`change::resolve`] (commit, range, PR) and [`change::for_space`] (a worktree's committed work).
-//! - [`forge`]: the open pull or merge request of a branch, read through `gh` and `glab` (reads only), for the sidebar's request line; and, in its own
-//!   module [`forge::post`] with its own allowlist, the one write: the person's own notes sent to a GitLab merge request as one review (draft notes, then one publish).
+//! - [`forge`]: the open pull or merge request of a branch, read through `gh` and `glab` (reads only), for the sidebar's request line.
 //! - [`paths`], [`store`]: `$RUNDR_HOME/explain/sessions/<repoKey>/<base12>..<head12>/` and its files.
 //! - [`coverage`], [`notes`], [`search`], [`args`], [`lockfiles`]: as named.
 //! - [`generator`] (the directory `gen/`: `gen` is a reserved word in edition 2024): the model call, prompt, checks and

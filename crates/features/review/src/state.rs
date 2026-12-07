@@ -1,7 +1,7 @@
 //! What Review keeps for the window, not for one view: the text fields (search, the note's composer, the ask prompt, the repository search, the tree's filter), the popovers (the file jump, the source picker),
-//! the hub of the "Since…" snapshots, the review being sent and what sends it.
+//! the hub of the "Since…" snapshots, and what sends it.
 
-use crate::{commitpick, filejump, send};
+use crate::{commitpick, filejump};
 use opencode_code_view::diff::DiffDocState;
 
 pub struct State {
@@ -31,10 +31,6 @@ pub struct State {
     pub reveal: Option<(String, rundr_automations::sendrec::Place)>,
     /// The spaces that were told this run that files now count as viewed only when they are ticked: once each.
     pub told_viewed: std::collections::HashSet<String>,
-    /// The review being sent, while its dialog is open (see [`send`]).
-    pub send: Option<rundr_change::send::Sending>,
-    /// What does the sending: the real one calls `glab`; a test or a scene holds one that touches nothing (see [`send::default_poster`]).
-    pub poster: rundr_change::send::Poster,
 }
 
 impl Default for State {
@@ -53,8 +49,6 @@ impl Default for State {
             since: Default::default(),
             reveal: None,
             told_viewed: Default::default(),
-            send: None,
-            poster: send::default_poster(),
         }
     }
 }

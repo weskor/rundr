@@ -19,7 +19,6 @@ impl Overlay {
             Overlay::Prompt { .. } => Kind::Prompt,
             Overlay::Peek { .. } => Kind::Peek,
             Overlay::Instructions { .. } => Kind::Instructions,
-            Overlay::SendReview => Kind::SendReview,
             Overlay::PasteGuard => Kind::PasteGuard,
             Overlay::LinkConfirm => Kind::LinkConfirm,
             Overlay::NewWorktree => Kind::NewWorktree,

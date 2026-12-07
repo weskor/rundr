@@ -637,7 +637,6 @@ fn read_of(head: &str, failing: &[&str]) -> rundr_explain::forge::watch::Watched
             source_branch: "feature/retries".into(),
             target_branch: "origin/main".into(),
             head_sha: Some(head.into()),
-            diff_refs: None,
             created_at: None,
             updated_at: None,
             reviewers: Vec::new(),

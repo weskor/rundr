@@ -93,7 +93,7 @@ fn deleting_a_note_asks_whether_it_is_d_d_the_menu_or_the_command_and_refuses_an
     assert!(s.changes["sp1"].writing.notes.all().iter().all(|n| n.id != first), "the note the question named is the one that went");
 }
 
-/// The question never says "not sent anywhere" of a note that went somewhere: deleting removes it here only, and a posted comment stays on the request under the person's name.
+/// The question never says "not sent anywhere" of a note that went somewhere: deleting removes it here only, and what an agent was told stays told.
 #[test]
 fn the_delete_question_says_where_the_note_already_went() {
     let mut s = scene("delete-says-where", "change-notes");
@@ -109,8 +109,8 @@ fn the_delete_question_says_where_the_note_already_went() {
         .expect("the question")
     };
     let (detail, id) = ask(&mut s, &mut tx);
-    let state = |s: &Rundr| s.changes["sp1"].writing.notes.all().iter().find(|n| n.id == id).map(|n| (n.posted.is_some(), n.told.is_some())).unwrap();
-    assert_eq!(state(&s), (false, false), "the scene's first note went nowhere yet");
+    let state = |s: &Rundr| s.changes["sp1"].writing.notes.all().iter().find(|n| n.id == id).map(|n| n.told.is_some()).unwrap();
+    assert!(!state(&s), "the scene's first note went nowhere yet");
     assert!(detail.contains("not sent anywhere"), "{detail}");
     // Which note is asked about comes first: its first words and where it is, then where it went.
     let note = s.changes["sp1"].writing.notes.all().iter().find(|n| n.id == id).cloned().unwrap();
@@ -121,14 +121,7 @@ fn the_delete_question_says_where_the_note_already_went() {
     let ids = [id.clone()];
     s.changes["sp1"].writing.notes.mark_told(&ids, &rundr_explain::model::TellMark { at: "2000-01-01T00:00:00.000Z".into(), agent: "Claude Code".into() }, 0.0);
     let (detail, _) = ask(&mut s, &mut tx);
-    assert!(detail.contains("Removed here only") && detail.contains("agent already has it") && !detail.contains("request") && !detail.contains("not sent"), "{detail}");
-    let mark = rundr_explain::model::PostMark { at: "2000-01-01T00:00:00.000Z".into(), url: None, request_number: 565, head_sha: rundr_change::fixture::HEAD.to_owned() };
-    s.changes["sp1"].writing.notes.mark_posted(&ids, &mark, 0.0);
-    let (detail, _) = ask(&mut s, &mut tx);
-    assert!(detail.contains("stays on the request") && detail.contains("agent already has it") && !detail.contains("not sent"), "{detail}");
-    s.changes["sp1"].writing.notes.unmark_told(&ids, 0.0);
-    let (detail, _) = ask(&mut s, &mut tx);
-    assert!(detail.contains("Removed here only") && detail.contains("stays on the request") && !detail.contains("agent") && !detail.contains("not sent"), "{detail}");
+    assert!(detail.contains("Removed here only") && detail.contains("agent already has it") && !detail.contains("not sent"), "{detail}");
 }
 
 fn window(s: Rundr) -> rune::Runtime<Rundr> {

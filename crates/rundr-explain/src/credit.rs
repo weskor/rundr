@@ -144,7 +144,7 @@ pub fn with_credits(cov: &CoverageFile, credits: &Credits) -> CoverageFile {
     out
 }
 
-/// A note written in the view of one commit, for the range's export.
+/// A note written in the view of one commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitNote {
     pub commit: Sha,

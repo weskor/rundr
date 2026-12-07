@@ -647,13 +647,12 @@ pub(crate) fn event_of(label: &str) -> rune::KeyEvent {
 #[test]
 fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_keymap_refuses_to_bind_either() {
     use rundr_settings::keys::Section;
-    // Every binding of the keymap's change section, and of the whole keymap: none is a generation and none is the way into sending a review.
+    // Every binding of the keymap's change section, and of the whole keymap: none is a generation.
     let keymap = crate::keys::defaults();
     let listing = keymap.listing();
     assert!(listing.iter().filter(|(s, ..)| *s == Section::Change).count() > 20);
     for (section, label, action) in &listing {
         assert!(!action.starts_with("change.generate"), "{label} in {section:?} is {action}");
-        assert!(!action.starts_with("change.send"), "{label} in {section:?} is {action}");
     }
     // Every sequence the sequencer has fires an act, and no act is a generation: the acts are what each `change.*` command but the
     // generating ones name, so this is the whole of what a sequence can do.
@@ -666,8 +665,8 @@ fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_ke
         fired.extend(seq.lapse(10.0));
         assert_eq!(fired, vec![*act], "{keys:?}");
     }
-    // A keys.json that binds either in any section is a problem, not a binding.
-    for command in ["change.generate", "change.send"] {
+    // A keys.json that binds it in any section is a problem, not a binding.
+    for command in ["change.generate"] {
         for section in ["change", "global", "terminal"] {
             let (map, problems) = crate::keys::with_overrides(&format!(r#"{{"{section}": {{"x": "{command}"}}}}"#));
             assert!(problems.iter().any(|p| p.contains("never bound to a key")), "{section} {command}: {problems:?}");
@@ -867,9 +866,6 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     let anchored: Vec<bool> = listed.iter().map(|n| !v.note_unanchored(*n)).collect();
     assert_eq!(anchored, [true, false], "the orphan comes last and is unanchored");
     assert_eq!(v.writing.notes.get(listed[1]).unwrap().body, "loses its hunk");
-    // The export lists it under Unanchored.
-    let md = rundr_explain::notes::notes_to_markdown(v.subject.change.as_ref().unwrap(), v.subject.index.as_ref().unwrap(), &v.writing.notes.file());
-    assert!(md.contains("## Unanchored") && md.contains("loses its hunk"), "{md}");
     // It is written: the new session on disk has both notes and the one hunk's coverage.
     let dir = file_of(s).parent().unwrap().to_owned();
     assert_eq!(store::load_notes(&dir).unwrap().notes.len(), 2);
@@ -1260,13 +1256,10 @@ fn the_live_excerpts_of_a_carried_walkthrough_are_jumpable_in_review_on_their_ne
 }
 
 #[test]
-fn the_export_and_the_closing_summary_say_the_walkthrough_was_stale() {
+fn the_closing_summary_says_the_walkthrough_was_stale() {
     let (mut w, old_head, ..) = after_a_push("stale-export");
     let note = format!("Walkthrough written for {}; 1 excerpt outdated", &old_head[..7]);
     let mut tx = Tx::default();
-    w.s.change_export(&mut tx);
-    let md = std::fs::read_to_string(w.file().parent().unwrap().join("notes.md")).unwrap();
-    assert!(md.contains(&format!("- Notes: 0\n- {note}")), "{md}");
     w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
     w.s.change_open_summary("sp1", &mut tx);
     let mut rt = runtime(w.s, (1280.0, 800.0));

@@ -22,7 +22,7 @@ impl TipsHost for Rundr {
     }
 
     fn dialog_open(&self) -> bool {
-        self.over_modal() || self.change_menu_open() || self.changes.review.picker.is_open() || self.changes.review.send.is_some()
+        self.over_modal() || self.change_menu_open() || self.changes.review.picker.is_open()
     }
 
     fn card_is_up(&self, id: u64) -> bool {

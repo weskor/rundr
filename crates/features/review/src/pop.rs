@@ -79,11 +79,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
     };
     let mut actions = row().key("notes-actions").w_full().px(14.0).py(8.0).gap(8.0).center_y().justify_end();
     if count > 0 {
-        if let Some(send) = s.change_front().and_then(|id| crate::sendview::button(s, nk, id)) {
-            actions = actions.child(send);
-        }
         actions = actions.child(crate::tell::button::<H>(s, p));
-        actions = actions.child(rundr_ui::buttons::text_button(p, "export", "Export notes", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_export(tx)));
     }
     let content = col()
         .key("change-notes")

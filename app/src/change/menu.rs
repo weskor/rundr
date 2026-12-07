@@ -1,7 +1,7 @@
 //! The bar's `⋯` menu: everything the old header and sub-bar spread over their controls, one list of 28 pt rows, drawn by `opencode-ui`'s popup engine
 //! (`menu-v2`: a 6 pt surface on `layer1`, submenus beside their row, the keys that do the same as keycaps at the row's end, a check at the right). Each entry
-//! runs the command it always had (a key, the palette and a press are one path), none of them starts a generation or a send by itself: "Regenerate
-//! walkthrough…" asks first (its own dialog), "Send review…" opens the preview whose confirm button is the only thing that sends. The request's own
+//! runs the command it always had (a key, the palette and a press are one path), none of them starts a generation by itself: "Regenerate
+//! walkthrough…" asks first (its own dialog). The request's own
 //! settings (Refresh) are here too, since the Overview page has no controls of its own.
 
 use rundr_feature_review::traits::*;
@@ -46,8 +46,6 @@ fn act(s: &mut Rundr, id: &str, space: &str, tx: &mut Tx) {
         "instructions" => run(s, "change.instructions", json!({ "space": space }), tx),
         "model" => run(s, "app.settings", json!({ "section": crate::settings_page::models::SECTION }), tx),
         "automations" => run(s, "automations.open", json!({ "space": space }), tx),
-        "export" => s.change_export(tx),
-        "send" => run(s, "change.send", Value::Null, tx),
         "refresh" => run(s, "requests.refresh", Value::Null, tx),
         "prev-file" | "next-file" => run(s, "change.move", json!({ "to": id }), tx),
         "back" => run(s, "change.mode", json!({ "mode": "walkthrough" }), tx),
@@ -91,8 +89,6 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         menu = menu.item(row("instructions", rundr_feature_walkthrough::instructions::BUTTON_LABEL, "", true));
     }
     menu = menu.item(row("model", "Walkthrough model\u{2026}", "", true));
-    menu = menu.item(row("export", "Export notes", "", ready));
-    menu = menu.item(row("send", "Send review\u{2026}", "", ready));
     if has_request {
         menu = menu.separator().item(row("refresh", "Refresh request", "", true));
     }

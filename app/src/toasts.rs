@@ -61,11 +61,6 @@ impl Rundr {
         self.toasts.show(ToastView { title: title.into(), body: String::new(), error: false, agent: None, show: Some(address.to_owned()), open: None, changes: None, lead: None });
     }
 
-    /// A toast with one button, "Open request", that opens the request's page where it has an address.
-    pub fn toast_open(&mut self, title: impl Into<String>, body: impl Into<String>, address: Option<String>) {
-        self.toasts.show(ToastView { title: title.into(), body: body.into(), error: false, agent: None, show: None, open: address, changes: None, lead: None });
-    }
-
     /// The poll's turn for toasts: queued ones show, timed ones close. True when they changed.
     pub fn pump_toasts(&mut self, tx: &mut Tx) -> bool {
         self.pump_oc_toasts(tx)

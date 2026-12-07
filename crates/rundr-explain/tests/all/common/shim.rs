@@ -42,13 +42,6 @@ case "$tool $1 $2" in
           *"notes(filter: ONLY_COMMENTS, last: 50)"*) key=glab_watch_lean;;
           *) key=glab_graphql;;
         esac;;
-      */draft_notes/bulk_publish) key=glab_publish;;
-      */draft_notes/[0-9]*) key=glab_draft_delete;;
-      */draft_notes|*/draft_notes\?*)
-        case " $* " in
-          *" POST "*) key=glab_draft_create;;
-          *) key=glab_drafts;;
-        esac;;
       *pipelines/*/jobs*) key=glab_jobs;;
       */approvals) key=glab_approvals;;
       */notes\?*) key=glab_notes;;

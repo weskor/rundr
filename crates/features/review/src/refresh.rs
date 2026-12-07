@@ -9,7 +9,7 @@
 //!   while that runs, so nothing is blocked: what is done in it meanwhile goes to the old range's coverage and notes, and when the new
 //!   range lands [`ChangeView::fill_carrying`] adds the old ones to the new session's as they are *then*: coverage for each hunk whose
 //!   id (a hash of its path, header and body) is still in the diff, and every note. A note whose hunk is gone is kept in the new session
-//!   and is listed as unanchored (in the notes list and in the export). A composer that is open is put back under its hunk with what
+//!   and is listed as unanchored (in the notes list). A composer that is open is put back under its hunk with what
 //!   was typed; where the hunk is gone the text is saved as a note, so none of it is lost.
 //! - The old session's files stay where they are. The walkthrough is the old range's: the new range has the one its session has, and where it has
 //!   none [`load`] carries the lineage's latest one into it, re-fitted to the new diff (`rundr_explain::lineage`, and `stale`).

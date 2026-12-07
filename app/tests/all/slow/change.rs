@@ -377,11 +377,11 @@ impl Tree {
 // bands, the height of every button of a kind, the dialogs' distance from the window, the one size of a heading role and the header's first row.
 
 // The confirmation (`confirm-cancel`, `confirm-ok`) is OpenCode's `DialogSize::Normal` dialog, whose buttons are its own 28 pt ones; it is not a kit control.
-// The buttons of the dialogs that are OpenCode's presets (the send review, the walkthrough instructions, the notes list, the summary and "Which agent?", like the confirmation) are its own 28 pt ones.
+// The buttons of the dialogs that are OpenCode's presets (the walkthrough instructions, the notes list, the summary and "Which agent?", like the confirmation) are its own 28 pt ones.
 
 // ==== Layout round 2: where the controls sit =======================================================================================================
 // The placement changes of the layout review (P1 to P13), read back from `--tree` at three window sizes: the step arrows, the bands and the body's
-// edges, the state cards' one form, the viewed box, the dialog footers, the composer's and the send preview's rows, the measures, Regenerate's slot and the
+// edges, the state cards' one form, the viewed box, the dialog footers, the composer's rows, the measures, Regenerate's slot and the
 // strip that is never blank.
 
 // ==== Layout round 3: the Play diagram, the viewed box's edge, the dialogs' height, the box's contrast ============================================

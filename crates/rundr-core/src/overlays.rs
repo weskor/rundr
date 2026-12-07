@@ -1,5 +1,5 @@
 //! The window's overlays as one explicit state machine (the rule in `docs/architecture.md`): what is open, in what order, and who gets the keyboard when each one
-//! closes. The palette, the keys help, the machines, the confirm and rename dialogs, the peek, the walkthrough instructions, the send review and the other previews
+//! closes. The palette, the keys help, the machines, the confirm and rename dialogs, the peek, the walkthrough instructions, and the other previews
 //! are layers of one stack; the last holds the keyboard.
 //!
 //! Opening a layer records where the keyboard was: **a control that holds it** ([`Back::To`]), **nothing** ([`Back::Nothing`]) or, once that control has gone from the
@@ -31,7 +31,6 @@ pub enum Kind {
     Prompt,
     Peek,
     Instructions,
-    SendReview,
     PasteGuard,
     LinkConfirm,
     NewWorktree,

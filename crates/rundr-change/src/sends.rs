@@ -104,10 +104,10 @@ impl View {
 }
 
 /// What the head of a note's card says of what became of it, from its send's record: "queued for Claude Code", "sending to Claude Code…", "sent to Claude Code 2 min ago" (the turn is going, over, not seen to
-/// start or not known), the line's short words where it did not go ("terminal closed"), and, for a note that was posted too, "posted 3 h ago" after it (`posted`: the words, if it was). A note sent before
+/// start or not known), the line's short words where it did not go ("terminal closed"). A note sent before
 /// records existed (`told`: the agent it went to) says "sent to {agent}". Never "sent" for a record that is queued, in flight or ended without it. `None`: a draft.
-pub fn note_head(record: Option<&Record>, told: Option<&str>, posted: Option<String>, now: Ms) -> Option<String> {
-    let sent = match record {
+pub fn note_head(record: Option<&Record>, told: Option<&str>, now: Ms) -> Option<String> {
+    match record {
         Some(r) => match &r.state {
             State::Queued => Some(format!("queued for {}", r.agent)),
             State::Sent => Some(format!("sending to {}\u{2026}", r.agent)),
@@ -116,11 +116,6 @@ pub fn note_head(record: Option<&Record>, told: Option<&str>, posted: Option<Str
             State::Superseded => Some(format!("sent to {} {}", r.agent, ago(r.at, now))),
         },
         None => told.map(|agent| format!("sent to {agent}")),
-    };
-    let posted = posted.map(|p| p.to_lowercase());
-    match (sent, posted) {
-        (Some(s), Some(p)) => Some(format!("{s} \u{b7} {p}")),
-        (s, p) => s.or(p),
     }
 }
 
@@ -197,29 +192,24 @@ mod tests {
     }
 
     #[test]
-    fn a_note_head_says_what_its_record_says_and_both_when_it_was_sent_and_posted() {
-        let posted = || Some("Posted 3 h ago \u{b7} edited since".to_owned());
+    fn a_note_head_says_what_its_record_says() {
         let r = |state| record(state);
         let table = [
-            (Some(r(State::Queued)), None, None, Some("queued for Claude Code")),
-            (Some(r(State::Sent)), None, None, Some("sending to Claude Code\u{2026}")),
-            (Some(r(State::Working { turn: 1, since: 1 })), None, None, Some("sent to Claude Code 1 min ago")),
-            (Some(r(State::NeedsYou { turn: 1 })), None, None, Some("sent to Claude Code 1 min ago")),
-            (Some(r(State::Answered { end: End::Done, at: 2 })), None, None, Some("sent to Claude Code 1 min ago")),
-            (Some(r(State::NotStarted)), None, None, Some("sent to Claude Code 1 min ago")),
-            (Some(r(State::Unknown)), None, None, Some("sent to Claude Code 1 min ago")),
+            (Some(r(State::Queued)), None, Some("queued for Claude Code")),
+            (Some(r(State::Sent)), None, Some("sending to Claude Code\u{2026}")),
+            (Some(r(State::Working { turn: 1, since: 1 })), None, Some("sent to Claude Code 1 min ago")),
+            (Some(r(State::NeedsYou { turn: 1 })), None, Some("sent to Claude Code 1 min ago")),
+            (Some(r(State::Answered { end: End::Done, at: 2 })), None, Some("sent to Claude Code 1 min ago")),
+            (Some(r(State::NotStarted)), None, Some("sent to Claude Code 1 min ago")),
+            (Some(r(State::Unknown)), None, Some("sent to Claude Code 1 min ago")),
             // The terminal ended: it never says "sent".
-            (Some(r(State::Gone)), None, None, Some("terminal closed")),
-            // Both: when it was sent and when it was posted.
-            (Some(r(State::Answered { end: End::Done, at: 2 })), None, posted(), Some("sent to Claude Code 1 min ago \u{b7} posted 3 h ago \u{b7} edited since")),
-            (Some(r(State::Queued)), None, posted(), Some("queued for Claude Code \u{b7} posted 3 h ago \u{b7} edited since")),
-            // No record: an older send, a post only, a draft.
-            (None, Some("Codex"), None, Some("sent to Codex")),
-            (None, None, posted(), Some("posted 3 h ago \u{b7} edited since")),
-            (None, None, None, None),
+            (Some(r(State::Gone)), None, Some("terminal closed")),
+            // No record: an older send, a draft.
+            (None, Some("Codex"), Some("sent to Codex")),
+            (None, None, None),
         ];
-        for (record, told, posted, want) in table {
-            assert_eq!(note_head(record.as_ref(), told, posted, 61_000 + 1_000).as_deref(), want, "{:?}", record.as_ref().map(|r| &r.state));
+        for (record, told, want) in table {
+            assert_eq!(note_head(record.as_ref(), told, 61_000 + 1_000).as_deref(), want, "{:?}", record.as_ref().map(|r| &r.state));
         }
     }
 

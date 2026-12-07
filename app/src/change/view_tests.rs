@@ -42,10 +42,10 @@ pub(crate) fn has(rt: &Runtime<Rundr>, key: &str) -> bool {
 // ---- the drawing -----------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn no_key_and_no_menu_entry_starts_a_generation_or_a_send_by_itself() {
+fn no_key_and_no_menu_entry_starts_a_generation_by_itself() {
     let mut s = window("nothing-starts", "change-review");
     let mut tx = Tx::default();
-    // Every key of the grammar's Review column, pressed in turn: no run starts and nothing is sent.
+    // Every key of the grammar's Review column, pressed in turn: no run starts.
     for key in ["g", "G", "j", "k", "c", "a", "m", "M", "q", "n", "N", "e", "V", "w", "Enter", "Escape", "?", "r", "p", "o", "1", "2", "3", "ctrl-d", "ctrl-u"] {
         if let Some(plain) = key.strip_prefix("ctrl-") {
             let _ = s.change_key(&rune::KeyEvent { key: rune::Key::Text(plain.to_owned()), mods: rune::Mods { ctrl: true, ..Default::default() } }, &mut tx);
@@ -57,6 +57,5 @@ fn no_key_and_no_menu_entry_starts_a_generation_or_a_send_by_itself() {
         s.overlays.clear();
         s.changes.get_mut("sp1").unwrap().reset_layers();
         assert!(!view(&s).lesson.generation.running(), "{key} did not start a generation");
-        assert!(s.changes.review.send.is_none(), "{key} did not send");
     }
 }

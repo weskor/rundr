@@ -1,6 +1,5 @@
 //! What the Change view knows of the space's request, as data: where a read of its details stands ([`Fetch`]). The watcher that reads it, and the page that shows it, are the window's.
 
-use rundr_explain::change::Origin;
 use rundr_explain::forge::{ForgeError, RequestDetails, RequestInfo};
 use std::time::Duration;
 
@@ -26,8 +25,7 @@ pub enum Watch {
     GivenUp,
 }
 
-/// What the window's watcher has of a space's request, as one value of borrowed data: what the last read said and brought, the sidebar's line, how the watcher is doing, where the
-/// request is and the checkout its calls run in. A space the watcher knows nothing of has `Facts::default()`.
+/// What the window's watcher has of a space's request, as one value of borrowed data: what the last read said and brought, the sidebar's line, how the watcher is doing. A space the watcher knows nothing of has `Facts::default()`.
 #[derive(Clone, Debug, Default)]
 pub struct Facts<'a> {
     /// Where the read of the details stands (`None`: it was never asked for).
@@ -42,10 +40,6 @@ pub struct Facts<'a> {
     pub problem: Option<&'a ForgeError>,
     /// How the watcher is doing with the space.
     pub watch: Watch,
-    /// Where the request is (its forge and the argument that names its project), when the watcher found it.
-    pub origin: Option<&'a Origin>,
-    /// The top of the space's repository as the watcher found it (empty or `None`: not known).
-    pub top: Option<&'a str>,
 }
 
 /// The request watcher's facts about a space.

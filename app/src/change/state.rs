@@ -31,7 +31,7 @@ impl Default for Changes {
         Changes {
             views: HashMap::new(),
             loads: 0,
-            review: rundr_feature_review::State { poster: send_poster(), ..Default::default() },
+            review: Default::default(),
             notices: Default::default(),
             dirty: None,
             chips: HashMap::new(),
@@ -52,17 +52,5 @@ impl Deref for Changes {
 impl DerefMut for Changes {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.views
-    }
-}
-
-/// What does the sending: the real one calls `glab`; a scene holds one that touches nothing (it calls no forge, and a script can press the buttons: `RUNDR_SEND_OUTCOME`), and the window's own tests one that
-/// refuses.
-fn send_poster() -> rundr_change::send::Poster {
-    if cfg!(test) {
-        rundr_change::send::refuses
-    } else if crate::scenes::requested() {
-        rundr_feature_review::send::scene_post
-    } else {
-        rundr_change::send::post
     }
 }

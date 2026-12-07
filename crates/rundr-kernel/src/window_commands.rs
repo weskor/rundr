@@ -181,7 +181,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Toggle the changes panel", "side.toggle:changes");
     add("Toggle the files panel", "side.toggle:files");
     add("Summary", "change.summary");
-    add("Send review\u{2026}", "change.send");
     add("Show the request and commits", "change.mode:overview");
     add("Toggle file tree", "change.tree");
     add("Toggle hide whitespace changes", "change.option:whitespace");

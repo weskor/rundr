@@ -399,7 +399,6 @@ pub const WINDOW: &[Pose] = &[
     // A dialog with a field opens with the keyboard in it: no Tab.
     Pose::new("change-compose", "opens", &[Expect("input")]),
     Pose::new("change-ask", "opens", &[Expect("input")]),
-    Pose::new("change-send-review", "checkbox-focus", &[Focus("send-again-1")]),
     // terminal: the paste and link confirmations.
     Pose::new("term-paste-controls", "opens", &[]),
     Pose::new("term-paste-controls", "after-tab", &[Tab(1)]),

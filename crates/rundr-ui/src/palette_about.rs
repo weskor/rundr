@@ -54,7 +54,6 @@ const ABOUT: &[(&str, &str)] = &[
     ("change.instructions", "What walkthroughs should stress here"),
     ("change.generate", "Have an agent write the walkthrough"),
     ("change.summary", "What you have read and what is left"),
-    ("change.send", "Preview your notes as a review to send"),
     ("change.mode:overview", "The request, its checks and its commits"),
     ("change.tree", "Show or hide the files beside the diff"),
     ("change.option:whitespace", "Hide lines that only differ in spacing"),

@@ -1,4 +1,4 @@
-//! What the window keeps of reaching a workspace's terminals: **a person's own send** (the Ask picker, "Send review", Rewind's Send: one call to herdr-core's `terminal.send`, never `force`) and
+//! What the window keeps of reaching a workspace's terminals: **a person's own send** (the Ask picker, Rewind's Send: one call to herdr-core's `terminal.send`, never `force`) and
 //! the words of why a terminal cannot be reached now. Automations are not sent from here: the engine (`rundr-service`) reaches the terminals, whether or not this window is open.
 //!
 //! A scene or a test with no core stands in for the core's `terminal.send` ([`Rundr::scene_send`]).

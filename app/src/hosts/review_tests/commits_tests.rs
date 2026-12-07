@@ -206,7 +206,7 @@ fn a_commit_that_is_not_in_the_range_any_more_gives_nothing_and_a_shown_one_goes
 }
 
 #[test]
-fn a_note_written_in_a_commit_is_in_all_changes_on_its_line_or_listed_under_the_commit_and_exported_with_it() {
+fn a_note_written_in_a_commit_is_in_all_changes_on_its_line_or_listed_under_the_commit() {
     let mut s = scene("notes", "change-commits");
     pick(&mut s, B);
     {
@@ -238,11 +238,6 @@ fn a_note_written_in_a_commit_is_in_all_changes_on_its_line_or_listed_under_the_
     // They are read-only here: editing and deleting say where to do it.
     assert!(v.writing.notes.foreign_of(0).is_some() && v.writing.notes.foreign_of(1).is_some());
     assert!(v.writing.notes.file().notes.is_empty(), "none is written to All changes' own session");
-    // The export has them under the file with the commit, and the other under "By commit".
-    let md = rundr_explain::notes::notes_to_markdown_with_commits(v.subject.change.as_ref().unwrap(), v.subject.index.as_ref().unwrap(), &v.writing.notes.file(), &[], &v.writing.notes.foreign());
-    assert!(md.contains("(commit b2b2b2b)"), "{md}");
-    assert!(md.contains("## By commit") && md.contains("the old line was fine"), "{md}");
-    assert!(md.contains("- Notes: 2"), "{md}");
 }
 
 #[test]

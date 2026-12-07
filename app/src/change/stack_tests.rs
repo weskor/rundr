@@ -2,7 +2,6 @@
 //! `parse.rs`, lines 3 to 4 of its second hunk, and the two pushes of `label` in `fold.rs`, lines 3 to 5 of its only hunk), a note on the first and two on the
 //! second, a look of kind `contract`, an `also` file and two questions. What the player draws of it is read back from `--tree` in `app/tests/change.rs`.
 
-use rundr_feature_review::traits::*;
 use rundr_change::fixture::{self, Seed};
 use rundr_change::steps::{self, Check};
 use super::tests::home;
@@ -57,13 +56,4 @@ fn a_manual_arrival_counts_the_lines_of_every_excerpt_of_the_step_as_seen() {
     assert_eq!(v.reading.cover.summary().total.lines_seen, 5);
     assert!(!v.mark_step(3, 1.5), "the same lines again change nothing");
     assert!(v.looks().iter().find(|l| l.step == 3).is_some_and(|l| l.done), "a manual arrival that has stayed finishes a look step with two excerpts");
-}
-
-#[test]
-fn the_export_of_a_walkthrough_with_two_excerpts_is_the_golden_text() {
-    let mut s = super::tests::scene("rich-export", "change-summary-rich");
-    let mut tx = Tx::default();
-    let dir = s.changes["sp1"].writing.notes.dir().expect("a session folder").to_path_buf();
-    s.change_export(&mut tx);
-    assert_eq!(std::fs::read_to_string(dir.join("notes.md")).unwrap(), include_str!("../../tests/fixtures/notes-export-rich.md"));
 }

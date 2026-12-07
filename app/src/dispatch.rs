@@ -830,12 +830,6 @@ impl Rundr {
                 }
                 return;
             }
-            "change.send" => {
-                if let Err(e) = self.change_send_open() {
-                    return self.fail(e);
-                }
-                return;
-            }
             "change.refresh" => {
                 if self.change_front().is_none() {
                     return self.fail("no Change view is shown");

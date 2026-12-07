@@ -530,10 +530,6 @@ pub struct Settings {
     /// Keep the automation engine running when rundr's window is closed (`rundr automation serve`, a terminal in herdr-core): the agents keep working without the window, and what
     /// watches them and sends to them should too. On by default. Off: quitting the window stops the engine, and launching it starts the engine again.
     pub keep_automations: bool,
-    /// Allow "Send review" in the Change view: with it on, the person can send their own notes to the space's open GitLab merge request as one review,
-    /// under their account, after a preview and its confirm button (`rundr_explain::forge::post`). Off by default: until it is turned on, rundr only reads
-    /// from forges. Never approves, merges, replies or resolves, with this on or off.
-    pub allow_posting: bool,
     /// Speak a walkthrough's narration with the system's speech (macOS), the lit word following the voice. Off, or where there is no
     /// speech engine, the narration plays in silence at its own pace. The mute button and `m` in the player flip it.
     pub speak_narration: bool,
@@ -611,7 +607,6 @@ impl Default for Settings {
             open_in_custom: String::new(),
             watch_requests: true,
             keep_automations: true,
-            allow_posting: false,
             speak_narration: true,
             narration_voice: String::new(),
             change_snapshots: true,
@@ -905,6 +900,13 @@ mod tests {
         assert!(off.text().contains(r#""watch_requests": false"#), "written where a person looks for it");
         assert_eq!(Settings::parse(&off.text()).unwrap(), off);
         assert!(Settings::parse(r#"{"watch_requests": "no"}"#).is_err());
+    }
+
+    #[test]
+    fn a_file_that_still_has_the_key_of_the_removed_send_review_setting_loads_and_drops_it() {
+        let old = Settings::parse(r#"{"font_size": 15, "allow_posting": true}"#).unwrap();
+        assert_eq!(old.font_size, 15.0);
+        assert!(!old.text().contains("allow_posting"), "not written back");
     }
 
     #[test]

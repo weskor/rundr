@@ -4,11 +4,10 @@
 
 use crate::change::ChangeView;
 use rundr_feature_walkthrough::traits::*;
-use crate::overlay::machine::{How, Kind};
-use crate::state::{Overlay, Rundr};
+use crate::state::Rundr;
 use rundr_automations::ask::{Agent, Choice, Payload};
 use rundr_feature_review::scenes::Scene;
-use rundr_feature_review::{OpenSpot, ReviewAgents, ReviewDialogs, ReviewHost, ReviewModes, ReviewRequests, ReviewScenes, State, WalkRead};
+use rundr_feature_review::{OpenSpot, ReviewAgents, ReviewHost, ReviewModes, ReviewScenes, State, WalkRead};
 use rune::{El, Tx};
 use std::collections::HashMap;
 
@@ -70,21 +69,6 @@ impl ReviewHost for Rundr {
     }
 }
 
-impl ReviewRequests for Rundr {
-    fn read_request_details(&mut self, space: &str, unread: bool) {
-        self.requests.want_details(space, unread);
-        Rundr::poll_request_details(self);
-    }
-
-    fn refresh_requests(&mut self) -> Result<(), String> {
-        Rundr::refresh_requests(self)
-    }
-
-    fn request_viewer(&self, host: &str) -> Option<String> {
-        self.requests.viewer_of(host).map(str::to_owned)
-    }
-}
-
 impl rundr_feature_review::ReviewSends for Rundr {
     fn send_show_terminal(&mut self, address: &str, tx: &mut Tx) {
         self.run("agent.focus", serde_json::json!({ "terminal": address }), tx);
@@ -125,26 +109,8 @@ impl ReviewAgents for Rundr {
         Rundr::set_main_agent(self, space, agent);
     }
 
-    fn toast_open(&mut self, title: &str, body: &str, address: Option<String>) {
-        Rundr::toast_open(self, title, body, address);
-    }
-
     fn agent_icon(&self, nk: &rune_kit::Kit, name: &str, tint: bool, size: f32, color: rune::Color) -> El {
         crate::views::program_icon(self, nk, name, tint, size, color)
-    }
-}
-
-impl ReviewDialogs for Rundr {
-    fn open_send_dialog(&mut self) {
-        self.open_overlay(Overlay::SendReview);
-    }
-
-    fn finish_send_dialog(&mut self) {
-        self.close_overlay_as(Kind::SendReview, How::Done);
-    }
-
-    fn cancel_send_dialog(&mut self) {
-        self.close_overlay_as(Kind::SendReview, How::Cancelled);
     }
 }
 

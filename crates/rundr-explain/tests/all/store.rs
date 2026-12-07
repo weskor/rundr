@@ -217,7 +217,6 @@ fn open_session_gives_back_saved_coverage_and_notes() {
             body: "Why two?".into(),
             created_at: "2026-11-18T22:00:00.000Z".into(),
             updated_at: "2026-11-18T22:00:00.000Z".into(),
-            posted: None,
             told: None,
         }],
         ..NotesFile::default()
@@ -228,6 +227,23 @@ fn open_session_gives_back_saved_coverage_and_notes() {
     assert_eq!(again.coverage, coverage);
     assert_eq!(again.notes, notes);
     assert_eq!(names(&data.dir), ["coverage.json", "notes.json", "session.json"]);
+}
+
+/// Notes written while rundr could post a review stamp the notes it sent with `posted`: such a `notes.json` still reads as notes (the stamp is ignored).
+#[test]
+fn a_notes_file_with_a_posted_stamp_still_loads_as_notes() {
+    let f = fixture();
+    let dir = session_dir_in(&f.home.path, &f.first).expect("dir");
+    fs::create_dir_all(&dir).expect("dir");
+    let note = |posted: &str| format!(r#"{{"id":"n1","hunkId":"h","path":"a.txt","scope":"line","lineIdx":1,"oldNo":null,"newNo":2,"quote":"+two","body":"Why two?","createdAt":"2026-11-18T22:00:00.000Z","updatedAt":"2026-11-18T23:00:00.000Z"{posted}}}"#);
+    let stamp = r#","posted":{"at":"2026-11-18T22:30:00.000Z","url":"https://gitlab.com/a/b/-/merge_requests/7","requestNumber":7,"headSha":"abc"}"#;
+    for posted in [stamp, ""] {
+        fs::write(dir.join("notes.json"), format!(r#"{{"version":1,"notes":[{}]}}"#, note(posted))).expect("write");
+        let loaded = load_notes(&dir).expect("loads");
+        assert_eq!(loaded.notes.len(), 1);
+        assert_eq!(loaded.notes[0].body, "Why two?");
+        assert!(loaded.notes[0].told.is_none());
+    }
 }
 
 #[test]

@@ -40,7 +40,6 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
             Overlay::Confirm { title, detail, action, command, args } => layer.extend(crate::views::dialogs::confirm(s, theme::pal(k.dark), title, detail, action, command, args)),
             Overlay::Prompt { title, hint, command, args } => layer.extend(crate::views::dialogs::prompt(s, theme::pal(k.dark), title, hint, command, args)),
             Overlay::Instructions { repo_key, name } => layer.extend(rundr_feature_walkthrough::instructions::dialog(s, rundr_feature_review::pal(s), repo_key, name)),
-            Overlay::SendReview => layer.extend(rundr_feature_review::sendview::dialog(s, rundr_feature_review::pal(s))),
             Overlay::PasteGuard => layer.extend(rundr_feature_terminal_safety::paste_dialog(s, theme::pal(k.dark))),
             Overlay::LinkConfirm => layer.extend(rundr_feature_terminal_safety::link_dialog(s, theme::pal(k.dark))),
             Overlay::NewWorktree => layer.extend(rundr_feature_worktree::view::view(s, rundr_feature_review::pal(s))),

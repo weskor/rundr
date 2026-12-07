@@ -18,9 +18,7 @@ impl DialogHost for Rundr {
 
     /// What a press on the drawer's scrim does: closes the dialog that is open, whichever it is.
     fn dismiss_top(&mut self) {
-        if self.changes.review.send.is_some() {
-            self.change_send_dismiss();
-        } else if matches!(self.overlays.last(), Some(Overlay::NewWorktree)) {
+        if matches!(self.overlays.last(), Some(Overlay::NewWorktree)) {
             // Git may be at work in it: it closes when it is not.
             self.worktree_close();
         } else if !self.overlays.is_empty() {

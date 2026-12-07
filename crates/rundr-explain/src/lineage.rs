@@ -138,7 +138,7 @@ pub fn refit(old: &Walkthrough, diff: &DiffIndex, now: &str) -> Walkthrough {
     w
 }
 
-/// What the closing summary and the export say of a walkthrough that is stale: `Walkthrough written for abc1234; 3 excerpts outdated`, the head it was
+/// What the closing summary says of a walkthrough that is stale: `Walkthrough written for abc1234; 3 excerpts outdated`, the head it was
 /// written for (its first seven characters) and how many excerpts no longer match. `None` for one that is not stale, or that is no walkthrough.
 pub fn stale_note(w: &Walkthrough) -> Option<String> {
     if w.kind != WalkthroughKind::Walkthrough || !w.is_stale() {

@@ -31,10 +31,10 @@ pub trait Table {
 }
 
 /// Whether command `name` is one a key may never run: `change.generate` (a model run that can replace a file; its bare form is refused
-/// too), `change.send` (the way into sending a review to a forge, which only a button or the palette opens, and then only a preview) and any command
+/// too) and any command
 /// whose first argument, the one `name:value` sets, is `confirmed`, the answer to a confirmation dialog, which a key could then skip.
 fn never_on_a_key(name: &str, table: &dyn Table) -> bool {
-    name == "change.generate" || name == "change.send" || table.confirmed_first(name)
+    name == "change.generate" || table.confirmed_first(name)
 }
 
 fn action_of(text: &str, table: &dyn Table) -> Result<Action, String> {

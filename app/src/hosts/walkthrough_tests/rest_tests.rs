@@ -100,21 +100,6 @@ fn a_look_step_is_not_done_by_scrolling_past_or_by_auto_play_and_is_by_a_manual_
 }
 
 #[test]
-fn the_export_lists_the_look_steps_first_and_is_the_golden_text() {
-    let mut s = scene("rest-export", "change-summary-look");
-    let mut tx = Tx::default();
-    let dir = s.changes["sp1"].writing.notes.dir().expect("a session folder").to_path_buf();
-    s.change_export(&mut tx);
-    let written = std::fs::read_to_string(dir.join("notes.md")).unwrap();
-    assert_eq!(written, include_str!("../../../tests/fixtures/notes-export-look.md"));
-    // The plain scene's export is the plain golden: no section where there are no marks.
-    let mut plain = scene("rest-export-plain", "change-summary");
-    let plain_dir = plain.changes["sp1"].writing.notes.dir().expect("a session folder").to_path_buf();
-    plain.change_export(&mut tx);
-    assert_eq!(std::fs::read_to_string(plain_dir.join("notes.md")).unwrap(), include_str!("../../../tests/fixtures/notes-export.md"));
-}
-
-#[test]
 fn a_rest_group_whose_files_the_diff_does_not_have_still_draws_and_a_press_on_such_a_file_says_so() {
     let mut s = scene("rest-gone", "change-rest");
     let mut tx = Tx::default();

@@ -65,9 +65,6 @@ pub enum Overlay {
     Peek { address: String },
     /// The walkthrough instructions of one repository (`change::instructions`): its key, and its name for the title.
     Instructions { repo_key: String, name: String },
-    /// Sending the person's notes to the space's GitLab merge request as one review: the preview, then its progress, then what went wrong if something did.
-    /// The state is `Rundr.send` (`change::send`).
-    SendReview,
     /// A paste that would run commands, waiting for the person's answer (`term_safety`): the text is `Rundr.safety.paste`.
     PasteGuard,
     /// A terminal link that is not what it says, or not a web one, waiting for the person's answer (`term_safety`): it is `Rundr.safety.link`.

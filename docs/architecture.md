@@ -185,7 +185,7 @@ The window is a client: the store is the truth, `live.json` in the same folder c
 | the paste rule and its question, the link question, find in a terminal | `crates/features/terminal-safety` |
 | what a change is: the rows, the sources, coverage, notes, threads, the walkthrough's state and player, what is safe to draw of a forge's text, the machines of a load | `crates/rundr-change` |
 | the Overview of the Changes view (the request, its checks, the discussion, the description, the commits) | `crates/features/overview` |
-| Review (the diff, the file tree and filter, notes, threads and the composer, the sources: commits, "Since…", the uncommitted changes, sending a review, telling the agent) | `crates/features/review` |
+| Review (the diff, the file tree and filter, notes, threads and the composer, the sources: commits, "Since…", the uncommitted changes, telling the agent) | `crates/features/review` |
 | the Walkthrough (Read, Play, the steps and the rest, the figures, making a walkthrough, the person's instructions for it) | `crates/features/walkthrough` |
 | the side region (the Changes and Files panels beside the terminals: its machine, the divider, the widths, the held resizes, what `ui.json` keeps of it, its strip and card) | `crates/features/side`; its driver in the window is `app/src/side/` |
 | the floating pane (its machine, the gesture on its card, what `ui.json` keeps, the card and the capsule); its driver in the window is `app/src/float/` | `crates/features/float` |

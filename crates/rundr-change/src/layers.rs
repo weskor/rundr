@@ -65,7 +65,7 @@ impl<V: Views> Change<V> {
             self.leave_buffer();
         }
     }
-    /// The notes in the order the list and the export read them: by file, hunk and line; those whose hunk is no longer in the
+    /// The notes in the order the list reads them: by file, hunk and line; those whose hunk is no longer in the
     /// diff come last. Indices into the view's notes.
     pub fn listed_notes(&self) -> Vec<usize> {
         let all = self.writing.notes.all();
@@ -74,14 +74,13 @@ impl<V: Views> Change<V> {
         let position = |note: &Note| all.iter().position(|n| n.id == note.id);
         ordered.placed.iter().map(|p| p.note).chain(ordered.unanchored.iter().copied()).filter_map(position).collect()
     }
-    /// Where note `n` is, as the export says it (`src/app.rs:12-14`), and its body.
+    /// Where note `n` is, as the list says it (`src/app.rs:12-14`), and its body.
     pub fn note_line(&self, n: usize) -> Option<(String, String)> {
         let note = self.writing.notes.get(n)?;
         let hunk = self.subject.index.as_ref().and_then(|i| i.files.iter().find(|f| f.path == note.path)).and_then(|f| f.hunks.iter().find(|h| h.id == note.hunk_id));
         Some((anchor_text(&note_anchor(&note, hunk)), note.body.clone()))
     }
-    /// Whether note `n`'s hunk is no longer in the diff (a refresh moved the range, or the code was rewritten): the notes list and the
-    /// export say so. A note written in a commit's view that has no line here is not "unanchored": it is listed under its commit
+    /// Whether note `n`'s hunk is no longer in the diff (a refresh moved the range, or the code was rewritten): the notes list says so. A note written in a commit's view that has no line here is not "unanchored": it is listed under its commit
     /// ([`ChangeView::note_origin`]).
     pub fn note_unanchored(&self, n: usize) -> bool {
         if self.writing.notes.foreign_of(n).is_some() {

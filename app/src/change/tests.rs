@@ -841,7 +841,7 @@ fn a_space_with_a_session_shows_what_was_read_of_it_without_its_view_being_open(
     assert!(read.lines_seen > 0 && read.lines_seen < read.lines_total);
 }
 
-// ---- selection, notes, the closing summary and the export --------------------------------------------------------
+// ---- selection, notes, the closing summary --------------------------------------------------------
 
 /// The fixture's change with the session under `name`'s own folder, seeded as `seed` says.
 fn session_view(name: &str, seed: fixture::Seed) -> ChangeView {
@@ -919,23 +919,6 @@ fn the_summary_counts_the_hunks_by_where_they_stand_and_lists_each_in_that_order
     assert_eq!(f.hunks_viewed + f.hunks_seen + f.hunks_unseen, v.total().hunks_total, "the three add up to the hunks that count");
     let untouched = session_view("summary-none", fixture::Seed::default()).summary().unwrap();
     assert_eq!((untouched.figures.hunks_unseen, untouched.figures.lines_seen, untouched.figures.notes), (3, 0, 0));
-}
-
-/// What the export of [`fixture::two_notes`] is: the golden file of the tests.
-const EXPORT_GOLDEN: &str = include_str!("../../tests/fixtures/notes-export.md");
-
-#[test]
-fn export_notes_writes_notes_md_beside_the_session_and_it_is_the_golden_text() {
-    let mut s = scene("export", "change-summary");
-    let mut tx = tx();
-    let dir = s.changes["sp1"].writing.notes.dir().expect("a session folder").to_path_buf();
-    assert!(!dir.join("notes.md").exists());
-    s.change_export(&mut tx);
-    let written = std::fs::read_to_string(dir.join("notes.md")).unwrap();
-    assert_eq!(written, EXPORT_GOLDEN);
-    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    assert!(names.iter().all(|n| !n.contains("tmp")), "written atomically, nothing is left beside it: {names:?}");
 }
 
 #[test]

@@ -771,30 +771,11 @@ pub struct Note {
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
-    /// Set once a review that held this note was sent to the forge (see [`crate::forge::post`]). Left out of the file for a note that was never sent, so
-    /// every file written before sending existed loads and is written back unchanged. Editing the note afterwards clears nothing here:
-    /// [`Note::edited_since_posted`] says it was.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub posted: Option<PostMark>,
     /// Set once the note was typed into an agent's terminal (or copied for it, where no terminal could take it): see `TellMark`. Left out of the file for a note
     /// that was never sent to an agent, so every older file loads and is written back unchanged. It is never cleared: the note can be sent again, which
     /// stamps it anew, and [`Note::edited_since_told`] says it was written to after.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<TellMark>,
-}
-
-/// Where and when a note was sent as part of a review.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PostMark {
-    /// When the sending began (`YYYY-MM-DDTHH:MM:SS.mmmZ`, [`crate::store::now_iso`]): a note whose `updated_at` is later was changed after it was sent.
-    pub at: String,
-    /// The request's address, where it was known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    pub request_number: u64,
-    /// The request's head the review was placed on.
-    pub head_sha: String,
 }
 
 /// When a note was sent to an agent, and to which.
@@ -808,11 +789,6 @@ pub struct TellMark {
 }
 
 impl Note {
-    /// The note was sent and has been written to since. It is not sent again by itself: the person chooses "Send again", which posts a new comment.
-    pub fn edited_since_posted(&self) -> bool {
-        self.posted.as_ref().is_some_and(|p| self.updated_at > p.at)
-    }
-
     /// The note was sent to an agent and has been written to since.
     pub fn edited_since_told(&self) -> bool {
         self.told.as_ref().is_some_and(|t| self.updated_at > t.at)

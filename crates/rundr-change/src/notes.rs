@@ -2,15 +2,14 @@
 //! A note sits on a line of a hunk, on a selection of its lines or on the whole hunk. Writing a note where one already
 //! is edits that one, and saving a note empty deletes it. Like coverage the file is written through `rundr_explain::store`
 //! (atomic), a moment after the last change, and at once when the view closes, the space is left or the app quits. Notes
-//! stay in the session's folder on this computer. The one way they leave it is "Send review" (`super::send`, GitLab only, off unless
-//! the setting allows it, after a preview and its confirm button), which stamps each note it sent with `posted` ([`Notes::mark_posted`]).
+//! stay in the session's folder on this computer; "Send to agent" stamps a note it typed into a terminal with `told` ([`Notes::mark_told`]).
 //!
 //! [`Notes`] is a handle shared by every view of one session in this process (see [`super::shared`] and [`super::cover`], which has
 //! the same rules for a failed write: it stays unsaved, is tried again, and is reported once for a run of failures).
 
 use super::shared::Registry;
 use rundr_explain::credit::CommitNote;
-use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile, PostMark, Sha};
+use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile, Sha};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
@@ -104,12 +103,12 @@ impl Notes {
         Ref::map(self.shared.borrow(), |s| s.all.as_slice())
     }
 
-    /// The file as stored, for the export.
+    /// The file as stored.
     pub fn file(&self) -> Ref<'_, NotesFile> {
         Ref::map(self.shared.borrow(), |s| &s.file)
     }
 
-    /// The session's folder, where `notes.json` is written and the export goes; none for a view with no session.
+    /// The session's folder, where `notes.json` is written; none for a view with no session.
     pub fn dir(&self) -> Option<PathBuf> {
         self.shared.borrow().dir.clone()
     }
@@ -130,7 +129,7 @@ impl Notes {
         s.foreign.get(n.checked_sub(s.file.notes.len())?).map(|c| (c.commit.clone(), c.mapped))
     }
 
-    /// The notes written in commit views that this session shows, for the export.
+    /// The notes written in commit views that this session shows.
     pub fn foreign(&self) -> Ref<'_, [CommitNote]> {
         Ref::map(self.shared.borrow(), |s| s.foreign.as_slice())
     }
@@ -221,30 +220,8 @@ impl Notes {
         Some(removed)
     }
 
-    /// Stamps the notes with these ids as sent in a review (their text and `updated_at` are untouched, so a later edit shows as one). The notes are written
-    /// at once: a note that was sent must never be sent again because a write was late. How many were stamped.
-    pub fn mark_posted(&self, ids: &[String], mark: &PostMark, now: f64) -> usize {
-        let stamped = {
-            let mut s = self.shared.borrow_mut();
-            let mut n = 0;
-            for note in s.file.notes.iter_mut().filter(|note| ids.contains(&note.id)) {
-                note.posted = Some(mark.clone());
-                n += 1;
-            }
-            if n > 0 {
-                s.touched(now);
-            }
-            n
-        };
-        if stamped > 0 {
-            // A write that fails stays unsaved and is tried again by the debounce, as every write of the notes is.
-            let _ = self.flush();
-        }
-        stamped
-    }
-
     /// Stamps the notes with these ids as typed into an agent's terminal (see `tellnotes`): their text and `updated_at` are untouched, so a later edit shows as
-    /// one, and a note sent again is stamped anew. Written at once, like [`Notes::mark_posted`]. How many were stamped.
+    /// one, and a note sent again is stamped anew. Written at once: a note that was sent must never be sent again because a write was late. How many were stamped.
     pub fn mark_told(&self, ids: &[String], mark: &rundr_explain::model::TellMark, now: f64) -> usize {
         let stamped = {
             let mut s = self.shared.borrow_mut();
@@ -373,7 +350,6 @@ fn draft(file: &DiffFile, hunk: &Hunk, scope: Scope, body: String) -> Option<Not
         body,
         created_at: now.clone(),
         updated_at: now.clone(),
-        posted: None,
         told: None,
     };
     Some(match scope {

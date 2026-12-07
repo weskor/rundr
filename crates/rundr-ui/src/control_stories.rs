@@ -52,7 +52,7 @@ fn button_states<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         "story-button-states",
         vec![
             ("with an icon", Button::new("Open files").icon(&ic::FILETREE).variant(ButtonVariant::Neutral).build(k)),
-            ("disabled", Button::new("Send review").variant(ButtonVariant::Neutral).build(k).disabled(true)),
+            ("disabled", Button::new("Send").variant(ButtonVariant::Neutral).build(k).disabled(true)),
             ("loading", Button::new("Generating").variant(ButtonVariant::Loading).build(k)),
             ("the one filled button", Button::new("Create worktree").variant(ButtonVariant::Contrast).build(k)),
             ("destructive, named", Button::new("Close space").variant(ButtonVariant::Danger).build(k)),

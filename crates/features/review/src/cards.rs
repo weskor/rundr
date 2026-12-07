@@ -123,10 +123,10 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El
     let place = matches!(note.scope, rundr_explain::model::NoteScope::Hunk).then(|| format!("{} \u{b7} hunk", note.path.rsplit('/').next().unwrap_or(&note.path)));
     // A press on a card puts the cursor on it.
     let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
-    // The person's own object: "You \u{b7} draft" while nothing was done with it, else what happened to it last ("sent to Claude Code", "posted 2 h ago"); its `\u{22ef}` always there.
+    // The person's own object: "You \u{b7} draft" while nothing was done with it, else what happened to it last ("sent to Claude Code"); its `\u{22ef}` always there.
     let record = v.sends.for_note(&note.id);
     let now = rundr_core::model::now_ms();
-    let last = rundr_change::sends::note_head(record, note.told.as_ref().map(|t| t.agent.as_str()), crate::sendview::posted_words(&note, now), now as i64);
+    let last = rundr_change::sends::note_head(record, note.told.as_ref().map(|t| t.agent.as_str()), now as i64);
     let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(24.0).child(text("You").font(UI_MED).color(p.text).single_line().key("author")).child(text(last.unwrap_or_else(|| "draft".to_owned())).font(SMALL).color(p.muted).single_line().key("sent"));
     if let Some(place) = place {
         head = head.child(text(place).font(SMALL).color(p.muted).truncate_fade().min_w(0.0).shrink().key("place"));

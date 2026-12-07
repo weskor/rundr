@@ -6,7 +6,6 @@ use rundr_change::layers::Panel;
 
 use rundr_settings::seq::Act;
 use rune::Tx;
-use rundr_explain::store;
 // ---- the window's side -------------------------------------------------------------------------------------------------
 
 pub trait LayersActs: ReviewHost {
@@ -161,7 +160,6 @@ pub trait LayersActs: ReviewHost {
             let active = v.note_at_cursor().and_then(|n| listed.iter().position(|m| *m == n)).unwrap_or(0);
             v.writing.panel = Panel::Notes { active };
         }
-        self.change_send_wants(id);
         tx.focus("notes-list", false);
         true
     }
@@ -179,7 +177,6 @@ pub trait LayersActs: ReviewHost {
             v.reading.offer = false;
             v.writing.panel = Panel::Summary { active: None };
         }
-        self.change_send_wants(id);
         tx.focus("summary-list", false);
         true
     }
@@ -215,30 +212,6 @@ pub trait LayersActs: ReviewHost {
         v.writing.panel = Panel::None;
         v.goto(f as usize, h as usize, line, tx);
         self.change_remember(tx);
-    }
-
-    /// "Export notes": `notes.md` in the session's folder (written atomically), the same text on the clipboard, and the path
-    /// in a toast. Nothing goes anywhere else.
-    fn change_export(&mut self, tx: &mut Tx) {
-        let Some(id) = self.change_front().map(str::to_owned) else { return };
-        let Some(v) = self.view_mut(&id) else { return };
-        let looks = v.looks();
-        let stale = v.all_ref().lesson.walkthrough.as_ref().and_then(rundr_explain::lineage::stale_note);
-        let (Some(change), Some(index)) = (v.subject.change.as_ref(), v.subject.index.as_ref()) else { return };
-        let markdown = rundr_explain::notes::notes_to_markdown_with_walkthrough(change, index, &v.writing.notes.file(), &looks, &v.writing.notes.foreign(), stale.as_deref());
-        let Some(dir) = v.writing.notes.dir() else {
-            return self.toast("Could not export the notes", "This change has no session folder to write into.", true);
-        };
-        // What was written but not saved yet goes with it: the export and notes.json say the same.
-        let flushed = v.writing.notes.flush();
-        let path = dir.join("notes.md");
-        match flushed.map_err(|e| e.to_string()).and_then(|()| store::write_atomic(&path, markdown.as_bytes()).map_err(|e| e.to_string())) {
-            Ok(()) => {
-                tx.copy(markdown);
-                self.toast("Notes exported", &format!("{} \u{b7} copied", path.display()), false);
-            }
-            Err(message) => self.toast("Could not export the notes", &message, true),
-        }
     }
 }
 impl<H: ReviewHost> LayersActs for H {}
