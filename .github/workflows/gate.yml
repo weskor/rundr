@@ -1,4 +1,5 @@
-# The gate on Linux: `scripts/test.sh gate` (all tests with a fresh TMPDIR and the leak check, the tripwire, the guardrails and their self-test, clippy, and the macOS `cargo check`).
+# The gate on Linux: `scripts/test.sh gate` (all tests with a fresh TMPDIR and the leak check, the tripwire, the guardrails and their self-test, clippy, and the macOS `cargo check`; not the frame
+# budgets, which a shared runner cannot hold: `TEST_GATE_PERF` is 0 below, and they are measured on a developer's machine when `Cargo.lock` changes).
 #
 # NOTHING RUNS YET: this workflow starts only from the Actions tab ("Run workflow"). It was written without being run: expect to fix the system packages or the toolchain step on the first run.
 #
@@ -25,6 +26,7 @@ env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "5"
+  TEST_GATE_PERF: "0"
 
 jobs:
   gate:

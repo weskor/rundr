@@ -41,7 +41,7 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 |---|---|---|
 | `scripts/test.sh fast` | every unit and integration test that starts no window and waits no second; the one to run while working | ~20 s after the build |
 | `scripts/test.sh changed` | the same tests, only of the crates your diff touches and the crates that depend on them; prints what it chose (`--plan`: only print) | seconds to ~20 s |
-| `scripts/test.sh gate` | what must pass before a push: all tests with a fresh TMPDIR and a leak check, tripwire, guardrails and their self-test, clippy, macOS check; and the frame budgets (`perf`) when the branch changes `Cargo.lock` | ~90 s; ~5 min with `perf` |
+| `scripts/test.sh gate` | what must pass before a push: all tests with a fresh TMPDIR and a leak check, tripwire, guardrails and their self-test, clippy, macOS check; and the frame budgets (`perf`) when the branch changes `Cargo.lock` | ~2 to 4 min; with `perf`, its release build (cold after a new dependency), a wait for a quiet machine (up to 5 min) and ~2 min more |
 | `scripts/test.sh mac` | `cargo check` for macOS from Linux (a Mac-only build break); part of the gate | seconds; ~2 min cold |
 | `scripts/test.sh perf` | frame, startup and engine budgets (release build); for a change to a view, a list or the start (the gate runs it for a changed `Cargo.lock`) | ~2 min |
 | `scripts/census.sh <area>` | counts what an area's element trees say (text under 4.5:1, type styles, small hit boxes, unnamed controls; for the poses `pose-focus-unseen`) against ratchets that only fall; `scripts/test.sh census` for everything (about 2 min, not in the gate) | seconds |

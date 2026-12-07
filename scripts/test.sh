@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The tests, in three tiers (and the perf budgets, a fourth command that is not part of the gate). One command, one exit code, one summary line for each part.
+# The tests, in three tiers (and the perf budgets, a fourth command that the gate runs only for a changed `Cargo.lock`). One command, one exit code, one summary line for each part.
 #
 #   scripts/test.sh fast  [cargo args]   what a change is checked with: every unit test and every integration test that starts no process of `rundr` and waits no second or more.
 #                                        `cargo test --workspace --lib --bins --tests -- --skip slow::`
@@ -24,8 +24,9 @@
 #                                        ratchets of scripts/guardrails/census.txt, a number that could be lowered failing too; a minute and a half. `gate` and `changed` run only the areas the diff
 #                                        touches (`scripts/census.sh --changed`, seconds each, no --strict); this is the integrator's, before a merge
 #
-#   scripts/test.sh perf  [options]      the frame, startup and engine budgets (`scripts/perf.sh`): a release build, every stress scene measured headless, 10 s of the engine idle; about a minute and a half
-#                                        with its three runs of each, so the gate runs it only when the branch changes `Cargo.lock` (what the app is built from: Rune, a dependency), as its last part;
+#   scripts/test.sh perf  [options]      the frame, startup and engine budgets (`scripts/perf.sh`): a release build, every stress scene measured headless, 10 s of the engine idle; about two minutes
+#                                        with its five runs of each, so the gate runs it only when the branch changes `Cargo.lock` (what the app is built from: Rune, a dependency), as its last part,
+#                                        and only on a quiet machine: it waits up to TEST_GATE_PERF_WAIT seconds (300) after the release build, and fails if the machine stays busy.
 #                                        TEST_GATE_PERF=1 runs it in any gate, TEST_GATE_PERF=0 in none (docs/architecture.md, "Performance")
 #
 # Which tests are `slow`: a test whose path has a module named `slow` in it (`stories::smoke_tests::slow::smoke_scenes_3`, `slow::idle::...`). The fast tier skips `slow::` by name, so a
@@ -63,6 +64,13 @@ for a in "$@"; do
 done
 # shellcheck source=cargo-env.sh
 . scripts/cargo-env.sh
+case "${TEST_GATE_PERF:-auto}" in
+  0 | 1 | auto) ;;
+  *)
+    echo "test.sh: TEST_GATE_PERF is 0, 1 or auto (not ${TEST_GATE_PERF})" >&2
+    exit 2
+    ;;
+esac
 
 # `changed`: the fast tier's tests of the crates the working tree's diff touches and of the crates that depend on them (scripts/changed-crates.mjs, from `cargo metadata`).
 plan=0
@@ -223,26 +231,24 @@ if [ "$tier" = gate ]; then
     say FAIL mac "the workspace does not check for aarch64-apple-darwin (scripts/test.sh mac shows it)"
   fi
 
-  # The frame, startup and engine budgets, when the branch changes what the app is built from (`Cargo.lock`, committed or not, against the base as the census reads it): a frame that got slower is a change
-  # no test sees (Rune at fd4e8ec passed every part above and was 7 % over the unified review's budget). After everything else, so nothing of this script runs beside the measurement; and on a quiet
-  # machine or not at all: with another build beside it the same binary measured 15.3 where it had measured 12.3. The one-minute load must be under a quarter of the cores (TEST_GATE_PERF_LOAD), which
-  # this script's own tests need a minute or two to fall to; it is waited for up to TEST_GATE_PERF_WAIT seconds (300), and a machine that stays busy fails the part: not measured is not passed.
-  perf_base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
-  if [ "${TEST_GATE_PERF:-auto}" = 1 ] || { [ "${TEST_GATE_PERF:-auto}" = auto ] && ! git diff --quiet "$perf_base" -- Cargo.lock; }; then
-    perf_load=${TEST_GATE_PERF_LOAD:-$(($(nproc 2>/dev/null || echo 8) / 4))}
-    quiet() { [ ! -r /proc/loadavg ] || awk -v max="$perf_load" '{ exit !($1 < max) }' /proc/loadavg; }
-    waited=0
-    until quiet || [ "$waited" -ge "${TEST_GATE_PERF_WAIT:-300}" ]; do
-      sleep 10
-      waited=$((waited + 10))
-    done
-    if ! quiet; then
-      say FAIL perf "Cargo.lock changed, and the machine is too busy to measure a frame (load $(cut -d' ' -f1 /proc/loadavg), waited $waited s for under $perf_load): run the gate again when it is quiet"
-    elif track scripts/perf.sh >"$root/perf.log" 2>&1; then
-      say ok perf "Cargo.lock changed: the frame, startup and engine budgets hold (waited $waited s for a quiet machine)"
-    else
-      grep -E 'OVER|^perf:|^error' "$root/perf.log" | head -20 >&2
-      say FAIL perf "Cargo.lock changed and a budget does not hold (load now $(cut -d' ' -f1 /proc/loadavg 2>/dev/null); scripts/test.sh perf shows it)"
+  # The frame, startup and engine budgets, when the branch changes what the app is built from (`Cargo.lock`, committed or not, against the base the census reads): a frame that got slower is a change
+  # no test sees (Rune at fd4e8ec passed every part above and was 7 % over the unified review's budget). After everything else and only if everything else passed, so nothing of this script runs
+  # beside the measurement; `scripts/perf.sh` builds, then waits for a quiet machine (PERF_QUIET_WAIT), then measures: with another build beside it the same binary measured 15.3 where it had
+  # measured 12.3. A machine that stays busy fails the part, and so does a base that is not here: not measured is not passed.
+  if [ "$failed" = 0 ] && [ "${TEST_GATE_PERF:-auto}" != 0 ]; then
+    perf_base=$(git merge-base HEAD "${RUNDR_RATCHET_BASE:-origin/main}" 2>/dev/null)
+    if [ "${TEST_GATE_PERF:-auto}" = auto ] && [ -z "$perf_base" ]; then
+      say FAIL perf "cannot tell whether Cargo.lock changed: ${RUNDR_RATCHET_BASE:-origin/main} is not here to compare with (fetch it, or say TEST_GATE_PERF=1 or 0)"
+    elif [ "${TEST_GATE_PERF:-auto}" = 1 ] || ! git diff --quiet "$perf_base" -- Cargo.lock; then
+      PERF_QUIET_WAIT=${TEST_GATE_PERF_WAIT:-300} PERF_CARGO_ARGS="${cargo_args[*]:-}" track scripts/perf.sh >"$root/perf.log" 2>&1
+      case $? in
+        0) say ok perf "the frame, startup and engine budgets hold ($(grep -E '^perf: waited' "$root/perf.log" | tail -1 | sed 's/^perf: //'))" ;;
+        3) say FAIL perf "$(grep -E '^perf: the machine is too busy' "$root/perf.log" | tail -1 | sed 's/^perf: //'): run the gate again when it is quiet" ;;
+        *)
+          grep -E 'OVER|^perf:|^error' "$root/perf.log" | head -20 >&2
+          say FAIL perf "a budget does not hold, or the measurement did not run (scripts/test.sh perf shows it)"
+          ;;
+      esac
     fi
   fi
 fi

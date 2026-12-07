@@ -11,6 +11,8 @@
 #   --report-only DIR read the JSON of an earlier run in DIR (no build, no run)
 #   --startup-only    only `rundr --measure-startup` (the process's start to the first complete frame against the fake core)
 #   PERF_IDLE_SECONDS how long the engine is watched idle (default 10)
+#   PERF_QUIET_WAIT   seconds to wait, after the build and before the first measurement, for a quiet machine: a one-minute load under a quarter of the cores (never under 1). 0 (the default) does
+#                     not look. A machine still busy after them is exit 3 and nothing is measured: with another build beside it one binary measured 15.3 where it had measured 12.3. The gate says 300
 #
 # What is measured: the CPU work of a frame (`rundr --scene NAME --measure --per-frame`, crates/rundr-perf): the script's input, update (poll, view, commit, layout, text, paint) and the encode of the
 # renderer's commands into an offscreen target, on this thread's CPU clock. NOT the GPU, not presenting. The budget (scripts/perf/budgets.json) is a RATIO to a calibration loop the same
@@ -90,6 +92,27 @@ if [ "$build" = 1 ] && [ -z "${RUNDR_BIN:-}" ]; then
   track cargo build --release -q -p rundr-service --example measure ${PERF_CARGO_ARGS:-} || { echo "perf: the engine measurement did not build" >&2; exit 2; }
 fi
 [ -x "$bin" ] || { echo "perf: $bin is not built (cargo build --release -p rundr --features dev)" >&2; exit 2; }
+
+quiet_wait=${PERF_QUIET_WAIT:-0}
+case "$quiet_wait" in
+  '' | *[!0-9]*)
+    echo "perf: PERF_QUIET_WAIT is a number of seconds (not $quiet_wait)" >&2
+    exit 2
+    ;;
+esac
+if [ "$quiet_wait" -gt 0 ]; then
+  cores=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+  load1() { if [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg; else sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2 }'; fi; }
+  # No load to read (neither /proc/loadavg nor sysctl): it cannot be waited for, and the line below says so.
+  quiet() { local l; l=$(load1); [ -z "$l" ] || awk -v l="$l" -v cores="$cores" 'BEGIN { max = cores / 4; if (max < 1) max = 1; exit !(l < max) }'; }
+  waited=0
+  until quiet || [ "$waited" -ge "$quiet_wait" ]; do
+    sleep 10
+    waited=$((waited + 10))
+  done
+  quiet || { echo "perf: the machine is too busy to measure a frame (one-minute load $(load1) on $cores cores after $waited s): nothing was measured" >&2; exit 3; }
+  echo "perf: waited $waited s for a quiet machine (one-minute load $(load1 | grep . || echo unknown) on $cores cores)"
+fi
 
 # measure DEADLINE NAME PROGRAM [ARGS]: one measuring process, in its own RUNDR_HOME and TMPDIR under `work`, its JSON written to $out/NAME.json (--measure-out) and its words to $out/NAME.err. The process
 # records its own pid in `pids` before it runs. Its exit code is the process's.
