@@ -18,7 +18,8 @@
 //              methods, and is listed with --update --allow-raise
 //   docs       every path a docs/*.md file or AGENTS.md names in backticks exists (in AGENTS.md a `{a,b}` group is each of its paths, and the script of a `scripts/x.sh args` command is a path too): with a slash and ending in a file extension (or a `/`), as a path of the repository or the tail of one; without a slash
 //              and ending in `.rs`, as the name of a file; `repo:path` (a path of another repository), `file:line` (a place in a reviewed repository), `<placeholders>` and `.desk/` are not paths of this one
-//   ratchets   three numbers of the app that may not grow on a branch: `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src) and `rundr-fields` (fields of
+//   ratchets   three numbers of the app that may not grow on a branch: `app-root-files` (`.rs` files directly in app/src), `app-lines` (lines of every `.rs` file under app/src that is not a test file,
+//              `lib.mjs` `isTestPath`: the limit is on the window's code, and one that counted its tests pushed against writing them) and `rundr-fields` (fields of
 //              `struct Rundr`, the state root). Each is compared with its value at the branch's base (`git merge-base HEAD <main>`, <main> the first that exists of $RUNDR_RATCHET_BASE, origin/main, main), read from git objects;
 //              the working tree counts, uncommitted changes included. No number is kept in a file, so branches never conflict on one. A value that shrank needs no action. When HEAD is the base (work on main itself) the comparison is the same: only what is not committed yet can differ;
 //              no base (no such ref, a shallow clone, not a git checkout) passes with a line in the summary saying the ratchets were not checked and why
@@ -226,7 +227,7 @@ let rootFiles = 0;
 let lines = 0;
 for (const f of files()) {
   if (!f.endsWith(".rs") || !f.startsWith("app/src/")) continue;
-  lines += countLines(text(f));
+  if (!isTestPath(f)) lines += countLines(text(f));
   if (!f.slice("app/src/".length).includes("/")) rootFiles++;
 }
 
@@ -289,7 +290,7 @@ function valuesAt(base) {
     const at = row.lastIndexOf(":");
     const path = row.slice(base.length + 1, at);
     if (at < 0 || !path.endsWith(".rs") || !path.startsWith("app/src/")) continue;
-    baseLines += Number(row.slice(at + 1));
+    if (!isTestPath(path)) baseLines += Number(row.slice(at + 1));
     if (!path.slice("app/src/".length).includes("/")) baseRoot++;
   }
   const state = git("show", `${base}:${STATE}`);

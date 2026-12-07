@@ -63,7 +63,7 @@ First build is several minutes (`cargo build -p rundr --features dev`); a rebuil
   tripwire (`scripts/tripwire.sh`) fails any run that starts one by name. Use a stub script in a folder you made.
 - **Nothing blocking on the UI thread**: no socket, herdr-core call, process or disk read in a view, handler or poll; use a worker and an event (`no-blocking-ui`).
 - **Guardrail exception lists only shrink** (`scripts/guardrails/*-exceptions.txt`, `arch-hosts.txt`): `--update` may lower a number, never raise one. Files stay under the size limits.
-- **The app does not grow on your branch.** `app/src`'s lines, root files and `struct Rundr`'s fields are compared with their value at the branch's base (`git merge-base HEAD origin/main`; `RUNDR_RATCHET_BASE` names
+- **The app does not grow on your branch.** `app/src`'s lines (test files are not counted), root files and `struct Rundr`'s fields are compared with their value at the branch's base (`git merge-base HEAD origin/main`; `RUNDR_RATCHET_BASE` names
   another revision), not with a number in a file: a grown one fails `scripts/guardrails.sh arch` with how much; move what needs no window out (see "Which crate do I touch"). Never edit a number to make room.
 - **Headless only.** Run the app with `--scene`/`--story` plus `--snap`/`--tree`, or `scripts/look.sh`; with `RUNDR_HOME` in a temp dir, `RUNDR_NO_SOUND=1`, `RUNDR_NO_NOTIFY=1`. Never open a window on someone's
   desktop, never post to a forge, never use a real model or editor. Scratch folders go under /var/tmp, never /tmp, and are removed (a test that leaves one fails the gate).
