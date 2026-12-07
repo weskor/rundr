@@ -92,6 +92,18 @@ fn a_discard_asked_by_a_key_and_confirmed_by_a_press_gives_the_keyboard_to_the_t
     assert_eq!(focused("discard", "automations-mark", &events, 5.6).as_deref(), Some("rundr-term-2"));
 }
 
+/// The keyboard on a held message's Send (the region key and the arrows reached it) and Send pressed with the pointer: the strip's buttons go, and the keyboard is in the terminal, not on the neighbour (Close pane).
+#[test]
+fn a_press_on_send_with_the_keyboard_on_the_strip_gives_the_keyboard_to_the_terminal() {
+    let f6 = |t: f64| format!(r#"{{"t": {t}, "type": "key", "name": "F6", "ctrl": true}}"#);
+    let right = |t: f64| format!(r#"{{"t": {t}, "type": "key", "name": "Right"}}"#);
+    let walk = format!(r#"{{"t": 0.5, "type": "tap", "key": "rundr-term-2"}}, {}, {}, {}, {}, {}, {}"#, f6(2.5), f6(2.7), f6(2.9), right(3.2), right(3.3), right(3.4));
+    let on = focused("send-on", "automations-mark", &format!("[{walk}]"), 3.8).expect("the keyboard is on the strip");
+    assert!(on.starts_with("held-send-"), "the keys reach Send: {on}");
+    let events = format!(r#"[{walk}, {{"t": 4.0, "type": "move", "key": "{on}"}}, {{"t": 4.4, "type": "tap", "key": "{on}"}}]"#);
+    assert_eq!(focused("send-press", "automations-mark", &events, 5.2).as_deref(), Some("rundr-term-2"));
+}
+
 #[test]
 fn a_pointer_press_on_a_chrome_control_leaves_the_keyboard_where_it_was() {
     let mut wrong = Vec::new();

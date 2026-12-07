@@ -179,6 +179,14 @@ where
         *self = State::default();
     }
 
+    /// The control the layer that has just closed gives the keyboard back to, if it was a control: what a command that the closed question runs asks about the question's own opener
+    /// (never about a layer that is still open: [`Self::openers`] has those too).
+    pub fn owed_opener(&self) -> Option<&str> {
+        match self {
+            State::Closed { left } | State::Open { left, .. } => left.as_ref().and_then(|l| if let Back::To(key) = &l.back { Some(key.as_str()) } else { None }),
+        }
+    }
+
     /// The controls the layers will return the keyboard to, for the view's look at whether they are still in the window.
     pub fn openers(&self) -> Vec<&str> {
         let owed = match self {
