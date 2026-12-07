@@ -139,54 +139,54 @@ fn focused_path(rt: &Runtime<Rundr>) -> Option<String> {
     rt.elements().iter().find(|e| e.focused && !e.exiting).map(|e| e.path.clone())
 }
 
-/// Every control that changes a setting (a focusable element of a card) is reached by the keyboard from the page's region: Tab, and in a group the arrows, within `rundr_kernel::poses::TAB_CAP` Tabs. A card is one
-/// Tab stop, so a text field in it must be a stop of its own: a member field traps the keyboard (Rune never roves out of a field) and what comes after it in the card is unreachable.
+/// Every control that changes a setting (a focusable element of a card) is reached from the page's region by Tab alone, in reading order, none skipped, except the members of a real group (alternatives: a
+/// segmented control, swatches, layout cards, the theme grid), which the arrows reach from the group's one stop; the arrows do nothing on any other control, and the settings are the same after the walk.
+/// `rundr_kernel::poses::TAB_CAP` is what the longest section needs from the nav, and a little.
 #[test]
-fn every_control_of_every_section_is_reached_by_tab_and_the_arrows_from_the_pages_region() {
+fn every_control_of_every_section_is_reached_by_tab_in_reading_order_from_the_pages_region() {
     use std::collections::BTreeSet;
-    let mut missed: Vec<String> = Vec::new();
+    let (mut missed, mut longest) = (Vec::<String>::new(), (0usize, ""));
     for section in Section::ALL.into_iter().filter(|s| *s != Section::Shortcuts && *s != Section::Developer) {
         let (mut rt, _home) = window(&format!("keys-{}", section.id()), section);
         rt.on_key = Some(|s: &mut Rundr, ev: &KeyEvent, tx: &mut rune::Tx| s.handle_key(ev, tx, false));
-        let settings_before = serde_json::to_string(&rt.state.settings).expect("the settings write");
-        let controls: BTreeSet<String> = rt.elements().iter().filter(|e| e.focusable && !e.exiting && !e.inert && e.path.contains("-card/") && e.rect[2] > 0.0).map(|e| e.path.clone()).collect();
+        let (before, els) = (serde_json::to_string(&rt.state.settings).expect("the settings write"), rt.elements());
+        // A real group is a set of alternatives, tabs or a list; a card of rows is none, so what is in no group is a Tab stop of its own.
+        let groups: Vec<String> = els.iter().filter(|g| !g.exiting && ["radiogroup", "toolbar", "tablist", "grid", "list"].contains(&g.role) && g.path.contains("-card/")).map(|g| format!("{}/", g.path)).collect();
+        let controls: BTreeSet<String> = els.iter().filter(|e| e.focusable && !e.exiting && !e.inert && e.path.contains("-card/") && e.rect[2] > 0.0).map(|e| e.path.clone()).collect();
+        let at: Vec<(String, f32)> = els.iter().filter(|e| controls.contains(&e.path)).map(|e| (e.path.clone(), e.rect[1] + e.rect[3] / 2.0)).collect();
         assert!(!controls.is_empty(), "{section:?} has controls");
         // The page's region is the last one on screen: Ctrl+Shift+F6 from nothing.
-        rt.key(KeyEvent { key: Key::Function(6), mods: Mods { ctrl: true, shift: true, ..Mods::default() } });
-        frames(&mut rt, 3);
-        let mut reached: BTreeSet<String> = BTreeSet::new();
-        let go = |rt: &mut Runtime<Rundr>, key: Key, reached: &mut BTreeSet<String>| {
-            rt.key(KeyEvent { key, mods: Mods::default() });
-            frames(rt, 2);
-            let now = focused_path(rt);
-            reached.extend(now.clone());
-            now
-        };
-        reached.extend(focused_path(&rt));
-        for _ in 0..rundr_kernel::poses::TAB_CAP {
-            // The arrows of the group the stop is in, forward to where they stop or come round, and back to the stop, where Tab goes on from.
-            let stop = focused_path(&rt);
-            for (there, back) in [(Key::Down, Key::Up), (Key::Right, Key::Left)] {
-                let mut seen = BTreeSet::new();
-                loop {
-                    let now = go(&mut rt, there.clone(), &mut reached);
-                    if now == stop || !seen.insert(now) {
-                        break;
-                    }
+        rt.key(KeyEvent { key: Key::Function(6), mods: Mods { ctrl: true, shift: true, ..Mods::default() } }); frames(&mut rt, 3);
+        let (mut reached, mut stops) = (BTreeSet::<String>::new(), Vec::<String>::new());
+        let mut go = |rt: &mut Runtime<Rundr>, key: Key| { rt.key(KeyEvent { key, mods: Mods::default() }); frames(rt, 2); focused_path(rt).inspect(|now| _ = reached.insert(now.clone())) };
+        // Tab goes on past the page and round to its start: the walk ends where a stop comes twice.
+        while let Some(stop) = go(&mut rt, Key::Tab) {
+            if stops.contains(&stop) || stops.len() > 300 { break; }
+            stops.push(stop.clone());
+            if groups.iter().any(|g| stop.starts_with(g)) {
+                // The arrows reach the group's other members, and come back to the stop, where Tab goes on from.
+                for (there, back) in [(Key::Down, Key::Up), (Key::Right, Key::Left)] {
+                    let mut seen = BTreeSet::new();
+                    while let now = go(&mut rt, there.clone()) && now.as_ref() != Some(&stop) && seen.insert(now) {}
+                    for _ in 0..seen.len() { if focused_path(&rt).as_ref() != Some(&stop) { go(&mut rt, back.clone()); } }
                 }
-                for _ in 0..seen.len() {
-                    if focused_path(&rt) == stop {
-                        break;
+            } else if controls.contains(&stop) && !stop.contains("-trigger") && !stop.contains("input") {
+                // A menu's button opens its menu with the arrows and a field keeps them for its caret; on any other control they do nothing.
+                for arrow in [Key::Down, Key::Up, Key::Right, Key::Left] {
+                    if go(&mut rt, arrow.clone()).as_ref() != Some(&stop) {
+                        missed.push(format!("{}: {arrow:?} moved the keyboard off {stop}", section.id()));
                     }
-                    go(&mut rt, back.clone(), &mut reached);
                 }
             }
-            go(&mut rt, Key::Tab, &mut reached);
         }
-        // Only Tab and the arrows were pressed: a setting an arrow changed would be a silent change.
-        assert_eq!(serde_json::to_string(&rt.state.settings).expect("the settings write"), settings_before, "{}: Tab and the arrows changed a setting", section.id());
-        missed.extend(controls.difference(&reached).map(|p| format!("{}: {p}", section.id())));
+        let tabbed: Vec<&(String, f32)> = stops.iter().filter_map(|s| at.iter().find(|(p, _)| p == s)).collect();
+        missed.extend(tabbed.windows(2).filter(|w| w[1].1 < w[0].1 - 2.0).map(|w| format!("{}: {} comes after {} but is above it", section.id(), w[1].0, w[0].0)));
+        missed.extend(controls.difference(&reached).map(|p| format!("{}: {p} (not reached)", section.id())));
+        longest = longest.max((stops.iter().rposition(|p| controls.contains(p)).map_or(0, |i| i + 1), section.id()));
+        assert_eq!(serde_json::to_string(&rt.state.settings).expect("the settings write"), before, "{}: Tab and the arrows changed a setting", section.id());
     }
+    let cap = rundr_kernel::poses::TAB_CAP as usize;
+    assert!(longest.0 <= cap && cap <= longest.0 + 6, "{}: the last control is Tab {} from the nav, TAB_CAP is {cap}: the longest section's, and a little", longest.1, longest.0);
     assert!(missed.is_empty(), "controls the keyboard cannot reach:\n{}", missed.join("\n"));
 }
 

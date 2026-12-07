@@ -316,8 +316,7 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
             }
             card = card.child(command_row(s, k, r));
         }
-        // A card of commands is one Tab stop: the arrows walk its keys and buttons.
-        out.push(rundr_ui::roving::list(card, area.title()));
+        out.push(card);
     }
     if !any {
         out.push(col().key("shortcuts-none").w_full().py(16.0).child(text(format!("No shortcut matches \u{201c}{query}\u{201d}")).font(k.ty.ui).color(c.text_muted)));
@@ -328,14 +327,14 @@ pub fn build<H: PageView>(s: &H, k: &Kit, query: &str) -> Vec<El> {
 /// The search field and "Reset all", above the cards.
 pub fn head<H: PageView>(s: &H, k: &Kit) -> El {
     let changed = s.page().shortcuts.editor.as_ref().is_some_and(|e| !e.is_default());
-    let search = rundr_ui::roving::field(TextInput::new(&s.page().shortcuts.filter)
+    let search = TextInput::new(&s.page().shortcuts.filter)
         .placeholder("Search shortcuts")
         .label("Search shortcuts")
         .leading_icon(&ic::MAGNIFYING_GLASS)
         .on_edit(|s: &mut H| &mut s.page_mut().shortcuts.filter)
         .on_key(|_: &mut H, _: &KeyEvent, _: &mut Tx| false)
         .build(k)
-        .key("shortcuts-search"));
+        .key("shortcuts-search");
     let reset = Button::new("Reset all")
         .variant(ButtonVariant::Neutral)
         .disabled(!changed)

@@ -15,13 +15,6 @@ pub fn around(e: El) -> El {
     e.focus_group()
 }
 
-/// A text field of a page's card: **a Tab stop of its own**. Rune never roves out of a field (the arrows, Home and End stay with the caret), so a field that is a member of its card's group would trap the
-/// keyboard in it and make whatever comes after it in the card unreachable. As a group of its own the field is its one member: Tab reaches it, and the card's other controls, before and after it, stay one
-/// group, reached by Tab and the arrows. Every field in a card is wrapped in this (`docs/design-system.md`, "Keyboard: regions, Tab and roving groups").
-pub fn field(e: El) -> El {
-    e.focus_group()
-}
-
 /// A list of rows (the sidebar's spaces and agents and its footer, a page's list, a checks list, a tree's rows): ↑ and ↓, stopping at the ends.
 pub fn list(e: El, label: &str) -> El {
     e.role("list").label(label.to_owned()).focus_group()

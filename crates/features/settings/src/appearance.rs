@@ -221,7 +221,7 @@ fn code_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         s.page_mut().code_font = rune::TextEdit::new("");
         s.settings_changed();
     });
-    let field = rundr_ui::roving::field(TextInput::new(&s.page().code_font)
+    let field = TextInput::new(&s.page().code_font)
         .placeholder("or an installed family, by name")
         .label("Installed code font family")
         .width(Some(CONTROL_W))
@@ -232,7 +232,7 @@ fn code_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.settings_changed();
         })
         .build(k)
-        .key("code-font-input"));
+        .key("code-font-input");
     let sample = row()
         .key("code-font-sample")
         .w_full()
@@ -280,7 +280,7 @@ fn text_rendering<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn terminal_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let field = rundr_ui::roving::field(TextInput::new(&s.page().font)
+    let field = TextInput::new(&s.page().font)
         .placeholder("system monospace")
         .label("Terminal font family")
         .width(Some(CONTROL_W))
@@ -291,7 +291,7 @@ fn terminal_font<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             s.settings_changed();
         })
         .build(k)
-        .key("font-input"));
+        .key("font-input");
     vec![line(k, "font", "Terminal font", "A family name, or a list; empty is the system monospace", field)]
 }
 

@@ -411,8 +411,8 @@ fn cards<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, entries: &[Entry<H>],
             let title = if title_with_section { format!("{} \u{b7} {group}", section.title()) } else { group.to_owned() };
             out.push(rundr_settings::rows::heading(k, group_key(section, group), &title));
         }
-        // A card is one Tab stop: its controls are reached with the arrows (Tab leaves it for the next card).
-        out.push(rundr_ui::roving::list(rundr_settings::rows::card(k, format!("{}-card", group_key(section, group)), rows), group));
+        // A card of rows is not a group: each of its controls is a Tab stop in reading order.
+        out.push(rundr_settings::rows::card(k, format!("{}-card", group_key(section, group)), rows));
     }
     out
 }
@@ -460,7 +460,7 @@ fn results<H: PageView>(s: &H, k: &Kit, layer: &mut Vec<El>, query: &str) -> Vec
     };
     if !shortcut_rows.is_empty() {
         out.push(rundr_settings::rows::heading(k, "settings-results-shortcuts", "Shortcuts"));
-        out.push(rundr_ui::roving::list(rundr_settings::rows::card(k, "settings-results-shortcuts-card", shortcut_rows), "Shortcuts"));
+        out.push(rundr_settings::rows::card(k, "settings-results-shortcuts-card", shortcut_rows));
     }
     if hits.is_empty() && out.len() == 1 {
         out.push(col().key("settings-none").w_full().py(16.0).child(text(format!("Nothing in Settings matches \u{201c}{query}\u{201d}")).font(k.ty.ui).color(c.text_muted)));

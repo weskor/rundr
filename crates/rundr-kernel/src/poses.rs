@@ -71,7 +71,7 @@ pub struct Pose {
 }
 
 /// The most Tabs a `Focus` step may take before the runner gives up: the pose names an element that cannot be reached by Tab (or is not on screen).
-pub const TAB_CAP: u8 = 60;
+pub const TAB_CAP: u8 = 35;
 /// A pose that needs more Tabs than this from where its step starts is a finding (`pose-far-stops` of the census): the control wants a roving group or a region of its own.
 pub const FAR: u8 = 6;
 
@@ -406,23 +406,23 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("term-paste-controls", "checkbox-focus", &[Focus("paste-dont-ask")]),
     Pose::new("term-link-text", "opens", &[]),
     Pose::new("term-link-text", "after-tab", &[Tab(1)]),
-    // settings: the page is a region (F6 / Shift+F6); its nav is a list, the themes a grid, the accents and the layout cards a row; a switch, a stepper, a segment and the fields are stops; the reset confirm.
+    // settings: the page is a region (F6 / Shift+F6); its nav is a list, the themes a grid, the accents, the layout cards and a segmented control are groups; a switch, a stepper's two buttons and a field are stops of their own; the reset confirm.
     Pose::new("settings", "nav-row-hover", &[Hover("settings-nav-terminal")]),
     Pose::new("settings", "nav-row-focus", &[Region("page"), Focus("settings-nav-appearance")]),
     Pose::new("settings", "nav-row-arrows", &[Region("page"), Focus("settings-nav-appearance"), Key("Down"), Expect("settings-nav-terminal")]),
     Pose::new("settings", "search-field-focus", &[Region("page"), Focus("input")]),
     Pose::new("settings-notifications", "switch-focus", &[Region("page"), Focus("alert-needs_you-notify")]),
-    // A card of rows is one Tab stop and the arrows walk its controls: a stepper's buttons are reached by Down.
-    Pose::new("settings-terminal", "stepper-focus", &[Region("page"), Focus("padding-x-down"), Key("Down"), Expect("padding-x-up")]),
+    // A card of rows is no group: a stepper's − and + are two Tab stops.
+    Pose::new("settings-terminal", "stepper-focus", &[Region("page"), Focus("padding-x-down"), Tab(1), Expect("padding-x-up")]),
     Pose::new("settings-terminal", "stepper-hover", &[Hover("opacity-up")]),
     Pose::new("settings-terminal", "segmented-focus", &[Region("page"), Focus("segment0"), Key("Right"), Expect("segment1")]),
     Pose::new("settings-appearance", "theme-card-hover", &[Hover("theme-amoled")]),
     Pose::new("settings-appearance", "theme-card-focus", &[Region("page"), Focus("theme-oc-2")]),
     Pose::new("settings-appearance", "theme-card-arrows", &[Region("page"), Focus("theme-oc-2"), Key("Right"), Expect("theme-alabaster")]),
     Pose::new("settings-appearance", "appearance-focus", &[Region("page"), Focus("segment0")]),
-    // A field below the fold: Tab brings it into view (its key is the kit's `input`, as every field's, so the pose counts its Tabs).
-    Pose::new("settings-changes", "text-field-scrolled", &[Region("page"), Tab(6)]),
-    // A key of the shortcut editor is a member of its card's group.
+    // A field below the fold: Tab brings it into view (its key is the kit's `input`, as every field's, so the pose counts its Tabs: nine stops of the page from its nav).
+    Pose::new("settings-changes", "text-field-scrolled", &[Region("page"), Tab(9)]),
+    // A key of the shortcut editor is a Tab stop like the rest of its row.
     Pose::new("settings-shortcuts", "chip-focus", &[Region("page"), Focus("shortcut-app.zoom_reset-0")]),
     Pose::new("settings-shortcuts-reset", "opens", &[]),
     Pose::new("settings-shortcuts-reset", "after-tab", &[Tab(1)]),

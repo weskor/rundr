@@ -196,7 +196,7 @@ pub fn rules_from_text(text: &str) -> Vec<KindRule> {
 }
 
 fn kinds<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let field = rundr_ui::roving::field(TextArea::new(&s.page().kinds)
+    let field = TextArea::new(&s.page().kinds)
         .placeholder("legacy/ docs\n*.snap generated")
         .label("Your own rules for kinds of file")
         .width(None)
@@ -222,6 +222,6 @@ fn kinds<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             if focused {
                 tx.scroll_into_view("change-kinds-input");
             }
-        }));
+        });
     vec![stacked(k, "change-kinds", "Your own rules for kinds", "One rule a line: a glob, then source, tests, generated, docs or config. The first that matches a path wins and they come before the built-in rules", field)]
 }

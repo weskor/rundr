@@ -90,14 +90,14 @@ pub fn build<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let c = &k.c;
     let query = s.page().theme_search.text.trim().to_owned();
     let hits = matching(&query);
-    let search = rundr_ui::roving::field(TextInput::new(&s.page().theme_search)
+    let search = TextInput::new(&s.page().theme_search)
         .placeholder("Search themes")
         .label("Search themes")
         .leading_icon(&ic::MAGNIFYING_GLASS)
         .on_edit(|s: &mut H| &mut s.page_mut().theme_search)
         .on_key(|_: &mut H, _: &KeyEvent, _: &mut Tx| false)
         .build(k)
-        .key("theme-search"));
+        .key("theme-search");
     let selected = match s.settings().theme {
         Theme::System => 0,
         Theme::Light => 1,
