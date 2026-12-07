@@ -156,7 +156,7 @@ fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'s
 fn end_button_open(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, open: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     let button = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press);
     let button = if on { button.state(rune_kit::State::Pressed) } else { button };
-    let built = button.build(k).key(key);
+    let built = button.build(k).key(key).preserve_focus_on_press(true);
     let built = if on { built.fill(tokens::colors(k.dark).layer2) } else { built };
     rundr_ui::menu::trigger(built, tokens::colors(k.dark), open)
 }
@@ -171,7 +171,7 @@ fn panel_toggle(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Ico
         .key(key)
         .role("button")
         .label(label)
-        .focusable(true).press_on_return()
+        .focusable(true).press_on_return().preserve_focus_on_press(true)
         .h(space::H_CONTROL)
         .px(space::S4)
         .gap(space::S3)

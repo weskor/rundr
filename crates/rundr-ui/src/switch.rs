@@ -30,7 +30,7 @@ fn neutral(k: &Kit) -> &'static Kit {
 /// and takes no more room (a negative margin of the 4 pt it adds above and below): only where the pointer lands changes.
 pub fn build(k: &Kit, switch: Switch) -> El {
     let extra = (space::HIT - TRACK_H) / 2.0;
-    switch.build(neutral(k)).h(space::HIT).my(-extra)
+    switch.build(neutral(k)).preserve_focus_on_press(true).h(space::HIT).my(-extra)
 }
 
 /// The kit's compact track's height (`Switch` at its default size: 36 by 16).

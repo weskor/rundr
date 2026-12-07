@@ -196,11 +196,10 @@ impl Rundr {
             }
         });
         // Tagged with its trigger: the trigger stays pressed while the menu is open (`menu_open_at`, `rundr_ui::menu::trigger`).
+        let was = tx.focused().filter(|k| *k != anchor).map(str::to_owned);
         popup::open_drawn(self, menu.tag(anchor), anchor.to_owned(), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
-            // Whichever way it closed, the view has the keys. The popup hands focus back to its trigger, which does not take it (a button that did would press
-            // itself again on `Space`, the leader of the view's sequences), and Rune would then give it to a neighbour in the diff; a request for this
-            // element, which is a place for focus to rest and takes no key, is a request already made, so none of that happens.
-            tx.focus(SINK, false);
+            // Whichever way it closed, the keyboard is where it was before the press on the trigger (which leaves it there), never on the trigger (`Space` would press it again, and Rune would pick a neighbour).
+            s.keyboard_after_menu(was, tx);
             pick(s, id, tx);
             // What the pick opened goes back to where the menu left the keyboard (`overlay::machine`).
             s.overlays_opened_from(crate::overlay::machine::Back::Root);
@@ -215,13 +214,19 @@ impl Rundr {
         self.oc.clock = tx.clock();
         let zoom = self.settings.zoom.max(0.1);
         let menu = fitted(menu, at[1] / zoom, self.narrow.height());
-        // Where the keyboard was when the menu opened is where an overlay the pick opens gives it back to (the popup hands it there too, as the pick is done).
-        let was = crate::overlay::machine::opener_of(tx.focused().map(str::to_owned));
+        // Where the keyboard was when the menu opened: it goes back there as the menu closes, and an overlay the pick opens gives it back there too.
+        let (back, was) = (tx.focused().map(str::to_owned), crate::overlay::machine::opener_of(tx.focused().map(str::to_owned)));
         popup::open_drawn(self, menu, (at[0] / zoom, at[1] / zoom), tx, move |s: &mut Rundr, id: Option<&str>, tx: &mut Tx| {
+            s.keyboard_after_menu(back, tx);
             pick(s, id, tx);
             s.overlays_opened_from(was);
         });
         rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Popover);
+    }
+
+    /// A menu has closed, however: the keyboard goes to `was`, the element that had it when the menu opened; with none, to the Changes view's place where the view is in front, else to the terminal (never nowhere).
+    fn keyboard_after_menu(&mut self, was: Option<String>, tx: &mut Tx) {
+        match was { Some(key) => tx.focus(key, false), None if self.change_front().is_some() => tx.focus(SINK, false), None => self.focus_element_ringed(tx, false) }
     }
 
     /// Whether the menu that opens from the element keyed `anchor` is showing: its trigger is drawn pressed (`rundr_ui::menu::trigger`).
@@ -246,13 +251,7 @@ impl Rundr {
         self.oc.clock = tx.clock();
         let menus = matches!(ev.key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Enter | Key::Escape | Key::Tab);
         if menus {
-            let (pane_menu, taken) = (matches!(self.drag.lit, rundr_ui::pane_lit::State::Menu { .. }), popup::key(self, ev, tx));
-            // Closed by this key: nothing takes the keyboard where the view's triggers are (the popup hands it to its trigger, which does not hold it, and Rune
-            // would pick a neighbour); a pane's menu, however it was opened, put the keyboard back where it was when it closed (`menus::pane_menu_closed`), and this would win that last-wins focus.
-            if !self.oc.popup.is_open() && !pane_menu && self.change_front().is_some() {
-                tx.focus(SINK, false);
-            }
-            return taken;
+            return popup::key(self, ev, tx);
         }
         popup::dismiss(self, tx);
         if self.change_front().is_some() {

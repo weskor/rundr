@@ -68,7 +68,7 @@ fn words(word: &str) -> &'static str {
 }
 
 fn button<H: FloatHost>(k: &Kit, glyph: &'static rune::Icon, label: &'static str, key: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    rundr_ui::widgets::tip(IconButton::new(glyph).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key.to_owned()), label)
+    rundr_ui::widgets::tip(IconButton::new(glyph).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key.to_owned()).preserve_focus_on_press(true), label)
 }
 
 fn grip<H: FloatHost>(e: El, grip: Grip, cursor: Cursor) -> El {

@@ -10,11 +10,12 @@ fn script(rest: &str) -> String {
     format!(r#"[{{"t": 0.3, "type": "move", "key": "header-p2"}}, {rest}]"#)
 }
 
-/// A press on the "Pane menu" button that is let go away from it: it has the keyboard and has not been pressed, as a key brings the keyboard to it.
-const FOCUS_THE_BUTTON: &str = r#"{"t": 0.5, "type": "down", "key": "menu-p2"}, {"t": 0.7, "type": "move", "x": 600.0, "y": 400.0}, {"t": 0.9, "type": "up", "x": 600.0, "y": 400.0}"#;
+/// The keyboard on the "Pane menu" button as a person brings it there (a press on a control of the chrome leaves the keyboard where it was): in the second pane's terminal, the region key three times (the
+/// headers), then Right twice along that pane's header (zoom, split, menu).
+const FOCUS_THE_BUTTON: &str = r#"{"t": 0.5, "type": "tap", "key": "rundr-term-2"}, {"t": 2.5, "type": "key", "name": "F6", "ctrl": true}, {"t": 2.7, "type": "key", "name": "F6", "ctrl": true}, {"t": 2.9, "type": "key", "name": "F6", "ctrl": true}, {"t": 3.2, "type": "key", "name": "Right"}, {"t": 3.3, "type": "key", "name": "Right"}"#;
 /// Space on the button, which opens the menu with the keyboard in it.
-const OPEN_BY_KEY: &str = r#"{"t": 1.1, "type": "key", "name": " "}"#;
-const AWAY: &str = r#"{"t": 1.6, "type": "move", "x": 600.0, "y": 400.0}"#;
+const OPEN_BY_KEY: &str = r#"{"t": 3.5, "type": "key", "name": " "}"#;
+const AWAY: &str = r#"{"t": 4.0, "type": "move", "x": 600.0, "y": 400.0}"#;
 
 /// What a run ended with: the `--tree` of the window at `at` seconds.
 struct Ended(Value);
@@ -76,9 +77,9 @@ fn a_menu_opened_by_the_pointer_stays_under_its_button_while_the_pointer_goes_to
 #[test]
 fn a_menu_opened_with_the_keyboard_stays_under_its_button_and_a_row_picked_with_keys_runs() {
     let open = script(&format!("{FOCUS_THE_BUTTON}, {OPEN_BY_KEY}"));
-    run("keys-open", &open, 1.6).menu_is_under_the_button();
-    let down = r#"{"t": 1.4, "type": "key", "name": "Down"}, {"t": 1.5, "type": "key", "name": "Down"}, {"t": 1.7, "type": "key", "name": "Enter"}"#;
-    let picked = run("keys-pick", &script(&format!("{FOCUS_THE_BUTTON}, {OPEN_BY_KEY}, {down}")), 3.0);
+    run("keys-open", &open, 3.7).menu_is_under_the_button();
+    let down = r#"{"t": 3.8, "type": "key", "name": "Down"}, {"t": 3.9, "type": "key", "name": "Down"}, {"t": 4.0, "type": "key", "name": "Enter"}"#;
+    let picked = run("keys-pick", &script(&format!("{FOCUS_THE_BUTTON}, {OPEN_BY_KEY}, {down}")), 5.0);
     assert!(!picked.has("popup-menu"), "the pick closed the menu");
     assert!(!picked.has("header-p1"), "Zoom pane ran for the pane of the menu");
 }
@@ -89,7 +90,8 @@ fn escape_closes_the_menu_and_leaves_the_header_as_it_was_with_the_keyboard_in_t
     let by_pointer = run("pointer-escape", &script(&format!(r#"{{"t": 0.6, "type": "tap", "key": "menu-p2"}}, {escape}, {{"t": 1.5, "type": "move", "x": 600.0, "y": 400.0}}"#)), 2.5);
     assert!(!by_pointer.has("popup-menu") && !by_pointer.has("menu-p2"), "the menu is closed and the pointer left the header: the group is not built");
     assert!(by_pointer.focused().is_some_and(|k| k.starts_with("rundr-term-")), "the keyboard is in a terminal: {:?}", by_pointer.focused());
-    let by_key = run("keys-escape", &script(&format!("{FOCUS_THE_BUTTON}, {OPEN_BY_KEY}, {escape}, {AWAY}")), 2.5);
+    let escape_later = r#"{"t": 3.8, "type": "key", "name": "Escape"}"#;
+    let by_key = run("keys-escape", &script(&format!("{FOCUS_THE_BUTTON}, {OPEN_BY_KEY}, {escape_later}, {AWAY}")), 4.8);
     assert!(!by_key.has("popup-menu") && !by_key.has("menu-p2"), "the menu is closed and neither the pointer nor the keyboard is in the header");
     assert!(by_key.focused().is_some_and(|k| k.starts_with("rundr-term-")), "the keyboard is in a terminal: {:?}", by_key.focused());
 }

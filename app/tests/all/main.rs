@@ -11,4 +11,5 @@ mod slow {
     mod idle;
     mod keys;
     mod pane_menu;
+    mod press_keeps_keys;
 }

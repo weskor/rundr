@@ -289,7 +289,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     /// One of the header's 24 pt icon buttons; `keys` is the command whose keys its tooltip shows (they act on the focused pane, so only its header passes one).
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
         // The header is the top of a clipped card: the ring is drawn inside the button, as a row's is (an outer ring was cut to its bottom arc: census `pose-focus-clipped`).
-        let button = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key).focus_inset(rundr_ui::theme::pal(k.dark));
+        let button = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key).focus_inset(rundr_ui::theme::pal(k.dark)).preserve_focus_on_press(true);
         rundr_settings::keys::tip_keys(&s.keymap, button, label, keys)
     }
     let id = n.id.clone();
@@ -451,10 +451,10 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     // What the buttons act on is what this strip shows: each carries the stamp it was drawn with.
     let shown = rundr_automations::engine::stamp(&held.items);
     let (send, edit, discard) = ((workspace.clone(), terminal.clone(), shown.clone()), (workspace.clone(), terminal.clone(), shown.clone()), (workspace, terminal, shown));
-    // The strip's buttons go while it sends, and a press, by key or by pointer, put the keyboard on Send: it goes back to the terminal, never to the neighbour Rune picks (Close pane).
+    // The strip's buttons go while it sends: Space on Send (the keyboard was on it) gives the keyboard back to the terminal, never to the neighbour Rune picks (Close pane); a press leaves it where it was.
     let send = pane::held_send(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
         rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2));
-        s.focus_element_ringed(tx, false);
+        s.keyboard_back(tx);
     });
     let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx));
     let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx));

@@ -20,7 +20,7 @@ pub fn bar<H: PageView>(s: &H, k: &Kit, searching: bool) -> El {
         .key(ANCHOR)
         .role("button")
         .focusable(true)
-        .preserve_focus_on_press(false)
+        .preserve_focus_on_press(true)
         .label(format!("Section: {current}"))
         .h(28.0)
         .px(10.0)

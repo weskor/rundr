@@ -16,7 +16,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
     let open = [rundr_feature_board::BoardHost::board(s).is_open(), s.autos.is_open(), s.page.open, false];
     let entry = |n: usize, glyph: &'static rune::Icon, label: &'static str, key: &'static str, command: &'static str| -> El {
         if rail {
-            let b = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx)).build(k).key(key);
+            let b = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx)).build(k).key(key).preserve_focus_on_press(true);
             return rundr_settings::keys::tip_keys(&s.keymap, b, label, Some(command));
         }
         let lead = icon(glyph, space::ICON).color(if open[n] { c.icon } else { c.icon_muted });
@@ -26,7 +26,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
         if off.is_some() {
             row = row.mark(Mark::State(rundr_ui::agent_mark::AgentState::NeedsYou)).mark_key("footer-automations-mark");
         }
-        let row = row.build(k).label(label).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
+        let row = row.build(k).label(label).preserve_focus_on_press(true).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
         // The row says its name: its tooltip is the reason it carries a dot, else its keys alone, on the row's trailing side.
         match off {
             Some(words) => rundr_ui::widgets::tip_row(row, words),

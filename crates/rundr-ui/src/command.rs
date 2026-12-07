@@ -84,7 +84,7 @@ pub fn copy_button<H: 'static>(k: &Kit, key: &str, text_to_copy: &str) -> El {
         .key(format!("{key}-copy"))
         .role("button")
         .focusable(true).press_on_return()
-        .preserve_focus_on_press(false)
+        .preserve_focus_on_press(true)
         .label(words)
         .help(words)
         .size(space::H_SMALL, space::H_SMALL)

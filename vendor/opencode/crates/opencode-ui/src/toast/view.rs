@@ -163,6 +163,8 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
         .role("button")
         // rundr's patch: a button of the card is a Tab stop (the stack is reached with Alt+T, or from rundr's `focus.next_region`), so a card that asks something can be answered from the keyboard.
         .focusable(true)
+        // rundr's patch: a pointer press leaves the keyboard where it was (the terminal's, or a field's); a key reaches the button by Tab.
+        .preserve_focus_on_press(true)
         .label_static(opencode_i18n::t!("ui.common.dismiss"))
         .help(opencode_i18n::t!("ui.common.dismiss"))
         // rundr's patch: the pointer's box is 24 pt (the 20 pt square's wash is drawn as it was, the pressed one covers the box), its 2 pt more on each side taking no room.
@@ -283,6 +285,7 @@ fn action_button<S: ToastHost>(s: &S, p: &Pal, id: u64, action: &ToastAction<S::
         .key(key)
         .role("button")
         .focusable(true)
+        .preserve_focus_on_press(true)
         .label(label.clone())
         .h(24.0)
         .px(9.0)
@@ -312,7 +315,7 @@ fn extra_button<S: ToastHost>(p: &Pal, id: u64, i: usize, button: &ToastButton<S
     let key = button.key.map(str::to_owned).unwrap_or_else(|| format!("toast-action-{i}"));
     let label = button.label.clone();
     let action = button.action.clone();
-    let base = row().key(key).role("button").focusable(true).label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
+    let base = row().key(key).role("button").focusable(true).preserve_focus_on_press(true).label(label.clone()).h(24.0).px(9.0).radius(4.0).center();
     // A ghost button's words, not its box, line up with the toast's words when it is the first of the row.
     let styled = if button.secondary { if i == 0 { base.ml(-9.0) } else { base } } else { base.fill(neutral_fill(p)).elevate(neutral_lift(p)) };
     styled

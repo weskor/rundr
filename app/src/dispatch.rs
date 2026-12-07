@@ -611,7 +611,9 @@ impl Rundr {
                     && let Some(c) = self.model.tab_mut(&ctx)
                     && c.root.panes().len() > 1
                 {
-                    c.zoomed = if c.zoomed.as_deref() == Some(pane.as_str()) { None } else { Some(pane) };
+                    c.zoomed = if c.zoomed.as_deref() == Some(pane.as_str()) { None } else { Some(pane.clone()) };
+                    // The terminals are drawn again where the zoom puts them: a keyboard that was in one follows it, to the zoomed pane's.
+                    if tx.focused().is_some_and(|k| k.starts_with("rundr-term")) && self.model.focus_pane(&pane) { self.focus_element(tx) }
                 }
             }
             "pane.focus" => {
@@ -1117,12 +1119,9 @@ impl Rundr {
                     "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal, asked),
                     "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
                     _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => {
-                        // Asked from the pane's strip (the question that has just closed was opened from this terminal's own Discard), the question hands the keyboard back to that button, which goes with
-                        // the message: by key or by pointer the terminal has it again. A discard asked anywhere else moves the keyboard only as any press does.
-                        let own = self.model.pane_of(&terminal).map(|pane| format!("held-discard-{pane}"));
-                        let strip = own.is_some() && self.overlays.owed_opener() == own.as_deref();
                         rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
-                        if strip { self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
+                        // The message's strip goes with it: the keyboard is the terminal's, by a key or a press (never nowhere, never Close pane).
+                        if self.focused_address().as_deref() == Some(terminal.as_str()) { self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
                     }
                     _ => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),
                 }

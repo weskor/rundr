@@ -233,7 +233,7 @@ fn row_of<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .key(ANCHOR)
         .role("button")
         .focusable(true).press_on_return()
-        .preserve_focus_on_press(false)
+        .preserve_focus_on_press(true)
         .label(format!("Colours: {}", current_label(s)))
         .h(28.0)
         .w(CONTROL_W)

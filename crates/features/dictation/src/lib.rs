@@ -560,7 +560,7 @@ pub fn mic_in<H: DictationHost + 'static>(s: &H, k: &Kit, phase: &Phase) -> El {
         phase => {
             let listening = phase.is_recording();
             let (icon, label): (&'static rune::Icon, &'static str) = if listening { (&ic::STOP, "Stop dictating") } else { (&MIC, "Dictate") };
-            let b = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(|s: &mut H, tx: &mut Tx| press(s, tx)).build(k).key("dictate-mic");
+            let b = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(|s: &mut H, tx: &mut Tx| press(s, tx)).build(k).key("dictate-mic").preserve_focus_on_press(true);
             rundr_settings::keys::tip_keys(s.keymap(), b, label, Some("app.dictate"))
         }
     };

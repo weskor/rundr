@@ -30,7 +30,7 @@ pub(super) fn head(cx: &Ctx) -> El {
 /// The rail's head: New space, under the toggle above it (the toggle is in the head row on a rail that the traffic lights fill).
 pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
     let (s, k) = (cx.s, cx.k);
-    let new = rune_kit::IconButton::new(&ic::PLUS).control_size(rune_kit::ControlSize::Large).variant(rune_kit::IconButtonVariant::GhostMuted).label("New space").on_press_tx(super::run("space.new")).build(k).key("space-new");
+    let new = rune_kit::IconButton::new(&ic::PLUS).control_size(rune_kit::ControlSize::Large).variant(rune_kit::IconButtonVariant::GhostMuted).label("New space").on_press_tx(super::run("space.new")).build(k).key("space-new").preserve_focus_on_press(true);
     let mut tools = row().gap(space::S1);
     if lights {
         tools = tools.child(super::toggle(s, k));

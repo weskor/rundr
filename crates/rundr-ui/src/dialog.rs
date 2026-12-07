@@ -159,7 +159,7 @@ fn cross<H: 'static>(p: &Pal, close: fn(&mut H)) -> El {
 /// from the keys, and a hand-built button takes no focus unless it is told to. A view's own buttons leave the keys with the view (`buttons::leaves_keys`); a dialog's do not.
 pub fn focusable(p: &Pal, button: El) -> El {
     use opencode_ui::focus::FocusExt as _;
-    button.focusable(true).preserve_focus_on_press(false).focus_default(p)
+    button.focusable(true).preserve_focus_on_press(true).focus_default(p)
 }
 
 /// The dialog `spec` in a window `win` big, as the layer's elements: the scrim and the dialog, or the drawer in a narrow window.

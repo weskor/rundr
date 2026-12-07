@@ -37,7 +37,7 @@ pub fn back_to(k: &Kit, key: &'static str, label: &str) -> El {
         .key(key)
         .role("button")
         .focusable(true)
-        .preserve_focus_on_press(false)
+        .preserve_focus_on_press(true)
         .label(label.to_owned())
         .help(label.to_owned())
         .size(space::H_CONTROL, space::H_CONTROL)
