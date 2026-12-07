@@ -8,6 +8,8 @@
 # a crate that is not a vendored one. `--no-deps` keeps clippy off the dependencies. Code that only another platform builds is checked there: `scripts/test.sh mac` (`scripts/mac.sh`) is `cargo check` of the whole workspace for macOS.
 set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=cargo-env.sh
+. scripts/cargo-env.sh
 # The developer build (`rundr`'s `dev` feature: the fake core, the measurement, the stress scenes), every target; then the build a person gets, which has none of it.
 cargo clippy --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --no-deps --all-targets --features rundr/dev "$@" -- -D warnings
 exec cargo clippy -p rundr --no-deps --bins "$@" -- -D warnings

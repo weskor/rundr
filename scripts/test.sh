@@ -61,6 +61,8 @@ for a in "$@"; do
     *) cargo_args+=("$a") ;;
   esac
 done
+# shellcheck source=cargo-env.sh
+. scripts/cargo-env.sh
 
 # `changed`: the fast tier's tests of the crates the working tree's diff touches and of the crates that depend on them (scripts/changed-crates.mjs, from `cargo metadata`).
 plan=0

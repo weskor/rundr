@@ -25,6 +25,8 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 root=$PWD
+# shellcheck source=cargo-env.sh
+. scripts/cargo-env.sh
 
 # --watch: the same command again each time a file of the working tree changes (below). Handled first, so a pass is just this script without --watch.
 watch=0 pass_args=() out_arg=""

@@ -20,6 +20,8 @@
 # measurement, the stress scenes) with every target (tests, examples and benches: they are compiled for the Mac too, not run).
 set -eu
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=cargo-env.sh
+. scripts/cargo-env.sh
 export CARGO_TARGET_DIR=${MAC_TARGET_DIR:-target/mac}
 export CARGO_FEATURE_PURE=1
 export CC_aarch64_apple_darwin=$PWD/scripts/zig-cc-mac

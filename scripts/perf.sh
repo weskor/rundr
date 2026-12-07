@@ -19,6 +19,8 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 root=$PWD
+# What is measured is a release build as a person makes it: never incremental, whatever this was started with (`scripts/cargo-env.sh` says why the variable may be 1 around it).
+export CARGO_INCREMENTAL=0
 
 build=1 reason="" runs=5 out="" update=0 report_only="" startup_only=0
 scenes=()

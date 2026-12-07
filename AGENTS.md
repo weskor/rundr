@@ -50,7 +50,8 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |
 | `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days, and older builds of each binary beyond the newest three (dry run; `--yes` removes it) | ~15 s |
 
-First build is several minutes (`cargo build -p rundr --features dev`); a rebuild after one edit is 5 to 7 s. Pass `-j N` to the scripts on a shared machine.
+First build is several minutes (`cargo build -p rundr --features dev`); a rebuild after one edit is 1.5 to 2.5 s. In an agent's shell `CI` is set, which makes cargo compile without incremental (5 to 7 s): the scripts undo it
+(`scripts/cargo-env.sh`), a cargo run by hand needs `CARGO_INCREMENTAL=1` in front (never with `--release`). Pass `-j N` to the scripts on a shared machine.
 
 ## Rules that bite
 

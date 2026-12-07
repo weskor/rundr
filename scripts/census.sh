@@ -32,6 +32,8 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 root=$PWD
+# shellcheck source=cargo-env.sh
+. scripts/cargo-env.sh
 
 jobs=4 build=1 all=0 keep=0 list=0 changed=0 from=HEAD
 scopes=() pass=()
