@@ -51,31 +51,35 @@ impl Rundr {
         let now = rundr_service::system_now();
         let key = self.model.space(space).map(|sp| self.auto_workspace(sp).key).unwrap_or_default();
         let (folder, home, known) = (PathBuf::from(self.folder_for(space)), rundr_settings::home_dir(), self.sends.ledger.dir(space).map(PathBuf::from));
-        let (space, agent) = (space.to_owned(), agent.clone());
+        let record = payload.seed.clone().map(|seed| Record::of(seed, &key, &text, &agent.address, &agent.name, now, None, State::Queued));
+        // On their way from the press on (not from the worker's answer): a second press sees the notes in `queuing` and sends nothing. Every answer takes the entry away.
+        let command_key = format!("queue:{}:{}", agent.address, self.delivery.queuing.len() as u64 + now as u64);
+        let stored = record.clone();
+        self.delivery.queuing.insert(command_key.clone(), Queued { space: space.to_owned(), key, agent: agent.clone(), text, payload, record, dir: None, stored: false, applied: None });
         let _ = tx;
         self.host.spawn("rundr-queue", move |host| {
             let dir = known.or_else(|| ledger::resolve(&folder, &home));
-            let record = payload.seed.clone().map(|seed| Record::of(seed, &key, &text, &agent.address, &agent.name, now, None, State::Queued));
             // The record is in the store before the engine can deliver the message: what it delivers is then recorded.
-            let stored = matches!((&dir, &record), (Some(d), Some(r)) if rundr_automations::sendstore::add(d, now, r.clone()).is_ok());
-            let applied = dir.as_ref().filter(|_| stored).and_then(|d| ledger::apply(d, now, Vec::new()).ok());
-            host.post(move |s: &mut Rundr, tx: &mut Tx| s.queued_to_agent(Queued { space, key, agent, text, payload, record, dir, stored, applied }, tx));
+            let kept = matches!((&dir, &stored), (Some(d), Some(r)) if rundr_automations::sendstore::add(d, now, r.clone()).is_ok());
+            let applied = dir.as_ref().filter(|_| kept).and_then(|d| ledger::apply(d, now, Vec::new()).ok());
+            host.post(move |s: &mut Rundr, tx: &mut Tx| s.queued_to_agent(command_key, dir, kept, applied, tx));
         });
     }
 
-    /// The ids of the notes of `space` in a message that is being queued (the engine has not said yes or no): on their way until it does.
+    /// The ids of the notes of `space` in a message that is being queued (the engine has not said yes or no): on their way until it does. A command that timed out or was refused is not on its way (its row says what
+    /// happened; an answer that comes late still stamps the notes): they can be sent again.
     pub(crate) fn queuing_told<'a>(&'a self, space: &'a str) -> impl Iterator<Item = &'a str> {
-        self.delivery.queuing.values().filter(move |q| q.space == space).flat_map(|q| q.payload.told.iter().map(|t| t.id.as_str()))
+        let failed = |key: &str| self.autos.calls.failure(key).is_some();
+        self.delivery.queuing.iter().filter(move |(key, q)| q.space == space && !failed(key)).flat_map(|(_, q)| q.payload.told.iter().map(|t| t.id.as_str()))
     }
 
     /// The record is written: the engine is asked to hold the message (off the UI thread; its answer is [`Rundr::queued_to_agent_answered`]). Nothing is sent here.
-    fn queued_to_agent(&mut self, q: Queued, _tx: &mut Tx) {
+    fn queued_to_agent(&mut self, command_key: String, dir: Option<PathBuf>, stored: bool, applied: Option<Applied>, _tx: &mut Tx) {
+        let Some(q) = self.delivery.queuing.get_mut(&command_key) else { return };
+        (q.dir, q.stored, q.applied) = (dir, stored, applied);
         let record_id = q.record.as_ref().filter(|_| q.stored).map(|r| r.id.clone());
-        // One command each (a second message is not the first one's press): its own key.
-        let key = format!("queue:{}:{}", q.agent.address, self.delivery.queuing.len() as u64 + rundr_service::system_now() as u64);
         let command = rundr_automations::engine::Command::Queue { workspace: q.key.clone(), terminal: q.agent.address.clone(), text: q.text.clone(), origin: q.payload.origin(), record: record_id };
-        self.delivery.queuing.insert(key.clone(), q);
-        rundr_feature_automations_ui::autos_send(self, key, command);
+        rundr_feature_automations_ui::autos_send(self, command_key, command);
     }
 
     /// The engine said yes or no to a message for the queue: yes is the toast, the stamps and the record; no drops the record that waited for it and says why.

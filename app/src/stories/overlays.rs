@@ -94,7 +94,7 @@ fn dialog_large(ctx: &Ctx, layer: &mut Vec<El>) -> El {
         .own_keys()
         .lead(rundr_ui::buttons::ghost_button(p, "story-clear", "Clear"))
         .button(cancel(p, "story-cancel", "Close", |_: &mut Rundr| {}))
-        .button(primary(p, "story-export", "Export notes", |_: &mut Rundr, _: &mut Tx| {}));
+        .button(primary(p, "story-save", "Save", |_: &mut Rundr, _: &mut Tx| {}));
     layer.extend(dialog::layer(ctx.s, p, window(ctx.s), spec));
     el().key("story-dialog-large").size(1.0, 1.0)
 }

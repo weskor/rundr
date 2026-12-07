@@ -1,4 +1,4 @@
-//! What's over the window: the keys help, the machines the core knows, adding one, the walkthrough instructions and the send review (the dialogs in OpenCode's
+//! What's over the window: the keys help, the machines the core knows, adding one, the walkthrough instructions (the dialogs in OpenCode's
 //! presets, `change::dialog`, whichever Changes view is chosen), the confirm and rename dialogs and the peek over the tab.
 
 use super::palette;

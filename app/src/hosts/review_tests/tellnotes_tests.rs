@@ -17,6 +17,10 @@ use crate::toasts::ToastView;
 use serde_json::json;
 use crate::requests::records::Queued;
 use rundr_feature_review::tell::Way;
+use rundr_change::Mode;
+use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
+use crate::change::entry_tests::event_of;
+use crate::change::tests::runtime;
 
 fn notes_scene(name: &str) -> Rundr {
     scene(name, "change-notes")
@@ -303,4 +307,198 @@ fn it_is_a_command_in_the_palette_that_no_key_needs_and_it_sends() {
     agent(&mut s, "t2", "Claude Code");
     s.run("change.tell_notes", json!({}), &mut Tx::default());
     assert!(typed(&mut s).unwrap().starts_with("[rundr] 2 review notes"), "the command sends at once");
+}
+
+// ---- a press on a working agent: the notes are on their way from the press on ------------------------------------------------------------------
+
+fn queuing_keys(s: &Rundr) -> Vec<String> {
+    let mut keys: Vec<String> = s.delivery.queuing.keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn two_quick_presses_on_a_working_agent_queue_the_notes_once_and_an_answer_of_no_frees_them() {
+    // The busy scene: Claude Code works and the engine that holds the queue runs.
+    let mut s = scene("tell-quick-busy", "tell-notes-busy");
+    // The worker that writes the record has not answered: only the press has been.
+    press(&mut s);
+    assert_eq!(queuing_keys(&s).len(), 1, "the press put the message on its way at once");
+    assert_eq!(s.tell_flying("sp1").len(), 2);
+    press(&mut s);
+    assert_eq!(queuing_keys(&s).len(), 1, "a second press queued nothing");
+    assert!(on_their_way(&mut s));
+    // The engine says no: the notes are not on their way any more and a press queues them again.
+    let key = queuing_keys(&s).remove(0);
+    s.queued_to_agent_answered(&key, Err("the engine is gone".into()), &mut Tx::default());
+    assert!(s.delivery.queuing.is_empty() && s.tell_flying("sp1").is_empty());
+    assert_eq!(draft(&s).included.len(), 2, "the notes were not stamped");
+    press(&mut s);
+    assert_eq!(queuing_keys(&s).len(), 1);
+}
+
+#[test]
+fn a_queue_command_that_timed_out_is_not_on_its_way_and_its_notes_can_be_sent_again() {
+    use rundr_feature_automations_ui::calls::Calls;
+    let mut s = scene("tell-timeout", "tell-notes-busy");
+    press(&mut s);
+    let key = queuing_keys(&s).remove(0);
+    // The command was sent and the engine did not answer in time.
+    let calls: &mut Calls<_> = &mut s.autos.calls;
+    let command = rundr_automations::engine::Command::Queue { workspace: "k".into(), terminal: "t1".into(), text: "x".into(), origin: rundr_automations::held::Origin::Message, record: None };
+    assert!(calls.send(&key, 0.0, command).is_some());
+    assert_eq!(s.tell_flying("sp1").len(), 2, "waiting for the engine: still on its way");
+    assert!(s.autos.calls.tick(60.0) && s.autos.calls.failure(&key).is_some());
+    assert!(s.tell_flying("sp1").is_empty(), "no answer: not on its way");
+    press(&mut s);
+    assert_eq!(queuing_keys(&s).len(), 2, "the notes were queued again");
+    // A late yes for the first command still stamps its notes and takes its entry away.
+    s.queued_to_agent_answered(&key, Ok(()), &mut Tx::default());
+    assert_eq!(queuing_keys(&s).len(), 1);
+    assert_eq!(told_of(&s), [Some("Claude Code".into()), Some("Claude Code".into())]);
+}
+
+#[test]
+fn an_agent_that_only_started_or_stopped_working_is_the_same_agent_and_another_one_is_not() {
+    let mut s = scene("tell-same", "tell-notes-busy");
+    // The button was drawn while Claude Code was idle, and it works now: the press goes (queued).
+    s.change_tell_notes_as(None, Some(Way::One("t1".into())), &mut Tx::default());
+    assert_eq!(queuing_keys(&s).len(), 1);
+    assert!(!toasts(&mut s).iter().any(|t| t.body.contains("agents changed")));
+    // Drawn while it worked, idle now: typed.
+    let mut s = notes_scene("tell-same-idle");
+    agent(&mut s, "t2", "Claude Code");
+    s.change_tell_notes_as(None, Some(Way::One("t2".into())), &mut Tx::default());
+    assert!(typed(&mut s).is_some_and(|t| t.starts_with("[rundr] 2 review notes")));
+    // Another agent than the one drawn: nothing goes.
+    let mut s = scene("tell-other", "tell-notes-busy");
+    s.change_tell_notes_as(None, Some(Way::One("t9".into())), &mut Tx::default());
+    assert!(queuing_keys(&s).is_empty() && toasts(&mut s).iter().any(|t| t.body.contains("agents changed")));
+}
+
+// ---- a send that lands while another source is shown ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_send_that_lands_while_a_commits_view_is_shown_stamps_the_notes_of_every_session_and_nothing_goes_twice() {
+    use rundr_automations::explicit::Event;
+    use rundr_automations::model::Delivered;
+    use rundr_change::commits::Pick;
+    use rundr_change::fixture_commits::{B, HEAD_RS};
+    use rundr_change::notes::Scope;
+    use rundr_core::fake::{self, Options, Timing};
+    use rundr_explain::model::Marker;
+    let mut s = scene("tell-lands", "change-commits");
+    s.settings.change_snapshots = false;
+    let pick = |s: &mut Rundr, to: Pick| s.change_pick_source("sp1", to, &mut Tx::default()).unwrap();
+    let write = |s: &mut Rundr, body: &str| {
+        let v = s.changes.get_mut("sp1").unwrap();
+        let index = v.subject.index.clone().unwrap();
+        let file = index.files.iter().find(|f| f.path == HEAD_RS).unwrap();
+        let hunk = &file.hunks[0];
+        let at = hunk.lines.iter().position(|l| l.marker == Marker::Add && l.new_no == Some(8)).unwrap() as u32;
+        v.writing.notes.commit(file, hunk, Scope::Lines { start: at, end: at }, None, body, 1.0);
+    };
+    // One note written in All changes, one in commit b2's view (it is listed in All changes too).
+    write(&mut s, "in the range");
+    pick(&mut s, Pick::Commit(B.to_owned()));
+    write(&mut s, "in the commit");
+    for v in s.changes.values_mut() {
+        v.all_mut().refresh_credits();
+    }
+    pick(&mut s, Pick::All);
+    assert_eq!(draft(&s).included.len(), 2);
+    assert!(draft(&s).included.iter().any(|t| t.commit.is_some()), "one of them is the commit's");
+    // The core holds the send while the person types in the terminal: it is not finished.
+    let (core, fake) = fake::start(Options { timing: Timing::REAL, ..Options::default() }).expect("a fake core");
+    fake.add_terminal("t1", &["agent"], "/work/rundr", json!({}));
+    fake.report("t1", "claude-code", "idle");
+    s.core = Some(core.clone());
+    agent(&mut s, "t1", "Claude Code");
+    let viewer = core.attach("t1", 80, 24, json!({})).expect("a viewer");
+    core.input(viewer.channel, b"half a sentence");
+    assert!(fake.wait_until(std::time::Duration::from_secs(5), |f| f.typed("t1") == b"half a sentence"));
+    press(&mut s);
+    let ticket = s.sends.sends_keys().remove(0);
+    // The person opens the commit's view; the send lands there.
+    pick(&mut s, Pick::Commit(B.to_owned()));
+    s.sends_feed(ticket, Event::Sent { result: Ok(Delivered::default()) }, &mut Tx::default());
+    assert!(s.sends.sends_keys().is_empty(), "the send is done");
+    pick(&mut s, Pick::All);
+    for v in s.changes.values_mut() {
+        v.all_mut().refresh_credits();
+    }
+    assert_eq!(told_of(&s), [Some("Claude Code".into()), Some("Claude Code".into())], "both notes are stamped, the commit's too");
+    assert_eq!(draft(&s).included.len(), 0, "and the next press has nothing to send");
+    press(&mut s);
+    assert!(s.sends.sends_keys().is_empty(), "no second send");
+    std::mem::forget(viewer);
+}
+
+// ---- no key, no sequence and no palette entry sends by accident ---------------------------------------------------------------------------------
+
+#[test]
+fn no_default_key_and_no_sequence_sends_to_an_agent_and_the_palette_entries_and_commands_that_send_are_the_known_ones() {
+    use rundr_settings::keys::Section;
+    let mut s = notes_scene("tell-keys");
+    agent(&mut s, "t2", "Claude Code");
+    let bound: Vec<String> = crate::keys::defaults().listing().into_iter().filter(|(sec, ..)| *sec == Section::Change).map(|(_, label, _)| label).collect();
+    let mut presses: Vec<Vec<KeyEvent>> = bound.iter().map(|l| vec![event_of(l)]).collect();
+    presses.extend(rundr_settings::seq::BINDINGS.iter().map(|(keys, _)| keys.iter().map(|k| event_of(if *k == "space" { "Space" } else { k })).collect()));
+    let (mut tx, mut now, mut used) = (Tx::default(), 0.0, 0usize);
+    for mode in [Mode::Review, Mode::Walkthrough, Mode::Overview] {
+        for keys in &presses {
+            // The view is open and in front, in `mode`, with nothing over it.
+            s.side_put("sp1", rundr_feature_side::State::Open { tabs: rundr_feature_side::Tabs::one(rundr_ui::window::Panel::Changes), focus: rundr_feature_side::Focus::Panel });
+            let v = s.changes.get_mut("sp1").unwrap();
+            v.mode = mode;
+            v.reset_layers();
+            v.nav.search.open = false;
+            s.overlays.clear();
+            for ev in keys {
+                now += 0.01;
+                s.poll_change_at(now, &mut tx);
+                used += usize::from(s.change_key(ev, &mut tx));
+            }
+            now += 1.0;
+            s.poll_change_at(now, &mut tx);
+            assert!(typed(&mut s).is_none() && s.sends.sends_keys().is_empty() && s.delivery.queuing.is_empty(), "{keys:?} in {mode:?} sent");
+            assert!(!matches!(s.changes["sp1"].ask, Some(Ask::Pick(_))), "{keys:?} in {mode:?} opened the list of agents");
+        }
+    }
+    assert!(used > 60, "{used} presses were used by the view");
+    // The palette: what says send, post or publish is known (a new one is seen here). `sends.*` show what came of a send and type nothing.
+    let entries = crate::commands::palette_entries();
+    let sending: Vec<(&str, &str)> = entries.iter().filter(|(_, action)| !action.starts_with("sends.")).filter(|(title, action)| title.to_lowercase().contains("send") || action.contains("send")).map(|(t, a)| (t.as_str(), a.as_str())).collect();
+    assert_eq!(sending, [("Send notes to the agent", "change.tell_notes"), ("Automations: send the held message", "automations.held_send")], "{sending:?}");
+    let mut commands: Vec<&str> = crate::commands::all().map(|c| c.name).filter(|n| !n.starts_with("sends.") && (n.contains("send") || n.contains("tell") || n.contains("post") || n.contains("publish"))).collect();
+    commands.sort_unstable();
+    assert_eq!(commands, ["automations.held_send", "change.tell_notes"]);
+}
+
+// ---- the dialog of a send that was not typed -------------------------------------------------------------------------------------------------
+
+fn element(rt: &Runtime<Rundr>, key: &str) -> Option<ElementInfo> {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+
+/// A send that was not typed (`scenes/send.rs`): nothing was sent and Cancel has the keyboard, so Enter sends nothing.
+#[test]
+fn a_send_that_was_not_typed_has_cancel_on_the_keyboard_and_enter_types_nothing() {
+    for name in ["send-refused-blocked", "send-refused-unknown", "send-refused-shell"] {
+        let mut rt = runtime(scene(&format!("refused-{name}"), name), (1280.0, 800.0));
+        rt.invalidate();
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(element(&rt, "send-refused-body").is_some(), "{name}: the dialog");
+        let focused = rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key.clone().or(Some(e.path)));
+        assert_eq!(focused.as_deref(), Some("send-refused-cancel"), "{name}: Cancel has the keyboard, so Enter types nothing");
+        let before = rt.state.delivery.sent.last("sp1").cloned();
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(element(&rt, "send-refused-body").is_some(), "{name}: Enter on Cancel is no press: the dialog still asks");
+        assert_eq!(rt.state.delivery.sent.last("sp1").cloned(), before, "{name}: nothing was typed");
+    }
 }

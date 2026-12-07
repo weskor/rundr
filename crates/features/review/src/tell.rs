@@ -9,11 +9,10 @@ use opencode_ui::palette::Pal;
 use rune::{El, Tx};
 
 /// Where a press goes, as the control's label says it: what the button and the menu item were drawn from. The press computes it again and sends nothing when it is another (the agents changed in between).
+/// An agent that went from idle to working, or back, is the same agent: the press goes, typed or queued as the route finds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Way {
-    /// One agent that is working: queued for when it is idle (its terminal).
-    Queue(String),
-    /// One agent: typed into it (its terminal).
+    /// One agent, idle or working: typed into it, or queued while it works (its terminal).
     One(String),
     /// Several: the list of agents opens.
     Pick,
@@ -24,7 +23,6 @@ pub enum Way {
 /// Where a press for the notes of `space` goes now.
 pub fn way<H: ReviewHost>(s: &H, space: &str) -> Way {
     match choose(s.ask_agents(space)) {
-        Choice::One(agent) if agent.queueable => Way::Queue(agent.address),
         Choice::One(agent) => Way::One(agent.address),
         Choice::Many(_) => Way::Pick,
         Choice::None => Way::Copy,

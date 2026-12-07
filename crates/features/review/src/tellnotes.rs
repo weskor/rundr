@@ -19,12 +19,15 @@
 //! note's words. At most [`MESSAGE_MAX`] characters: the notes that do not fit stay for the next press, and the toast says how many.
 //!
 //! **The mark.** A note that was typed into a terminal (or queued) is stamped `told` (when, and which agent), in its session's `notes.json`; one that was only copied
-//! is not (nothing reached an agent). The notes written in a commit's view are stamped in that commit's session, as sending a review does.
+//! is not (nothing reached an agent). The stamp is put in every session the space's views reach (the front view's, its commits' and the range's parked under it), so a send that lands while another
+//! source is shown stamps the notes of the one it was sent from.
 use crate::prelude::*;
 use rundr_change::tellnotes::{MESSAGE_MAX, Preview};
 
 use rundr_automations::ask::{Ask, Payload, Told};
-use rundr_explain::model::{Sha, TellMark};
+use rundr_change::notes::Notes;
+use rundr_change::Change;
+use rundr_explain::model::TellMark;
 use rundr_explain::store;
 
 /// The title of the toasts of this send.
@@ -105,31 +108,39 @@ pub trait TellnotesActs: ReviewHost {
     /// Notes that were queued for an agent and never went in (removed from its queue, or expired) are not "sent": the stamp comes off.
     fn tell_unmark(&mut self, space: &str, ids: &[String], now: f64) {
         let Some(v) = self.view_mut(space) else { return };
-        v.writing.notes.unmark_told(ids, now);
-        let sessions: Vec<_> = v.subject.commits.sessions.values().collect();
-        for session in sessions {
-            session.notes.unmark_told(ids, now);
+        for notes in session_notes(v) {
+            notes.unmark_told(ids, now);
         }
-        v.refresh_credits();
+        refresh_credits(v);
     }
 
-    /// The notes were typed into `agent`: stamped, at once (a note that went must not look unsent because a write was late).
+    /// The notes were typed into `agent`: stamped, at once (a note that went must not look unsent because a write was late). Every session the space's views reach is asked, whichever source is in front when
+    /// the send lands: a note's stamp is in its own session's `notes.json`, and a session changes only the ids it holds.
     fn tell_mark(&mut self, space: &str, told: &[Told], agent: &str, now: f64) {
         if told.is_empty() {
             return;
         }
         let mark = TellMark { at: store::now_iso(), agent: agent.to_owned() };
         let Some(v) = self.view_mut(space) else { return };
-        let own: Vec<String> = told.iter().filter(|t| t.commit.is_none()).map(|t| t.id.clone()).collect();
-        v.writing.notes.mark_told(&own, &mark, now);
-        let commits: Vec<Sha> = v.subject.commits.sessions.keys().cloned().collect();
-        for sha in commits {
-            let mine: Vec<String> = told.iter().filter(|t| t.commit.as_ref() == Some(&sha)).map(|t| t.id.clone()).collect();
-            if let Some(session) = v.subject.commits.sessions.get(&sha).filter(|_| !mine.is_empty()) {
-                session.notes.mark_told(&mine, &mark, now);
-            }
+        let ids: Vec<String> = told.iter().map(|t| t.id.clone()).collect();
+        for notes in session_notes(v) {
+            notes.mark_told(&ids, &mark, now);
         }
-        v.refresh_credits();
+        refresh_credits(v);
+    }
+}
+
+/// The notes of every session a space's views reach: the front view's own and its commits' (the range's view holds those), and the same of the range's view parked under a commit's or the uncommitted changes'.
+/// They are handles shared by every view of one session, so the commit's session reached from the range is the commit view's own.
+fn session_notes<V>(v: &Change<V>) -> Vec<Notes> {
+    [Some(v), v.parked.as_deref()].into_iter().flatten().flat_map(|top| std::iter::once(top.writing.notes.clone()).chain(top.subject.commits.sessions.values().map(|s| s.notes.clone()))).collect()
+}
+
+/// The credits of the view and of the range parked under it are made from the notes: they are made again after a stamp.
+fn refresh_credits<V: rundr_change::Views>(v: &mut Change<V>) {
+    v.refresh_credits();
+    if let Some(parked) = v.parked.as_deref_mut() {
+        parked.refresh_credits();
     }
 }
 impl<H: ReviewHost> TellnotesActs for H {}

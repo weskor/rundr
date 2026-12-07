@@ -645,7 +645,7 @@ pub(crate) fn event_of(label: &str) -> rune::KeyEvent {
 }
 
 #[test]
-fn no_bound_key_and_no_sequence_makes_a_walkthrough_or_sends_a_review_and_the_keymap_refuses_to_bind_either() {
+fn no_bound_key_and_no_sequence_makes_a_walkthrough_and_the_keymap_refuses_to_bind_one() {
     use rundr_settings::keys::Section;
     // Every binding of the keymap's change section, and of the whole keymap: none is a generation.
     let keymap = crate::keys::defaults();
@@ -1257,7 +1257,7 @@ fn the_live_excerpts_of_a_carried_walkthrough_are_jumpable_in_review_on_their_ne
 
 #[test]
 fn the_closing_summary_says_the_walkthrough_was_stale() {
-    let (mut w, old_head, ..) = after_a_push("stale-export");
+    let (mut w, old_head, ..) = after_a_push("stale-summary");
     let note = format!("Walkthrough written for {}; 1 excerpt outdated", &old_head[..7]);
     let mut tx = Tx::default();
     w.s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
