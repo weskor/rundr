@@ -116,9 +116,9 @@ fn status_of(s: &Rundr, id: &str, words: &HashMap<String, &'static str>) -> Opti
     s.model.tabs().find(|t| t.id == id).and_then(|t| data::tab_status(t, words))
 }
 
-fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static str>, k: &Kit) -> TabItem<'a, Rundr> {
+fn item_of<'a>(s: &Rundr, info: &'a TabInfo, near: [Option<&TabInfo>; 2], words: &HashMap<String, &'static str>, k: &Kit) -> TabItem<'a, Rundr> {
     let title = info.shown();
-    let id = info.id.clone();
+    let (id, ids) = (info.id.clone(), near.into_iter().flatten().chain([info]).map(|t| format!("t-{}", t.id)).collect::<Vec<_>>());
     let selected = info.active;
     let mark = end_mark(s, info, status_of(s, &info.id, words), k);
     let item = TabItem::new(info.id.clone(), title).status(mark.as_ref().map(|_| TabItemStatus::Busy));
@@ -127,7 +127,7 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static st
         None => item.icon(&ic::EDIT),
     };
     let lifted = s.drag.state.dragging_tab() == Some(id.as_str());
-    let ring = tokens::elevation::ring_out(tokens::colors(k.dark).border);
+    let (ring, pal) = (tokens::elevation::ring_out(tokens::colors(k.dark).border), rundr_ui::theme::pal(k.dark));
     item.decorate(move |e, _| {
         let e = if selected { e.box_shadow(ring) } else { e };
         // Over the kit's placeholder in the end slot, which gives its place to the close button under the pointer (the slot's hover group).
@@ -141,6 +141,8 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static st
             move |s: &mut Rundr, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx)
         }));
         let e = crate::drag::tab(e, &id, lifted);
+        // A tab the keyboard reaches is brought into the strip's view (the kit scrolls only to the selected one) with its neighbours, so it stands clear of the 24 pt fade at the strip's edge; its ring is drawn inside it.
+        let e = e.focus_inset(pal).on_focus_change({ let ids = ids.clone(); move |_: &mut Rundr, on, tx: &mut Tx| if on { ids.iter().for_each(|id| tx.scroll_into_view_in("tabs-scroll", id.clone())) } });
         e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
             s.preview_dismiss(tx);
             crate::menus::tab(s, &id, [press.x, press.y], tx)
@@ -245,7 +247,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
     let widest = rundr_ui::tab_width::widest(k, infos.iter().map(TabInfo::shown), TAB_MIN, TAB_MAX);
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
-        .tabs(infos.iter().map(|i| item_of(s, i, &words, k)))
+        .tabs(infos.iter().enumerate().map(|(n, i)| item_of(s, i, [n.checked_sub(1).and_then(|p| infos.get(p)), infos.get(n + 1)], &words, k)))
         .active(active)
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
         .overflow(TabOverflow::ShrinkThenScroll { min_width: widest.min(TAB_READ), max_width: widest, pinned_width: 36.0, fade_width: 24.0 })

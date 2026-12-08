@@ -432,8 +432,8 @@ shell/pose-focus-clipped | 2 | poses (dark and light) whose focus ring is missin
 shell/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 shell/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 shell/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-shell/pose-text-runs:dark | 1263 | text runs of the poses measured: a floor, it may not fall without --update
-shell/pose-text-runs:light | 1263 | text runs of the poses measured: a floor, it may not fall without --update
+shell/pose-text-runs:dark | 1254 | text runs of the poses measured: a floor, it may not fall without --update
+shell/pose-text-runs:light | 1254 | text runs of the poses measured: a floor, it may not fall without --update
 shell/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 shell/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 shell/pose-text-under-4.5:dark | 2 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
@@ -444,8 +444,8 @@ shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 shell/pose-warnings | 0 | framework warnings of the poses
 shell/small-hit-boxes | 6 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2418 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2418 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2415 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2415 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 22 | text runs under 4.5:1 on what is under them

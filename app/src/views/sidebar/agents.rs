@@ -61,7 +61,7 @@ pub(super) fn section(cx: &Ctx, above: f32) -> El {
     let section = col().key("agents").w_full().min_h(0.0).child(rule).child(head);
     // Nothing running: the head and one faint line in the block. Otherwise the list scrolls in it.
     if rows.is_empty() {
-        return section.h(block.min(cx.column - above)).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
+        return section.h(block.min(cx.column - above).max(CHROME + space::S4)).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
     }
     let height = block.max(CHROME + used + space::S4).min(cx.column - above).max(CHROME + space::S4);
     section.h(height).child(super::scroll_list(k, "agents-list", "Agents", space::INSET, false, rows))

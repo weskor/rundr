@@ -125,29 +125,44 @@ pub fn tab_heading(tab_name: &str, place: &str, program_name: Option<&str>, prog
     let stripped = strip(live_title);
     let live = clean(&stripped);
     let tab_name = strip(tab_name);
-    let given = (!app_name(&tab_name) && Some(tab_name.as_str()) != program_name).then_some(tab_name.as_str());
+    let given = is_given(&tab_name, program_name).then_some(tab_name.as_str());
     let task = tells_the_task(&stripped, live, program_name, program_key).then_some(live);
     [given, task, program_name.filter(|p| !p.is_empty()), Some(place)].into_iter().flatten().map(|c| safe(c, ROW)).find(|c| !c.is_empty()).unwrap_or_default()
 }
 
-/// Tabs of one space that would read the same (their case aside) are told apart: the first keeps its title, each later one has its place after it ("zsh", "zsh 3"), and a title that is already taken
-/// goes on to the next number. `titles` are in the order of the tabs, `places` are their numbers in the space (1, 2, ...).
-pub fn tell_apart(titles: &mut [String], places: &[usize]) {
-    let mut taken: std::collections::HashSet<String> = titles.iter().map(|t| t.to_lowercase()).collect();
+/// Whether a tab's title is the name a person gave it (`tab_name` the stored name): not the app's own, not the program's name. Such a title is kept by its tab in [`tell_apart`].
+pub fn is_given(tab_name: &str, program_name: Option<&str>) -> bool {
+    let tab_name = strip(tab_name);
+    !app_name(&tab_name) && Some(tab_name.as_str()) != program_name
+}
+
+/// A title as [`tell_apart`] compares it: case, the zero-width joiners and direction marks, a no-break space against a space, and the spaces at its ends are out of it.
+fn twin_key(title: &str) -> String {
+    let kept: String = title.chars().filter(|c| !invisible(*c)).map(|c| if c == '\u{a0}' { ' ' } else { c }).collect();
+    kept.trim_matches(' ').to_lowercase()
+}
+
+/// Tabs of one space that would read the same ([`twin_key`]) are told apart: the one with the lowest `priority` (ties: the first in the strip) keeps its title, each other has its place after it ("zsh",
+/// "zsh 3"), and a title that is already taken goes on to the next number. `titles` are in the order of the tabs, `places` are their numbers in the space (1, 2, ...). The caller ranks a name a person
+/// gave before one a terminal or a program gave, and a tab that is shown before one put away.
+pub fn tell_apart(titles: &mut [String], places: &[usize], priority: &[u8]) {
+    let mut taken: std::collections::HashSet<String> = titles.iter().map(|t| twin_key(t)).collect();
     let mut seen = std::collections::HashSet::new();
-    for (title, place) in titles.iter_mut().zip(places) {
-        if seen.insert(title.to_lowercase()) {
+    let mut order: Vec<usize> = (0..titles.len()).collect();
+    order.sort_by_key(|i| priority[*i]);
+    for i in order {
+        if seen.insert(twin_key(&titles[i])) {
             continue;
         }
-        let mut n = *place;
+        let mut n = places[i];
         let told = loop {
-            let candidate = format!("{title} {n}");
-            if taken.insert(candidate.to_lowercase()) {
+            let candidate = format!("{} {n}", titles[i]);
+            if taken.insert(twin_key(&candidate)) {
                 break candidate;
             }
             n += 1;
         };
-        *title = told;
+        titles[i] = told;
     }
 }
 
@@ -292,7 +307,8 @@ mod tests {
         let told = |titles: &[&str]| {
             let mut v: Vec<String> = titles.iter().map(|t| (*t).to_owned()).collect();
             let places: Vec<usize> = (1..=v.len()).collect();
-            tell_apart(&mut v, &places);
+            let priority = vec![0; v.len()];
+            tell_apart(&mut v, &places, &priority);
             v
         };
         assert_eq!(told(&["zsh", "nvim", "zsh"]), ["zsh", "nvim", "zsh 3"]);
@@ -300,8 +316,26 @@ mod tests {
         // The number a twin would take is a title already: the next one.
         assert_eq!(told(&["zsh", "zsh", "zsh 2"]), ["zsh", "zsh 3", "zsh 2"]);
         assert_eq!(told(&["a", "b"]), ["a", "b"]);
+        // A character that draws as nothing, a no-break space and the spaces at the ends do not make a title another.
+        assert_eq!(told(&["billing", "billing\u{200d}"]), ["billing", "billing\u{200d} 2"]);
+        assert_eq!(told(&["billing", "\u{200f}billing"]), ["billing", "\u{200f}billing 2"]);
+        assert_eq!(told(&["a b", "a\u{a0}b", " a b "]), ["a b", "a\u{a0}b 2", " a b  3"]);
         let all = told(&["x", "x", "x", "x"]);
         let lower: std::collections::HashSet<_> = all.iter().map(|t| t.to_lowercase()).collect();
         assert_eq!(lower.len(), 4, "{all:?}");
+    }
+
+    /// A name a person gave keeps its title whatever its place; the tab whose title came from a terminal or a program takes the number. Two names of a person's: the later one. A tab shown keeps it over one put away.
+    #[test]
+    fn a_program_does_not_take_a_persons_name_and_a_shown_tab_is_not_numbered_for_a_hidden_one() {
+        let told = |titles: &[&str], priority: &[u8]| {
+            let mut v: Vec<String> = titles.iter().map(|t| (*t).to_owned()).collect();
+            let places: Vec<usize> = (1..=v.len()).collect();
+            tell_apart(&mut v, &places, priority);
+            v
+        };
+        assert_eq!(told(&["billing", "zsh", "billing"], &[1, 1, 0]), ["billing 1", "zsh", "billing"]);
+        assert_eq!(told(&["billing", "billing"], &[0, 0]), ["billing", "billing 2"]);
+        assert_eq!(told(&["zsh", "nvim", "zsh"], &[2, 0, 0]), ["zsh 1", "nvim", "zsh"]);
     }
 }

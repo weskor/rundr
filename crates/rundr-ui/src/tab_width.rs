@@ -12,7 +12,11 @@ pub fn needs(k: &Kit, title: &str) -> f32 {
     AROUND + rune::text::measure(title, &[], crate::tokens::ty::tab_title(k), None).0.ceil()
 }
 
-/// The widest tab the strip should give: what the longest of `titles` needs, between `min` and `max`.
+/// The step the strip's width moves in: a title that gains or loses a letter or a digit does not re-width every tab.
+const STEP: f32 = 8.0;
+
+/// The widest tab the strip should give: what the longest of `titles` needs, rounded up to the next [`STEP`], between `min` and `max`.
 pub fn widest(k: &Kit, titles: impl IntoIterator<Item = impl AsRef<str>>, min: f32, max: f32) -> f32 {
-    titles.into_iter().map(|t| needs(k, t.as_ref())).fold(min, f32::max).min(max)
+    let needed = titles.into_iter().map(|t| needs(k, t.as_ref())).fold(0.0, f32::max);
+    ((needed / STEP).ceil() * STEP).max(min).min(max)
 }

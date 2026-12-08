@@ -52,11 +52,11 @@ impl Rundr {
     pub(crate) fn ask_agents_where(&self, space: &str, keep: impl Fn(&Value) -> bool) -> Vec<Agent> {
         let Some(space) = self.model.space(space) else { return Vec::new() };
         let front = space.active_tab().map(|t| t.id.as_str());
-        let mut tabs: Vec<&Tab> = space.tabs.iter().collect();
-        tabs.sort_by_key(|t| Some(t.id.as_str()) != front);
+        let titles = rundr_core::view_data::tab_titles(&self.model, space, &self.live);
+        let mut tabs: Vec<(&Tab, &String)> = space.tabs.iter().zip(&titles).collect();
+        tabs.sort_by_key(|(t, _)| Some(t.id.as_str()) != front);
         let mut out = Vec::new();
-        for tab in tabs {
-            let tab_title = rundr_core::view_data::tab_title_of(&self.model, space, &tab.id, &self.live).unwrap_or_default();
+        for (tab, tab_title) in tabs {
             for pane in pane_order(tab) {
                 let Some(own) = tab.root.find(&pane).and_then(|n| n.terminal()) else { continue };
                 let address = self.swapped.get(&pane).map_or(own, String::as_str);

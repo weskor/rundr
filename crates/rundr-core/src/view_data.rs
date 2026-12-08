@@ -52,19 +52,24 @@ pub fn tab_status(tab: &Tab, words: &HashMap<String, &'static str>) -> Option<&'
 /// What each tab of a space is called, in the order of the tabs, settled ones too ([`titles::tab_heading`] for each, then [`titles::tell_apart`]): what the strip, the All tabs menu, the palette and the
 /// tab's card show. The name the rename dialog starts from is the stored one (`Tab::field_text`), not this.
 pub fn tab_titles(model: &Model, space: &Space, live: &HashMap<String, Value>) -> Vec<String> {
+    let active = space.active_tab().map(|t| t.id.as_str());
+    let mut priority = Vec::with_capacity(space.tabs.len());
     let mut titles: Vec<String> = space
         .tabs
         .iter()
         .map(|tab| {
             let lead = lead(model, tab, live);
             let prog = lead.and_then(|a| program(live, a));
-            let live_title = lead.and_then(|a| live.get(a)).and_then(|r| r["title"].as_str()).unwrap_or_default();
+            let program_name = prog.and_then(|p| p["name"].as_str());
+            let live_title = lead.and_then(|a| live.get(a)).and_then(|r| r["title"].as_str()).map(titles::shown_title).unwrap_or_default();
             let place = Model::tab_number(space, tab).to_string();
-            titles::tab_heading(&tab.name(), &place, prog.and_then(|p| p["name"].as_str()), prog.and_then(|p| p["key"].as_str()), live_title)
+            let shown = tab.settled.is_none() || Some(tab.id.as_str()) == active;
+            priority.push(u8::from(!shown) * 2 + u8::from(!titles::is_given(&tab.name(), program_name)));
+            titles::tab_heading(&tab.name(), &place, program_name, prog.and_then(|p| p["key"].as_str()), live_title)
         })
         .collect();
     let places: Vec<usize> = (1..=titles.len()).collect();
-    titles::tell_apart(&mut titles, &places);
+    titles::tell_apart(&mut titles, &places, &priority);
     titles
 }
 
@@ -134,5 +139,39 @@ mod tests {
         assert_eq!(space.tabs[0].field_text(), "", "an unnamed tab starts the dialog empty");
         assert_eq!(space.tabs[2].field_text(), "review");
         assert_eq!(titles[2], "review");
+    }
+
+    fn three_tabs(names: [&str; 3]) -> Model {
+        let mut m = Model::default();
+        m.add_space("p1", "api", "/src/api", Tab::new("tb1", names[0], "x1", "t1"));
+        m.add_tab("p1", Tab::new("tb2", names[1], "x2", "t2"));
+        m.add_tab("p1", Tab::new("tb3", names[2], "x3", "t3"));
+        m
+    }
+
+    fn shell(title: &str) -> Value {
+        serde_json::json!({ "title": title, "program": { "name": "zsh", "key": "zsh" } })
+    }
+
+    /// A program does not take a person's name, and a tab put away does not put a number on one that is shown.
+    #[test]
+    fn twins_are_told_apart_by_who_named_them_and_among_the_tabs_that_are_shown() {
+        let m = three_tabs(["", "", "billing"]);
+        let live: HashMap<String, Value> = [("t1".to_owned(), serde_json::json!({ "title": "billing", "program": { "name": "Claude Code", "key": "claude", "agent": true } })), ("t2".to_owned(), shell(""))].into();
+        assert_eq!(tab_titles(&m, m.space("p1").unwrap(), &live), ["billing 1", "zsh", "billing"]);
+
+        let mut m = three_tabs(["", "", ""]);
+        let live: HashMap<String, Value> = [("t1".to_owned(), shell("")), ("t2".to_owned(), shell("")), ("t3".to_owned(), shell(""))].into();
+        assert!(m.select_tab("tb2") && m.settle("tb1", 1) && m.settle("tb3", 1));
+        let shown: Vec<String> = tab_infos(&m, m.space("p1").unwrap(), &live).into_iter().map(|t| t.name).collect();
+        assert_eq!(shown, ["zsh"], "the one tab shown is not numbered for a tab put away");
+    }
+
+    /// A spinner in front of a folder is not a task.
+    #[test]
+    fn a_spinner_in_front_of_a_folder_is_not_a_task() {
+        let m = three_tabs(["", "", ""]);
+        let live: HashMap<String, Value> = [("t1".to_owned(), serde_json::json!({ "title": "\u{2733} ~/work/rundr", "program": { "name": "Claude Code", "key": "claude", "agent": true } }))].into();
+        assert_eq!(tab_titles(&m, m.space("p1").unwrap(), &live)[0], "Claude Code");
     }
 }
