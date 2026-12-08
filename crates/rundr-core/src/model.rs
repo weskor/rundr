@@ -285,7 +285,12 @@ impl Model {
         if !named.is_empty() {
             return named;
         }
-        (p.tabs.iter().position(|x| x.id == c.id).unwrap_or(0) + 1).to_string()
+        Self::tab_number(p, c).to_string()
+    }
+
+    /// A tab's place in its space: 1 for the first.
+    pub fn tab_number(p: &Space, c: &Tab) -> usize {
+        p.tabs.iter().position(|x| x.id == c.id).unwrap_or(0) + 1
     }
 
     pub fn add_space(&mut self, id: &str, name: &str, folder: &str, ctx: Tab) {

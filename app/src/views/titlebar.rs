@@ -4,7 +4,7 @@
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 //!
 //! Tabs are the kit's (OpenCode's title-bar tab: 28 pt, the avatar and the title that fades at its cut, the status mark that gives its place to the close button on hover, 1.5 pt
-//! separators); they share the strip from 224 pt down to [`TAB_MIN`] (96: the kit's tabs share one width, and under about 90 the title of the selected one is cut to two letters) and then the strip scrolls, 24 pt fades at both edges.
+//! separators); they share one width, the longest title's (`rundr_ui::tab_width`) up to 224 pt, and when the strip is full they shrink to [`TAB_MIN`] (88: under it the selected tab's title is cut short of a four-letter word) and then the strip scrolls, 24 pt fades at both edges.
 //! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. At 1100 pt and over the Changes and Files buttons say their words. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
@@ -38,9 +38,11 @@ pub const HEIGHT: f32 = 44.0;
 
 /// The gap the strip leaves between tabs (the kit's), and between the controls at the titlebar's end.
 const TAB_GAP: f32 = 6.0;
-/// The narrowest a tab gets before the strip scrolls: wide enough for the title of the selected tab to show past its icon and its status slot (the kit gives every tab one width).
-const TAB_MIN: f32 = 96.0;
-const TABS: TabOverflow = TabOverflow::ShrinkThenScroll { min_width: TAB_MIN, max_width: 224.0, pinned_width: 36.0, fade_width: 24.0 };
+/// The narrowest a tab of short titles gets: icon, a three-letter title whole and the status slot (the kit gives every tab one width); `TAB_MAX` is for a long title, else it is as wide as the longest needs.
+/// Tabs with longer titles shrink only to `TAB_READ` (about ten letters stay) before the strip scrolls: a title cut to "Fix t" tells nothing.
+const TAB_MIN: f32 = 88.0;
+const TAB_READ: f32 = 152.0;
+const TAB_MAX: f32 = 224.0;
 /// The window width from which the Changes and Files buttons say their words (OpenCode's titlebar does).
 const WORDS_FROM: f32 = 1100.0;
 const END_GAP: f32 = space::S1;
@@ -90,9 +92,9 @@ pub fn tabs_room(lights: f32, sidebar_width: f32) -> f32 {
     (lights - sidebar_width).max(0.0)
 }
 
-/// Whether `count` tabs at the strip's narrowest do not fit `room` points (the strip's width less its new-tab button): the strip then scrolls.
-pub fn overflows(count: usize, room: f32) -> bool {
-    count > 1 && count as f32 * TAB_MIN + (count as f32 - 1.0) * TAB_GAP > room
+/// Whether `count` tabs at the strip's narrowest (`floor`) do not fit `room` points (the strip's width less its new-tab button): the strip then scrolls.
+pub fn overflows(count: usize, room: f32, floor: f32) -> bool {
+    count > 1 && count as f32 * floor + (count as f32 - 1.0) * TAB_GAP > room
 }
 
 /// What a tab says at its end: a live microphone in one of its panes (`danger`, as the pane's header says it), else the state of its terminals, which is `agent_mark` at dot size as everywhere. The kit's own dots
@@ -115,7 +117,7 @@ fn status_of(s: &Rundr, id: &str, words: &HashMap<String, &'static str>) -> Opti
 }
 
 fn item_of<'a>(s: &Rundr, info: &'a TabInfo, words: &HashMap<String, &'static str>, k: &Kit) -> TabItem<'a, Rundr> {
-    let title = if info.zoomed { format!("{} (zoomed)", info.name) } else { info.name.clone() };
+    let title = info.shown();
     let id = info.id.clone();
     let selected = info.active;
     let mark = end_mark(s, info, status_of(s, &info.id, words), k);
@@ -241,11 +243,12 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let words = crate::agents::family_words(&s.agent_rows(), &s.kids(), &s.tracker);
     let active = infos.iter().find(|t| t.active).map(|t| t.id.as_str());
     let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
+    let widest = rundr_ui::tab_width::widest(k, infos.iter().map(TabInfo::shown), TAB_MIN, TAB_MAX);
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().map(|i| item_of(s, i, &words, k)))
         .active(active)
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
-        .overflow(TABS)
+        .overflow(TabOverflow::ShrinkThenScroll { min_width: widest.min(TAB_READ), max_width: widest, pinned_width: 36.0, fade_width: 24.0 })
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL)
         .busy_indicator(|_| el().size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()))
@@ -275,7 +278,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     // The strip's width as it would be without the menu button, which takes room from it once it is there (measured, so nothing here guesses the titlebar's padding).
     let count = infos.len();
     let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
-    let scrolls = room.is_some_and(|room| overflows(count, room));
+    let scrolls = room.is_some_and(|room| overflows(count, room, widest.min(TAB_READ)));
     // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
     // shows that view's tab again, as it does while the view is open behind another tab.
     let all = scrolls.then(|| rundr_ui::widgets::tip(end_button_open(k, "tabs-all", &ic::MENU, "All tabs", false, s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));

@@ -72,21 +72,6 @@ fn is_path(s: &str) -> bool {
     s.starts_with('~') || s.starts_with('/') || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\')
 }
 
-/// What a tab is called when it shows its terminal: the tab's name, unless that
-/// is just the program's name and the terminal's own title says more (a task, not a
-/// folder, a `user@host` or the program again).
-pub fn tab_title(tab_name: &str, program_name: Option<&str>, program_key: Option<&str>, live_title: &str) -> String {
-    let stripped = strip(live_title);
-    let live = clean(&stripped);
-    // The path test reads the title as the terminal wrote it: cleaning would strip the `~`.
-    let telling = !live.is_empty()
-        && Some(live) != program_name
-        && !is_path(stripped.trim())
-        && !live.contains('@')
-        && Some(live.to_lowercase().as_str()) != program_key;
-    if Some(tab_name) == program_name && telling { safe(live, ROW) } else { tab_name.to_owned() }
-}
-
 /// Whether a terminal's title (`stripped` of controls, `live` also cleaned of its mark) says what the agent is doing: a task, not nothing, a folder, a `user@host`, a shell's name or the program again.
 fn tells_the_task(stripped: &str, live: &str, program_name: Option<&str>, program_key: Option<&str>) -> bool {
     !live.is_empty()
@@ -112,7 +97,7 @@ pub fn agent_label(tab_name: &str, shown_tab_name: &str, program_name: Option<&s
     let live = clean(&stripped);
     let tab_name = strip(tab_name);
     let telling = tells_the_task(&stripped, live, program_name, program_key);
-    let own = tab_name.is_empty() || tab_name.bytes().all(|b| b.is_ascii_digit()) || tab_name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let own = app_name(&tab_name);
     // The first name of the order that says something once it is safe to show.
     let named = (!own && Some(tab_name.as_str()) != program_name).then_some(tab_name.as_str());
     let candidates = [telling.then_some(live), named, program_name.filter(|p| !p.is_empty()), Some(shown_tab_name)];
@@ -128,11 +113,42 @@ pub fn terminal_label(model: &crate::model::Model, rec: Option<&serde_json::Valu
     Some(agent_label(&tab.name(), &crate::model::Model::tab_name(space, tab), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap))
 }
 
-/// A tab's name where the tab strip draws it: an automatic `tbN` id name reads as
-/// the program in it.
-pub fn tab_label(name: &str, program_name: Option<&str>) -> String {
-    let auto = name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    if auto { program_name.unwrap_or("Terminal").to_owned() } else { safe(name, ROW) }
+/// Whether a stored tab name is the app's own and not a person's: empty, a bare number or a `tbN` id (what a tab is called until someone renames it).
+fn app_name(name: &str) -> bool {
+    name.is_empty() || name.bytes().all(|b| b.is_ascii_digit()) || name.strip_prefix("tb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What a tab says in the strip, the All tabs menu, the palette and the tab's card, so it can be scanned: the name a person gave the tab (`tab_name` is the stored name; the app's own names and the
+/// program's name are not a person's), else what its lead terminal says it is doing when that tells a task (as [`agent_label`] judges it), else the program in it, else its `place` (1, 2, ...).
+/// A person's name comes first here, unlike an agent's row: the person named the tab to find it. Whatever is chosen is made safe to show; one that is only controls falls to the next.
+pub fn tab_heading(tab_name: &str, place: &str, program_name: Option<&str>, program_key: Option<&str>, live_title: &str) -> String {
+    let stripped = strip(live_title);
+    let live = clean(&stripped);
+    let tab_name = strip(tab_name);
+    let given = (!app_name(&tab_name) && Some(tab_name.as_str()) != program_name).then_some(tab_name.as_str());
+    let task = tells_the_task(&stripped, live, program_name, program_key).then_some(live);
+    [given, task, program_name.filter(|p| !p.is_empty()), Some(place)].into_iter().flatten().map(|c| safe(c, ROW)).find(|c| !c.is_empty()).unwrap_or_default()
+}
+
+/// Tabs of one space that would read the same (their case aside) are told apart: the first keeps its title, each later one has its place after it ("zsh", "zsh 3"), and a title that is already taken
+/// goes on to the next number. `titles` are in the order of the tabs, `places` are their numbers in the space (1, 2, ...).
+pub fn tell_apart(titles: &mut [String], places: &[usize]) {
+    let mut taken: std::collections::HashSet<String> = titles.iter().map(|t| t.to_lowercase()).collect();
+    let mut seen = std::collections::HashSet::new();
+    for (title, place) in titles.iter_mut().zip(places) {
+        if seen.insert(title.to_lowercase()) {
+            continue;
+        }
+        let mut n = *place;
+        let told = loop {
+            let candidate = format!("{title} {n}");
+            if taken.insert(candidate.to_lowercase()) {
+                break candidate;
+            }
+            n += 1;
+        };
+        *title = told;
+    }
 }
 
 /// How people call an agent, from its 7501 `app`.
@@ -152,7 +168,7 @@ pub fn agent_name(app: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{NOTIFICATION, ROW, agent_label, safe, tab_label, tab_title};
+    use super::{NOTIFICATION, ROW, agent_label, safe, tab_heading, tell_apart};
 
     const CLAUDE: (Option<&str>, Option<&str>) = (Some("Claude Code"), Some("claude"));
 
@@ -222,10 +238,70 @@ mod tests {
         let long = format!("{}\u{202e}", "word ".repeat(100));
         assert_eq!(agent_label("", "1", CLAUDE.0, CLAUDE.1, &long, ROW).chars().count(), ROW);
         assert_eq!(agent_label("", "1", CLAUDE.0, CLAUDE.1, &long, NOTIFICATION).chars().count(), NOTIFICATION);
-        // A tab shows its terminal's title the same way, and its own name.
-        assert_eq!(tab_title("Claude Code", CLAUDE.0, CLAUDE.1, "Fix\nthe\u{202e} login"), "Fix the login");
-        assert_eq!(tab_title("Claude Code", CLAUDE.0, CLAUDE.1, "\u{1b}\u{202e}"), "Claude Code");
-        assert_eq!(tab_label("re\u{202e}view\n", Some("zsh")), "review");
-        assert_eq!(tab_label("tb3", Some("zsh")), "zsh");
+        // A tab's title is made safe the same way, and a name or title of only controls falls to the next source.
+        assert_eq!(tab_heading("", "1", CLAUDE.0, CLAUDE.1, "Fix\nthe\u{202e} login"), "Fix the login");
+        assert_eq!(tab_heading("", "1", CLAUDE.0, CLAUDE.1, "\u{1b}\u{202e}"), "Claude Code");
+        assert_eq!(tab_heading("re\u{202e}view\n", "1", Some("zsh"), None, ""), "review");
+        assert_eq!(tab_heading("\n\u{202e}", "4", None, None, hostile), "4");
+        let long = format!("{}\u{202e}", "word ".repeat(100));
+        assert_eq!(tab_heading("", "1", CLAUDE.0, CLAUDE.1, &long).chars().count(), ROW);
+    }
+
+    /// A tab is called, in this order, by the name a person gave it, what its terminal says it is doing, its program, its place.
+    #[test]
+    fn a_tab_is_called_by_a_persons_name_then_a_task_then_the_program_then_its_place() {
+        let task = "Add the activity rows";
+        // (stored name, live title, program, expected)
+        type Case<'a> = (&'a str, &'a str, (Option<&'a str>, Option<&'a str>), &'a str);
+        let table: &[Case] = &[
+            // A person's name beats a task and the program.
+            ("billing", task, CLAUDE, "billing"),
+            ("billing", "", CLAUDE, "billing"),
+            // No name of a person's: the task beats the program, and a spinner in front of it is not part of it.
+            ("", task, CLAUDE, task),
+            ("2", task, CLAUDE, task),
+            ("tb7", "\u{2819} Add the activity rows", CLAUDE, task),
+            // The program's name is not a person's name: it shows what the program says.
+            ("Claude Code", task, CLAUDE, task),
+            ("Claude Code", "", CLAUDE, "Claude Code"),
+            // A folder, a user@host, a shell's name and the program again are not a task: the program.
+            ("", "~/work/rundr", CLAUDE, "Claude Code"),
+            ("", "/var/tmp/x", CLAUDE, "Claude Code"),
+            ("", "wes@box: ~", CLAUDE, "Claude Code"),
+            ("", "zsh", (Some("zsh"), Some("zsh")), "zsh"),
+            ("", "bash", CLAUDE, "Claude Code"),
+            ("", "claude", CLAUDE, "Claude Code"),
+            ("", "", CLAUDE, "Claude Code"),
+            // No program at all: the place; an id name is not a name.
+            ("", "", (None, None), "3"),
+            ("tb3", "", (None, None), "3"),
+            ("", "zsh", (None, None), "3"),
+            // A stranger's text is made safe, and a name of only controls is no name.
+            ("", "Fix\nthe\u{202e} login\u{1b}", CLAUDE, "Fix the login"),
+            ("a\u{202e}b\0c", "", CLAUDE, "ab c"),
+            ("\u{202e}\n", task, CLAUDE, task),
+        ];
+        for (name, title, (program, key), want) in table {
+            assert_eq!(tab_heading(name, "3", *program, *key, title), *want, "{name:?} {title:?}");
+        }
+    }
+
+    /// Two tabs that read the same are never side by side: the later one has its place after it.
+    #[test]
+    fn tabs_that_would_read_the_same_are_told_apart() {
+        let told = |titles: &[&str]| {
+            let mut v: Vec<String> = titles.iter().map(|t| (*t).to_owned()).collect();
+            let places: Vec<usize> = (1..=v.len()).collect();
+            tell_apart(&mut v, &places);
+            v
+        };
+        assert_eq!(told(&["zsh", "nvim", "zsh"]), ["zsh", "nvim", "zsh 3"]);
+        assert_eq!(told(&["zsh", "ZSH", "zsh"]), ["zsh", "ZSH 2", "zsh 3"]);
+        // The number a twin would take is a title already: the next one.
+        assert_eq!(told(&["zsh", "zsh", "zsh 2"]), ["zsh", "zsh 3", "zsh 2"]);
+        assert_eq!(told(&["a", "b"]), ["a", "b"]);
+        let all = told(&["x", "x", "x", "x"]);
+        let lower: std::collections::HashSet<_> = all.iter().map(|t| t.to_lowercase()).collect();
+        assert_eq!(lower.len(), 4, "{all:?}");
     }
 }

@@ -138,11 +138,11 @@ pub fn split_nested(s: &mut Rundr) {
     s.model.focus_pane("p2");
 }
 
-/// Twelve tabs in one space (the third working, the fifth waiting for an answer, the eighth done), the sixth shown, the sidebar 400 wide: at the width of a small window the strip
-/// shares its room down to 28 pt a tab and then scrolls, with a menu of every tab at its end.
+/// Twelve tabs in one space (the third working, the fifth waiting for an answer, the eighth done), the sixth shown, the sidebar 400 wide: five named by a person, the others read as what their terminal says
+/// (a task or the program: two are `zsh`, the second told apart by its place). The strip shares its room down to the narrowest tab and then scrolls, with a menu of every tab at its end.
 pub fn tabs_many(s: &mut Rundr) {
     base(s);
-    let titles = ["rundr", "cargo test", "Fix the failing palette test", "docs", "Delete the old tables?", "api", "edge logs", "Migrate the billing schema", "scratch", "explain-mr", "herdr-core", "notes"];
+    let titles = ["rundr", "cargo test", "Fix the failing palette test", "docs", "Delete the old tables?", "api", "edge logs", "Migrate the billing schema", "~/scratch", "explain-mr", "herdr-core", "wes@box: ~"];
     let states = [(3, "working"), (5, "blocked"), (8, "done")];
     let record = |n: usize, title: &str| match states.iter().find(|(i, _)| *i == n) {
         Some((_, state)) => json!({ "address": format!("t{n}"), "argv": ["claude"], "title": title, "state": "live", "status": { "state": state, "app": "claude-code" } }),
@@ -151,7 +151,7 @@ pub fn tabs_many(s: &mut Rundr) {
     listing(s, serde_json::Value::Array(titles.iter().enumerate().map(|(i, t)| record(i + 1, t)).collect()));
     s.model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", titles[0], "p1", "t1"));
     for (i, title) in titles.iter().enumerate().skip(1) {
-        s.model.add_tab("sp1", Tab::new(&format!("tab{}", i + 1), title, &format!("p{}", i + 1), &format!("t{}", i + 1)));
+        s.model.add_tab("sp1", Tab::new(&format!("tab{}", i + 1), if [0, 3, 5, 9, 10].contains(&i) { title } else { "" }, &format!("p{}", i + 1), &format!("t{}", i + 1)));
     }
     for (n, word) in states {
         s.model.set_word(&format!("t{n}"), Some(word.into()), Some("claude-code".into()), true);

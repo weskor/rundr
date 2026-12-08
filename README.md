@@ -628,6 +628,9 @@ lights are gone, and the rail is 52 points again. On Windows the caption buttons
 and folding, resizing and the panes beside it move on the kit's folding spring as before. rundr has no hidden sidebar:
 it is open or the rail (herdr-app's Cmd+B hides it; here `sidebar.toggle` folds it to the rail).
 
+A tab in the strip says what is in it: the name a person gave it (a double press renames), else what its terminal says it is doing (a task, not a folder, a `user@host` or a shell's name), else its program, else its
+number; two that would read the same are told apart ("zsh", "zsh 3"). The tabs are as wide as the longest title needs, up to 224 points, and the strip shrinks them to 88 and then scrolls.
+
 ### Space avatars
 
 A space has herdr-app's avatar: an 18-point rounded square in the space's colour with the first letter of its

@@ -95,7 +95,7 @@ pub fn close_pane<W: Window + ?Sized>(w: &mut W, pane: &str, now: f64) {
 }
 
 pub fn close_tab<W: Window + ?Sized>(w: &mut W, id: &str, now: f64) {
-    let title = w.model().space_of(id).and_then(|s| Some(Model::tab_name(s, s.tab(id)?))).unwrap_or_else(|| "tab".into());
+    let title = w.model().space_of(id).and_then(|s| crate::view_data::tab_title_of(w.model(), s, id, w.live())).unwrap_or_else(|| "tab".into());
     if let Some(what) = w.model_mut().cut_tab(id) {
         begin(w, title, what, now);
     }

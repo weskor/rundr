@@ -10,6 +10,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabInfo {
     pub id: String,
+    /// Its title ([`tab_titles`]).
     pub name: String,
     pub program_name: Option<String>,
     /// The program's shipped icon and whether it takes the colour it sits in.
@@ -17,6 +18,13 @@ pub struct TabInfo {
     pub tint: bool,
     pub zoomed: bool,
     pub active: bool,
+}
+
+impl TabInfo {
+    /// The title as the strip draws it: a zoomed tab says so.
+    pub fn shown(&self) -> String {
+        if self.zoomed { format!("{} (zoomed)", self.name) } else { self.name.clone() }
+    }
 }
 
 fn program<'a>(live: &'a HashMap<String, Value>, addr: &str) -> Option<&'a Value> {
@@ -41,27 +49,45 @@ pub fn tab_status(tab: &Tab, words: &HashMap<String, &'static str>) -> Option<&'
     crate::agents::top_status(addrs.iter().filter_map(|a| words.get(a).copied())).filter(|w| crate::agents::rank_of(w) > crate::agents::rank_of("idle"))
 }
 
+/// What each tab of a space is called, in the order of the tabs, settled ones too ([`titles::tab_heading`] for each, then [`titles::tell_apart`]): what the strip, the All tabs menu, the palette and the
+/// tab's card show. The name the rename dialog starts from is the stored one (`Tab::field_text`), not this.
+pub fn tab_titles(model: &Model, space: &Space, live: &HashMap<String, Value>) -> Vec<String> {
+    let mut titles: Vec<String> = space
+        .tabs
+        .iter()
+        .map(|tab| {
+            let lead = lead(model, tab, live);
+            let prog = lead.and_then(|a| program(live, a));
+            let live_title = lead.and_then(|a| live.get(a)).and_then(|r| r["title"].as_str()).unwrap_or_default();
+            let place = Model::tab_number(space, tab).to_string();
+            titles::tab_heading(&tab.name(), &place, prog.and_then(|p| p["name"].as_str()), prog.and_then(|p| p["key"].as_str()), live_title)
+        })
+        .collect();
+    let places: Vec<usize> = (1..=titles.len()).collect();
+    titles::tell_apart(&mut titles, &places);
+    titles
+}
+
+/// The title of the tab `id` in its space, as [`tab_titles`] has it.
+pub fn tab_title_of(model: &Model, space: &Space, id: &str, live: &HashMap<String, Value>) -> Option<String> {
+    let at = space.tabs.iter().position(|t| t.id == id)?;
+    tab_titles(model, space, live).into_iter().nth(at)
+}
+
 /// The tabs of a space to show: the ones put away (settled) stay out unless shown.
 pub fn tab_infos(model: &Model, space: &Space, live: &HashMap<String, Value>) -> Vec<TabInfo> {
     let active = space.active_tab().map(|t| t.id.as_str());
     space
         .tabs
         .iter()
-        .filter(|t| t.settled.is_none() || Some(t.id.as_str()) == active)
-        .map(|tab| {
-            let lead = lead(model, tab, live);
-            let prog = lead.and_then(|a| program(live, a));
-            let program_name = prog.and_then(|p| p["name"].as_str()).map(str::to_owned);
-            let program_key = prog.and_then(|p| p["key"].as_str());
-            let live_title = lead.and_then(|a| live.get(a)).and_then(|r| r["title"].as_str()).unwrap_or_default();
-            let named = Model::tab_name(space, tab);
-            // A tab named after its program shows what that program says it's doing.
-            let shown = titles::tab_title(&named, program_name.as_deref(), program_key, live_title);
-            let name = titles::tab_label(&shown, program_name.as_deref());
+        .zip(tab_titles(model, space, live))
+        .filter(|(t, _)| t.settled.is_none() || Some(t.id.as_str()) == active)
+        .map(|(tab, name)| {
+            let prog = lead(model, tab, live).and_then(|a| program(live, a));
             TabInfo {
                 id: tab.id.clone(),
                 name,
-                program_name,
+                program_name: prog.and_then(|p| p["name"].as_str()).map(str::to_owned),
                 icon: prog.and_then(|p| p["icon"].as_str()).map(str::to_owned),
                 tint: prog.is_none_or(|p| p["tint"] != false),
                 zoomed: tab.zoomed.is_some(),
@@ -95,5 +121,18 @@ mod tests {
         assert!(m.split("x1", crate::layout::Axis::Row, "x9", "t2"));
         let two = m.space("p1").unwrap().tabs.iter().find(|t| t.id == "tb1").unwrap().clone();
         assert_eq!(tab_status(&two, &words), Some("blocked"), "the more urgent of two panes");
+    }
+
+    /// The title a tab shows is not what the rename dialog starts from: that is the stored name, empty for a tab nobody named.
+    #[test]
+    fn the_rename_dialog_starts_from_the_stored_name_not_the_title() {
+        let m = model();
+        let space = m.space("p1").unwrap();
+        let live: HashMap<String, Value> = [("t1".to_owned(), serde_json::json!({ "title": "Fix the login", "program": { "name": "Claude Code", "key": "claude", "agent": true } }))].into();
+        let titles = tab_titles(&m, space, &live);
+        assert_eq!(titles[0], "Fix the login");
+        assert_eq!(space.tabs[0].field_text(), "", "an unnamed tab starts the dialog empty");
+        assert_eq!(space.tabs[2].field_text(), "review");
+        assert_eq!(titles[2], "review");
     }
 }

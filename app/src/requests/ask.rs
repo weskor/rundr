@@ -13,7 +13,6 @@
 
 use rundr_automations::ask::{Agent, Choice, Payload};
 use crate::state::Rundr;
-use crate::titles;
 use rundr_core::model::Tab;
 use rune::Tx;
 use serde_json::Value;
@@ -57,6 +56,7 @@ impl Rundr {
         tabs.sort_by_key(|t| Some(t.id.as_str()) != front);
         let mut out = Vec::new();
         for tab in tabs {
+            let tab_title = rundr_core::view_data::tab_title_of(&self.model, space, &tab.id, &self.live).unwrap_or_default();
             for pane in pane_order(tab) {
                 let Some(own) = tab.root.find(&pane).and_then(|n| n.terminal()) else { continue };
                 let address = self.swapped.get(&pane).map_or(own, String::as_str);
@@ -64,7 +64,6 @@ impl Rundr {
                 let program = &record["program"];
                 let name = program["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("agent");
                 let key = self.pane_key(&pane);
-                let tab_title = titles::tab_label(&titles::tab_title(&tab.name(), program["name"].as_str(), program["key"].as_str(), record["title"].as_str().unwrap_or_default()), program["name"].as_str());
                 out.push(Agent {
                     main: record.pointer("/labels/rundr.main").and_then(Value::as_str) == Some("1"),
                     key,
@@ -73,7 +72,7 @@ impl Rundr {
                     icon: program["icon"].as_str().map(str::to_owned),
                     tint: program["tint"] != false,
                     tab: tab.id.clone(),
-                    tab_title,
+                    tab_title: tab_title.clone(),
                     queueable: record["status"] == "working" && self.automations.as_ref().is_some_and(|a| a.client.queues()),
                 });
             }

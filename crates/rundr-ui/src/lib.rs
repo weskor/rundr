@@ -76,6 +76,7 @@ pub mod stale;
 pub mod stories;
 pub mod story;
 pub mod tab_preview;
+pub mod tab_width;
 pub mod theme;
 pub mod theme_menu;
 pub mod tokens;
