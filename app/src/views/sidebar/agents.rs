@@ -15,8 +15,13 @@ use rundr_ui::tokens::{self, Ground, Surface, space, ty};
 use serde_json::json;
 use std::collections::HashMap;
 
-/// The agents under a rule: the head with the sort, then a group head and its rows each.
-pub(super) fn section(cx: &Ctx) -> El {
+/// What the section is besides its rows: the rule (6 pt over and under its 1 pt line) and the 28 pt head.
+const CHROME: f32 = 2.0 * space::S3 + tokens::border::LINE + space::H_CONTROL;
+
+/// The agents under a rule, a block at the bottom of the column: the head with the sort, then a group head and its rows each. `above` is what the spaces (head and list) take of the column.
+/// The block is 46 % of the column (180 to 560 pt) so its head stands still while agents come and go; its rows are counted (`used`, as the spaces' are) and when they need more it is as tall as they
+/// do, up to what the spaces leave. The room the spaces do not use is above it.
+pub(super) fn section(cx: &Ctx, above: f32) -> El {
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
     let by_priority = s.tracker.sort == Sort::Priority;
@@ -33,27 +38,33 @@ pub(super) fn section(cx: &Ctx) -> El {
     let spaces_and_labels: Vec<(&str, &str)> = arranged.list.iter().zip(&labels).map(|(a, l)| (a.space_name.as_str(), l.as_str())).collect();
     let details = agents::details(&spaces_and_labels);
     let mut rows: Vec<El> = Vec::new();
+    let mut used = 0.0;
     for g in &arranged.groups {
         let folded = s.folded_agents.contains(&g.id);
         let members = g.members.iter().map(|i| &arranged.list[*i]);
         let words: Vec<&'static str> = members.map(|a| agents::family_status(&s.tracker, a, cx.kids, &listed)).collect();
         rows.push(group_header(cx, g, folded, by_priority, &words));
+        used += space::H_SMALL;
         if folded {
             continue;
         }
         let pinned = g.id == "pinned";
         for i in &g.members {
             let a = &arranged.list[*i];
-            rows.extend(agent_row(cx, a, &labels[*i], details[*i].as_deref(), by_priority || pinned, &listed));
+            let (mut group, height) = agent_row(cx, a, &labels[*i], details[*i].as_deref(), by_priority || pinned, &listed);
+            rows.append(&mut group);
+            used += height;
         }
     }
     let rule = col().key("agents-rule").w_full().px(space::INSET).py(space::S3).child(tokens::border::line_h(c.border_muted).key("agents-divider"));
+    let block = (cx.column * 0.46).clamp(180.0, 560.0);
     let section = col().key("agents").w_full().min_h(0.0).child(rule).child(head);
-    // Nothing running: the head and one faint line, as tall as they are. Otherwise the agents have what the spaces leave and scroll.
+    // Nothing running: the head and one faint line in the block. Otherwise the list scrolls in it.
     if rows.is_empty() {
-        return section.grow(1.0).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
+        return section.h(block.min(cx.column - above)).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
     }
-    section.grow(1.0).child(super::scroll_list(k, "agents-list", "Agents", space::INSET, false, rows))
+    let height = block.max(CHROME + used + space::S4).min(cx.column - above).max(CHROME + space::S4);
+    section.h(height).child(super::scroll_list(k, "agents-list", "Agents", space::INSET, false, rows))
 }
 
 /// What the agent is doing: the terminal's own title first, a tab's name only when a person named the tab, the program last (`titles::agent_label`).
@@ -85,7 +96,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
 }
 
 /// One agent: its program's icon, its name, and its state; its sub-agents hang under it in a card. Pressing it shows its terminal. The name is what the agent is doing (its own title, a tab a person named, else its program), so two agents of one space read differently; without a space head above it (`full`: by priority, pinned) the space is the faint span after it.
-fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> Vec<El> {
+fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> (Vec<El>, f32) {
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
     let rec = s.live.get(&a.address);
@@ -151,8 +162,9 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
         e
     };
     let mut out = vec![agent_menu(rundr_ui::widgets::tip_row(e, &tip), a.address.clone())];
-    out.extend(card);
-    out
+    let height = space::H_CONTROL + card.as_ref().map_or(0.0, |c| c.1);
+    out.extend(card.map(|c| c.0));
+    (out, height)
 }
 
 /// An agent's right-click menu (`menus::agent`).

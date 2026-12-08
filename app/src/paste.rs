@@ -14,20 +14,6 @@ const PUT_LIMIT: usize = 8 * 1024 * 1024;
 /// How long the core may take to land one file on another machine.
 const PUT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Paths as a shell reads them, space-separated with a trailing space: bare when plain, else
-/// single-quoted (`'` escaped as the shell wants it).
-pub fn quote_paths(paths: impl IntoIterator<Item = String>) -> String {
-    let quote = |p: String| {
-        if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+=,:@%~".contains(c)) {
-            return p;
-        }
-        if cfg!(windows) { format!("'{}'", p.replace('\'', "''")) } else { format!("'{}'", p.replace('\'', "'\\''")) }
-    };
-    let mut out: String = paths.into_iter().map(quote).collect::<Vec<_>>().join(" ");
-    out.push(' ');
-    out
-}
-
 /// A key as the terminal got it: what `terminal_view`'s intercept hands over.
 pub struct Pressed {
     pub event: KeyEvent,
@@ -118,7 +104,7 @@ impl Rundr {
     pub fn dropped(&mut self, key: &str, paths: &[PathBuf]) {
         let Some(slot) = self.terms.get(key) else { return };
         if !slot.address.contains('/') {
-            let text = quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
+            let text = rundr_feature_terminal_safety::quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
             return rundr_feature_terminal_safety::paste_text(self, key, &text);
         }
         let files: Vec<(String, Put)> = paths.iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), Put::File(p.clone())))).collect();
@@ -155,24 +141,9 @@ impl Rundr {
                     s.toast("Could not send a file", format!("Files must be readable and at most {} MB to go to another machine.", PUT_LIMIT >> 20), true, None);
                 }
                 if !landed.is_empty() {
-                    rundr_feature_terminal_safety::paste_text(s, &key, &quote_paths(landed));
+                    rundr_feature_terminal_safety::paste_text(s, &key, &rundr_feature_terminal_safety::quote_paths(landed));
                 }
             });
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[cfg(not(windows))]
-    fn dropped_paths_are_typed_as_the_shell_reads_them() {
-        let q = |v: &[&str]| quote_paths(v.iter().map(|s| s.to_string()));
-        assert_eq!(q(&["/tmp/shot.png"]), "/tmp/shot.png ");
-        assert_eq!(q(&["/tmp/my shot.png", "/a/b"]), "'/tmp/my shot.png' /a/b ");
-        assert_eq!(q(&["/tmp/it's.png"]), "'/tmp/it'\\''s.png' ");
-        assert_eq!(q(&[""]), "'' ");
     }
 }

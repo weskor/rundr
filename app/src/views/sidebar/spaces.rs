@@ -48,7 +48,8 @@ fn drop_row(s: &Rundr, e: El, id: &str, movable: bool) -> El {
     })
 }
 
-pub(super) fn list(cx: &Ctx) -> El {
+/// The list and how tall it is (the head not counted): as tall as its rows up to the cap, which `agents::section` needs to know what it may take.
+pub(super) fn list(cx: &Ctx) -> (El, f32) {
     let (s, k) = (cx.s, cx.k);
     let items = s.space_items();
     let placed = spaces::ordered(&items);
@@ -89,10 +90,12 @@ pub(super) fn list(cx: &Ctx) -> El {
     }
     // Nothing yet: one faint line, outside the list's inset as the agents' is, so the two empty lines stand at one indent.
     if rows.is_empty() {
-        return col().key("spaces").w_full().h(space::H_CONTROL + space::S4).min_h(0.0).child(rundr_ui::rows::empty_line(k, "spaces-none", "No spaces yet"));
+        let h = space::H_CONTROL + space::S4;
+        return (col().key("spaces").w_full().h(h).min_h(0.0).child(rundr_ui::rows::empty_line(k, "spaces-none", "No spaces yet")), h);
     }
-    // As tall as the rows, up to the cap; the agents have the rest, and each list scrolls on its own.
-    col().key("spaces").w_full().h((used + space::S4).min(cx.spaces_cap)).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::INSET, false, rows))
+    // As tall as the rows, up to the cap; the agents are a block at the bottom, and each list scrolls on its own.
+    let h = (used + space::S4).min(cx.spaces_cap);
+    (col().key("spaces").w_full().h(h).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::INSET, false, rows)), h)
 }
 
 /// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the

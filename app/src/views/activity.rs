@@ -18,8 +18,8 @@ use serde_json::json;
 pub(super) struct Unfold {
     /// The disclosure button for the row's end.
     pub chevron: El,
-    /// The card under the row: none while folded.
-    pub card: Option<El>,
+    /// The card under the row, and how tall it is with its margins: none while folded.
+    pub card: Option<(El, f32)>,
 }
 
 /// The chevron's slot, and the kit's stroke chevron in it (never a filled triangle: that is a state's).
@@ -54,13 +54,15 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
 }
 
 /// The card of an open agent: its last line, then its sub-agents depth first, on `layer1`, `radius::CARD_INNER`, raised.
-fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, activity: &Activity) -> El {
+fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, activity: &Activity) -> (El, f32) {
     let mut rows: Vec<El> = Vec::new();
     if let Some(line) = &activity.line {
         rows.push(last_line(k, address, pane, &line.text, line.since_ms));
     }
     rows.extend(activity.subs.iter().map(|sub| sub_row(s, k, sub)));
-    col().key(format!("act-card-{address}")).w_full().py(space::S2).mt(space::S1).mb(space::S2).radius(radius::CARD_INNER).fill(tokens::colors(k.dark).layer1).raised(theme::pal(k.dark)).children(rows)
+    // 24 pt rows between 4 pt of padding, 2 pt over the card and 4 under it.
+    let height = space::H_SMALL * rows.len() as f32 + 2.0 * space::S2 + space::S1 + space::S2;
+    (col().key(format!("act-card-{address}")).w_full().py(space::S2).mt(space::S1).mb(space::S2).radius(radius::CARD_INNER).fill(tokens::colors(k.dark).layer1).raised(theme::pal(k.dark)).children(rows), height)
 }
 
 /// The agent's last activity line: what its terminal's title says, one line that fades at the cut (the whole of it in the tooltip), and how long ago its state last changed. Pressing it

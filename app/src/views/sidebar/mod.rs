@@ -33,14 +33,16 @@ pub(super) struct Ctx<'a> {
     requests: &'a HashMap<String, Request>,
     /// The most urgent state of each space's agents, by space id.
     space_status: &'a HashMap<String, &'static str>,
-    /// The most the spaces take of the column: 45 % of what is under the strip and over the footer. They are as tall as their rows up to it; the agents have the rest and scroll.
+    /// The column: what is under the top strip and over the footer. The spaces take as much as their rows need up to 45 % of it (`spaces_cap`); the agents are a block at its bottom, 46 % of it
+    /// (180 to 560 pt), taller when their rows need it and the spaces leave the room.
+    column: f32,
     spaces_cap: f32,
     /// What tells two spaces of one name apart (`rundr_core::spaces::twin_notes`), by space id.
     twins: &'a HashMap<String, String>,
 }
 
-/// What the footer takes: three 28 pt rows and the rule over them.
-const FOOTER_H: f32 = 3.0 * space::H_CONTROL + space::S5;
+/// What the footer takes: four 28 pt rows with 6 pt over and under them, and the rule (6 pt over its hairline) over that.
+const FOOTER_H: f32 = 4.0 * space::H_CONTROL + 3.0 * space::S3 + tokens::border::HAIR;
 
 /// The sidebar: its top strip (`band` points tall, like the tab strip beside it, with `lights` points of the
 /// window's controls at its leading edge), then the spaces, the agents and the footer, or the rail.
@@ -59,9 +61,15 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let requests = rundr_explain::forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
     let space_status = crate::agents::space_words(&agents, &crate::agents::family_words(&agents, &kids, &s.tracker));
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
-    let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, spaces_cap: ((window_height - band - FOOTER_H) * 0.45).max(2.0 * space::H_CONTROL), twins: &twins };
+    let column = (window_height - band - FOOTER_H).max(0.0);
+    let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, column, spaces_cap: (column * 0.45).max(2.0 * space::H_CONTROL), twins: &twins };
     let top = top(s, k, band, rail, lights);
-    let body: Vec<El> = if rail { vec![spaces::rail_head(&cx, lights > 0.0), spaces::rail_list(&cx), footer::footer(&cx, true)] } else { vec![spaces::head(&cx), spaces::list(&cx), agents::section(&cx), footer::footer(&cx, false)] };
+    let body: Vec<El> = if rail {
+        vec![spaces::rail_head(&cx, lights > 0.0), spaces::rail_list(&cx), footer::footer(&cx, true)]
+    } else {
+        let (list, h) = spaces::list(&cx);
+        vec![spaces::head(&cx), list, el().key("sidebar-gap").grow(1.0).min_h(0.0), agents::section(&cx, space::H_CONTROL + h), footer::footer(&cx, false)]
+    };
     let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(top).children(body);
     col().key("sidebar").w(width).h_full().min_h(0.0).fill(tokens::colors(k.dark).deep).child(content)
 }

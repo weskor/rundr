@@ -129,6 +129,20 @@ pub fn shown(text: &str) -> Shown {
     Shown { lines, count: all.len(), controls: has_controls(body), ends_paste: text.contains("\x1b[201~") }
 }
 
+/// Paths as a shell reads them, space-separated with a trailing space: bare when plain, else
+/// single-quoted (`'` escaped as the shell wants it). What files dropped on a terminal are typed as.
+pub fn quote_paths(paths: impl IntoIterator<Item = String>) -> String {
+    let quote = |p: String| {
+        if !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+=,:@%~".contains(c)) {
+            return p;
+        }
+        if cfg!(windows) { format!("'{}'", p.replace('\'', "''")) } else { format!("'{}'", p.replace('\'', "'\\''")) }
+    };
+    let mut out: String = paths.into_iter().map(quote).collect::<Vec<_>>().join(" ");
+    out.push(' ');
+    out
+}
+
 /// The person's paste of `text` into terminal `key` (the paste key, the menu's Paste, a middle click, files dropped on it): typed at once when the rule
 /// ([`judge`]) lets it, else asked about first. With the warning off it goes whole, as it always did.
 pub fn paste_text(s: &mut dyn SafetyHost, key: &str, text: &str) {
@@ -311,6 +325,16 @@ pub fn link_dialog<H: SafetyHost + 'static>(s: &H, p: &'static Pal) -> Vec<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(not(windows))]
+    fn dropped_paths_are_typed_as_the_shell_reads_them() {
+        let q = |v: &[&str]| quote_paths(v.iter().map(|s| s.to_string()));
+        assert_eq!(q(&["/tmp/shot.png"]), "/tmp/shot.png ");
+        assert_eq!(q(&["/tmp/my shot.png", "/a/b"]), "'/tmp/my shot.png' /a/b ");
+        assert_eq!(q(&["/tmp/it's.png"]), "'/tmp/it'\\''s.png' ");
+        assert_eq!(q(&[""]), "'' ");
+    }
 
     fn ask(text: &str, bracketed: bool) -> bool {
         matches!(judge(text, bracketed), Paste::Ask)
