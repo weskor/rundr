@@ -4,7 +4,7 @@
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 //!
 //! Tabs are the kit's (OpenCode's title-bar tab: 28 pt, the avatar and the title that fades at its cut, the status mark that gives its place to the close button on hover, 1.5 pt
-//! separators); they share one width, the longest title's (`rundr_ui::tab_width`) up to 224 pt, and when the strip is full they shrink to [`TAB_MIN`] (88: under it the selected tab's title is cut short of a four-letter word) and then the strip scrolls, 24 pt fades at both edges.
+//! separators); they share one width, the longest title's (`rundr_ui::tab_width`) up to 224 pt, and when the strip is full they shrink to [`TAB_READ`] at the least ([`TAB_MIN`] where every title is short) and then the strip scrolls, 24 pt fades at both edges.
 //! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. At 1100 pt and over the Changes and Files buttons say their words. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 

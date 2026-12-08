@@ -629,7 +629,7 @@ and folding, resizing and the panes beside it move on the kit's folding spring a
 it is open or the rail (herdr-app's Cmd+B hides it; here `sidebar.toggle` folds it to the rail).
 
 A tab in the strip says what is in it: the name a person gave it (a double press renames), else what its terminal says it is doing (a task, not a folder, a `user@host` or a shell's name), else its program, else its
-number; two that would read the same are told apart ("zsh", "zsh 3"). The tabs are as wide as the longest title needs, up to 224 points, and the strip shrinks them to 88 and then scrolls.
+number; two that would read the same are told apart ("zsh", "zsh 3"). The tabs are as wide as the longest title needs, up to 224 points; a full strip shrinks them to 152 at the least (88 where every title is short) and then scrolls.
 
 ### Space avatars
 
