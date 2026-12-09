@@ -163,6 +163,7 @@ mod font;
 mod input;
 pub mod links;
 pub mod paths;
+pub mod pasted;
 mod render;
 mod smooth;
 mod snapshot;

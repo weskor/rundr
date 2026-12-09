@@ -1,7 +1,7 @@
 //! What reaches a terminal from outside the program: pasted text, a pasted image, files dropped
 //! on it. As in herdr-app's `terminal.rs`: paths go in quoted, as a paste (agents read a
 //! dropped image that way), and for a terminal on another machine each file is first sent
-//! there (`terminal.put`, the API behind `hc put`) and its path *there* is pasted.
+//! there (`terminal.put`, the API behind `hc put`) and its path *there* is pasted. A pasted image is a file first, here (`pasted`) or there.
 
 use crate::state::Rundr;
 use base64::Engine;
@@ -44,8 +44,8 @@ impl Rundr {
         self.terminal_input(key, &bytes);
     }
 
-    /// `terminal.paste`: the clipboard's text; with no text, an image for a terminal on another
-    /// machine (a local program reads the clipboard itself).
+    /// `terminal.paste`: the clipboard's text; with no text, its image, as the path of a file
+    /// that holds it (`send_image`).
     pub fn paste(&mut self, tx: &mut Tx) {
         let Some(key) = self.keyboard_key() else { return };
         tx.read_clipboard(move |s: &mut Rundr, content, tx| {
@@ -89,11 +89,11 @@ impl Rundr {
         self.terminal_input(key, &bytes);
     }
 
-    /// An image from the clipboard for a terminal on another machine: its agent reads that
-    /// machine's clipboard, so the picture goes there as a file and its path is pasted.
+    /// An image from the clipboard: a program is typed at, so the picture goes to a file and its path is pasted, as a dropped file's is. On this computer the file is rundr's own
+    /// (`pasted`); for a terminal on another machine it is sent there, where its agent reads.
     fn send_image(&mut self, key: &str, png: &[u8]) {
         if !self.terms.get(key).is_some_and(|s| s.address.contains('/')) {
-            return;
+            return rundr_feature_terminal_safety::paste_image(self, key, png.to_vec());
         }
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         self.put_there(key, vec![(format!("rundr-paste-{stamp}.png"), Put::Bytes(png.to_vec()))]);

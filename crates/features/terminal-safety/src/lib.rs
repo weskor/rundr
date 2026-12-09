@@ -1,13 +1,15 @@
 //! What the person's paste and a link in terminal text may do before they reach anything, and the find bar over a terminal. The paste rule, the paste and link questions
-//! ([`guard`]) and the bar ([`find`]) are here; the terminals, the overlay stack and the keyboard are the window's, through [`SafetyHost`].
+//! ([`guard`]), a pasted picture's way to a program ([`pasted`]) and the bar ([`find`]) are here; the terminals, the overlay stack and the keyboard are the window's, through [`SafetyHost`].
 
 #![forbid(unsafe_code)]
 
 pub mod find;
 pub mod guard;
+pub mod pasted;
 
 pub use find::*;
 pub use guard::*;
+pub use pasted::paste_image;
 
 use rundr_settings::SettingsHost;
 use rundr_term::Terminal;

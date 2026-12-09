@@ -236,7 +236,7 @@ fn main() {
         on_key: Some(on_key),
         ..AppSpec::new("rundr", (1280.0, 800.0), init, view)
     };
-    let mut app = rune::App::new(spec)
+    let mut app = rune::App::new(spec).app_id("rundr")
         .titlebar(rune::Titlebar::new(views::titlebar::HEIGHT))
         .compositor(rundr_term::TermCompositor::new())
         .on_ime(on_ime)
