@@ -7,6 +7,7 @@ use std::time::SystemTime;
 use rundr_kernel::host::ShellHost;
 use rundr_ui::window::Effects;
 use rune::Tx;
+use rune::clipboard::ClipboardImage;
 
 use crate::{SafetyHost, paste_text, quote_paths};
 
@@ -16,12 +17,16 @@ pub fn folder() -> PathBuf {
 }
 
 /// The clipboard's picture for the program in terminal `key`, on this computer: written on a thread of its own, then its path goes in as a paste (the paste rule sees it, as it sees a dropped file's).
-pub fn paste_image<H: SafetyHost + Effects + ShellHost>(host: &H, key: &str, png: Vec<u8>) {
+/// A pane with no terminal (it is still starting, or its terminal ended) gets no file: the person is told.
+pub fn paste_image<H: SafetyHost + Effects + ShellHost>(host: &mut H, key: &str, image: ClipboardImage) {
+    if host.term(key).is_none() {
+        return host.toast("Image not pasted", "This pane has no terminal to paste into yet.", false);
+    }
     let (dir, key) = (folder(), key.to_owned());
     host.spawn(
         "rundr-paste-image",
         Box::new(move |post| {
-            let kept = rundr_term::pasted::keep(&dir, &png, SystemTime::now());
+            let kept = rundr_term::pasted::keep(&dir, image.png(), SystemTime::now());
             post(Box::new(move |h: &mut H, _tx: &mut Tx| match kept {
                 Ok(path) => paste_text(h, &key, &quote_paths([path.to_string_lossy().into_owned()])),
                 Err(e) => h.toast("Image not pasted", &format!("It could not be written to {}: {e}", dir.display()), true),

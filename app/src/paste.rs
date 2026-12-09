@@ -56,7 +56,7 @@ impl Rundr {
                 }
                 rundr_feature_terminal_safety::paste_text(s, &key, content.text());
             } else if let Some(image) = content.image() {
-                s.send_image(&key, image.png());
+                s.send_image(&key, image);
             }
         });
     }
@@ -76,7 +76,7 @@ impl Rundr {
         }
         let pressed = pressed.unwrap_or_else(Pressed::ctrl_v);
         tx.read_clipboard(move |s: &mut Rundr, content, _| match content.image() {
-            Some(image) => s.send_image(&key, image.png()),
+            Some(image) => s.send_image(&key, image),
             None => s.press(&key, &pressed),
         });
         true
@@ -91,12 +91,12 @@ impl Rundr {
 
     /// An image from the clipboard: a program is typed at, so the picture goes to a file and its path is pasted, as a dropped file's is. On this computer the file is rundr's own
     /// (`pasted`); for a terminal on another machine it is sent there, where its agent reads.
-    fn send_image(&mut self, key: &str, png: &[u8]) {
+    fn send_image(&mut self, key: &str, image: &rune::clipboard::ClipboardImage) {
         if !self.terms.get(key).is_some_and(|s| s.address.contains('/')) {
-            return rundr_feature_terminal_safety::paste_image(self, key, png.to_vec());
+            return rundr_feature_terminal_safety::paste_image(self, key, image.clone());
         }
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        self.put_there(key, vec![(format!("rundr-paste-{stamp}.png"), Put::Bytes(png.to_vec()))]);
+        self.put_there(key, vec![(format!("rundr-paste-{stamp}.png"), Put::Bytes(image.png().to_vec()))]);
     }
 
     /// Files dropped on a terminal: their paths typed in, quoted, as a paste. A terminal on
