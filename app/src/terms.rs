@@ -323,24 +323,24 @@ impl Rundr {
     }
 
     /// Attaches to the same terminal on a (new) core connection.
-    pub fn reattach(&mut self, key: &str) {
+    pub fn reattach(&mut self, key: &str, tx: &mut Tx) {
         let config = crate::look::terminal_config(&self.settings, self.dark());
         let Some(slot) = self.terms.get_mut(key) else { return };
         if matches!(slot.ended.as_deref(), Some("exited" | "killed" | "finished")) {
             return;
         }
-        slot.ended = None;
-        slot.lost = false;
-        slot.channel = None;
-        // The core repaints the whole screen (and history) on attach.
+        (slot.ended, slot.lost, slot.channel) = (None, false, None);
+        // The core repaints the whole screen (and history) on attach. The terminal is a new element: the keyboard that was on the old one goes to it (Rune would hand it to a neighbour: in a split, the terminal beside it).
+        let had_keys = tx.focused().is_some_and(|at| at == slot.term.key());
         slot.term = Terminal::new(config);
+        if had_keys { slot.term.set_focused(true); tx.focus(slot.term.key(), false) }
         self.attach(key);
     }
 
     /// A kept terminal can restart without its core connection changing.
-    pub fn reattach_if_needed(&mut self, key: &str) {
+    pub fn reattach_if_needed(&mut self, key: &str, tx: &mut Tx) {
         if self.terms.get(key).is_some_and(|t| (t.lost || t.ended.is_some()) && !t.attaching) {
-            self.reattach(key);
+            self.reattach(key, tx);
         }
     }
 

@@ -200,37 +200,101 @@ fn keyboard(rt: &rune::Runtime<Rundr>) -> String {
     rt.elements().iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key.clone()).unwrap_or_default()
 }
 
+fn frames(rt: &mut rune::Runtime<Rundr>) {
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The window drawn, over a fake core that answers at once.
+fn drawn() -> (rune::Runtime<Rundr>, Fake, Tmp) {
+    let (s, fake, home) = world(RunReply::Now);
+    let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+    let mut rt = rune::Runtime::with_text(s, crate::views::view, (1280.0, 800.0), rune::Env::new(true, 1.0), text);
+    rt.update(|s, tx| s.sync(tx));
+    frames(&mut rt);
+    (rt, fake, home)
+}
+
+/// A command that starts a terminal, and the core's word that it is there (`landed`). The pane, with its terminal in it.
+fn started(rt: &mut rune::Runtime<Rundr>, fake: &Fake, n: usize, name: &str, args: Value, listing_first: bool) -> String {
+    let pane = asked(rt, name, args);
+    landed(rt, fake, n, &pane, listing_first);
+    pane
+}
+
+/// A command that starts a terminal: its pane, which is starting and holds the keyboard.
+fn asked(rt: &mut rune::Runtime<Rundr>, name: &str, args: Value) -> String {
+    rt.update(|s, tx| s.run(name, args, tx));
+    frames(rt);
+    let pane = rt.state.focused_key.clone().expect("the new pane is the focused one");
+    assert_eq!(keyboard(rt), crate::starts::element_key(&pane), "{name}: the pane that is starting holds the keyboard");
+    pane
+}
+
+/// The core's word that the terminal of `pane` (the `n`th this window asked for) is there: its listing before the worker's answer, or the answer alone.
+fn landed(rt: &mut rune::Runtime<Rundr>, fake: &Fake, n: usize, pane: &str, listing_first: bool) {
+    assert!(fake.wait_until(Duration::from_secs(5), |f| f.runs().len() > n && f.live()["terminals"].as_array().map_or(0, Vec::len) > n + 1), "the core made the terminal");
+    if listing_first {
+        rt.update(|s, tx| {
+            s.live = rundr_core::listing::shape_listing(&fake.live());
+            let token = s.starts.get(pane).expect("the pane waits").token.clone();
+            let address = s.live.iter().find(|(_, r)| r.pointer("/labels/rundr.start").and_then(Value::as_str) == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
+            assert!(s.start_claims(&token, &address, tx), "the terminal is for the pane that waits");
+        });
+    }
+    // The worker's answer is in the mailbox when its thread has put it there: it is asked for until the pane has its terminal.
+    let until = Instant::now() + Duration::from_secs(5);
+    while !rt.state.terms.contains_key(pane) && Instant::now() < until {
+        rt.update(|s, tx| s.starts_answered(tx));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    frames(rt);
+    assert!(rt.state.terms.contains_key(pane), "the pane has its terminal");
+}
+
+fn terminal_of(rt: &rune::Runtime<Rundr>, pane: &str) -> String {
+    rt.state.terms.get(pane).map(|slot| slot.term.key().to_owned()).expect("the pane has its terminal")
+}
+
 /// The terminal of a new tab and of a split has the keyboard when it is there, whichever comes first: the worker's answer, or the core's listing with the terminal in it. When the listing came first the
 /// keyboard stayed with the placeholder that was gone, and Rune handed it to a neighbour: in a split the terminal beside it, which then took what was typed for the new one.
 #[test]
 fn a_new_terminal_has_the_keyboard_whether_the_cores_listing_or_its_answer_comes_first() {
     for listing_first in [false, true] {
-        let (s, fake, _home) = world(RunReply::Now);
-        let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
-        let mut rt = rune::Runtime::with_text(s, crate::views::view, (1280.0, 800.0), rune::Env::new(true, 1.0), text);
-        let frames = |rt: &mut rune::Runtime<Rundr>| (0..4).for_each(|_| { rt.frame(1.0 / 60.0); });
-        rt.update(|s, tx| s.sync(tx));
-        frames(&mut rt);
+        let (mut rt, fake, _home) = drawn();
         for (n, (name, args)) in [("tab.new", json!({})), ("pane.split", json!({ "direction": "right" }))].into_iter().enumerate() {
-            rt.update(|s, tx| s.run(name, args.clone(), tx));
-            frames(&mut rt);
-            let pane = rt.state.focused_key.clone().expect("the new pane is the focused one");
-            assert_eq!(keyboard(&rt), crate::starts::element_key(&pane), "{name}: the pane that is starting holds the keyboard");
-            assert!(fake.wait_until(Duration::from_secs(5), |f| f.runs().len() > n), "the core answers");
-            std::thread::sleep(Duration::from_millis(50));
-            if listing_first {
-                rt.update(|s, tx| {
-                    s.live = rundr_core::listing::shape_listing(&fake.live());
-                    let token = s.starts.get(&pane).expect("the pane waits").token.clone();
-                    let address = s.live.iter().find(|(_, r)| r.pointer("/labels/rundr.start").and_then(Value::as_str) == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
-                    assert!(s.start_claims(&token, &address, tx), "the terminal is for the pane that waits");
-                });
-                frames(&mut rt);
-            }
-            rt.update(|s, tx| s.starts_answered(tx));
-            frames(&mut rt);
-            let terminal = rt.state.terms.get(&pane).map(|slot| slot.term.key().to_owned()).expect("the pane has its terminal");
-            assert_eq!(keyboard(&rt), terminal, "{name}, the listing first: {listing_first}");
+            let pane = started(&mut rt, &fake, n, name, args, listing_first);
+            assert_eq!(keyboard(&rt), terminal_of(&rt, &pane), "{name}, the listing first: {listing_first}");
         }
+    }
+}
+
+/// A terminal attached again (the core came back, or started it again) is drawn by a new element: the keyboard that was on the old one is on it, and not on the terminal beside it.
+#[test]
+fn a_terminal_attached_again_keeps_the_keyboard() {
+    let (mut rt, fake, _home) = drawn();
+    started(&mut rt, &fake, 0, "tab.new", json!({}), false);
+    let pane = started(&mut rt, &fake, 1, "pane.split", json!({ "direction": "right" }), false);
+    let before = terminal_of(&rt, &pane);
+    rt.update(|s, tx| s.reattach(&pane, tx));
+    frames(&mut rt);
+    let after = terminal_of(&rt, &pane);
+    assert_ne!(before, after, "the pane's terminal is a new element");
+    assert_eq!(keyboard(&rt), after);
+}
+
+/// A person who opened the palette while the terminal started keeps typing in it: the terminal that arrives takes no key of theirs for its program.
+#[test]
+fn a_terminal_that_arrives_while_the_palette_is_open_takes_no_key_of_it() {
+    for listing_first in [false, true] {
+        let (mut rt, fake, _home) = drawn();
+        let pane = asked(&mut rt, "tab.new", json!({}));
+        rt.update(|s, tx| s.run("app.palette", json!({}), tx));
+        frames(&mut rt);
+        let field = keyboard(&rt);
+        assert_ne!(field, crate::starts::element_key(&pane), "the palette has the keyboard");
+        landed(&mut rt, &fake, 0, &pane, listing_first);
+        assert_eq!(keyboard(&rt), field, "the keyboard stayed in the palette (the listing first: {listing_first})");
     }
 }

@@ -61,7 +61,7 @@ impl Rundr {
             rundr_core::closing::lost(self);
             let keys: Vec<String> = self.terms.keys().cloned().collect();
             for key in keys {
-                self.reattach(&key);
+                self.reattach(&key, tx);
             }
         }
         self.start_pump(core.clone());
@@ -503,7 +503,7 @@ impl Rundr {
         for key in self.terms.keys().cloned().collect::<Vec<_>>() {
             let address = self.terms[&key].address.clone();
             if self.live.get(&address).is_some_and(|r| r["pid"].as_u64().is_some()) {
-                self.reattach_if_needed(&key);
+                self.reattach_if_needed(&key, tx);
             }
             self.tell_term(&key);
         }
