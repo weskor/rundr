@@ -139,6 +139,8 @@ say() { # status name detail
 if [ "$tier" = fast ] || [ "$tier" = changed ]; then
   select=(--lib --bins --tests)
   filter=(-- --skip slow::)
+  # The app alone has no library: cargo refuses `--lib` where no chosen package has one.
+  if [ "$tier" = changed ] && [ "${chosen[*]}" = rundr ]; then select=(--bins --tests); fi
 else
   select=()
   filter=()

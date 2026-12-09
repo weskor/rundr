@@ -194,3 +194,43 @@ fn quitting_returns_at_once_and_the_goodbye_writes_the_last_layout_after_the_win
     let written = s.core.clone().expect("a core").call("doc.get", json!({ "name": "herdr-app" })).expect("the document");
     assert!(written.to_string().contains(&format!("\"{address}\"")), "the core has the layout with the new terminal: {written}");
 }
+
+/// The key of the element that has the keyboard in a drawn window.
+fn keyboard(rt: &rune::Runtime<Rundr>) -> String {
+    rt.elements().iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key.clone()).unwrap_or_default()
+}
+
+/// The terminal of a new tab and of a split has the keyboard when it is there, whichever comes first: the worker's answer, or the core's listing with the terminal in it. When the listing came first the
+/// keyboard stayed with the placeholder that was gone, and Rune handed it to a neighbour: in a split the terminal beside it, which then took what was typed for the new one.
+#[test]
+fn a_new_terminal_has_the_keyboard_whether_the_cores_listing_or_its_answer_comes_first() {
+    for listing_first in [false, true] {
+        let (s, fake, _home) = world(RunReply::Now);
+        let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let mut rt = rune::Runtime::with_text(s, crate::views::view, (1280.0, 800.0), rune::Env::new(true, 1.0), text);
+        let frames = |rt: &mut rune::Runtime<Rundr>| (0..4).for_each(|_| { rt.frame(1.0 / 60.0); });
+        rt.update(|s, tx| s.sync(tx));
+        frames(&mut rt);
+        for (n, (name, args)) in [("tab.new", json!({})), ("pane.split", json!({ "direction": "right" }))].into_iter().enumerate() {
+            rt.update(|s, tx| s.run(name, args.clone(), tx));
+            frames(&mut rt);
+            let pane = rt.state.focused_key.clone().expect("the new pane is the focused one");
+            assert_eq!(keyboard(&rt), crate::starts::element_key(&pane), "{name}: the pane that is starting holds the keyboard");
+            assert!(fake.wait_until(Duration::from_secs(5), |f| f.runs().len() > n), "the core answers");
+            std::thread::sleep(Duration::from_millis(50));
+            if listing_first {
+                rt.update(|s, tx| {
+                    s.live = rundr_core::listing::shape_listing(&fake.live());
+                    let token = s.starts.get(&pane).expect("the pane waits").token.clone();
+                    let address = s.live.iter().find(|(_, r)| r.pointer("/labels/rundr.start").and_then(Value::as_str) == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
+                    assert!(s.start_claims(&token, &address, tx), "the terminal is for the pane that waits");
+                });
+                frames(&mut rt);
+            }
+            rt.update(|s, tx| s.starts_answered(tx));
+            frames(&mut rt);
+            let terminal = rt.state.terms.get(&pane).map(|slot| slot.term.key().to_owned()).expect("the pane has its terminal");
+            assert_eq!(keyboard(&rt), terminal, "{name}, the listing first: {listing_first}");
+        }
+    }
+}

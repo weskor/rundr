@@ -65,7 +65,7 @@ impl Rundr {
                 Do::WakeAt(at) => tx.wake_at(at),
                 Do::Say(words) => self.toast("Not sent", words, false, None),
                 Do::Kill(address) => self.kill(&[address]),
-                Do::Attached { .. } => {}
+                Do::Attached { pane, .. } => self.start_attached(&pane, tx),
             }
         }
     }
@@ -101,18 +101,18 @@ impl Rundr {
 
     fn start_landed(&mut self, pane: &str, token: &str, result: Result<String, String>, tx: &mut Tx) {
         let dos = self.starts.answer(&mut self.model, tx.clock(), pane, token, result);
-        let attached: Vec<String> = dos.iter().filter_map(|d| if let Do::Attached { pane, .. } = d { Some(pane.clone()) } else { None }).collect();
         self.starts_do(dos, tx);
-        // The pane that had the keyboard has the terminal now: it is the same card, in the same place.
-        for pane in attached {
-            let key = self.pane_key(&pane);
-            if self.focused_key.as_deref() == Some(key.as_str()) {
-                self.sync_terms();
-                if let Some(slot) = self.terms.get(&key) {
-                    slot.term.set_focused(true);
-                }
-                self.focus_element(tx);
+    }
+
+    /// The pane that had the keyboard has the terminal now, in the same card: the keyboard goes from the placeholder, which is gone, to the terminal. Whichever way the terminal came: the worker's answer (`start_landed`) or, before it, the core's listing (`start_claims`), where Rune would else hand the keyboard to a neighbour (in a split, the terminal beside it).
+    fn start_attached(&mut self, pane: &str, tx: &mut Tx) {
+        let key = self.pane_key(pane);
+        if self.focused_key.as_deref() == Some(key.as_str()) {
+            self.sync_terms();
+            if let Some(slot) = self.terms.get(&key) {
+                slot.term.set_focused(true);
             }
+            self.focus_element(tx);
         }
     }
 
