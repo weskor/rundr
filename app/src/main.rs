@@ -64,7 +64,8 @@ fn init() -> Rundr {
         rundr_feature_settings::colours::sync(&mut s);
         s.connect(0.0);
         s.automations_open();
-        s.skills_follow(); rune_notify::prepare(); // starts the notification probe now: until it has answered, `available()` is false and the first one would be dropped
+        s.skills_follow();
+        if std::env::var_os("RUNDR_NO_NOTIFY").is_none() { rune_notify::prepare() } // the desktop's notification probe starts now: until it has answered, `available()` is false and the first notice would be dropped
     } else if scenes::seam("RUNDR_AUTOMATIONS").is_some() {
         // A scene that proves Automations opens the engine under its own (temporary) config folder.
         s.automations_open();

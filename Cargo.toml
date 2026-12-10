@@ -46,15 +46,16 @@ rundr-feature-review = { path = "crates/features/review" }
 #   [patch."https://github.com/herdrdev/herdr-app"]
 #   ghostty-sys = { path = "/path/to/herdr-app/crates/ghostty-sys" }
 ghostty-sys = { git = "https://github.com/herdrdev/herdr-app", rev = "a547b16ccb5e8811b2dd8b3b901d31df8f05e55a" }
-# rune, at the revision OpenCode (Rune) `c4abe3da0` builds against. The features are the old defaults, plus `x11` (new in the defaults; without it a Linux
-# build has no X11 window backend), and without the new defaults rundr does not use: `audio-decode` (no clip playback), `hunspell` (spell check of text fields
-# through the MPL-2.0 `spellbook`), `wayland-csd-frame` and `wayland-csd-title` (client-side frame and title of a Wayland window; rundr draws its own title bar),
-# `jspi` and `web-video` (web builds only). `png`, `svg` and `embedded-fonts` are named as they are in `rune`'s own default list; the sub-crate defaults it also
-# lists (`rune-gpu/default` and the like) are only those same features again. `tooling` links `--scene`,
+# rune, at the revision OpenCode (Rune) `c4abe3da0` builds against. The features are what rundr had at the old pin: the old defaults; `x11` (new in the defaults:
+# without it a Linux build has no X11 window backend); `wayland-csd-frame` (the frame, without a title, of a Wayland window on a compositor that draws none: Rune's
+# `winit` had it unconditionally at the old pin, and a window of rundr's without its own title bar would have no edges to resize by without it). The new defaults
+# rundr does not use are out: `audio-decode` (no clip playback), `hunspell` (spell check of text fields through the MPL-2.0 `spellbook`), `wayland-csd-title` (a
+# title in that frame; rundr draws its own title bar), `jspi` and `web-video` (web builds only). `png`, `svg` and `embedded-fonts` are named as they are in
+# `rune`'s own default list; the sub-crate defaults it also lists (`rune-gpu/default` and the like) are only those same features again. `tooling` links `--scene`,
 # `--snap`, `--tree` and `--script` into release builds too (debug builds always have them). The phase clocks that `rundr --scene NAME --measure`
 # reads (`frame-profile`) are `rundr-perf`'s own feature of rune, so a release build does not have them.
 rune = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71", default-features = false, features = [
-    "accessibility", "dbus", "embedded-fonts", "metal-backend", "ogg-audio", "png", "svg", "tooling", "x11",
+    "accessibility", "dbus", "embedded-fonts", "metal-backend", "ogg-audio", "png", "svg", "tooling", "wayland-csd-frame", "x11",
 ] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
 # OpenCode (Rune) (anomalyco/opencode-rune, MIT; see THIRD_PARTY_NOTICES.md). `opencode-ui`, `opencode-code-view` and a
@@ -83,12 +84,13 @@ tempfile = "3"
 
 # Rune's own copies of crates it patches (`vendor/` in the rune repo, at the same rev as `rune` above: keep them equal). A dependency's
 # `[patch]` does not reach the workspace that depends on it, so rundr repeats them. wgpu-hal: partial presents, device-loss handling (rune-gpu
-# calls them, so a build without the patch does not compile); winit: Wayland corner radius and early system reads, and the
+# calls them, so a build without the patch does not compile); winit and sctk-adwaita: Wayland corner radius and early system reads, and the
 # keep-alive of `zwp_text_input_v3` across seat capability changes; naga: constant-folding fix (gfx-rs/wgpu#7793); parley_engine: UAX #9
 # rule L1 and shaping caches; accesskit_*: headings, landmarks and set sizes reaching the platform's accessibility API.
 [patch.crates-io]
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
 winit = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
 parley_engine = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
 accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }

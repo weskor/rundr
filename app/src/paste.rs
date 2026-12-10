@@ -89,8 +89,7 @@ impl Rundr {
         self.terminal_input(key, &bytes);
     }
 
-    /// An image from the clipboard: a program is typed at, so the picture goes to a file and its path is pasted, as a dropped file's is. On this computer the file is rundr's own
-    /// (`pasted`); for a terminal on another machine it is sent there, where its agent reads.
+    /// An image from the clipboard: a program is typed at, so the picture goes to a file and its path is pasted, as a dropped file's is. On this computer the file is rundr's own (`pasted`); for a terminal on another machine it is sent there, where its agent reads.
     fn send_image(&mut self, key: &str, image: &rune::clipboard::ClipboardImage) {
         if !self.terms.get(key).is_some_and(|s| s.address.contains('/')) {
             return rundr_feature_terminal_safety::paste_image(self, key, image.clone());
