@@ -80,7 +80,7 @@ fn tree_handle<H: ReviewHost>(space: &str, width: f32) -> El {
             rune::Phase::Move => s.change_ui_mut(&drag_space).tree_width = Some(rundr_change::tree::clamp_width(d.data + d.dx)),
             rune::Phase::Up => s.save_ui(),
         })
-        .on_double_press_tx(move |s: &mut H, _tx: &mut Tx| {
+        .on_double_press(move |s: &mut H, _tx: &mut Tx| {
             s.change_ui_mut(&reset_space).tree_width = None;
             s.save_ui();
         })
@@ -90,7 +90,7 @@ fn tree_handle<H: ReviewHost>(space: &str, width: f32) -> El {
 /// than what leaves the diff 56 pt to be seen at its right.
 fn sheet<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> Vec<El> {
     let w = TREE_W.min((v.browse.tree.card_w - 56.0).max(200.0));
-    let scrim = el().key("chg-tree-scrim").absolute(0.0, 0.0).w_full().h_full().fill(p.scrim).a11y_hidden().on_press_tx(|s: &mut H, tx: &mut Tx| s.close_sheet(tx));
+    let scrim = el().key("chg-tree-scrim").absolute(0.0, 0.0).w_full().h_full().fill(p.scrim).a11y_hidden().on_press(|s: &mut H, tx: &mut Tx| s.close_sheet(tx));
     let panel = col().key("chg-tree-sheet").role("dialog").label("Files").absolute(0.0, 0.0).h_full().fill(p.bg_base).elevate(p.overlay).on_press(|_: &mut H| {}).child(crate::treeview::column(s, v, p, w));
     let _ = space;
     vec![scrim, panel]
@@ -164,7 +164,7 @@ fn half<H: ReviewHost>(p: &Pal, h: Half<'_>, press: impl Fn(&mut H, &mut Tx) + '
         .help(tip)
         .child(icon(glyph, 16.0).color(ink(p.icon, p.icon_muted)))
         .children(words.then(|| text(label.to_owned()).font(FONT).color(if on { p.text } else { p.muted }).single_line().key("half-words")))
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx));
+        .on_press(move |s: &mut H, tx: &mut Tx| press(s, tx));
     let b = if keys.is_empty() { b } else { rundr_ui::widgets::help_keys(b, keys.iter().copied()) };
     rundr_ui::buttons::member(b.focus_selected(on), p)
 }
@@ -286,7 +286,7 @@ fn back<H: ReviewHost>(p: &Pal, label: String) -> El {
         .role("button")
         .label(label.clone())
         .child(text(label).font(opencode_ui::style::UI_MED).color(p.muted).single_line());
-    rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(b, ["w"], false), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.mode", json!({ "mode": "walkthrough" }), tx))
+    rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(b, ["w"], false), p).on_press(|s: &mut H, tx: &mut Tx| s.run("change.mode", json!({ "mode": "walkthrough" }), tx))
 }
 
 /// The width of a piece of text in the bar's small type.
@@ -367,7 +367,7 @@ pub struct Controls {
 
 pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, plan: &Plan, layer: &mut Vec<El>) -> Controls {
     let shown = tree_width(s, v, space).is_some() || sheet_open(s, v, space);
-    let toggle = rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::member(icon_button(p, "change-tree-toggle", &opencode_ui::panel_chrome::FILETREE, "Toggle file tree", 36.0, shown), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx)), "Toggle file tree", Some("change.tree"));
+    let toggle = rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::member(icon_button(p, "change-tree-toggle", &opencode_ui::panel_chrome::FILETREE, "Toggle file tree", 36.0, shown), p).on_press(|s: &mut H, tx: &mut Tx| s.run("change.tree", serde_json::Value::Null, tx)), "Toggle file tree", Some("change.tree"));
     let bits = Bits::of(v);
     let mut lead = vec![toggle];
     if v.has_picker() {
@@ -378,7 +378,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     if plan.shown(Id::Totals) {
         lead.push(totals(v, p));
     }
-    let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| rundr_ui::buttons::member(rundr_ui::widgets::help_keys(icon_button(p, key, glyph, label, 36.0, false), [keys]), p).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
+    let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| rundr_ui::buttons::member(rundr_ui::widgets::help_keys(icon_button(p, key, glyph, label, 36.0, false), [keys]), p).on_press(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
     // The viewed figure reads the same at every width; where the index fits it stands before it as its own run, `1/4  2 of 4 viewed`.
     let mut index = row()
         .key("chg-index")
@@ -425,7 +425,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         if plan.shown(Id::Hidden) {
             chip = chip.child(text(words).font(FONT).color(p.muted).single_line());
         }
-        lead.push(rundr_ui::buttons::member(rundr_ui::widgets::help_keys(chip, ["space", "h"]), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx)));
+        lead.push(rundr_ui::buttons::member(rundr_ui::widgets::help_keys(chip, ["space", "h"]), p).on_press(|s: &mut H, tx: &mut Tx| s.run("change.option", json!({ "name": "tests", "value": "off" }), tx)));
     }
     if plan.shown(Id::Back) && let Some(words) = back_words(v) {
         lead.push(back::<H>(p, words));
@@ -434,7 +434,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     // "2 notes" opens the notes of the change (also while it is open, with none).
     let link = |key: &'static str, words: String, tip: &'static str, keys: &'static [&'static str], on_press: Press<H>| {
         let b = row().key(key).h(CONTROL_H).px(6.0).radius(rundr_ui::tokens::radius::CONTROL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(words.clone()).help(tip.to_owned()).child(text(words).font(FONT).color(p.muted).single_line());
-        rundr_ui::buttons::member(rundr_ui::widgets::help_keys(b, keys.iter().copied()), p).on_press_tx(move |s: &mut H, tx: &mut Tx| on_press(s, tx))
+        rundr_ui::buttons::member(rundr_ui::widgets::help_keys(b, keys.iter().copied()), p).on_press(move |s: &mut H, tx: &mut Tx| on_press(s, tx))
     };
     if plan.shown(Id::Counts) {
         if bits.open > 0 {
@@ -481,7 +481,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
             rundr_ui::widgets::help_keys(b.help(viewed_words(on)), ["M"])
         };
         let b = rundr_ui::buttons::member(b, p);
-        trail.push(if allowed { b.on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
+        trail.push(if allowed { b.on_press(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
     }
     // The bar's controls after the switch are one roving group: one Tab stop, ← and → between them.
     let lead = vec![rundr_ui::roving::toolbar(row().key("chg-lead").gap(GAP).center_y().shrink().min_w(0.0).children(lead), "Changes bar")];

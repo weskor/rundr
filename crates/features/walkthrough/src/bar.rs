@@ -109,7 +109,7 @@ pub fn controls<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, plan: &Plan, lay
         } else {
             rundr_ui::buttons::member(icon_button(p, "walk-code-open", &ic::CODE, "Open in Review", CONTROL_H, false), p)
         };
-        let open = open.on_press_tx(|s: &mut H, tx: &mut Tx| {
+        let open = open.on_press(|s: &mut H, tx: &mut Tx| {
             s.run("change.walk", json!({ "to": "open" }), tx);
             tx.blur();
         });

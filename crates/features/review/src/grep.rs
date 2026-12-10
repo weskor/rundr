@@ -125,5 +125,5 @@ fn hit_row<H: ReviewHost>(p: &Pal, at: usize, n: usize, lit: bool, path: &str, l
         .label(format!("{path} line {line}: {shown}"))
         .child(row().key("line-col").w(number_w).justify_end().child(text(line.to_string()).font(CODE).color(p.muted).single_line().key("line")))
         .child(text(shown.to_owned()).font(CODE).color(p.text).truncate().min_w(0.0).grow(1.0).key("text"))
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_grep_open(n, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| s.change_grep_open(n, tx))
 }

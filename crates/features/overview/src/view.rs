@@ -139,7 +139,7 @@ fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, gro
     if let Some(url) = check.link() {
         r = r.hover_group().child(rundr_ui::tokens::motion::reveal(icon(&ic::OUTLINE_ARROW_UP_RIGHT, 16.0).color(p.icon_muted).key("open-icon").a11y_hidden()));
         let space = space.to_owned();
-        r = pressable(p, r, url).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(i), tx));
+        r = pressable(p, r, url).on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(i), tx));
     }
     r
 }
@@ -186,7 +186,7 @@ fn checks<H: OverviewHost>(p: &'static Pal, space: &str, details: Option<&Reques
         let what = if all { "Hide passing" } else { "Show all" };
         let target = space.to_owned();
         let r = disclosure(p, "overview-checks-summary", Some(mark(p, worst)), pieces, what, all);
-        pressable(p, r, if all { "List only the checks that are not passing" } else { "List every check, the passing ones too" }).on_press_tx(move |s: &mut H, _tx: &mut Tx| toggle_checks(s, &target))
+        pressable(p, r, if all { "List only the checks that are not passing" } else { "List every check, the passing ones too" }).on_press(move |s: &mut H, _tx: &mut Tx| toggle_checks(s, &target))
     } else {
         shell(p, "overview-checks-summary".to_owned(), false, H_LIST, 12.0).child(mark(p, worst)).child(pieces)
     };
@@ -233,7 +233,7 @@ fn discussion<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &st
         let pieces = row().key("pieces").grow(1.0).min_w(0.0).child(text(format!("{resolved} resolved")).font(UI).color(p.muted).single_line());
         let what = if all { "Hide" } else { "Show" };
         let r = disclosure(p, "overview-resolved", None, pieces, what, all);
-        parts.push(Part::Row(pressable(p, r, if all { "Fold the resolved threads away" } else { "List the resolved threads too" }).on_press_tx(move |s: &mut H, _tx: &mut Tx| toggle_resolved(s, &target))));
+        parts.push(Part::Row(pressable(p, r, if all { "Fold the resolved threads away" } else { "List the resolved threads too" }).on_press(move |s: &mut H, _tx: &mut Tx| toggle_resolved(s, &target))));
     }
     Some(section::<H>(p, "overview-discussion", "overview-discussion-head", "Discussion", Some((note, p.muted)), more, parts).help("The request's existing review threads: read-only"))
 }
@@ -293,7 +293,7 @@ fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, ru
             .child(bubble)
             .child(lines);
         let help = if e.at.is_some() { "Show this thread in Review" } else { e.outdated().map_or("This thread is not on a line of this change", rundr_change::discuss::outdated_words) };
-        with_rule(p, pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)), rule)
+        with_rule(p, pressable(p, r, help).on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)), rule)
     })
 }
 
@@ -346,7 +346,7 @@ fn description<H: OverviewHost>(p: &'static Pal, space: &str, body: El, measured
     if long {
         let target = space.to_owned();
         let r = disclosure(p, "overview-description-more", None, row().key("pieces").grow(1.0).min_w(0.0), if open { "Show less" } else { "Show all" }, open);
-        rows.push(Part::Row(pressable(p, r, if open { "Show the first lines of the description only" } else { "Show the whole description" }).on_press_tx(move |s: &mut H, _tx: &mut Tx| toggle_description(s, &target))));
+        rows.push(Part::Row(pressable(p, r, if open { "Show the first lines of the description only" } else { "Show the whole description" }).on_press(move |s: &mut H, _tx: &mut Tx| toggle_description(s, &target))));
     }
     section::<H>(p, "overview-description", "overview-description-head", "Description", note.map(|n| (n, p.muted)), None, rows)
 }
@@ -369,7 +369,7 @@ fn commit_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, e: &Entry, slotte
     r = r.child(text(age).font(UI).color(p.muted).single_line().key("age"));
     r = r.children(crate::rail::counts(p, e.adds as u64, e.dels as u64));
     let space = space.to_owned();
-    pressable(p, r, if e.current { "Shown in Review now" } else { "Show this commit in Review" }).on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Commit(i), tx))
+    pressable(p, r, if e.current { "Shown in Review now" } else { "Show this commit in Review" }).on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Commit(i), tx))
 }
 
 /// "N uncommitted files": the row before the commits while the working tree is dirty; a press shows them in Review.
@@ -383,7 +383,7 @@ fn uncommitted_row<H: OverviewHost>(v: &Change<H::Views>, p: &Pal, space: &str, 
         .child(text(words_text).font(if v.is_worktree() { UI_MED } else { UI }).color(p.text).truncate_fade().key("title").grow(1.0).min_w(0.0))
         .children(crate::rail::counts(p, dirty.additions as u64, dirty.deletions as u64));
     let help = if v.is_worktree() { "Shown in Review now" } else { "Show what is on disk and not committed yet in Review" };
-    Some(pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| s.open_worktree(&space, tx)))
+    Some(pressable(p, r, help).on_press(move |s: &mut H, tx: &mut Tx| s.open_worktree(&space, tx)))
 }
 
 fn commits<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &str, seen: &Seen) -> El {

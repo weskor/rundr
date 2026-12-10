@@ -55,7 +55,7 @@ pub fn panel<H: AutosView>(s: &H, k: &Kit, d: &Draft) -> El {
     } else if d.family != Family::Event {
         controls = controls.child(text("A timer has no event: the text is sent as written.").font(k.ty.text_xsmall).color(k.c.text_faint));
     }
-    let run = Button::new("Test").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(d.request().is_err()).on_press_tx(|s: &mut H, tx: &mut Tx| autos_test(s, tx)).build(k).key("test-run");
+    let run = Button::new("Test").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).disabled(d.request().is_err()).on_press(|s: &mut H, tx: &mut Tx| autos_test(s, tx)).build(k).key("test-run");
     controls = controls.child(el().grow(1.0)).child(run);
     rows.push(stacked(k, "test-controls", "Try it on a sample", "Runs what a real run would, over an example event; nothing is sent or saved", controls));
     match &s.autos().test.result {

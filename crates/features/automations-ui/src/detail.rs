@@ -71,13 +71,13 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
             button(label, ButtonVariant::Neutral)
                 .control_size(ControlSize::Regular)
                 .disabled(waiting.is_some())
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
+                .on_press(move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
                 .build(rundr_ui::theme::kit(s.dark()))
                 .key("auto-pause-resume"),
         );
     }
     let edit_id = id.clone();
-    actions = actions.child(button("Edit", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Edit { id: edit_id.clone() }, tx)).build(rundr_ui::theme::kit(s.dark())).key("auto-edit"));
+    actions = actions.child(button("Edit", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Edit { id: edit_id.clone() }, tx)).build(rundr_ui::theme::kit(s.dark())).key("auto-edit"));
     let anchor = "auto-detail-more".to_owned();
     let open = s.menu_open_at(&anchor);
     let menu_row = r.clone();
@@ -109,12 +109,12 @@ fn notice<H: AutosView>(p: &Pal, k: &Kit, r: &Row) -> Option<El> {
             .center()
             .fill(p.layer2)
             .hover(p.layer3)
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| autos_resume_ask(s, &id, tx))
+            .on_press(move |s: &mut H, tx: &mut Tx| autos_resume_ask(s, &id, tx))
             .child(text(label).font(META_MED).color(p.text))
     };
     let output = {
         let id = r.id.clone();
-        row().key("auto-show-output").role("button").reach().label("Show last output").h(rundr_ui::tokens::space::H_CONTROL).px(10.0).radius(rundr_ui::tokens::radius::CONTROL).center().hover(p.hover).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
+        row().key("auto-show-output").role("button").reach().label("Show last output").h(rundr_ui::tokens::space::H_CONTROL).px(10.0).radius(rundr_ui::tokens::radius::CONTROL).center().hover(p.hover).on_press(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
     };
     match r.dot {
         Dot::Waiting => Some(banner(

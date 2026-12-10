@@ -18,7 +18,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use rune::{Color, KeyEvent, Keybind, Span, TextStyle, Tx};
-use rune_kit::syntax::{Highlight, Paint, Syntax, SyntaxTheme, highlight};
+use rune_kit::syntax::{Highlight, Highlighter, Paint, Syntax, SyntaxTheme};
 use opencode_ui::palette::{Pal, kit};
 
 pub use diff::{DiffDocState, DiffFind, DiffViewer, PreparedDiffDoc, default_file_header};
@@ -366,7 +366,7 @@ impl HighlightChunk {
     /// `rune_kit::syntax` lexes incrementally.
     pub fn lines<'a>(lang: Option<&str>, first: u32, last: u32, line: impl Fn(u32) -> &'a str) -> std::sync::Arc<Self> {
         Self::build_with(first, last, line, |buf, base| {
-            highlight(lang, buf)
+            Highlighter::builtin().highlight(lang, buf)
                 .iter()
                 .filter(|(r, _)| r.end > base)
                 .map(|(r, p)| (r.start.max(base) - base..r.end - base, *p))
@@ -374,12 +374,16 @@ impl HighlightChunk {
         })
     }
 
-    /// [`Self::lines`] for a background read worker, using `builtin` directly so short-lived
-    /// pool threads do not hold cached 128 KiB sources in thread-local storage.
+    /// [`Self::lines`] for a background read worker. `rune_kit::syntax::builtin`, which skipped the
+    /// per-thread cache, is gone: `Highlighter::highlight` keeps its output and a copy of the source
+    /// in the worker thread's cache (rune bounds it at 2 MiB; it goes with the thread), and the
+    /// lexing is bounded as before (the first 128 KiB, 32,768 ranges).
     pub fn lines_worker<'a>(lang: Option<&str>, first: u32, last: u32, line: impl Fn(u32) -> &'a str) -> std::sync::Arc<Self> {
         Self::build_with(first, last, line, |buf, base| {
-            rune_kit::syntax::builtin(lang, buf)
-                .into_iter()
+            rune_kit::syntax::Highlighter::builtin()
+                .highlight(lang, buf)
+                .iter()
+                .cloned()
                 .filter(|(r, _)| r.end > base)
                 .map(|(r, p)| (r.start.max(base) - base..r.end - base, p))
                 .collect()

@@ -194,7 +194,7 @@ fn table_row<H: FilesView>(p: &Pal, doc: &Arc<Table>, n: usize) -> El {
             .fill(pal.layer1)
             .hover(pal.hover)
             .pin(None, Some(2.0), Some(4.0), None))
-            .on_press_tx(move |_: &mut H, tx: &mut Tx| tx.copy(src.cell(n, i).unwrap_or("").to_owned()))
+            .on_press(move |_: &mut H, tx: &mut Tx| tx.copy(src.cell(n, i).unwrap_or("").to_owned()))
             .child(icon(&ic::OUTLINE_COPY, 14.0).color(pal.icon_muted));
         let words = text(value.to_owned()).key("value").font(if n == 0 { UI_MED } else { UI }).color(pal.text).grow(1.0).min_w(0.0).shrink().selectable(true).truncate_fade();
         let cell = row()

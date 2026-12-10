@@ -158,7 +158,7 @@ fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'s
 
 /// [`end_button`] that is the trigger of a menu: `open` while its menu shows (`rundr_ui::menu::trigger`).
 fn end_button_open(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, open: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    let button = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press);
+    let button = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press(press);
     let button = if on { button.state(rune_kit::State::Pressed) } else { button };
     let built = button.build(k).key(key).preserve_focus_on_press(true);
     let built = if on { built.fill(tokens::colors(k.dark).layer2) } else { built };
@@ -185,7 +185,7 @@ fn panel_toggle(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Ico
         .focus_inset(rundr_ui::theme::pal(k.dark))
         .child(icon(glyph, space::ICON).color(c.icon_muted).a11y_hidden())
         .child(rune::text(label).font(tokens::ty::UI).color(c.muted).single_line())
-        .on_press_tx(press);
+        .on_press(press);
     if on { built.fill(c.layer2) } else { built }
 }
 
@@ -252,7 +252,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
         .overflow(TabOverflow::ShrinkThenScroll { min_width: widest.min(TAB_READ), max_width: widest, pinned_width: 36.0, fade_width: 24.0 })
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
-        .close_icon(&ic::XMARK_SMALL)
+        .close_icon(&ic::XMARK_SMALL).help_when_truncated(false).overflow_chevrons(false) // rundr's own hover card and "All tabs" button do those
         .busy_indicator(|_| el().size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()))
         .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed" })
         .trailing_action(plus)

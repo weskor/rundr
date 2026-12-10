@@ -92,7 +92,7 @@ pub fn copy_button<H: 'static>(k: &Kit, key: &str, text_to_copy: &str) -> El {
         .radius(radius::CONTROL)
         .hover(c.hover)
         .press(c.pressed)
-        .on_press_tx(move |_: &mut H, tx: &mut Tx| {
+        .on_press(move |_: &mut H, tx: &mut Tx| {
             tx.copy(body.clone());
             copied(&id, tx.clock());
             tx.wake_after(std::time::Duration::from_secs_f64(COPIED_FOR));

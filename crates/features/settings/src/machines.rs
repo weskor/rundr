@@ -83,6 +83,6 @@ fn list<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn add<H: PageView>(_s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let button = Button::new("Add machine\u{2026}").variant(ButtonVariant::Neutral).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("machine.add", Value::Null, tx)).build(k).key("machines-add");
+    let button = Button::new("Add machine\u{2026}").variant(ButtonVariant::Neutral).on_press(|s: &mut H, tx: &mut Tx| s.run("machine.add", Value::Null, tx)).build(k).key("machines-add");
     vec![rundr_settings::rows::line(k, "machines-add-row", "Add a machine", "Reach a VPS, a Mac mini or a box at home over ssh; its agents keep running", button)]
 }

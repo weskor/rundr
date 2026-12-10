@@ -1,0 +1,302 @@
+--- a/crates/opencode-code-view/src/diff/chrome.rs
++++ b/crates/opencode-code-view/src/diff/chrome.rs
+@@ -447,7 +447,7 @@
+         });
+         if let (Some(notes), Some(at)) = (self.d.notes.clone(), at) {
+             let get_mut = self.d.get_mut.clone();
+-            code = code.on_background_press_tx(move |s: &mut S, tx| {
++            code = code.on_background_press(move |s: &mut S, tx: &mut Tx| {
+                 if !tx.touch_tap() {
+                     return;
+                 }
+@@ -501,14 +501,14 @@
+             .into_iter()
+             .map(|(how, name, glyph, label)| {
+                 let open = open.clone();
+-                gap_step_button_base(p, &self.look, name, glyph, label, w, GAP_H, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
++                gap_step_button_base(p, &self.look, name, glyph, label, w, GAP_H, fill).on_press(move |s: &mut S, tx: &mut Tx| {
+                     tx.instant();
+                     let how = if tx.mods().shift { Reveal::Step(Expand::All) } else { how };
+                     open(s, how, tx);
+                 })
+             })
+             .collect();
+-        let words = gap_words_base(p, &count).on_press_tx(move |s: &mut S, tx: &mut Tx| {
++        let words = gap_words_base(p, &count).on_press(move |s: &mut S, tx: &mut Tx| {
+             tx.instant();
+             open(s, Reveal::Around, tx);
+         });
+@@ -529,12 +529,12 @@
+         let w = gutter_w(&self.look, st, f) - SEPARATOR_GAP;
+         let button = {
+             let open = open.clone();
+-            gap_step_button_base(p, &self.look, "Open", &EXPAND_ALL, "Show the whitespace-only changes".to_owned(), w, GAP_H, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
++            gap_step_button_base(p, &self.look, "Open", &EXPAND_ALL, "Show the whitespace-only changes".to_owned(), w, GAP_H, fill).on_press(move |s: &mut S, tx: &mut Tx| {
+                 tx.instant();
+                 open(s, tx);
+             })
+         };
+-        let words = gap_words_base(p, &count).on_press_tx(move |s: &mut S, tx: &mut Tx| {
++        let words = gap_words_base(p, &count).on_press(move |s: &mut S, tx: &mut Tx| {
+             tx.instant();
+             open(s, tx);
+         });
+@@ -574,7 +574,7 @@
+             .role("button")
+             .label(if collapsed { opencode_i18n::t!("rune.diff.expandFile") } else { opencode_i18n::t!("rune.diff.collapseFile") })
+             .expanded(!collapsed)
+-            .on_press_tx(move |s: &mut S, tx: &mut Tx| {
++            .on_press(move |s: &mut S, tx: &mut Tx| {
+                 tx.instant();
+                 // rundr's patch: the host folds the file by its own rule when it has said it does.
+                 if let Some(cb) = &on_press {
+--- a/crates/opencode-code-view/src/file/view.rs
++++ b/crates/opencode-code-view/src/file/view.rs
+@@ -443,7 +443,7 @@
+             || {
+                 let notes = self.v.notes.clone();
+                 let get_mut = self.v.get_mut.clone();
+-                code_col_base(l, st, n).on_background_press_tx(move |s: &mut S, tx| {
++                code_col_base(l, st, n).on_background_press(move |s: &mut S, tx: &mut Tx| {
+                     if !tx.touch_tap() {
+                         return;
+                     }
+--- a/crates/opencode-code-view/src/find_bar.rs
++++ b/crates/opencode-code-view/src/find_bar.rs
+@@ -97,7 +97,7 @@
+     let button = |key: &'static str, label: &'static str, glyph: El, enabled: bool, press: PressFn<S>| {
+         let b = find_button_shell(p, key, label, glyph, enabled);
+         if enabled {
+-            b.on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, tx))
++            b.on_press(move |s: &mut S, tx: &mut Tx| press(s, tx))
+         } else {
+             b
+         }
+--- a/crates/opencode-code-view/src/lib.rs
++++ b/crates/opencode-code-view/src/lib.rs
+@@ -18,7 +18,7 @@
+ use std::sync::LazyLock;
+ 
+ use rune::{Color, KeyEvent, Keybind, Span, TextStyle, Tx};
+-use rune_kit::syntax::{Highlight, Paint, Syntax, SyntaxTheme, highlight};
++use rune_kit::syntax::{Highlight, Highlighter, Paint, Syntax, SyntaxTheme};
+ use opencode_ui::palette::{Pal, kit};
+ 
+ pub use diff::{DiffDocState, DiffFind, DiffViewer, PreparedDiffDoc, default_file_header};
+@@ -366,7 +366,7 @@
+     /// `rune_kit::syntax` lexes incrementally.
+     pub fn lines<'a>(lang: Option<&str>, first: u32, last: u32, line: impl Fn(u32) -> &'a str) -> std::sync::Arc<Self> {
+         Self::build_with(first, last, line, |buf, base| {
+-            highlight(lang, buf)
++            Highlighter::builtin().highlight(lang, buf)
+                 .iter()
+                 .filter(|(r, _)| r.end > base)
+                 .map(|(r, p)| (r.start.max(base) - base..r.end - base, *p))
+@@ -374,12 +374,16 @@
+         })
+     }
+ 
+-    /// [`Self::lines`] for a background read worker, using `builtin` directly so short-lived
+-    /// pool threads do not hold cached 128 KiB sources in thread-local storage.
++    /// [`Self::lines`] for a background read worker. `rune_kit::syntax::builtin`, which skipped the
++    /// per-thread cache, is gone: `Highlighter::highlight` keeps its output and a copy of the source
++    /// in the worker thread's cache (rune bounds it at 2 MiB; it goes with the thread), and the
++    /// lexing is bounded as before (the first 128 KiB, 32,768 ranges).
+     pub fn lines_worker<'a>(lang: Option<&str>, first: u32, last: u32, line: impl Fn(u32) -> &'a str) -> std::sync::Arc<Self> {
+         Self::build_with(first, last, line, |buf, base| {
+-            rune_kit::syntax::builtin(lang, buf)
+-                .into_iter()
++            rune_kit::syntax::Highlighter::builtin()
++                .highlight(lang, buf)
++                .iter()
++                .cloned()
+                 .filter(|(r, _)| r.end > base)
+                 .map(|(r, p)| (r.start.max(base) - base..r.end - base, p))
+                 .collect()
+--- a/crates/opencode-code-view/src/notes.rs
++++ b/crates/opencode-code-view/src/notes.rs
+@@ -234,7 +234,7 @@
+ /// The gutter's `+`, its 24 pt box's left edge `at` from the row's (rundr's patch: the diff has a slot of its own there, the file view puts it 8 past its number cell): 20 square, on
+ /// `--icon-interactive-base` with `--shadow-xs`, shown while the row is under the pointer or as `rest` says.
+ pub fn plus_button<S: 'static>(p: &Pal, at: f32, label: &str, tip: &str, rest: PlusRest, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+-    plus_button_shell(p, at, label, tip, rest).on_press_tx(move |s: &mut S, tx: &mut Tx| {
++    plus_button_shell(p, at, label, tip, rest).on_press(move |s: &mut S, tx: &mut Tx| {
+         tx.instant();
+         on(s, tx);
+     })
+--- a/crates/opencode-ui/src/panel_chrome.rs
++++ b/crates/opencode-ui/src/panel_chrome.rs
+@@ -80,7 +80,7 @@
+     if disabled {
+         return b;
+     }
+-    b.on_press_tx(press)
++    b.on_press(press)
+ }
+ 
+ /// The sidebar's header: its title past the toggle, then whatever ends it (stats, actions).
+@@ -172,7 +172,7 @@
+         .on_edit(on_edit)
+         .on_submit(on_submit)
+         .on_input_key(on_key);
+-    let clear_btn = (!edit.text.is_empty()).then(|| filter_clear_shell(p).on_press_tx(clear));
++    let clear_btn = (!edit.text.is_empty()).then(|| filter_clear_shell(p).on_press(clear));
+     filter_field_frame(p, hovered_key, edit.focused, input, clear_btn)
+ }
+ 
+--- a/crates/opencode-ui/src/popover/mod.rs
++++ b/crates/opencode-ui/src/popover/mod.rs
+@@ -120,7 +120,7 @@
+         .w_full()
+         .h_full()
+         .focusable(false)
+-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
++        .on_press(move |s: &mut S, tx: &mut Tx| {
+             if closes {
+                 tx.color_motion(rune::Spring::NONE);
+             } else {
+@@ -141,7 +141,7 @@
+         .w_full()
+         .h_full()
+         .focusable(false)
+-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
++        .on_press(move |s: &mut S, tx: &mut Tx| {
+             motion::closing(knobs(s), tx);
+             close(s, tx);
+         })
+@@ -187,7 +187,7 @@
+ pub fn search_button<S: 'static>(p: &Pal, key: &str, glyph: &'static rune::Icon, label: &str, press: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+     row().key(key.to_owned()).role("button").label(label.to_owned()).help(label.to_owned())
+         .size(24.0, 24.0).center().radius(6.0).hover(p.hover).press(p.pressed)
+-        .on_press_tx(press)
++        .on_press(press)
+         .child(icon(glyph, SLOT).color(p.icon_muted))
+ }
+ 
+@@ -303,7 +303,7 @@
+                 }
+                 hover(s, inside, tx);
+             })
+-            .on_press_tx(pick)
++            .on_press(pick)
+     };
+     let ink = if o.danger { p.danger } else { p.text };
+     let font = if o.medium { UI_MED } else { UI };
+--- a/crates/opencode-ui/src/popup/search.rs
++++ b/crates/opencode-ui/src/popup/search.rs
+@@ -71,7 +71,7 @@
+                 .center()
+                 .focus_inset(p)
+                 .hover_group()
+-                .on_press_tx(|s: &mut S, tx: &mut Tx| {
++                .on_press(|s: &mut S, tx: &mut Tx| {
+                     tx.instant();
+                     let query = &mut s.popup_mut().query;
+                     *query = TextEdit::new("");
+--- a/crates/opencode-ui/src/popup/standard.rs
++++ b/crates/opencode-ui/src/popup/standard.rs
+@@ -39,11 +39,11 @@
+         match entry {
+             Entry::Item(i) => item(p, &row_key(&i.id), &i.title, &i.keycaps, i.enabled, lit)
+                 .on_hover_change(move |s: &mut S, inside, tx: &mut Tx| hover_row(s, 0, n, inside, tx))
+-                .on_press_tx(move |s: &mut S, tx: &mut Tx| choose(s, n, tx)),
++                .on_press(move |s: &mut S, tx: &mut Tx| choose(s, n, tx)),
+             Entry::Sub(sub) if sub.enabled => item(p, &row_key(&sub.id), &sub.title, &[], true, lit)
+                 .child(icon(&CHEVRON, 16.0).key("chevron").color(p.standard.icon).mirror_in_rtl())
+                 .on_hover_change(move |s: &mut S, inside, tx: &mut Tx| hover_row(s, 0, n, inside, tx))
+-                .on_press_tx(move |s: &mut S, tx: &mut Tx| open_sub(s, n, false, tx)),
++                .on_press(move |s: &mut S, tx: &mut Tx| open_sub(s, n, false, tx)),
+             Entry::Sub(sub) => item(p, &row_key(&sub.id), &sub.title, &[], false, false)
+                 .child(icon(&CHEVRON, 16.0).key("chevron").color(p.standard.icon).mirror_in_rtl()),
+             Entry::Separator => rule(p, n, hair),
+@@ -66,7 +66,7 @@
+     let rows = menu.entries.iter().enumerate().map(|(m, entry)| match entry {
+         Entry::Item(i) => item(p, &row_key(&i.id), &i.title, &i.keycaps, i.enabled, active == Some(m))
+             .on_hover_change(move |s: &mut S, inside, tx: &mut Tx| hover_row(s, 1, m, inside, tx))
+-            .on_press_tx(move |s: &mut S, tx: &mut Tx| choose_sub(s, m, tx)),
++            .on_press(move |s: &mut S, tx: &mut Tx| choose_sub(s, m, tx)),
+         Entry::Separator => rule(p, m, hair),
+         Entry::Group(title) => heading(p, m, title),
+         // One level deep, as Desktop's app menu is.
+--- a/crates/opencode-ui/src/popup/trigger.rs
++++ b/crates/opencode-ui/src/popup/trigger.rs
+@@ -90,7 +90,7 @@
+             Effect::Nothing => tx.live_only(),
+         }
+     })
+-    .on_press_tx(move |s: &mut S, tx: &mut Tx| {
++    .on_press(move |s: &mut S, tx: &mut Tx| {
+         if !tx.by_keys() && s.popup().open_at(&clicked) {
+             super::dismiss(s, tx);
+         } else {
+@@ -99,7 +99,7 @@
+     })
+ }
+ 
+-/// [`menu_button`] as a builder step: `.menu_button(key, open)` where a trigger had `.on_press_tx(open)`.
++/// [`menu_button`] as a builder step: `.menu_button(key, open)` where a trigger had `.on_press(open)`.
+ pub trait MenuButton {
+     fn menu_button<S: PopupHost + 'static>(self, anchor: impl Into<String>, open: impl Fn(&mut S, &mut Tx) + 'static) -> El;
+ }
+--- a/crates/opencode-ui/src/popup/view.rs
++++ b/crates/opencode-ui/src/popup/view.rs
+@@ -354,7 +354,7 @@
+         .focusable(false)
+         // rundr's patch: the dismiss layer is not a control a person finds: nothing in the accessibility tree names it (the menu has its own label and Escape closes it).
+         .a11y_hidden()
+-        .on_press_tx(|s: &mut S, tx: &mut Tx| {
++        .on_press(|s: &mut S, tx: &mut Tx| {
+             popover::motion::closing(s.knobs(), tx);
+             close(s, None, focus::Reason::Outside, tx);
+         })
+--- a/crates/opencode-ui/src/sheet.rs
++++ b/crates/opencode-ui/src/sheet.rs
+@@ -40,7 +40,7 @@
+         .opacity(if leaving { 0.0 } else { 1.0 - drag.unwrap_or(0.0) / travel.max(1.0) })
+         .opacity_motion(fade)
+         .transition(Transition::asymmetric(Transition::opacity().springs(SpringPair::new(Spring::new(SLIDE_IN, 0.0), Spring::NONE)), Transition::none()))
+-        .on_press_tx(move |s: &mut S, tx: &mut Tx| dismiss(s, tx));
++        .on_press(move |s: &mut S, tx: &mut Tx| dismiss(s, tx));
+     let mut panel = col()
+         .key(key.to_owned())
+         .role("dialog")
+--- a/crates/opencode-ui/src/style.rs
++++ b/crates/opencode-ui/src/style.rs
+@@ -366,7 +366,7 @@
+         .hover_group()
+         .hover_motion(INSTANT, INSTANT)
+         .focusable(false)
+-        .on_press_tx(collapse)
++        .on_press(collapse)
+         .child(line)
+ }
+ 
+--- a/crates/opencode-ui/src/toast/view.rs
++++ b/crates/opencode-ui/src/toast/view.rs
+@@ -176,7 +176,7 @@
+         .press(p.pressed)
+         .hover_group()
+         .hover_motion(INSTANT, INSTANT)
+-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
++        .on_press(move |s: &mut S, tx: &mut Tx| {
+             tx.instant();
+             dismiss_id(s, id);
+             // `ToastOptions.onDismiss`: the person closed it.
+@@ -296,7 +296,7 @@
+         .hover(p.hover)
+         .press(p.pressed)
+         .hover_motion(INSTANT, INSTANT)
+-        .on_press_tx(move |s: &mut S, tx: &mut Tx| match action.clone() {
++        .on_press(move |s: &mut S, tx: &mut Tx| match action.clone() {
+             ToastAction::Reveal(_, path) => {
+                 dismiss_id(s, id);
+                 s.reveal_path(&path);
+@@ -322,7 +322,7 @@
+         .hover(p.hover)
+         .press(p.pressed)
+         .hover_motion(INSTANT, INSTANT)
+-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
++        .on_press(move |s: &mut S, tx: &mut Tx| {
+             tx.instant();
+             s.on_custom_action(id, action.clone(), tx);
+         })

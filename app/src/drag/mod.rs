@@ -87,7 +87,7 @@ pub fn tab(e: El, id: &str, lifted: bool) -> El {
             });
         })
         // The press that is not a drag selects the tab, as the strip's own does (and scrolls it into view); the one a drag leaves behind does nothing.
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+        .on_press(move |s: &mut Rundr, tx: &mut Tx| {
             if step(&mut s.drag.state, Event::Press) == Effect::Click {
                 s.run("tab.select", json!({ "id": press_id }), tx);
                 tx.scroll_into_view_in("tabs-scroll", format!("t-{press_id}"));
@@ -119,7 +119,7 @@ pub fn space(e: El, id: &str, select: impl Fn(&mut Rundr, &mut Tx) + 'static) ->
         let id = id.clone();
         handle(s, d, tx, move |_| Some(Source::Space { space: id }));
     })
-    .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+    .on_press(move |s: &mut Rundr, tx: &mut Tx| {
         if step(&mut s.drag.state, Event::Press) == Effect::Click {
             select(s, tx);
         }

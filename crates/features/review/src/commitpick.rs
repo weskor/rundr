@@ -127,7 +127,7 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
             }
             label.child(chevron)
         })
-        .on_press_tx(|s: &mut H, _tx: &mut Tx| {
+        .on_press(|s: &mut H, _tx: &mut Tx| {
             if s.review_mut().commits_pick.is_open() {
                 s.review_mut().commits_pick.close();
             } else if let Some(id) = s.change_front().map(str::to_owned) {

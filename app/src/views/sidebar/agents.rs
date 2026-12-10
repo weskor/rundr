@@ -141,7 +141,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
 
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
     let tip = [Some(name.clone()), Some(said_words), Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
-    let e = r.build(k).label(format!("{name} {status}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
+    let e = r.build(k).label(format!("{name} {status}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
     // → opens the row's activity and ← closes it (the chevron is the pointer's way: it is not a Tab stop).
     let e = if unfolds {
         {

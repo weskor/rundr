@@ -2207,7 +2207,7 @@ pub fn bad(c: &Colors, k: &Kit) -> El {
     let failed = col().w_full().key("thing-failed").child(text("Could not"));
     let empty = row().key(format!("tree-empty-{n}")).child(text("Nothing"));
     let dot = el().size(7.0, 7.0).fill(c.success);
-    let copy = row().key("copy").on_press_tx(move |_: &mut H, tx: &mut Tx| tx.copy(body.clone()));
+    let copy = row().key("copy").on_press(move |_: &mut H, tx: &mut Tx| tx.copy(body.clone()));
     let caps = rundr_ui::widgets::keycaps("space w");
     let tip = tip(row(), "Notes of the change (space n)");
     let said = tip(row(), "Search the repository, Ctrl+Shift+G opens it");
@@ -2231,7 +2231,7 @@ shape crates/features/review/src/view.rs own-state "a key set on a variable that
 pub fn bad() -> El { let m = col().child(text("Nothing here")); m.key("tasks-empty") }
 EOF
 shape crates/features/review/src/view.rs own-command "a press whose body has a nested brace before tx.copy is an own command" <<'EOF'
-pub fn bad() -> El { row().on_press_tx(move |s: &mut H, tx: &mut Tx| { if let Some(t) = s.text() { tx.copy(t) } }) }
+pub fn bad() -> El { row().on_press(move |s: &mut H, tx: &mut Tx| { if let Some(t) = s.text() { tx.copy(t) } }) }
 EOF
 shape crates/features/review/src/view.rs page-header "a header keyed -header and sized another way is a page header" <<'EOF'
 pub fn bad() -> El { row().key("agents-header").h(space::H_HEADER) }

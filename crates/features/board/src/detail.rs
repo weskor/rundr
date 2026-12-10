@@ -139,7 +139,7 @@ fn terminal_fact<H: BoardHost>(s: &H, k: &Kit, task: &TaskRow) -> Option<El> {
     task.holder.as_ref()?;
     if has_terminal(s, task) {
         let id = task.id.clone();
-        let go = button("Go to terminal", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        let go = button("Go to terminal", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut H, tx: &mut Tx| {
             go_to(s, &id, tx);
         });
         // A button at its own width, not stretched over the card.

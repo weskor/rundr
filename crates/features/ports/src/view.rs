@@ -57,7 +57,7 @@ pub fn chip<H: PortsHost>(s: &H, k: &Kit, pane: &str, address: &str, room: Optio
         .key(anchor(pane))
         .role("button")
         .label(format!("Ports: {words}"))
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &press_pane, &press_address, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| press(s, &press_pane, &press_address, tx))
         .on_secondary_press(move |s: &mut H, _at, tx: &mut Tx| context(s, &context_pane, &context_address, tx));
     Some(rundr_ui::widgets::tip(chip, &tip))
 }

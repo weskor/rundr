@@ -250,7 +250,7 @@ pub fn content<H: AutosView>(p: &'static Pal, ask: &Ask, edit: &TextEdit, room: 
 
 /// Under the question: "Cancel run" is the one way to answer `null` (Escape only hides the question here).
 fn foot<H: AutosView>(p: &'static Pal) -> El {
-    let cancel = rundr_ui::buttons::ghost_button(p, "ask-cancel-run", "Cancel run").on_press_tx(|s: &mut H, tx: &mut Tx| send(s, None, tx));
+    let cancel = rundr_ui::buttons::ghost_button(p, "ask-cancel-run", "Cancel run").on_press(|s: &mut H, tx: &mut Tx| send(s, None, tx));
     row().key("palette-ask-foot").w_full().px(LIST.pad_l).py(LIST.inset).justify_end().child(cancel)
 }
 

@@ -69,7 +69,7 @@ fn tab<H: SideHost>(p: &'static Pal, s: &Strip, d: &TabDesc) -> El {
     let close = rundr_ui::widgets::slot_button(rundr_ui::theme::kit(p.dark), &rune_theme_opencode::icons::XMARK_SMALL)
         .key(format!("side-tab-close-{}", d.panel.word()))
         .label(format!("Close {}", d.label))
-        .on_press_tx(move |h: &mut H, tx: &mut Tx| h.side_close_tab(panel, tx));
+        .on_press(move |h: &mut H, tx: &mut Tx| h.side_close_tab(panel, tx));
     let close = rundr_ui::buttons::leaves_keys(close);
     // The front tab always carries its cross; another's shows on hover.
     let close = if front { close } else { motion::reveal(close) };
@@ -98,7 +98,7 @@ fn tab<H: SideHost>(p: &'static Pal, s: &Strip, d: &TabDesc) -> El {
         .role("tab")
         .focus_selected(front)
         .focus_inset(p)
-        .on_press_tx(move |h: &mut H, tx: &mut Tx| h.side_select(panel, tx))
+        .on_press(move |h: &mut H, tx: &mut Tx| h.side_select(panel, tx))
         .child(label)
         .child(close);
     tip_keys(s.keymap, tab, &d.tip, Some(d.command))
@@ -113,17 +113,17 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip) -> El {
     let mut bar = row().key("side-strip").w_full().h(space::H_BAR).pl(space::S5).pr(space::S5).gap(space::S4).center_y().child(tabs);
     if let Some(add) = s.add {
         let panel = add.panel;
-        let plus = ghost(p, "side-add", &rune_theme_opencode::icons::PLUS, &format!("Open {}", add.label)).on_press_tx(move |h: &mut H, tx: &mut Tx| h.side_show(panel, tx));
+        let plus = ghost(p, "side-add", &rune_theme_opencode::icons::PLUS, &format!("Open {}", add.label)).on_press(move |h: &mut H, tx: &mut Tx| h.side_show(panel, tx));
         bar = bar.child(tip_keys(s.keymap, plus, &format!("Open {}", add.label), Some(add.command)));
     }
     // A double press on the strip's empty part maximises or restores, as a double press on a header does in other apps; the tabs and buttons take their own presses.
-    bar = bar.child(el().key("side-strip-space").grow(1.0).h_full().on_background_press_tx(|h: &mut H, tx: &mut Tx| h.side_pressed(tx)).on_double_press_tx(|h: &mut H, tx: &mut Tx| h.side_maximise(tx)));
+    bar = bar.child(el().key("side-strip-space").grow(1.0).h_full().on_background_press(|h: &mut H, tx: &mut Tx| h.side_pressed(tx)).on_double_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx)));
     if s.maximised != Some(By::Narrow) {
         let (glyph, label) = if s.maximised.is_some() { (&rune_theme_opencode::icons::COLLAPSE, "Restore the terminals beside the panel") } else { (&rune_theme_opencode::icons::EXPAND, "Maximize the panel") };
-        let button = ghost(p, "side-maximise", glyph, label).on_press_tx(|h: &mut H, tx: &mut Tx| h.side_maximise(tx));
+        let button = ghost(p, "side-maximise", glyph, label).on_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx));
         bar = bar.child(tip_keys(s.keymap, button, label, Some("side.maximize")));
     }
-    let close = ghost(p, "side-close", &rundr_ui::icons::PANEL_RIGHT, "Close the side panel").on_press_tx(|h: &mut H, tx: &mut Tx| h.side_close(tx));
+    let close = ghost(p, "side-close", &rundr_ui::icons::PANEL_RIGHT, "Close the side panel").on_press(|h: &mut H, tx: &mut Tx| h.side_close(tx));
     bar.child(tip_keys(s.keymap, close, "Close the side panel", Some("side.close")))
 }
 
@@ -140,7 +140,7 @@ pub fn card_of<H: SideHost>(p: &'static Pal, strip: El, content: El) -> El {
         .focusable(true)
         .tab_index(-1)
         .no_focus_ring()
-        .on_background_press_tx(|h: &mut H, tx: &mut Tx| h.side_pressed(tx))
+        .on_background_press(|h: &mut H, tx: &mut Tx| h.side_pressed(tx))
         .on_focus_within_change(|h: &mut H, within: bool, tx: &mut Tx| {
             if within {
                 h.side_pressed(tx);

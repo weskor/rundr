@@ -143,6 +143,7 @@ pub fn chord_words(chord: &Chord) -> String {
                 ChordMod::Alt => "alt",
                 ChordMod::Shift => "shift",
                 ChordMod::Super => "super",
+                ChordMod::Hyper => "hyper",
             }
             .to_owned()
         })
@@ -178,8 +179,13 @@ fn canon_chord(chord: &Chord) -> String {
 }
 
 /// What the recorder makes of a key press: its chord (the platform's primary modifier is ⌘ on a Mac and Ctrl elsewhere, `Chord::matches` follows that), and its
-/// sequence word. `None` for a bare modifier and a key a chord has no name for.
+/// sequence word. `None` for a bare modifier and a key a chord has no name for, and while Linux's `Meta` is held on a bit of its own: Rune never matches a chord then, so a
+/// key recorded under it would be saved and never fire. Hyper is not in `KeyEvent::mods`; it is read from `tx` and makes `hyper-` chords (which `keys::find` matches with `matches_tx`), never a sequence word.
 pub fn stroke_of(ev: &KeyEvent, tx: &Tx) -> Option<Stroke> {
+    let held = tx.key_modifier_state();
+    if held.xkb_meta() {
+        return None;
+    }
     let mac = KeyPlatform::current() == KeyPlatform::Mac;
     let key = match &ev.key {
         Key::Command(c) => ChordKey::Char(*c),
@@ -217,6 +223,9 @@ pub fn stroke_of(ev: &KeyEvent, tx: &Tx) -> Option<Stroke> {
     if !mac && m.logo {
         chord = chord.with(ChordMod::Super);
     }
+    if held.hyper() {
+        chord = chord.with(ChordMod::Hyper);
+    }
     if m.alt {
         chord = chord.with(ChordMod::Alt);
     }
@@ -224,7 +233,7 @@ pub fn stroke_of(ev: &KeyEvent, tx: &Tx) -> Option<Stroke> {
         // A shifted letter or symbol is its own key as the sequencer knows it (`G`), and Shift with the unshifted key as a chord.
         chord = chord.with(ChordMod::Shift);
     }
-    Some(Stroke { chord, token: crate::seq::token_of(ev) })
+    Some(Stroke { chord, token: crate::seq::token_of(ev).filter(|_| !held.hyper()) })
 }
 
 /// What a toast says when `action` did not work, in a person's words: "Split right didn\u{2019}t work"; a command the palette has no title for is "That didn\u{2019}t work".

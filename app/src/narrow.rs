@@ -156,7 +156,7 @@ pub fn switcher(s: &Rundr, k: &Kit, tab: &Tab) -> El {
             .min_w(0.0)
             .fill(if on { c.layer_02 } else { rune::Color::TRANSPARENT })
             .hover(if on { c.layer_02 } else { c.hover })
-            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", serde_json::json!({ "pane": id }), tx))
+            .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", serde_json::json!({ "pane": id }), tx))
             .child(lead)
             .child(text(title).font(k.ty.ui).color(if on { c.text_base } else { c.text_muted }).truncate_fade().shrink().min_w(0.0))
     });
@@ -170,7 +170,7 @@ pub fn drawer(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, band: f32, lights: f32, la
         return;
     }
     let fade = rundr_ui::motion::transition(Transition::opacity().springs(SpringPair::new(k.motion.overlay, k.motion.overlay)));
-    let scrim = el().key("drawer-scrim").absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).a11y_hidden().transition(fade).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.narrow_drawer(Event::Scrim, tx));
+    let scrim = el().key("drawer-scrim").absolute(0.0, 0.0).w_full().h_full().fill(k.c.scrim).a11y_hidden().transition(fade).on_press(|s: &mut Rundr, tx: &mut Tx| s.narrow_drawer(Event::Scrim, tx));
     let sidebar = crate::views::sidebar::build(s, cx, k, layer, band, lights);
     let slide = rundr_ui::motion::transition(Transition::move_edge(rune::Edge::Leading).springs(SpringPair::new(k.motion.overlay, k.motion.overlay)));
     let panel = col()

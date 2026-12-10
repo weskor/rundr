@@ -68,7 +68,7 @@ pub fn cancel_small<H: WalkHost>(p: &Pal) -> El {
             .help("Stop writing the walkthrough")
             .child(text("Stop").font(UI_MED).color(p.text)),
     )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+    .on_press(|s: &mut H, tx: &mut Tx| {
         s.change_generate_cancel();
         tx.blur();
     })
@@ -80,7 +80,7 @@ fn ghost(p: &Pal, key: &'static str, label: &str) -> El {
 }
 
 fn review<H: WalkHost>(p: &Pal) -> El {
-    ghost(p, "walk-read-diff", "Read the diff").on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx))
+    ghost(p, "walk-read-diff", "Read the diff").on_press(|s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx))
 }
 
 /// A state in the page: the one alignment for "nothing to show" (`rundr_ui::empty::state`): a centred column of at most `w`, sitting where `problem::Failed` sits.
@@ -134,7 +134,7 @@ fn instructions_line<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str) -> Opt
                         .help(instructions::BUTTON_LABEL)
                         .child(text("Edit\u{2026}").font(UI_MED).color(p.text)),
                 )
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                .on_press(move |s: &mut H, tx: &mut Tx| {
                     let _ = s.open_instructions(Some(space.clone()), tx);
                     tx.blur();
                 }),
@@ -160,7 +160,7 @@ pub fn none<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, space: &str) -> El {
         c.push(el().h(8.0).a11y_hidden());
         c.push(row().center().child(line));
     }
-    c.push(actions(vec![text_button(p, GENERATE, "Generate walkthrough", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx)), review::<H>(p)]));
+    c.push(actions(vec![text_button(p, GENERATE, "Generate walkthrough", true).on_press(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx)), review::<H>(p)]));
     centred(p, "walk-none", 282.0, c)
 }
 
@@ -185,7 +185,7 @@ fn no_model_sentence(error: &ModelCliError) -> &'static str {
 /// path and the options it names, behind Details.
 fn no_model<H: WalkHost>(s: &H, p: &Pal, error: &ModelCliError) -> El {
     let whole = error.explain();
-    let toggle = |b: El| b.on_press_tx(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
+    let toggle = |b: El| b.on_press(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
     let read = |s: &mut H, tx: &mut Tx| s.run("change.mode", serde_json::json!({ "mode": "review" }), tx);
     let mut failed = rundr_ui::problem::Failed::<H>::new("walk-failed", "No agent can write the walkthrough", no_model_sentence(error)).details_behind(&whole, s.walk().details, toggle);
     if let Some(command) = fix_command(error) {
@@ -276,7 +276,7 @@ fn told(whole: &str) -> String {
 pub fn failed<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
     let k = kit(p);
     let open = s.walk().details;
-    let toggle = |b: El| b.on_press_tx(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
+    let toggle = |b: El| b.on_press(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details);
     let again = |s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx);
     let choose = |s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx);
     let problem = match &v.lesson.generation.state {
@@ -325,7 +325,7 @@ pub fn summary<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
                     .child(text(if open { "Hide details" } else { "Show details" }).font(UI_MED).color(p.muted).single_line())
                     .child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, 16.0).color(p.icon_muted)),
             )
-            .on_press_tx(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details),
+            .on_press(|s: &mut H, _tx: &mut Tx| s.walk_mut().details = !s.walk_mut().details),
         );
         if open {
             for (i, r) in reasons.iter().enumerate() {
@@ -337,7 +337,7 @@ pub fn summary<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> El {
         c.push(el().h(8.0).a11y_hidden());
         c.push(row().center().child(line));
     }
-    let mut buttons = vec![text_button(p, GENERATE, "Try again", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx))];
+    let mut buttons = vec![text_button(p, GENERATE, "Try again", true).on_press(|s: &mut H, tx: &mut Tx| s.run("change.generate", serde_json::Value::Null, tx))];
     buttons.push(review::<H>(p));
     c.push(actions(buttons));
     centred(p, "walk-summary", 360.0, c)
@@ -370,7 +370,7 @@ pub fn kept_row<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
             .label("Dismiss")
             .child(text("Dismiss").font(UI_MED).color(p.text)),
     )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+    .on_press(|s: &mut H, tx: &mut Tx| {
         if let Some(v) = s.change_front().map(str::to_owned).and_then(|id| s.view_mut(&id)) {
             v.lesson.generation.send(Event::Dismiss);
         }
@@ -413,7 +413,7 @@ pub fn written_with<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
             .help(instructions::BUTTON_LABEL)
             .child(text("Edit\u{2026}").font(UI_MED).color(p.muted)),
     )
-    .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    .on_press(move |s: &mut H, tx: &mut Tx| {
         let _ = s.open_instructions(Some(space.clone()), tx);
         tx.blur();
     });
@@ -446,7 +446,7 @@ pub fn source<H: WalkHost>(v: &CV<H>, p: &Pal) -> El {
         ("The walkthrough covers all changes", "It explains the whole change, so it is read in All changes. This commit is one part of it.")
     };
     let mut c = vec![title(p, what), detail(p, why)];
-    c.push(actions(vec![text_button(p, "commit-card-all", "Go to All changes", true).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.commit", serde_json::json!({ "to": "all" }), tx))]));
+    c.push(actions(vec![text_button(p, "commit-card-all", "Go to All changes", true).on_press(|s: &mut H, tx: &mut Tx| s.run("change.commit", serde_json::json!({ "to": "all" }), tx))]));
     if !steps.is_empty() && !worktree {
         c.push(el().h(12.0).a11y_hidden());
         c.push(text("Steps in this commit\u{2019}s files").font(UI_SMALL).color(p.muted).key("heading"));
@@ -465,7 +465,7 @@ pub fn source<H: WalkHost>(v: &CV<H>, p: &Pal) -> El {
                         .label(format!("{}. {name}", n + 1))
                         .child(text(format!("{}. {name}", n + 1)).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink()),
                 )
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                .on_press(move |s: &mut H, tx: &mut Tx| {
                     s.change_commit_step(n, tx);
                     tx.blur();
                 }),
@@ -516,7 +516,7 @@ pub fn plan_line<H: WalkHost>(s: &H, k: &Kit) -> Option<El> {
         Card::Idle | Card::Loading => None,
         Card::Ready(plan) => {
             let label = product_words(&plan.label());
-            let change = rundr_ui::buttons::ghost_button(rundr_ui::theme::pal(k.dark), "walk-plan-change", "Change\u{2026}").ml(-11.0).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx));
+            let change = rundr_ui::buttons::ghost_button(rundr_ui::theme::pal(k.dark), "walk-plan-change", "Change\u{2026}").ml(-11.0).on_press(|s: &mut H, tx: &mut Tx| s.run("app.settings", serde_json::json!({ "section": MODEL_SECTION }), tx));
             Some(
                 col()
                     .key("walk-plan")

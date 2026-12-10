@@ -247,7 +247,7 @@ impl Site<'_> {
                 .role("button")
                 .label(format!("Show all {total} lines"))
                 .child(text(format!("Show all {total} lines")).font(ty::UI_SMALL).color(c.text).single_line())
-                .on_press_tx(move |s: &mut H, _tx: &mut Tx| unfold_diagram(s, &at, home, &key));
+                .on_press(move |s: &mut H, _tx: &mut Tx| unfold_diagram(s, &at, home, &key));
             card = card.child(leaves_keys(all));
         }
         card
@@ -304,7 +304,7 @@ impl Site<'_> {
                 .label(label)
                 .help(tip)
                 .child(icon(glyph, tokens::space::ICON).color(cc.icon_muted).a11y_hidden());
-            let b = if disabled { b.opacity(0.4).inert() } else { b.on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, tx)) };
+            let b = if disabled { b.opacity(0.4).inert() } else { b.on_press(move |s: &mut H, tx: &mut Tx| press(s, tx)) };
             crate::buttons::member(b, crate::theme::pal(k.dark))
         };
         let act = |how: Zoom| {

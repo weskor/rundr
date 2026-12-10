@@ -45,9 +45,9 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
             let buttons = row()
                 .gap(4.0)
                 .center_y()
-                .child(act(format!("queue-edit-{n}"), "Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_edit(n, tx)))
-                .child(act(format!("queue-now-{n}"), "Send now").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_do(n, QueueAct::SendNow, tx)))
-                .child(act(format!("queue-remove-{n}"), "Remove").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_do(n, QueueAct::Remove, tx)));
+                .child(act(format!("queue-edit-{n}"), "Edit").on_press(move |s: &mut Rundr, tx: &mut Tx| s.queue_edit(n, tx)))
+                .child(act(format!("queue-now-{n}"), "Send now").on_press(move |s: &mut Rundr, tx: &mut Tx| s.queue_do(n, QueueAct::SendNow, tx)))
+                .child(act(format!("queue-remove-{n}"), "Remove").on_press(move |s: &mut Rundr, tx: &mut Tx| s.queue_do(n, QueueAct::Remove, tx)));
             row()
                 .key(format!("queue-row-{n}"))
                 .w_full()

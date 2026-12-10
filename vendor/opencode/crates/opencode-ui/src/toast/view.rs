@@ -176,7 +176,7 @@ fn card<S: ToastHost>(s: &S, p: &Pal, entry: &Entry<S::CustomAction>, content_sh
         .press(p.pressed)
         .hover_group()
         .hover_motion(INSTANT, INSTANT)
-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        .on_press(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
             dismiss_id(s, id);
             // `ToastOptions.onDismiss`: the person closed it.
@@ -296,7 +296,7 @@ fn action_button<S: ToastHost>(s: &S, p: &Pal, id: u64, action: &ToastAction<S::
         .hover(p.hover)
         .press(p.pressed)
         .hover_motion(INSTANT, INSTANT)
-        .on_press_tx(move |s: &mut S, tx: &mut Tx| match action.clone() {
+        .on_press(move |s: &mut S, tx: &mut Tx| match action.clone() {
             ToastAction::Reveal(_, path) => {
                 dismiss_id(s, id);
                 s.reveal_path(&path);
@@ -322,7 +322,7 @@ fn extra_button<S: ToastHost>(p: &Pal, id: u64, i: usize, button: &ToastButton<S
         .hover(p.hover)
         .press(p.pressed)
         .hover_motion(INSTANT, INSTANT)
-        .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        .on_press(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
             s.on_custom_action(id, action.clone(), tx);
         })

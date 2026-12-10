@@ -100,7 +100,7 @@ fn heading<H: BoardHost>(s: &H, p: &Pal, group: Group, count: usize, failed: usi
         .expanded(open)
         .radius(radius::CONTROL)
         .hover(c.hover)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        .on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
             if let Some(page) = s.board_mut() {
                 page.finished_open = !page.finished_open;
@@ -368,8 +368,8 @@ pub fn task_row<H: BoardHost>(s: &H, p: &Pal, task: &TaskRow, selected: bool) ->
         .radius(radius::CONTROL)
         .fill(if selected { c.pressed } else { Color::TRANSPARENT })
         .hover(if selected { Color::TRANSPARENT } else { c.hover })
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| pick(s, &id, tx))
-        .on_double_press_tx(move |s: &mut H, tx: &mut Tx| {
+        .on_press(move |s: &mut H, tx: &mut Tx| pick(s, &id, tx))
+        .on_double_press(move |s: &mut H, tx: &mut Tx| {
             pick(s, &double, tx);
             go_to(s, &double, tx);
         })

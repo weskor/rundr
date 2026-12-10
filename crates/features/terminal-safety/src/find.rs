@@ -173,13 +173,13 @@ pub fn term_find_bar<H: SafetyHost + 'static>(s: &H, key: &str) -> Option<El> {
 
     let case = button(p, "term-find-case", "Match case", text("Aa").font(ty::SECTION).color(if f.case { p.text } else { p.icon_muted }), true)
         .fill(if f.case { p.selection } else { rune::Color::TRANSPARENT })
-        .on_press_tx(|s: &mut H, tx: &mut Tx| term_find_case(s, tx));
+        .on_press(|s: &mut H, tx: &mut Tx| term_find_case(s, tx));
     let prev = rundr_ui::widgets::help_keys(step(p, "term-find-prev", "Previous match", true, any), ["Shift", "Enter"]);
     let next = rundr_ui::widgets::help_keys(step(p, "term-find-next", "Next match", false, any), ["Enter"]);
-    let prev = if any { prev.on_press_tx(|s: &mut H, tx: &mut Tx| term_find_step(s, false, tx)) } else { prev };
-    let next = if any { next.on_press_tx(|s: &mut H, tx: &mut Tx| term_find_step(s, true, tx)) } else { next };
+    let prev = if any { prev.on_press(|s: &mut H, tx: &mut Tx| term_find_step(s, false, tx)) } else { prev };
+    let next = if any { next.on_press(|s: &mut H, tx: &mut Tx| term_find_step(s, true, tx)) } else { next };
     let close = rundr_ui::widgets::help_keys(button(p, "term-find-close", "Close", icon(&ic::XMARK_SMALL, 14.0).color(p.icon_muted), true), ["Esc"])
-        .on_press_tx(|s: &mut H, tx: &mut Tx| term_find_close(s, tx));
+        .on_press(|s: &mut H, tx: &mut Tx| term_find_close(s, tx));
 
     let bar = row().key("term-find");
     let bar = if f.edit.focused { bar.line(p.v2.border_focus) } else { bar };

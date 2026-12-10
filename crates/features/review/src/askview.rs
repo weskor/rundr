@@ -45,7 +45,7 @@ pub fn ask<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El> {
         .body(col().key("ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(ty::NOTE).color(p.muted).wrap().key("change-ask-help")).child(rundr_ui::widgets::key_line(p, "change-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")], rundr_ui::tokens::On::LAYER1)))
         .button(cancel(p, "change-ask-cancel", "Cancel", |s: &mut H| s.change_dialog_close()));
     if queueing {
-        spec = spec.button(rundr_ui::buttons::ghost_button(p, "change-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_send_now(tx)));
+        spec = spec.button(rundr_ui::buttons::ghost_button(p, "change-ask-now", rundr_automations::ask::SEND_NOW).on_press(|s: &mut H, tx: &mut Tx| s.change_ask_send_now(tx)));
     }
     spec = spec.button(primary(p, "change-ask-send", if queueing { rundr_automations::ask::WHEN_IDLE } else { "Ask agent" }, |s: &mut H, tx: &mut Tx| s.change_ask_send(tx)));
     dialog::layer(s, p, s.window_size(), spec)
@@ -81,7 +81,7 @@ pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El
                 .child(mark)
                 .child(text(agent.name.clone()).font(UI).color(p.text).single_line().key("agent-name"))
                 .child(text(agent.tab_title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().key("agent-tab"))
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_ask_choose(n, tx))
+                .on_press(move |s: &mut H, tx: &mut Tx| s.change_ask_choose(n, tx))
         })
         .collect();
     let list = crate::pop::keyed::<H>(col().key(PICKER).w_full().gap(2.0).children(rows));
@@ -94,5 +94,5 @@ pub fn agents<H: ReviewHost>(s: &H, v: &super::CV<H>, p: &'static Pal) -> Vec<El
 
 /// "Always use this agent for this space": the app's one checkbox.
 fn always<H: ReviewHost>(p: &Pal, on: bool) -> El {
-    rundr_ui::checkbox::checkbox(p, "ask-agents-always", "Always use this agent for this space", on, true).on_press_tx(|s: &mut H, _tx: &mut Tx| s.change_ask_always())
+    rundr_ui::checkbox::checkbox(p, "ask-agents-always", "Always use this agent for this space", on, true).on_press(|s: &mut H, _tx: &mut Tx| s.change_ask_always())
 }

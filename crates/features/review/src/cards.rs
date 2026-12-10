@@ -94,11 +94,11 @@ fn compose<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, at: Row) -> El {
         .key(COMPOSE_INPUT);
     let add_label = if editing { "Save note" } else { "Add note" };
     // "Add note" creates the note: it is a Tab stop (Ctrl+Enter as well). Its tooltip is the keys alone, the words being on it.
-    let add = rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(rundr_ui::buttons::text_button(p, "compose-add", add_label, true), ADD_CHORD, false), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
-    let cancel = rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(ghost(p, "compose-cancel", "Cancel", String::new()), ["Esc"], false), p).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
+    let add = rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(rundr_ui::buttons::text_button(p, "compose-add", add_label, true), ADD_CHORD, false), p).on_press(|s: &mut H, tx: &mut Tx| s.change_compose_add(tx));
+    let cancel = rundr_ui::buttons::member(rundr_ui::widgets::tip_keys_only(ghost(p, "compose-cancel", "Cancel", String::new()), ["Esc"], false), p).on_press(|s: &mut H, tx: &mut Tx| s.change_compose_cancel(tx));
     let mut buttons = row().key("buttons").w_full().gap(8.0).center_y().justify_end();
     if v.ask_composer().is_some() {
-        buttons = buttons.child(ghost(p, "compose-ask", "Ask agent", "Ask the agent about these lines instead".to_owned()).on_press_tx(|s: &mut H, tx: &mut Tx| s.change_ask_composer(tx)));
+        buttons = buttons.child(ghost(p, "compose-ask", "Ask agent", "Ask the agent about these lines instead".to_owned()).on_press(|s: &mut H, tx: &mut Tx| s.change_ask_composer(tx)));
     }
     frame(p, at, false).role("group").label(what).child(input).child(buttons.child(cancel).child(add))
 }
@@ -122,7 +122,7 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El
     // The place of a note on a line is the line it hangs under; a note on a hunk says so.
     let place = matches!(note.scope, rundr_explain::model::NoteScope::Hunk).then(|| format!("{} \u{b7} hunk", note.path.rsplit('/').next().unwrap_or(&note.path)));
     // A press on a card puts the cursor on it.
-    let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
+    let mut c = leaves_keys(frame(p, at, here).hover_group().role("note").label(format!("Note: {}", note.body))).on_press(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
     // The person's own object: "You \u{b7} draft" while nothing was done with it, else what happened to it last ("sent to Claude Code"); its `\u{22ef}` always there.
     let record = v.sends.for_note(&note.id);
     let now = rundr_core::model::now_ms();
@@ -330,7 +330,7 @@ pub fn preview(source: &str) -> String {
 
 /// A quiet text button inside a card: muted words, the hover fill, no keyboard.
 fn quiet<H: ReviewHost>(p: &Pal, key: &'static str, words: String, tip: String, chevron: Option<&'static rune::Icon>, on_press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    leaves_keys(row().key(key).h(24.0).px(6.0).radius(rundr_ui::tokens::radius::SMALL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(tip.clone()).help(tip).child(text(words).font(UI).color(p.muted)).gap(2.0).children(chevron.map(|c| icon(c, 14.0).color(p.icon_muted))).on_press_tx(on_press))
+    leaves_keys(row().key(key).h(24.0).px(6.0).radius(rundr_ui::tokens::radius::SMALL).center_y().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label(tip.clone()).help(tip).child(text(words).font(UI).color(p.muted)).gap(2.0).children(chevron.map(|c| icon(c, 14.0).color(p.icon_muted))).on_press(on_press))
 }
 
 /// A thread of the request's discussion, read-only: nothing in it writes to the forge.
@@ -355,7 +355,7 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
             .label(unfold.clone())
             .help(unfold)
             .child(text(format!("\u{2713} {words}")).font(SMALL).color(p.muted).truncate().min_w(0.0).shrink().key("folded"));
-        return leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        return leaves_keys(r).on_press(move |s: &mut H, tx: &mut Tx| {
             s.change_thread_fold(t);
             tx.blur();
         });
@@ -375,7 +375,7 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
         head = head.child(quiet(p, "fold", "Collapse".to_owned(), "Collapse the resolved thread".to_owned(), None, move |s: &mut H, _tx: &mut Tx| s.change_thread_fold(t)));
     }
     // A thread opens on a press (the cursor goes to it): it takes the wash under the pointer; a note card, which a press only places the cursor on, takes none.
-    let mut c = leaves_keys(frame(p, at, here).hover(rundr_ui::tokens::colors(p.dark).surface(rundr_ui::tokens::Surface::Hover, rundr_ui::tokens::Ground::Layer1)).hover_motion(INSTANT, INSTANT).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press_tx(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
+    let mut c = leaves_keys(frame(p, at, here).hover(rundr_ui::tokens::colors(p.dark).surface(rundr_ui::tokens::Surface::Hover, rundr_ui::tokens::Ground::Layer1)).hover_motion(INSTANT, INSTANT).role("group").label(format!("{} discussion, {}, {who}", forge_words(v), state_word(e)))).on_press(move |s: &mut H, tx: &mut Tx| s.card_press(at, tx));
     c = c.child(head);
     if let Some(note) = first {
         // A long note shows its first words, not all of it: what is not shown is not drawn, so nothing is cut through (and nothing overlaps "Show all").

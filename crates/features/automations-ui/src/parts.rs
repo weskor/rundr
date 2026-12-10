@@ -140,7 +140,7 @@ pub fn code_card<H: AutosView>(s: &H, p: &Pal, slot: &str, body: &str, style: Te
                 .gap(2.0)
                 .center_y().radius(rundr_ui::tokens::radius::SMALL)
                 .hover(p.hover)
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                .on_press(move |s: &mut H, tx: &mut Tx| {
                     tx.instant();
                     if !s.autos_mut().open_folds.remove(&key) {
                         s.autos_mut().open_folds.insert(key.clone());
@@ -162,7 +162,7 @@ pub fn copy_button<H: AutosView>(s: &H, _p: &Pal, slot: &str, body: &str) -> El 
 
 /// The spans that colour `code` as JavaScript in the kit's syntax theme, every byte of it in the mono face (the gaps between the coloured pieces too, so the text is one face).
 pub fn code_spans(k: &Kit, code: &str) -> Vec<Span> {
-    let lit = rune_kit::syntax::highlight(Some("javascript"), code);
+    let lit = rune_kit::syntax::Highlighter::builtin().highlight(Some("javascript"), code);
     let theme = rune_kit::syntax::SyntaxTheme::from_kit(k);
     let mut coloured = theme.spans(&lit, 0);
     coloured.sort_by_key(|s| s.start);
@@ -288,7 +288,7 @@ pub fn message_card<H: AutosView>(s: &H, p: &Pal, slot: &str, template: &str) ->
                 .gap(2.0)
                 .center_y().radius(rundr_ui::tokens::radius::SMALL)
                 .hover(p.hover)
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                .on_press(move |s: &mut H, tx: &mut Tx| {
                     tx.instant();
                     if !s.autos_mut().open_folds.remove(&key) {
                         s.autos_mut().open_folds.insert(key.clone());

@@ -68,7 +68,7 @@ fn words(word: &str) -> &'static str {
 }
 
 fn button<H: FloatHost>(k: &Kit, glyph: &'static rune::Icon, label: &'static str, key: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    rundr_ui::widgets::tip(IconButton::new(glyph).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key.to_owned()).preserve_focus_on_press(true), label)
+    rundr_ui::widgets::tip(IconButton::new(glyph).variant(IconButtonVariant::GhostMuted).label(label).on_press(press).build(k).key(key.to_owned()).preserve_focus_on_press(true), label)
 }
 
 fn grip<H: FloatHost>(e: El, grip: Grip, cursor: Cursor) -> El {
@@ -94,7 +94,7 @@ pub fn card_at<H: FloatHost>(k: &Kit, rect: Rect, id: &str, face: Face, body: El
     let word = face.word;
     let lead = face.icon;
     let state = dot_of(k, word).map(|dot| row().gap(space::S3).center_y().child(dot).child(text(words(word.unwrap_or("idle")).to_owned()).font(ty::UI).color(c.text_faint)));
-    let header = pane::header(k, "float", lead, &face.title, keys, state.into_iter().collect(), pane::Actions { mic: None, revealed: None, always: actions, fill: rune::Color::TRANSPARENT }).on_press_tx(|h: &mut H, tx: &mut Tx| h.float_pressed(tx));
+    let header = pane::header(k, "float", lead, &face.title, keys, state.into_iter().collect(), pane::Actions { mic: None, revealed: None, always: actions, fill: rune::Color::TRANSPARENT }).on_press(|h: &mut H, tx: &mut Tx| h.float_pressed(tx));
     let header = grip::<H>(header, Grip::Move, Cursor::Grab);
     let card = col().radius(radius::CARD).fill(p.bg_base).key("float-card").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     // It sits on the cards of the window, and on the same dark ground as they: `floating`'s own ring is too faint to part it from them, so the 20 % rim (`border_strong`) goes round it; held in the hand it rises to `overlay`.
@@ -144,7 +144,7 @@ pub fn capsule_at<H: FloatHost>(k: &Kit, area: [f32; 2], face: Face) -> El {
         .focusable(true)
         .label(label)
         .cursor(Cursor::Pointer)
-        .on_press_tx(|h: &mut H, tx: &mut Tx| h.float_restore(tx))
+        .on_press(|h: &mut H, tx: &mut Tx| h.float_restore(tx))
         .child(face.icon)
         .child(text(face.title).key("float-capsule-title").font(ty::UI_MED).color(c.text_base).truncate_fade().grow(1.0).shrink().min_w(0.0))
         .children(dot_of(k, face.word))

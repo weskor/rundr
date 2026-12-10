@@ -68,7 +68,7 @@ pub fn dialog(s: &Rundr, p: &'static Pal) -> Vec<El> {
         spec = spec.lead(why);
     }
     if asked.options.anyway {
-        spec = spec.button(focusable(p, ghost_button(p, "send-refused-anyway", "Send anyway").on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Anyway, tx))));
+        spec = spec.button(focusable(p, ghost_button(p, "send-refused-anyway", "Send anyway").on_press(|s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Anyway, tx))));
     }
     if asked.options.copy {
         spec = spec.button(focusable(p, primary(p, "send-refused-copy", "Copy instead", |s: &mut Rundr, tx: &mut Tx| s.send_answer(Answer::Copy, tx))));

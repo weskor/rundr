@@ -62,7 +62,7 @@ fn notes<H: ReviewHost>(s: &H, v: &CV<H>, active: usize, layer: &mut Vec<El>) {
             .hover(p.row_active)
             .label(format!("{anchor}: {body}"))
             .child(col().key("lines").grow(1.0).min_w(0.0).gap(2.0).child(text(first).font(UI).color(p.text).truncate().min_w(0.0).key("body")).child(second))
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+            .on_press(move |s: &mut H, tx: &mut Tx| {
                 if let Some(id) = s.change_front().map(str::to_owned) {
                     s.change_jump_note(&id, n, tx);
                 }

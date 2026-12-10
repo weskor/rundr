@@ -33,6 +33,11 @@ fn pressed(scene: &str, over: [f32; 4], at: (f32, f32)) -> Vec<Value> {
     tree(scene, &[json!({"t": 0.4, "type": "move", "x": cx, "y": cy}), json!({"t": 0.8, "type": "move", "x": at.0, "y": at.1}), json!({"t": 1.0, "type": "down", "x": at.0, "y": at.1}), json!({"t": 1.1, "type": "up", "x": at.0, "y": at.1})])
 }
 
+/// The key of the tab the window shows. A space that is added is the one in front at once; its row in the sidebar's list waits for git (up to `rundr_core::spaces::HOLD`, on the wall clock, which a headless run does not keep).
+fn space_in_front(els: &[Value]) -> String {
+    els.iter().find(|e| e["path"].as_str().is_some_and(|p| p.rsplit_once("/main/tree/").is_some_and(|(_, rest)| rest.starts_with("node-") && !rest.contains('/')))).map_or_else(String::new, |e| e["key"].as_str().unwrap_or_default().to_owned())
+}
+
 fn has(els: &[Value], key: &str) -> bool {
     els.iter().any(|e| e["key"] == key)
 }
@@ -61,15 +66,14 @@ fn the_gutter_plus_opens_the_note_from_2_pt_inside_its_box_and_not_from_2_pt_out
 
 #[test]
 fn the_sidebar_head_s_new_space_adds_a_space_from_2_pt_inside_its_box_on_every_side_and_not_from_2_pt_outside_it() {
-    let spaces = |els: &[Value]| els.iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("avatar-sp"))).count();
     let box_ = rect(&tree("agents", &[]), "space-new", "space-new");
-    let before = spaces(&tree("agents", &[]));
+    let before = space_in_front(&tree("agents", &[]));
     let (inside, outside) = edges(box_);
     for at in inside {
-        assert_eq!(spaces(&pressed("agents", box_, at)), before + 1, "{at:?} is inside the box: a space is added");
+        assert_ne!(space_in_front(&pressed("agents", box_, at)), before, "{at:?} is inside the box: a space is added");
     }
     for at in outside {
-        assert_eq!(spaces(&pressed("agents", box_, at)), before, "{at:?} is outside the box: no space is added");
+        assert_eq!(space_in_front(&pressed("agents", box_, at)), before, "{at:?} is outside the box: no space is added");
     }
 }
 
@@ -108,20 +112,19 @@ fn the_tab_s_hit_ring_is_round_the_kit_s_close_button_touching_it_on_every_side(
 /// The sidebar's resize handle starts where the box of "New space" ends (4 pt from the edge, 24 wide): a press in the box adds a space, a press 2 pt into the handle adds none and the drag from it resizes.
 #[test]
 fn the_sidebar_edge_resizes_from_the_handle_and_adds_a_space_only_from_inside_the_new_space_box() {
-    let spaces = |els: &[Value]| els.iter().filter(|e| e["key"].as_str().is_some_and(|k| k.starts_with("avatar-sp"))).count();
     let box_ = rect(&tree("agents", &[]), "space-new", "space-new");
     let handle = rect(&tree("agents", &[]), "sidebar-resize", "sidebar-resize");
     assert_eq!(box_[0] + box_[2], handle[0], "the handle starts where the box ends");
-    let before = spaces(&tree("agents", &[]));
+    let before = space_in_front(&tree("agents", &[]));
     let cy = box_[1] + box_[3] / 2.0;
     let drag = |x: f32| tree("agents", &[json!({"t": 0.4, "type": "move", "x": x, "y": cy}), json!({"t": 0.6, "type": "down", "x": x, "y": cy}), json!({"t": 0.8, "type": "move", "x": x + 40.0, "y": cy}), json!({"t": 1.0, "type": "up", "x": x + 40.0, "y": cy})]);
     let at = (handle[0] - 2.0, cy);
     let inside = pressed("agents", box_, at);
-    assert_eq!(spaces(&inside), before + 1, "2 pt inside the box: a space is added");
+    assert_ne!(space_in_front(&inside), before, "2 pt inside the box: a space is added");
     assert_eq!(rect(&inside, "sidebar-resize", "sidebar-resize")[0], handle[0], "and the sidebar is not resized");
     assert_eq!(rect(&drag(handle[0] - 2.0), "sidebar-resize", "sidebar-resize")[0], handle[0], "a drag from inside the box does not resize either");
     let edge = drag(handle[0] + 2.0);
-    assert_eq!(spaces(&edge), before, "2 pt into the handle: no space is added");
+    assert_eq!(space_in_front(&edge), before, "2 pt into the handle: no space is added");
     assert_eq!(rect(&edge, "sidebar-resize", "sidebar-resize")[0], handle[0] + 40.0, "the drag resized the sidebar");
 }
 

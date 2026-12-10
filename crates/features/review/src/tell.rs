@@ -51,5 +51,5 @@ pub fn label<H: ReviewHost>(s: &H) -> String {
 pub fn button<H: ReviewHost>(s: &H, p: &Pal) -> El {
     let (goes, label) = s.change_front().map_or_else(|| (String::new(), "Send to agent\u{2026}".to_owned()), |space| target(s, space));
     let shown = s.change_front().map(|space| way(s, space));
-    rundr_ui::buttons::text_button(p, "tell-notes-button", &label, true).on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tell_notes_as(None, shown.clone(), tx)).help(goes)
+    rundr_ui::buttons::text_button(p, "tell-notes-button", &label, true).on_press(move |s: &mut H, tx: &mut Tx| s.change_tell_notes_as(None, shown.clone(), tx)).help(goes)
 }

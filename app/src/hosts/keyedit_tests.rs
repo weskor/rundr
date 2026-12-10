@@ -128,7 +128,7 @@ fn reset_all_restores_the_shipped_keys_and_a_file_that_does_not_read_is_refused(
 
 #[test]
 fn chord_words_read_back_as_the_same_chord() {
-    for spec in ["mod+shift+t", "ctrl+alt+left", "mod+minus", "mod+plus", "f2", "shift+f2", "mod+shift+bracketright", "alt+1", "mod+comma"] {
+    for spec in ["mod+shift+t", "ctrl+alt+left", "mod+minus", "mod+plus", "f2", "shift+f2", "mod+shift+bracketright", "alt+1", "mod+comma", "hyper+k", "ctrl+hyper+k", "ctrl+alt+shift+super+hyper+f5"] {
         let chord = Chord::parse(spec).unwrap();
         let back = rundr_settings::keys::chord_of(&chord_words(&chord)).unwrap_or_else(|e| panic!("{spec}: {e}"));
         assert!(chord.same_keys(&back, KeyPlatform::current()), "{spec} -> {} -> {back:?}", chord_words(&chord));

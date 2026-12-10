@@ -245,7 +245,7 @@ pub fn hit_ring<S: 'static>(row_h: f32, end: f32, side: f32, press: impl Fn(&mut
     let top = ((row_h - space::HIT) / 2.0).max(0.0);
     let piece = |key: &'static str, right: f32, y: f32, w: f32, h: f32| {
         let press = press.clone();
-        el().key(key).role("none").a11y_hidden().pin(None, Some(y), Some(right), None).size(w, h).on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, tx))
+        el().key(key).role("none").a11y_hidden().pin(None, Some(y), Some(right), None).size(w, h).on_press(move |s: &mut S, tx: &mut Tx| press(s, tx))
     };
     [
         piece("hit-ring-left", end + side, top, gap, space::HIT),

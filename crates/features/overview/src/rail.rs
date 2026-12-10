@@ -72,11 +72,11 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
             match need {
                 Need::Failing { at, name, stage } => {
                     let r = line(&format!("check-{n}"), glyph(&ic::XMARK_SMALL, p.danger), format!("{name} failed"), stage).label(format!("{name}, failed"));
-                    pressable(p, r, "Open this check").on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(at), tx))
+                    pressable(p, r, "Open this check").on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(at), tx))
                 }
                 Need::Threads(count) => {
                     let r = line("threads", glyph(&ic::SPEECH_BUBBLE, p.warning), needs::thread_words(count), None).label(needs::thread_words(count));
-                    pressable(p, r, "Show the first one in Review").on_press_tx(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(0), tx))
+                    pressable(p, r, "Show the first one in Review").on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(0), tx))
                 }
                 Need::Agent { record, words, needs_you, changes } => {
                     // One mark per state wherever a send appears: the send line's (a triangle for needs you, the accent check for answered).
@@ -84,7 +84,7 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
                     let lead = el().key("mark").size(16.0, 16.0).center().child(rundr_ui::agent_mark::agent_mark(rundr_ui::theme::kit(p.dark), &format!("needs-agent-{n}-lead"), state, rundr_ui::agent_mark::MarkSize::Glyph));
                     let r = line(&format!("agent-{n}"), lead, words.clone(), None).label(words);
                     let (command, help) = if changes && !needs_you { ("sends.show_changes", "Show what changed since your note") } else { ("sends.show_terminal", "Show the agent's terminal") };
-                    pressable(p, r, help).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run(command, serde_json::json!({ "record": record }), tx))
+                    pressable(p, r, help).on_press(move |s: &mut H, tx: &mut Tx| s.run(command, serde_json::json!({ "record": record }), tx))
                 }
             }
         })
@@ -125,7 +125,7 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
     let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
     let number = if openable {
         let space = space.to_owned();
-        let link = rundr_ui::widgets::hit_box(row().h(20.0).px(4.0).center().child(number), None, 20.0, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").ml(-4.0).role("link").label(format!("Open {reference} in the browser")).on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
+        let link = rundr_ui::widgets::hit_box(row().h(20.0).px(4.0).center().child(number), None, 20.0, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").ml(-4.0).role("link").label(format!("Open {reference} in the browser")).on_press(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
         rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::leaves_keys(link), "Open request in browser", Some("change.walk:open"))
     } else {
         row().key("overview-open").h(20.0).center().child(number)
@@ -352,8 +352,8 @@ pub fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) -> 
                 .map(|a| {
                     let (id, key) = (r.id.clone(), format!("sent-{}-{:?}", r.id, a).to_lowercase());
                     match a {
-                        rundr_change::sends::Act::ShowChanges => rundr_ui::send_line::act(k, &key, "Show changes").on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("sends.show_changes", serde_json::json!({ "record": id }), tx)),
-                        rundr_change::sends::Act::ShowTerminal => rundr_ui::send_line::act(k, &key, "Open terminal").on_press_tx(move |s: &mut H, tx: &mut Tx| s.run("sends.show_terminal", serde_json::json!({ "record": id }), tx)),
+                        rundr_change::sends::Act::ShowChanges => rundr_ui::send_line::act(k, &key, "Show changes").on_press(move |s: &mut H, tx: &mut Tx| s.run("sends.show_changes", serde_json::json!({ "record": id }), tx)),
+                        rundr_change::sends::Act::ShowTerminal => rundr_ui::send_line::act(k, &key, "Open terminal").on_press(move |s: &mut H, tx: &mut Tx| s.run("sends.show_terminal", serde_json::json!({ "record": id }), tx)),
                     }
                 })
                 .collect();

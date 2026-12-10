@@ -70,7 +70,7 @@ fn engine_row<H: AutosView>(s: &H, k: &Kit) -> El {
     let now = autos_now(s);
     let starting = s.autos().start.is_starting();
     let failure = s.autos().start.failure().map(str::to_owned);
-    let start_button = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(starting).on_press_tx(|s: &mut H, tx: &mut Tx| s.engine_start(tx)).build(k).key("autos-engine-start");
+    let start_button = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(starting).on_press(|s: &mut H, tx: &mut Tx| s.engine_start(tx)).build(k).key("autos-engine-start");
     match client.engine() {
         EngineState::NotRunning(why) => {
             let mut detail = format!("{} Nothing runs until it is started.", why.person(now));
@@ -109,7 +109,7 @@ fn header<H: AutosView>(s: &H, k: &Kit) -> El {
     let mut bar = page::Header::<H>::new("autos", &title).back(page::back(k, "autos-back").on_press(|s: &mut H| close_autos(s)));
     if !editing {
         bar = bar.count(autos_groups(s).iter().map(|g| g.rows.len()).sum(), "automation", "automations").search(page::Search::new("autos-search", "Search automations", &s.autos().query, |s: &mut H| &mut s.autos_mut().query));
-        bar = bar.primary(page::primary("New automation").on_press_tx(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::New, tx)).build(k).key("automations-new"));
+        bar = bar.primary(page::primary("New automation").on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::New, tx)).build(k).key("automations-new"));
     }
     let head = col().w_full().child(bar.build(k));
     if workspace.is_some() && !editing {

@@ -172,7 +172,7 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
         Some(State::Terminal { address }) => {
             let address = address.clone();
             row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(c.warning_text)).child(
-                ghost_button(p, "add-open", "Open").key(key("open")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)),
+                ghost_button(p, "add-open", "Open").key(key("open")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)),
             )
         }
         _ => {
@@ -344,7 +344,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
             .variant(ButtonVariant::Neutral)
             // A second press while the tab is being made would ask for a second one.
             .disabled(!home && s.keeping.contains_key(address))
-            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+            .on_press(move |s: &mut Rundr, tx: &mut Tx| {
                 // Going to its pane closes the peek with the move; keeping it as a tab closes the
                 // peek when the tab arrives (`apply_terminal_change`), so the card flies into it.
                 if home {

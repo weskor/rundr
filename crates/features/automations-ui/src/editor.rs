@@ -132,12 +132,12 @@ fn footer<H: AutosView>(s: &H, k: &Kit) -> El {
     let only_choice = s.autos().checked.problems.iter().all(|p| p.field == Field::Mode);
     let says = if valid { if dirty { "Not saved yet" } else { "Nothing changed" } } else if only_choice { "Pick how it is delivered to save" } else { "Fix what is marked above to save" };
     let ink = if valid || only_choice { rundr_ui::tokens::colors(k.dark).dim(rundr_ui::tokens::On::Card) } else { rundr_ui::tokens::colors(k.dark).danger_text };
-    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| {
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H, tx: &mut Tx| {
         let dirty = autos_dirty(s);
         autos_event(s, mode::Event::Close { dirty }, tx);
     }).build(k).key("editor-cancel");
     let saving = crate::failed::busy(s, &crate::calls::keys::save());
-    let save = Button::new(if saving { "Saving\u{2026}" } else { "Save automation" }).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(!valid || saving).on_press_tx(|s: &mut H, tx: &mut Tx| autos_save(s, tx)).build(k).key("editor-save");
+    let save = Button::new(if saving { "Saving\u{2026}" } else { "Save automation" }).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular).disabled(!valid || saving).on_press(|s: &mut H, tx: &mut Tx| autos_save(s, tx)).build(k).key("editor-save");
     row().key("editor-footer").w_full().px(24.0).py(12.0).gap(8.0).center_y().rule_top(k.c.border_muted).child(text(says).font(k.ty.small).color(ink).key("editor-says")).child(el().grow(1.0)).children(crate::failed::glyph(k, "save", saving)).child(cancel).child(save)
 }
 

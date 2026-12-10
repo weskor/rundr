@@ -139,7 +139,7 @@ fn resize<H: FilesView>(space: &str, width: f32) -> El {
             }
             Phase::Up => s.save_ui(),
         })
-        .on_double_press_tx(move |s: &mut H, _tx: &mut Tx| {
+        .on_double_press(move |s: &mut H, _tx: &mut Tx| {
             if let Some(ui) = s.ui_files_mut().get_mut(&reset_space) {
                 ui.tree_width = None;
             }
@@ -153,7 +153,7 @@ fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, na
     let hidden = s.ui_files().get(space).is_some_and(|u| u.tree_hidden);
     let on = if narrow { tree_on } else { !hidden };
     let sp = space.to_owned();
-    let toggle = tool_wide(p, "files-tree-toggle", &ic::SIDEBAR, if on { "Hide the file tree" } else { "Show the file tree" }, on).on_press_tx(move |s: &mut H, tx: &mut Tx| files_toggle_tree(s, &sp, tx));
+    let toggle = tool_wide(p, "files-tree-toggle", &ic::SIDEBAR, if on { "Hide the file tree" } else { "Show the file tree" }, on).on_press(move |s: &mut H, tx: &mut Tx| files_toggle_tree(s, &sp, tx));
     let toggle = rundr_settings::keys::tip_keys(s.keymap(), toggle, if on { "Hide the file tree" } else { "Show the file tree" }, Some("change.tree"));
     let shown = pane.tabs.active;
     let mut tabs = row().key("files-tabs").grow(1.0).min_w(0.0).h_full().gap(2.0).center_y().scroll_x();
@@ -166,7 +166,7 @@ fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, na
     // With the room, "Go to file" is a ghost button in words; without it, an icon, and Find in the file is then another glyph: never two magnifiers side by side.
     let wide = card_w >= WORDS_FROM;
     let jump = if wide { rundr_ui::buttons::ghost_button(p, "files-jump-button", "Go to file") } else { tool_wide(p, "files-jump-button", &ic::MAGNIFYING_GLASS, "Go to file", false) };
-    let jump = jump.on_press_tx(move |s: &mut H, tx: &mut Tx| files_jump_open(s, &sp, tx));
+    let jump = jump.on_press(move |s: &mut H, tx: &mut Tx| files_jump_open(s, &sp, tx));
     let jump = rundr_settings::keys::tip_keys(s.keymap(), jump, "Go to file", Some("change.files"));
     let mut bar = row().key("files-strip").w_full().h(BAR_H).px(8.0).gap(8.0).center_y().fill(p.bg_base).child(toggle).child(tabs).child(jump);
     if let Some(tab) = pane.tabs.shown() {
@@ -194,7 +194,7 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
         .role("button")
         .label(format!("Close {}", t.name()))
         .help("Close")
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| files_close_tab(s, &close_sp, &close_path, tx));
+        .on_press(move |s: &mut H, tx: &mut Tx| files_close_tab(s, &close_sp, &close_path, tx));
     let mut label = row().key("files-tab-label").gap(6.0).center_y().min_w(0.0).shrink().child(rundr_ui::icons::grey_badge(&t.path, 14.0, p.icon_muted).key("file-icon").a11y_hidden()).child(
         text(t.name().to_owned())
             .key("files-tab-name")
@@ -233,8 +233,8 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
         .child(rundr_ui::widgets::pointer_tip(&tab_tip(t), None))
         .child(label)
         .child(close)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| files_show_tab(s, &press_sp, &press_path, tx))
-        .on_double_press_tx(move |s: &mut H, tx: &mut Tx| files_pin_tab(s, &double_sp, &double_path, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| files_show_tab(s, &press_sp, &press_path, tx))
+        .on_double_press(move |s: &mut H, tx: &mut Tx| files_pin_tab(s, &double_sp, &double_path, tx))
         .on_middle_press(move |s: &mut H, tx: &mut Tx| files_close_tab(s, &middle_sp, &middle_path, tx))
         .on_secondary_press(move |s: &mut H, press, tx: &mut Tx| super::menu::tab(s, &menu_sp, &menu_path, [press.x, press.y], tx));
     let _ = (s, i);
@@ -330,11 +330,11 @@ fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &st
     if tab.is_source() {
         let find = tool_wide(p, "files-find", if wide { &ic::MAGNIFYING_GLASS_MENU } else { &ic::WINDOW_CURSOR }, "Find in the file", tab.doc.find_open());
         let sp = space.to_owned();
-        out.push(rundr_settings::keys::tip_keys(s.keymap(), find.on_press_tx(move |s: &mut H, tx: &mut Tx| files_find_open(s, &sp, tx)), "Find in the file", Some("change.search:begin")));
+        out.push(rundr_settings::keys::tip_keys(s.keymap(), find.on_press(move |s: &mut H, tx: &mut Tx| files_find_open(s, &sp, tx)), "Find in the file", Some("change.search:begin")));
     }
     let open = s.menu_open_at(super::menu::MORE);
     let sp = space.to_owned();
-    out.push(tool_wide(p, super::menu::MORE, &ic::OUTLINE_DOTS, "More", open).expanded(open).on_press_tx(move |s: &mut H, tx: &mut Tx| super::menu::file_under(s, &sp, tx)));
+    out.push(tool_wide(p, super::menu::MORE, &ic::OUTLINE_DOTS, "More", open).expanded(open).on_press(move |s: &mut H, tx: &mut Tx| super::menu::file_under(s, &sp, tx)));
     out
 }
 
@@ -343,7 +343,7 @@ fn body<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab
     let _ = pane;
     let open = |key: &'static str| {
         let sp = space.to_owned();
-        rundr_ui::buttons::text_button(p, key, "Open in editor", true).on_press_tx(move |s: &mut H, tx: &mut Tx| files_open_in_editor(s, &sp, tx))
+        rundr_ui::buttons::text_button(p, key, "Open in editor", true).on_press(move |s: &mut H, tx: &mut Tx| files_open_in_editor(s, &sp, tx))
     };
     let state = |key: &'static str, title: &str, detail: &str, action: Option<El>| rundr_ui::empty::state(p, key, title, detail, false, action);
     let waiting = || {
@@ -381,7 +381,7 @@ fn notice<H: FilesView>(p: &'static Pal, space: &str, tab: &Tab) -> Option<El> {
     if reload {
         line = line.child(
             rundr_ui::buttons::leaves_keys(row().key("files-reload").h(24.0).px(8.0).radius(rundr_ui::tokens::radius::SMALL).center().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label("Reload").child(text("Reload").font(UI_MED).color(p.text)))
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| files_reload(s, &sp, &path, tx)),
+                .on_press(move |s: &mut H, tx: &mut Tx| files_reload(s, &sp, &path, tx)),
         );
     }
     Some(line)

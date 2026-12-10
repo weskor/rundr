@@ -102,8 +102,8 @@ pub fn foot<H: PageView>(s: &H, p: &Pal, lit: Lit<'_>) -> El {
         let bar = bar.child(words("foot-said", if danger { p.danger } else { p.muted }, said));
         return match notice {
             Notice::Clash { .. } => bar
-                .child(text_button(p, "clash-cancel", "Cancel", false).on_press_tx(|s: &mut H, tx: &mut Tx| rebind_event(s, Event::Dismiss, tx)))
-                .child(text_button(p, "clash-replace", "Replace", true).on_press_tx(|s: &mut H, tx: &mut Tx| rebind_event(s, Event::Reassign, tx))),
+                .child(text_button(p, "clash-cancel", "Cancel", false).on_press(|s: &mut H, tx: &mut Tx| rebind_event(s, Event::Dismiss, tx)))
+                .child(text_button(p, "clash-replace", "Replace", true).on_press(|s: &mut H, tx: &mut Tx| rebind_event(s, Event::Reassign, tx))),
             _ => bar,
         };
     }

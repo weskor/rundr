@@ -360,7 +360,7 @@ fn header<H: WalkHost>(p: &Pal, space: &str, i: usize, ex: &Ex, cursor: bool, wi
         .label(format!("{}: open in Review", ex.path))
         .help(format!("Open this excerpt in Review{}", if ex.signature.is_empty() { String::new() } else { format!("\n{}", ex.signature) }));
     let _ = space;
-    rundr_ui::buttons::leaves_keys(bar).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    rundr_ui::buttons::leaves_keys(bar).on_press(move |s: &mut H, tx: &mut Tx| {
         s.read_cursor_to(Stop::Excerpt(i));
         if let Some(id) = s.change_front().map(str::to_owned) {
             s.read_open_excerpt(&id, i, tx);
@@ -383,7 +383,7 @@ fn stale_row<H: WalkHost>(p: &Pal, v: &CV<H>, i: usize) -> El {
             .label(if open { "Hide old text" } else { "Show old text" })
             .child(text(if open { "Hide old text" } else { "Show old text" }).font(UI_MED).color(p.muted)),
     )
-    .on_press_tx(move |s: &mut H, _tx: &mut Tx| s.change_stale_toggle(i));
+    .on_press(move |s: &mut H, _tx: &mut Tx| s.change_stale_toggle(i));
     row()
         .key(format!("stale-{i}"))
         .w_full()

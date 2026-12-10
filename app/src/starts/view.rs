@@ -59,6 +59,6 @@ pub fn body(s: &Rundr, k: &Kit, pane: &str) -> El {
         .focusable(true)
         .no_focus_ring()
         .on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut Tx| s.start_key(&id, ev, tx))
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
+        .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .child(content)
 }

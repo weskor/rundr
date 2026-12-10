@@ -238,7 +238,7 @@ pub(super) fn body(k: &Kit, notices: &[Notice]) -> El {
             let button = Button::new(action.label())
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+                .on_press(move |s: &mut Rundr, tx: &mut Tx| {
                     // The popover goes first: Regenerate opens a dialog of its own over the view, and Refresh shows its progress in the chip.
                     s.change_notices_close();
                     s.run(action.command(), Value::Null, tx)

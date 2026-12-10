@@ -234,7 +234,7 @@ fn plus_button_shell(p: &Pal, at: f32, label: &str, tip: &str, rest: PlusRest) -
 /// The gutter's `+`, its 24 pt box's left edge `at` from the row's (rundr's patch: the diff has a slot of its own there, the file view puts it 8 past its number cell): 20 square, on
 /// `--icon-interactive-base` with `--shadow-xs`, shown while the row is under the pointer or as `rest` says.
 pub fn plus_button<S: 'static>(p: &Pal, at: f32, label: &str, tip: &str, rest: PlusRest, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    plus_button_shell(p, at, label, tip, rest).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+    plus_button_shell(p, at, label, tip, rest).on_press(move |s: &mut S, tx: &mut Tx| {
         tx.instant();
         on(s, tx);
     })

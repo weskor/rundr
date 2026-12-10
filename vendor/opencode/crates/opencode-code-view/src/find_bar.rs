@@ -97,7 +97,7 @@ pub fn find_bar<S: 'static>(p: &Pal, input: &TextEdit, count: usize, index: usiz
     let button = |key: &'static str, label: &'static str, glyph: El, enabled: bool, press: PressFn<S>| {
         let b = find_button_shell(p, key, label, glyph, enabled);
         if enabled {
-            b.on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, tx))
+            b.on_press(move |s: &mut S, tx: &mut Tx| press(s, tx))
         } else {
             b
         }

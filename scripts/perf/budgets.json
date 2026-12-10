@@ -14,5 +14,11 @@
     "idle_cpu_percent": 0.2,
     "idle_wakeups_per_s": 1
   },
-  "ceilings": {}
+  "ceilings": {
+    "perf-review-unified": {
+      "p95": 16.833,
+      "max": 29.668,
+      "reason": "Rune b649516 -> bb9f0a3 costs this scene about a quarter more CPU per frame, measured p50 3.27 -> 4.12 ms on the owner's machine, reported upstream, accepted by the owner on 10 Dec"
+    }
+  }
 }

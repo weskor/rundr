@@ -114,8 +114,8 @@ fn tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str) ->
     let sp = space.to_owned();
     let funnel = rundr_ui::buttons::leaves_keys(funnel).menu_button(FUNNEL, move |s: &mut H, tx: &mut Tx| open_funnel(s, &sp, tx));
     let (sp_in, sp_out) = (space.to_owned(), space.to_owned());
-    let expand = super::view::tool(p, "files-expand-all", &ic::EXPAND, "Expand all folders", false).on_press_tx(move |s: &mut H, tx: &mut Tx| files_expand_all(s, &sp_in, tx));
-    let collapse = super::view::tool(p, "files-collapse-all", &ic::COLLAPSE, "Collapse all folders", false).on_press_tx(move |s: &mut H, tx: &mut Tx| files_collapse_all(s, &sp_out, tx));
+    let expand = super::view::tool(p, "files-expand-all", &ic::EXPAND, "Expand all folders", false).on_press(move |s: &mut H, tx: &mut Tx| files_expand_all(s, &sp_in, tx));
+    let collapse = super::view::tool(p, "files-collapse-all", &ic::COLLAPSE, "Collapse all folders", false).on_press(move |s: &mut H, tx: &mut Tx| files_collapse_all(s, &sp_out, tx));
     row().key("files-tree-tools").gap(2.0).items_center().child(funnel).child(rundr_ui::widgets::tip(expand, "Expand all folders")).child(rundr_ui::widgets::tip(collapse, "Collapse all folders"))
 }
 

@@ -144,7 +144,7 @@ fn stage<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
     let drawing = drawing.cursor(Cursor::Grab).on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| s.walk_drag(&key, d, tx));
     let mut stage = stage.child(col().key(crate::pan::KEY).w_full().grow(1.0).min_h(0.0).scroll_xy().scroll_edge_fade(diagram::PAD / 2.0).child(drawing));
     if v.views.walk().pan.away() {
-        let b = icon_button(p, "walk-recentre", &rundr_ui::icons::RECENTRE, "Recentre", 28.0, false).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "recentre" }), tx));
+        let b = icon_button(p, "walk-recentre", &rundr_ui::icons::RECENTRE, "Recentre", 28.0, false).on_press(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "recentre" }), tx));
         stage = stage.child(rundr_settings::keys::tip_keys(s.keymap(), b, "Recentre", Some("change.walk:recentre")).pin(None, Some(8.0), Some(8.0), None));
     }
     stage
@@ -245,7 +245,7 @@ fn scrub<H: WalkHost>(v: &CV<H>, p: &Pal, totals: &[f64], n: usize) -> El {
             .help(said)
             .child(track)
             .child(dot)
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_step(i, tx));
+            .on_press(move |s: &mut H, tx: &mut Tx| s.change_step(i, tx));
         line = line.child(leaves_keys(seg));
     }
     line
@@ -304,7 +304,7 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
     let before: f64 = totals.iter().take(n).sum();
     let at = if closing { all } else { before + v.lesson.walk.head.t };
     let label = if playing { "Pause" } else { "Play" };
-    let play = leaves_keys(submit(p, playing, label, format!("{label} (p)"))).on_press_tx(|s: &mut H, tx: &mut Tx| {
+    let play = leaves_keys(submit(p, playing, label, format!("{label} (p)"))).on_press(|s: &mut H, tx: &mut Tx| {
         s.run("change.walk", json!({ "to": "play" }), tx);
         tx.blur();
     });
@@ -328,7 +328,7 @@ fn capsule<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize) -> El {
     if s.voice().supported {
         let speaking = s.settings().speak_narration;
         let tip = if speaking { "Mute narration" } else { "Speak narration" };
-        let b = icon_button(p, "walk-mute", if speaking { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, tip, 28.0, false).on_press_tx(|s: &mut H, tx: &mut Tx| {
+        let b = icon_button(p, "walk-mute", if speaking { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, tip, 28.0, false).on_press(|s: &mut H, tx: &mut Tx| {
             s.run("change.walk", json!({ "to": "mute" }), tx);
             tx.blur();
         });

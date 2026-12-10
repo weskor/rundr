@@ -63,7 +63,7 @@ pub(crate) fn speaker<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
     s.voice().supported.then(|| {
         let speaking = v.lesson.walk.playing;
         let label = if speaking { "Pause narration" } else { "Speak this step" };
-        let b = rundr_ui::buttons::member(icon_button(p, "read-speak", if s.settings().speak_narration { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, label, 28.0, speaking), p).on_press_tx(|s: &mut H, tx: &mut Tx| {
+        let b = rundr_ui::buttons::member(icon_button(p, "read-speak", if s.settings().speak_narration { &rundr_ui::icons::SPEAKER } else { &rundr_ui::icons::SPEAKER_MUTED }, label, 28.0, speaking), p).on_press(|s: &mut H, tx: &mut Tx| {
             s.run("change.walk", json!({ "to": "play" }), tx);
             tx.blur();
         });
@@ -131,7 +131,7 @@ fn files<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> 
         if cursor == Some(Stop::Excerpt(i)) {
             chip = chip.edge(p.q.border_strong);
         }
-        chips = chips.child(leaves_keys(chip).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        chips = chips.child(leaves_keys(chip).on_press(move |s: &mut H, tx: &mut Tx| {
             s.read_cursor_to(Stop::Excerpt(i));
             tx.scroll_into_view(read::head_key(i));
             tx.blur();
@@ -249,7 +249,7 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
             .child(text(words).font(UI).color(p.muted).single_line().key("read-map-words")),
         ["space", "m"],
     ))
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+    .on_press(|s: &mut H, tx: &mut Tx| {
         s.run("change.walk", json!({ "to": "map" }), tx);
         tx.blur();
     });
@@ -338,7 +338,7 @@ fn also<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> O
         if cursor == Some(Stop::Also(j)) {
             line = line.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden());
         }
-        let line = leaves_keys(line).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        let line = leaves_keys(line).on_press(move |s: &mut H, tx: &mut Tx| {
             s.read_cursor_to(Stop::Also(j));
             if let Some(id) = s.change_front().map(str::to_owned) {
                 s.read_open_also(&id, j, tx);
@@ -370,7 +370,7 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
                 .role("button")
                 .label(words.clone())
                 .help("Ask the agent this: sent to its agent when this space tells its agent, else copied")
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                .on_press(move |s: &mut H, tx: &mut Tx| {
                     s.read_cursor_to(Stop::Question(q));
                     if let Some(id) = s.change_front().map(str::to_owned) {
                         s.read_ask(&id, Some(q), tx);
@@ -402,7 +402,7 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
             .child(icon(&ic::SPEECH_BUBBLE, 16.0).color(p.icon_muted).a11y_hidden())
             .child(text("Ask about this step").font(UI_MED).color(p.text).single_line()),
     )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+    .on_press(|s: &mut H, tx: &mut Tx| {
         if let Some(id) = s.change_front().map(str::to_owned) {
             s.read_ask(&id, None, tx);
         }
@@ -421,7 +421,7 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
         read::Next::Rest => ("Open the rest \u{2192}", "read-next", "next"),
         read::Next::Finish => ("Finish walkthrough", "read-finish", "finish"),
     };
-    let next = text_button(p, key, label, true).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    let next = text_button(p, key, label, true).on_press(move |s: &mut H, tx: &mut Tx| {
         if to == "finish" {
             s.read_finish(tx);
         } else {
@@ -431,7 +431,7 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
     let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(next, "The next page"), ["l"]) };
     let mut bar = row().key("read-footer").w_full().gap(12.0).center_y();
     if rest || v.lesson.walk.step > 0 {
-        let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").ml(-11.0).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
+        let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").ml(-11.0).on_press(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
         bar = bar.child(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(previous, "The previous page"), ["h"]));
     }
     bar = bar.child(el().key("space").grow(1.0).a11y_hidden());
@@ -487,7 +487,7 @@ pub fn rest_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal) -> El {
             }
             // A file the diff does not have (a walkthrough carried over a refresh) is dim.
             let line = if known { line } else { line.opacity(0.6) };
-            list = list.child(leaves_keys(line).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+            list = list.child(leaves_keys(line).on_press(move |s: &mut H, tx: &mut Tx| {
                 s.change_rest_file(g, i, tx);
                 tx.blur();
             }));

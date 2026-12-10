@@ -7,7 +7,7 @@
 #   scripts/vendor-opencode.sh --check [REV]    rebuild it in a scratch folder and fail if the tree in the repository differs
 #   OPENCODE_RUNE_REPO=/path/to/clone           clone from there instead of GitHub (offline); `--check` then also asks GitHub for REV: a clone can hold a commit never published
 #
-# `opencode-i18n`, `opencode-search` and `rune-parts` are not vendored: they are git dependencies in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV, not to REV (vendor/opencode/PATCHES.md says why).
+# `opencode-i18n`, `opencode-search` and `rune-parts` are not vendored: they are git dependencies in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV, which need not be REV (vendor/opencode/PATCHES.md says why).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

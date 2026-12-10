@@ -47,7 +47,7 @@ pub fn list<H: AutosView>(s: &H, p: &Pal, key: &'static str, lines: &[Line], nam
                 .px(6.0).radius(rundr_ui::tokens::radius::SMALL)
                 .center_y()
                 .hover(p.hover)
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                .on_press(move |s: &mut H, tx: &mut Tx| {
                     tx.instant();
                     s.autos_mut().history_shown += 20;
                 })
@@ -102,7 +102,7 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
     let expandable = line.sent.is_some() || to.lines().count() > 1 || line.exit.is_some();
     let mut e = row().key(format!("{key}-{i}")).w_full().px(6.0).py(6.0).radius(rundr_ui::tokens::radius::CONTROL).items_start().child(body);
     if expandable {
-        e = e.role("button").reach().label("Show what was sent").expanded(open).hover(p.hover).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        e = e.role("button").reach().label("Show what was sent").expanded(open).hover(p.hover).on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
             if !s.autos_mut().open_folds.remove(&slot) {
                 s.autos_mut().open_folds.insert(slot.clone());

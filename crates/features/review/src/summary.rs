@@ -118,7 +118,7 @@ fn one<H: ReviewHost>(p: &Pal, r: &Row, here: bool, n: usize) -> El {
     if r.go == Go::Nowhere {
         return body;
     }
-    rundr_ui::buttons::member(body.role("button").hover(p.row_active).help("Go to the first of it not read yet").focus_selected(here), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    rundr_ui::buttons::member(body.role("button").hover(p.row_active).help("Go to the first of it not read yet").focus_selected(here), p).on_press(move |s: &mut H, tx: &mut Tx| {
         if let Some(id) = s.change_front().map(str::to_owned) {
             s.summary_go(&id, n, tx);
         }
@@ -147,7 +147,7 @@ pub fn dialog<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, active: Option<u
     } else {
         // The notes' list is a popover under the toolbar's "N notes": the link closes this dialog and opens it.
         ghost_button(p, "summary-notes", &format!("{notes} {}", if notes == 1 { "note" } else { "notes" }))
-            .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            .on_press(|s: &mut H, tx: &mut Tx| {
                 if let Some(id) = s.change_front().map(str::to_owned) {
                     s.change_summary_notes(&id, tx);
                 }

@@ -73,7 +73,7 @@ fn last_line(k: &Kit, address: &str, pane: &str, line: &str, since: Option<u64>)
     if let Some(ms) = since {
         r = r.mark(Mark::Time(rundr_ui::when::short(ms))).mark_key(format!("act-time-{address}"));
     }
-    let e = r.build(k).label(line.to_owned()).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
+    let e = r.build(k).label(line.to_owned()).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
     rundr_ui::widgets::tip_row(e, &since.map_or_else(|| line.to_owned(), |ms| format!("{line}\n{} in this state", rundr_ui::when::duration(ms))))
 }
 
@@ -116,7 +116,7 @@ fn sub_row(s: &Rundr, k: &Kit, sub: &Sub) -> El {
     let e = r
         .build(k)
         .label(said.join(", "))
-        .on_press_tx({
+        .on_press({
             let address = address.clone();
             move |s: &mut Rundr, tx: &mut Tx| s.run("terminal.peek", json!({ "terminal": address }), tx)
         })

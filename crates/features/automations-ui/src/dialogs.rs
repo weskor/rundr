@@ -49,7 +49,7 @@ fn dismiss<H: AutosHost>(s: &mut H) {
 
 /// The question's own Cancel: the same, with the keyboard given back at once.
 fn cancel_tx<H: AutosView>(p: &Pal, key: &'static str, label: &str) -> El {
-    rundr_ui::buttons::ghost_button(p, key, label).on_press_tx(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Dismiss, tx))
+    rundr_ui::buttons::ghost_button(p, key, label).on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Dismiss, tx))
 }
 
 fn plain(p: &Pal, key: &'static str, words: &str) -> El {
@@ -193,7 +193,7 @@ fn samples<H: AutosView>(s: &H, p: &'static Pal, picked: usize) -> El {
 
 /// A 28 pt choice row with a check at its end where it is the one chosen.
 fn choice<H: AutosView>(p: &Pal, key: String, label: &str, on: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    let mut r = row().key(key).role("radio").reach().label(label.to_owned()).focus_selected(on).w_full().h(28.0).px(8.0).gap(8.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).hover(p.hover).fill(if on { p.layer2 } else { rune::Color::TRANSPARENT }).on_press_tx(press).child(text(label.to_owned()).font(UI).color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade());
+    let mut r = row().key(key).role("radio").reach().label(label.to_owned()).focus_selected(on).w_full().h(28.0).px(8.0).gap(8.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).hover(p.hover).fill(if on { p.layer2 } else { rune::Color::TRANSPARENT }).on_press(press).child(text(label.to_owned()).font(UI).color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade());
     if on {
         r = r.child(icon(&ic::CHECK, 16.0).color(p.icon));
     }

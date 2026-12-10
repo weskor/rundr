@@ -52,7 +52,7 @@ fn half<H: WalkHost>(p: &Pal, key: &'static str, label: &'static str, tip: &str,
         .help(tip.to_owned())
         .focus_selected(on)
         .child(text(label).font(if on { UI_MED } else { UI }).color(if on { p.text } else { p.muted }).single_line());
-    member(rundr_ui::widgets::help_keys(b, ["space", "p"]), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::help_keys(b, ["space", "p"]), p).on_press(move |s: &mut H, tx: &mut Tx| {
         s.run("change.walk", serde_json::json!({ "to": to }), tx);
         tx.blur();
     })
@@ -103,7 +103,7 @@ pub fn layout_toggle<H: WalkHost>(s: &H, p: &Pal, now: WalkLayout) -> El {
         .label(format!("{word} layout. Switch to the other"))
 .help(tip)
         .child(text(word).font(UI_MED).color(p.text).single_line());
-    member(rundr_ui::widgets::help_keys(b, ["space", "p"]), p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(rundr_ui::widgets::help_keys(b, ["space", "p"]), p).on_press(move |s: &mut H, tx: &mut Tx| {
         s.run("change.walk", serde_json::json!({ "to": to }), tx);
         tx.blur();
     })
@@ -119,7 +119,7 @@ pub fn arrows<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal, keys: [&'static str; 2]) -
         let b = if off {
             b.opacity(0.4).inert()
         } else {
-            b.on_press_tx(move |s: &mut H, tx: &mut Tx| {
+            b.on_press(move |s: &mut H, tx: &mut Tx| {
                 s.run("change.walk", serde_json::json!({ "to": to }), tx);
                 tx.blur();
             })
@@ -241,7 +241,7 @@ fn step_row<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, current: bool) -> El {
     if check == Check::Done {
         r = r.child(el().key("done").size(14.0, 14.0).center().help("Done").child(icon(&ic::CHECK, 14.0).color(p.accent)));
     }
-    member(r, p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(r, p).on_press(move |s: &mut H, tx: &mut Tx| {
         s.change_step(n, tx);
         tx.blur();
     })
@@ -278,7 +278,7 @@ fn group_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize) -> El {
         }),
         None => reserve.then(|| el().key("done-slot").size(14.0, 14.0).a11y_hidden()),
     });
-    member(r, p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(r, p).on_press(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_toggle(g, tx);
         tx.blur();
     })
@@ -306,7 +306,7 @@ fn file_row<H: WalkHost>(v: &CV<H>, p: &Pal, g: usize, i: usize) -> El {
         .child(text(dir.to_owned()).key("dir").font(UI).color(p.muted).truncate_head().min_w(0.0).shrink())
         .child(text(name.to_owned()).key("name").font(UI).color(p.muted).single_line());
     let r = if known { r } else { r.opacity(0.6) };
-    member(r, p).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    member(r, p).on_press(move |s: &mut H, tx: &mut Tx| {
         s.change_rest_file(g, i, tx);
         tx.blur();
     })
@@ -338,7 +338,7 @@ fn rest_section<H: WalkHost>(v: &CV<H>, p: &Pal) -> Option<El> {
             .child(text(groups.len().to_string()).font(SMALL).color(p.muted).single_line().key("rest-count")),
         p,
     )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+    .on_press(|s: &mut H, tx: &mut Tx| {
         s.walk_rest_page(tx);
         tx.blur();
     });
@@ -427,7 +427,7 @@ pub fn stale_row<H: WalkHost>(s: &H, v: &CV<H>, p: &Pal) -> Option<El> {
             .child(text("Regenerate\u{2026}").font(UI_MED).color(p.text)),
         p,
     )
-    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+    .on_press(|s: &mut H, tx: &mut Tx| {
         s.run("change.generate", serde_json::Value::Null, tx);
         tx.blur();
     });
@@ -471,7 +471,7 @@ pub fn menu_button<H: WalkHost>(v: &CV<H>, p: &Pal, short: bool) -> El {
         })
         .child(opencode_ui::odometer::odometer("step-count", label, v.lesson.walk.step as f64, UI_MED, p.text))
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
-    row().key("step-rail-trigger").child(member(b, p).on_press_tx(|s: &mut H, tx: &mut Tx| {
+    row().key("step-rail-trigger").child(member(b, p).on_press(|s: &mut H, tx: &mut Tx| {
         s.change_steps_dropdown();
         tx.blur();
     }))
@@ -504,7 +504,7 @@ fn pop_step<H: WalkHost>(v: &CV<H>, p: &Pal, n: usize, here: bool) -> El {
     if check == Check::Outdated {
         r = r.child(text("outdated").font(SMALL).color(p.muted).single_line().key("outdated"));
     }
-    leaves_keys(r).on_press_tx(move |s: &mut H, tx: &mut Tx| {
+    leaves_keys(r).on_press(move |s: &mut H, tx: &mut Tx| {
         s.change_steps_pick(n, tx);
     })
 }
@@ -550,7 +550,7 @@ pub fn popover_layer<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, layer: &mut
                             .child(text(group.title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().grow(1.0).key("label"))
                             .child(text(group.files.len().to_string()).font(NUMBER).color(p.muted).single_line().key("count")),
                     )
-                    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+                    .on_press(|s: &mut H, tx: &mut Tx| {
                         s.walk_rest_page(tx);
                         tx.blur();
                     }),

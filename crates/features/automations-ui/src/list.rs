@@ -104,7 +104,7 @@ fn forget_block<H: AutosView>(p: &Pal, key: String) -> El {
         .px(6.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .hover(p.hover)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::AskForget { workspace: key.clone() }, tx))
+        .on_press(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::AskForget { workspace: key.clone() }, tx))
         .child(text("Forget this space\u{2019}s automations\u{2026}").font(ROW_SUB).color(p.muted));
     col().key("auto-forget-block").w_full().gap(2.0).child(text("They are deleted with the space. Here you can do it now.").font(ROW_SUB).color(p.faint).wrap().px(6.0)).child(forget)
 }
@@ -139,7 +139,7 @@ fn done_toggle<H: AutosView>(p: &Pal, group: &str, count: usize, open: bool) -> 
         .gap(6.0)
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .hover(p.hover)
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        .on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
             s.autos_mut().show_done = !s.autos().show_done;
         })
@@ -258,7 +258,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
             .press(p.pressed))
             // Over the end of the name, not beside it: at rest it takes no room, so the name runs up to the ⋯ (`more_button`'s width and the head's gap are what it keeps clear).
             .pin(None, Some(0.0), Some(rundr_ui::tokens::space::H_CONTROL + 8.0), None)
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| if resume { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
+            .on_press(move |s: &mut H, tx: &mut Tx| if resume { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
             .child(text(label).font(ROW_SUB).color(p.text))
     };
     let mut head = row().w_full().gap(8.0).center_y().child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(Direction::Auto));
@@ -302,7 +302,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .hover_group_pointer()
         .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
         .hover(if selected { Color::TRANSPARENT } else { p.layer1 })
-        .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+        .on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
             s.autos_mut().selected = Some(id.clone());
             s.autos_mut().show_detail = true;
@@ -340,10 +340,10 @@ fn waiting_line<H: AutosView>(p: &Pal, r: &Row, w: &Waiting) -> El {
     let mut buttons = row().w_full().gap(6.0).center_y();
     if offers.deliver_now {
         let deliver_key = key.clone();
-        buttons = buttons.child(pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_deliver_now(s, &deliver_key, tx)));
+        buttons = buttons.child(pill(format!("auto-deliver-{}", r.id), "Deliver now", format!("Brings {} to the front and delivers it now", w.workspace)).on_press(move |s: &mut H, tx: &mut Tx| autos_deliver_now(s, &deliver_key, tx)));
     } else if offers.show_terminal {
         let show_key = key.clone();
-        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer what is in the way", w.workspace)).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
+        buttons = buttons.child(pill(format!("auto-show-{}", r.id), "Show terminal", format!("Brings {}\u{2019}s terminal to the front, to answer what is in the way", w.workspace)).on_press(move |s: &mut H, tx: &mut Tx| autos_show_terminal(s, &show_key, tx)));
     }
     col().key(format!("auto-waiting-{}", r.id)).w_full().gap(4.0).pt(2.0).child(needs_you(p, reason)).child(buttons)
 }
@@ -376,8 +376,8 @@ fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     let mut buttons = row().w_full().flex_wrap().gap(6.0);
     buttons = buttons.child(pill(format!("auto-held-send-{}", r.id), "Send", "Sends it to the agent now (nothing is forced: a blocked agent refuses it)".to_owned()).on_press(move |s: &mut H| autos_held_send(s, &send.0, &send.1, Some(&send.2))));
     // Also while it is being edited: a dialog that died with its window leaves the hold so, and Edit opens it again (the engine's words say so; a dialog that is open covers this button).
-    buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx)));
-    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press_tx(move |s: &mut H, tx: &mut Tx| autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx)));
+    buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx)));
+    buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press(move |s: &mut H, tx: &mut Tx| autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx)));
     words.child(buttons)
 }
 
@@ -405,7 +405,7 @@ fn workspace_actions<H: AutosView>(p: &Pal, r: &Row) -> El {
             .center()
             .fill(p.layer2)
             .hover(p.layer3)
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+            .on_press(move |s: &mut H, tx: &mut Tx| {
                 if let Some(ws) = s.autos().workspace.clone() {
                     autos_customise(s, &id, &ws, tx);
                 }

@@ -52,7 +52,7 @@ fn header<H: BoardHost>(s: &H, k: &Kit) -> El {
 fn engine_banner<H: BoardHost>(s: &H, k: &Kit) -> Option<El> {
     let client = s.engine()?;
     let now = s.now_ms();
-    let start = |label: &str| button(label.to_owned(), ButtonVariant::Contrast).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| s.run("automations.start_engine", serde_json::Value::Null, tx)).build(k).key("board-engine-start");
+    let start = |label: &str| button(label.to_owned(), ButtonVariant::Contrast).control_size(ControlSize::Regular).on_press(|s: &mut H, tx: &mut Tx| s.run("automations.start_engine", serde_json::Value::Null, tx)).build(k).key("board-engine-start");
     let listed = client.board().snapshot.as_ref().filter(|b| !b.tasks.is_empty());
     let older = listed.map_or(String::new(), |_| " What is listed is what it last wrote.".to_owned());
     // Nothing looks after a lease while the engine is not running: the list is the board as of the instant the snapshot was written, and the rows say what a claim was, not what is left of it.

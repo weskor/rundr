@@ -75,9 +75,12 @@ pub const TAB_CAP: u8 = 60;
 /// A pose that needs more Tabs than this from where its step starts is a finding (`pose-far-stops` of the census): the control wants a roving group or a region of its own.
 pub const FAR: u8 = 6;
 
-/// Seconds between one step and the next; the pose is drawn this long after the last (a hover wash and a menu have finished moving).
+/// Seconds between one step and the next (a hover wash and a menu have finished moving).
 const GAP: f64 = 0.4;
-const SETTLE: f64 = 0.8;
+/// Seconds after its last step at which the pose is drawn. Rune's caret blinks from the last input, half a second shown and half a second hidden (its timing where the desktop gives none, as in a
+/// headless run): at 1.2 s it is shown. At 0.8 s it was hidden, and a focused text field then draws exactly as it does in a window that is not in front, so the census saw no focus on it
+/// (`pose-focus-unseen`).
+const SETTLE: f64 = 1.2;
 /// Seconds into a run before a `Region` step's F6 is pressed: the scene has put its terminals up and given one the keyboard by then.
 const START: f64 = 2.5;
 /// Seconds between the Tabs of a probe.
@@ -343,9 +346,9 @@ pub const WINDOW: &[Pose] = &[
     // The tabs.
     Pose::new("tabs-many", "tab-hover", &[Hover("t-tab3")]),
     // The tabs are one roving group: ← and → move between them, the selected one is the stop.
-    // The scene keeps its own keyboard on another pane than the shown tab's, so F6 cannot be posed here: the Tabs are counted (the sidebar's stops come first).
-    Pose::new("tabs-many", "tab-focus", &[Focus("t-tab4")]),
-    Pose::new("tabs-many", "tab-arrows", &[Focus("t-tab4"), Key("Right"), Expect("t-tab5")]),
+    // The window starts with the keyboard in the shown tab's terminal (it takes Tab), so F6 brings it to the titlebar first and the Tabs are counted from there.
+    Pose::new("tabs-many", "tab-focus", &[Region("titlebar"), Focus("t-tab4")]),
+    Pose::new("tabs-many", "tab-arrows", &[Region("titlebar"), Focus("t-tab4"), Key("Right"), Expect("t-tab5")]),
     Pose::new("tabs-many", "tab-pressed", &[Press("t-tab3")]),
     Pose::new("tabs-many", "tabs-all-hover", &[Hover("tabs-all")]),
     // The titlebar's buttons and the sidebar's footer.

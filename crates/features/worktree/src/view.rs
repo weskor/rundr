@@ -270,7 +270,7 @@ fn folder_line<H: WorktreeHost>(p: &'static Pal, v: &Verdict, empty: &str) -> El
             .gap(8.0)
             .center_y()
             .child(text(path.clone()).key("worktree-folder").font(MONO).color(p.muted).truncate_head().selectable(true).grow(1.0).shrink().min_w(0.0).help(path.clone()))
-            .child(tip(icon_button(p, "worktree-folder-copy", &ic::COPY, "Copy folder", CONTROL_H, false).on_press_tx(|s: &mut H, tx: &mut Tx| dialog::copy_folder(s, tx)), "Copy folder")),
+            .child(tip(icon_button(p, "worktree-folder-copy", &ic::COPY, "Copy folder", CONTROL_H, false).on_press(|s: &mut H, tx: &mut Tx| dialog::copy_folder(s, tx)), "Copy folder")),
         None => text(empty.to_owned()).key("worktree-folder").font(SMALL).color(p.faint),
     }
 }
@@ -293,7 +293,7 @@ fn failure<H: WorktreeHost>(p: &'static Pal, failed: &model::Failed, v: &Verdict
                 .gap(8.0)
                 .center_y()
                 .child(text("Git could not make the worktree").font(UI_MED).color(p.text).key("worktree-error-title").grow(1.0).shrink().min_w(0.0))
-                .child(ghost_button(p, "worktree-error-copy", "Copy details").on_press_tx(|s: &mut H, tx: &mut Tx| dialog::copy_details(s, tx))),
+                .child(ghost_button(p, "worktree-error-copy", "Copy details").on_press(|s: &mut H, tx: &mut Tx| dialog::copy_details(s, tx))),
         )
         .child(text(message).key("worktree-error-text").font(SMALL).color(p.text).wrap().selectable(true));
     if cut {

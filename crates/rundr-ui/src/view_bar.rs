@@ -107,5 +107,5 @@ fn button<S: 'static>(tab: El, item: &Item, press: fn(&mut S, &'static str, &mut
         return tab.inert();
     }
     let mode = item.mode;
-    member(tab.on_press_tx(move |s: &mut S, tx: &mut Tx| press(s, mode, tx)), p)
+    member(tab.on_press(move |s: &mut S, tx: &mut Tx| press(s, mode, tx)), p)
 }

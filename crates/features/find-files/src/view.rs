@@ -37,7 +37,7 @@ fn toggle<H: FindFilesHost + 'static>(p: &Pal, key: &'static str, glyph: &'stati
         .hover(p.hover)
         .press(p.pressed)
         .child(text(glyph.to_owned()).font(UI_MED).color(if on { p.text } else { rundr_ui::tokens::colors(p.dark).dim(On::LAYER1) }).single_line())
-        .on_press_tx(move |s: &mut H, _tx: &mut Tx| {
+        .on_press(move |s: &mut H, _tx: &mut Tx| {
             press(s.find_mut());
             search::restart(s);
         });

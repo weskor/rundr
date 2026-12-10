@@ -171,7 +171,7 @@ pub fn layer<H: DialogHost>(s: &H, p: &'static Pal, win: [f32; 2], spec: impl In
         // stay hidden after the press that opened the dialog).
         let ring = (opencode_ui::focus::WIDTH, opencode_ui::focus::OFFSET, opencode_ui::focus::color(p));
         buttons.push(focusable(p, cancel::<H>(p, cancel_key, &cancel_label, move |s: &mut H| close(s))).focus_within_ring(ring.0, ring.1, ring.2).autofocus());
-        buttons.push(focusable(p, danger_button(p, action_key, &action).on_press_tx(press)));
+        buttons.push(focusable(p, danger_button(p, action_key, &action).on_press(press)));
     }
     let head = row().key("header").w_full().px(PAD).pt(PAD).pb(8.0).gap(12.0).items_start().child(text(title.clone()).font(TITLE).color(p.text).wrap().grow(1.0).shrink().key("title")).child(cross(p, close));
     // The body's own padding is inside the scroll, so the bar sits at the dialog's edge and the gutter comes out of the padding's inside.
@@ -219,7 +219,7 @@ pub fn cancel<H: 'static>(p: &Pal, key: &'static str, label: &str, press: impl F
 
 /// The one filled button of a dialog: what it is for, named. It is the neutral contrast fill, never the accent blue (`buttons::text_button`); the confirm that destroys is [`Spec::destroys`].
 pub fn primary<H: 'static>(p: &Pal, key: &'static str, label: &str, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    text_button(p, key, label, true).on_press_tx(press)
+    text_button(p, key, label, true).on_press(press)
 }
 
 /// The primary of a dialog while it cannot be pressed (the form is not valid yet): `layer2` with `faint` words, so it reads as what it is and not as a dimmed button to press.

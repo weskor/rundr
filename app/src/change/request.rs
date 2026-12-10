@@ -38,7 +38,7 @@ pub fn link(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<El> {
             .role("link")
             .label(format!("Open {words} in the browser"))
             .child(label)
-            .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
+            .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
         let tip = request_tip(info, rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space)).as_deref());
         rundr_ui::widgets::tip(link, &match freshness(s, space) {
             Some(line) => format!("{tip}\n{line}"),
@@ -60,7 +60,7 @@ fn chip(k: &Kit, said: String) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{said}: show the checks"))
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.overview", json!({ "section": "checks" }), tx));
+        .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("change.overview", json!({ "section": "checks" }), tx));
     rundr_ui::buttons::leaves_keys(rundr_ui::widgets::tip(chip, "Show the failing checks"))
 }
 

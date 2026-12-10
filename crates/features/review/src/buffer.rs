@@ -71,7 +71,7 @@ fn head<H: ReviewHost>(v: &CV<H>, p: &Pal) -> El {
         title = title.child(text(dir.to_owned()).key("dir").font(UI).color(p.muted).shrink().min_w(0.0).truncate_head());
     }
     title = title.child(text(name.to_owned()).key("name").font(NAME).color(p.text).single_line());
-    let back = ghost_button(p, "buffer-back", "Back to the diff").help("Back to the diff (q)").on_press_tx(|s: &mut H, tx: &mut Tx| {
+    let back = ghost_button(p, "buffer-back", "Back to the diff").help("Back to the diff (q)").on_press(|s: &mut H, tx: &mut Tx| {
         s.change_peel(tx);
     });
     row()

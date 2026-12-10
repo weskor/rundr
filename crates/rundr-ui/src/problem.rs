@@ -37,12 +37,12 @@ impl<H: 'static> Action<H> {
 
     /// The filled button.
     fn filled(self, k: &Kit) -> El {
-        crate::buttons::text_button(crate::theme::pal(k.dark), self.key, &self.label, true).on_press_tx(self.press)
+        crate::buttons::text_button(crate::theme::pal(k.dark), self.key, &self.label, true).on_press(self.press)
     }
 
     /// The quiet button.
     fn ghost(self, k: &Kit) -> El {
-        crate::buttons::ghost_button(crate::theme::pal(k.dark), self.key, &self.label).on_press_tx(self.press)
+        crate::buttons::ghost_button(crate::theme::pal(k.dark), self.key, &self.label).on_press(self.press)
     }
 }
 

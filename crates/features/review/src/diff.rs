@@ -188,7 +188,7 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, sticky:
             .checked(viewed)
             .label(if viewed { "Viewed" } else { "Mark as viewed" })
             .help(if viewed { "Viewed (M)" } else { "Mark as viewed (M)" })
-            .on_press_tx(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx));
+            .on_press(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx));
         let b = rundr_ui::buttons::leaves_keys(b);
         if viewed || here { b } else { rundr_ui::tokens::motion::reveal(b) }
     });

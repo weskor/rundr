@@ -195,13 +195,13 @@ fn chip<H: PageView>(k: &Kit, key: String, label: String, shown: Say<'_>, on: bo
         .center_y().radius(rundr_ui::tokens::radius::CONTROL)
         .fill(if on { c.pressed } else { rune::Color::TRANSPARENT })
         .hover(if on { c.pressed } else { c.hover })
-        .on_press_tx(press)
+        .on_press(press)
         .child(caps);
     reach(e, free, k.dark)
 }
 
 fn small_icon<H: PageView>(k: &Kit, key: String, glyph: &'static rune::Icon, label: &str, free: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
-    let b = IconButton::new(glyph).control_size(ControlSize::Regular).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press_tx(press).build(k).key(key);
+    let b = IconButton::new(glyph).control_size(ControlSize::Regular).variant(IconButtonVariant::GhostMuted).label(label.to_owned()).on_press(press).build(k).key(key);
     rundr_ui::widgets::tip(reach(b, free, k.dark), label)
 }
 
@@ -281,8 +281,8 @@ fn notice_row<H: PageView>(k: &Kit, notice: Notice<'_>) -> El {
     let mut line = row().key("shortcut-notice").w_full().px(16.0).pb(10.0).gap(10.0).center_y().child(text(words).font(k.ty.small).color(ink).wrap().grow(1.0).shrink().min_w(0.0).key("shortcut-notice-text"));
     if matches!(notice, Notice::Clash { .. }) {
         line = line
-            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Dismiss, tx)).build(k).key("shortcut-clash-cancel"))
-            .child(Button::new("Reassign").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Reassign, tx)).build(k).key("shortcut-clash-reassign"));
+            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Dismiss, tx)).build(k).key("shortcut-clash-cancel"))
+            .child(Button::new("Reassign").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::Reassign, tx)).build(k).key("shortcut-clash-reassign"));
     }
     line
 }
@@ -339,7 +339,7 @@ pub fn head<H: PageView>(s: &H, k: &Kit) -> El {
     let reset = Button::new("Reset all")
         .variant(ButtonVariant::Neutral)
         .disabled(!changed)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::ResetAll, tx))
+        .on_press(|s: &mut H, tx: &mut Tx| shortcut_event(s, Event::ResetAll, tx))
         .build(k)
         .key("shortcuts-reset-all");
     let bar = row().key("shortcuts-head").w_full().gap(12.0).center_y().child(search.grow(1.0).min_w(0.0)).child(reset);

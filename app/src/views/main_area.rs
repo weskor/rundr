@@ -43,7 +43,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, right: f32) -> El {
 /// A tab whose only pane floats: its card is over the main area, and this card says so, with the way back (`float.dock`).
 fn floating_empty(k: &Kit) -> El {
     let p = theme::pal(k.dark);
-    let dock = rundr_ui::buttons::text_button(p, "float-empty-dock", "Dock back", false).on_press_tx(|s: &mut Rundr, tx: &mut Tx| s.run("float.dock", Value::Null, tx));
+    let dock = rundr_ui::buttons::text_button(p, "float-empty-dock", "Dock back", false).on_press(|s: &mut Rundr, tx: &mut Tx| s.run("float.dock", Value::Null, tx));
     card::raised(p).key("empty-card").w_full().h_full().child(card::clipped(col().key("empty")).child(rundr_ui::empty::state(p, "float-empty", "Its pane is floating", "The card over this tab holds it.", false, Some(dock))))
 }
 
@@ -56,7 +56,7 @@ fn empty(s: &Rundr, k: &Kit) -> El {
     }
     let launch = |key: &str, glyph: &'static rune::Icon, title: &str, detail: &str, command: &'static str| {
         let keys = s.keymap.caps_for(command).unwrap_or_default();
-        rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
+        rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
     };
     let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder with its first terminal", "space.new");
     let automations = launch("launch-automations", &rundr_ui::icons::CLOCK, "Automations", "Run things when agents finish", "automations.open");
@@ -289,7 +289,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     /// One of the header's 24 pt icon buttons; `keys` is the command whose keys its tooltip shows (they act on the focused pane, so only its header passes one).
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
         // The header is the top of a clipped card: the ring is drawn inside the button, as a row's is (an outer ring was cut to its bottom arc: census `pose-focus-clipped`).
-        let button = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press_tx(press).build(k).key(key).focus_inset(rundr_ui::theme::pal(k.dark)).preserve_focus_on_press(true);
+        let button = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press(press).build(k).key(key).focus_inset(rundr_ui::theme::pal(k.dark)).preserve_focus_on_press(true);
         rundr_settings::keys::tip_keys(&s.keymap, button, label, keys)
     }
     let id = n.id.clone();
@@ -327,7 +327,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
         .label(title.clone())
         .on_hover_change(move |s: &mut Rundr, inside, _: &mut Tx| lit::step(&mut s.drag.lit, lit::Event::Pointer { pane: hover_id.clone(), inside }))
         .on_focus_within_change(move |s: &mut Rundr, inside, _: &mut Tx| lit::step(&mut s.drag.lit, lit::Event::Keys { pane: focus_id.clone(), inside }))
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
+        .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": press_id }), tx))
         .on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::pane_at(s, &context_id, [press.x, press.y], tx));
     // A live microphone is unmistakable: the rule under the header of the pane that is heard is `danger` while it records.
     let header = if focused && rundr_feature_dictation::recording(s) { header.rule_bottom(rundr_ui::tokens::colors(k.dark).danger) } else { header };
@@ -426,7 +426,7 @@ impl Rundr {
 /// The strip a pane's header draws while the core holds a person's own send for them to finish typing there: what it is waiting for, and Cancel (the window stops waiting; the core may still type it).
 fn waiting_strip(k: &Kit, id: &str, address: &str) -> El {
     let address = address.to_owned();
-    let cancel = pane::held_action(k, id, "Cancel").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.send_give_up(&address, tx));
+    let cancel = pane::held_action(k, id, "Cancel").on_press(move |s: &mut Rundr, tx: &mut Tx| s.send_give_up(&address, tx));
     pane::held(k, id, "Waiting for you to finish typing in the terminal\u{2026}", vec![cancel])
 }
 
@@ -438,7 +438,7 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     // The person's own queue has its strip; what an automation holds for them has this one.
     let queue = client.queued_for(address).and_then(|held| s.queued_for(&held).map(|q| (held, q))).map(|(held, q)| {
         let (workspace, terminal) = (held.workspace.clone(), held.terminal.clone());
-        let show = pane::queue_show(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.queue_open(&workspace, &terminal, tx));
+        let show = pane::queue_show(k, id).on_press(move |s: &mut Rundr, tx: &mut Tx| s.queue_open(&workspace, &terminal, tx));
         match held.phase {
             HeldPhase::Sending => pane::queued(k, id, None, "Sending the next queued message\u{2026}", Vec::new()),
             HeldPhase::Editing => pane::queued(k, id, None, "Editing a queued message\u{2026}", vec![show]),
@@ -452,12 +452,12 @@ fn held_strip(s: &Rundr, k: &Kit, id: &str, address: &str) -> Option<El> {
     let shown = rundr_automations::engine::stamp(&held.items);
     let (send, edit, discard) = ((workspace.clone(), terminal.clone(), shown.clone()), (workspace.clone(), terminal.clone(), shown.clone()), (workspace, terminal, shown));
     // The strip's buttons go while it sends. A keyboard that was on one of them (a key had reached it) is the strip's own terminal's again, by Space or by a press, never the neighbour Rune picks (Close pane); one that was elsewhere stays there.
-    let send = pane::held_send(k, id).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| {
+    let send = pane::held_send(k, id).on_press(move |s: &mut Rundr, tx: &mut Tx| {
         rundr_feature_automations_ui::autos_held_send(s, &send.0, &send.1, Some(&send.2));
         if tx.focused().is_some_and(|key| key.starts_with("held-")) { s.model.focus_pane_of(&send.1); s.follow_focus(tx); s.focus_element_ringed(tx, false) }
     });
-    let edit = button("Edit").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx));
-    let discard = button("Discard").on_press_tx(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx));
+    let edit = button("Edit").on_press(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx));
+    let discard = button("Discard").on_press(move |s: &mut Rundr, tx: &mut Tx| rundr_feature_automations_ui::autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx));
     // What this window asked a moment ago and the engine has not answered: no buttons; one it would not take (or did not answer): why, and the buttons again (Send is "Try again").
     let calls = &s.autos.calls;
     let held_key = rundr_feature_automations_ui::calls::keys::held(&held.terminal);

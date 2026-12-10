@@ -68,7 +68,7 @@ fn prompt<H: FilesView>(s: &H, p: &'static Pal, about: &About) -> Vec<El> {
         .body(col().key("files-ask-body").w_full().gap(12.0).child(place).child(field_box(p, input)).child(text("The question is sent to the agent with a reference to these lines, never the code.").font(ty::NOTE).color(p.muted).wrap().key("files-ask-help")).child(rundr_ui::widgets::key_line(p, "files-ask-keys", &[("Enter", "asks"), ("Esc", "cancels")], rundr_ui::tokens::On::LAYER1)))
         .button(cancel(p, "files-ask-cancel", "Cancel", |s: &mut H| files_ask_dismiss(s)));
     if queueing {
-        spec = spec.button(rundr_ui::buttons::ghost_button(p, "files-ask-now", rundr_automations::ask::SEND_NOW).on_press_tx(|s: &mut H, tx: &mut Tx| files_ask_send_now(s, tx)));
+        spec = spec.button(rundr_ui::buttons::ghost_button(p, "files-ask-now", rundr_automations::ask::SEND_NOW).on_press(|s: &mut H, tx: &mut Tx| files_ask_send_now(s, tx)));
     }
     spec = spec.button(primary(p, "files-ask-send", if queueing { rundr_automations::ask::WHEN_IDLE } else { "Ask agent" }, |s: &mut H, tx: &mut Tx| files_ask_send(s, tx)));
     dialog::layer(s, p, s.window_size(), spec)
@@ -99,7 +99,7 @@ fn agents<H: FilesView>(s: &H, p: &'static Pal, pending: &Pending) -> Vec<El> {
                 .child(mark)
                 .child(text(agent.name.clone()).font(UI).color(p.text).single_line().key("agent-name"))
                 .child(text(agent.tab_title.clone()).font(UI).color(p.muted).truncate_fade().min_w(0.0).shrink().key("agent-tab"))
-                .on_press_tx(move |s: &mut H, tx: &mut Tx| files_ask_choose(s, n, tx))
+                .on_press(move |s: &mut H, tx: &mut Tx| files_ask_choose(s, n, tx))
         })
         .collect();
     let list = col().key(PICKER).w_full().gap(2.0).role("list").focusable(true).on_key(|s: &mut H, ev: &KeyEvent, tx: &mut Tx| files_key(s, ev, tx, false)).children(rows);

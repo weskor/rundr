@@ -30,7 +30,7 @@ pub(super) fn head(cx: &Ctx) -> El {
 /// The rail's head: New space, under the toggle above it (the toggle is in the head row on a rail that the traffic lights fill).
 pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
     let (s, k) = (cx.s, cx.k);
-    let new = rune_kit::IconButton::new(&ic::PLUS).control_size(rune_kit::ControlSize::Large).variant(rune_kit::IconButtonVariant::GhostMuted).label("New space").on_press_tx(super::run("space.new")).build(k).key("space-new").preserve_focus_on_press(true);
+    let new = rune_kit::IconButton::new(&ic::PLUS).control_size(rune_kit::ControlSize::Large).variant(rune_kit::IconButtonVariant::GhostMuted).label("New space").on_press(super::run("space.new")).build(k).key("space-new").preserve_focus_on_press(true);
     let mut tools = row().gap(space::S1);
     if lights {
         tools = tools.child(super::toggle(s, k));
@@ -176,8 +176,8 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
         let id = id.clone();
         move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", json!({ "id": id }), tx)
     };
-    e = if movable { crate::drag::space(e, &id, select) } else { e.on_press_tx(select) };
-    e = e.on_double_press_tx({
+    e = if movable { crate::drag::space(e, &id, select) } else { e.on_press(select) };
+    e = e.on_double_press({
         let id = id.clone();
         move |s: &mut Rundr, tx: &mut Tx| s.run("space.rename", json!({ "id": id }), tx)
     });
@@ -205,7 +205,7 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         .key(format!("change-chip-{id}"))
         .role("button")
         .label(label)
-        .on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
+        .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     rundr_ui::widgets::tip(chip, &tip)
 }
 
@@ -251,7 +251,7 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
         head = head.note(reach.word());
     }
     let id = id.to_owned();
-    let built = head.build(k).on_press_tx(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
+    let built = head.build(k).on_press(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
     if why.is_empty() { built } else { rundr_ui::widgets::tip(built, &why) }
 }
 
@@ -270,7 +270,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let dot = matches!(word, "blocked" | "done" | "working").then(|| AgentState::from_word(word).unwrap_or(AgentState::Idle));
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
-        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press_tx(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
+        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
         rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::S2, true, rows))

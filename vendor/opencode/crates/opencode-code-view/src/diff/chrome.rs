@@ -447,7 +447,7 @@ impl<S: 'static> Inner<S> {
         });
         if let (Some(notes), Some(at)) = (self.d.notes.clone(), at) {
             let get_mut = self.d.get_mut.clone();
-            code = code.on_background_press_tx(move |s: &mut S, tx| {
+            code = code.on_background_press(move |s: &mut S, tx: &mut Tx| {
                 if !tx.touch_tap() {
                     return;
                 }
@@ -501,14 +501,14 @@ impl<S: 'static> Inner<S> {
             .into_iter()
             .map(|(how, name, glyph, label)| {
                 let open = open.clone();
-                gap_step_button_base(p, &self.look, name, glyph, label, w, GAP_H, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                gap_step_button_base(p, &self.look, name, glyph, label, w, GAP_H, fill).on_press(move |s: &mut S, tx: &mut Tx| {
                     tx.instant();
                     let how = if tx.mods().shift { Reveal::Step(Expand::All) } else { how };
                     open(s, how, tx);
                 })
             })
             .collect();
-        let words = gap_words_base(p, &count).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        let words = gap_words_base(p, &count).on_press(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
             open(s, Reveal::Around, tx);
         });
@@ -529,12 +529,12 @@ impl<S: 'static> Inner<S> {
         let w = gutter_w(&self.look, st, f) - SEPARATOR_GAP;
         let button = {
             let open = open.clone();
-            gap_step_button_base(p, &self.look, "Open", &EXPAND_ALL, "Show the whitespace-only changes".to_owned(), w, GAP_H, fill).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            gap_step_button_base(p, &self.look, "Open", &EXPAND_ALL, "Show the whitespace-only changes".to_owned(), w, GAP_H, fill).on_press(move |s: &mut S, tx: &mut Tx| {
                 tx.instant();
                 open(s, tx);
             })
         };
-        let words = gap_words_base(p, &count).on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        let words = gap_words_base(p, &count).on_press(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
             open(s, tx);
         });
@@ -574,7 +574,7 @@ impl<S: 'static> Inner<S> {
             .role("button")
             .label(if collapsed { opencode_i18n::t!("rune.diff.expandFile") } else { opencode_i18n::t!("rune.diff.collapseFile") })
             .expanded(!collapsed)
-            .on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            .on_press(move |s: &mut S, tx: &mut Tx| {
                 tx.instant();
                 // rundr's patch: the host folds the file by its own rule when it has said it does.
                 if let Some(cb) = &on_press {
