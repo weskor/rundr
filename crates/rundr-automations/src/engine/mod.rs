@@ -231,6 +231,8 @@ pub struct Engine {
     asks: BTreeMap<String, asks::Pending>,
     /// What the running engine says waits for a person, in a read-only copy.
     remote_asks: Vec<crate::asking::Waiting>,
+    /// What every terminal shows in the Agent panel (docs/agent-panel.md): in memory only, so an engine that starts again shows nothing old.
+    show: rundr_show::Panels,
 }
 
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
@@ -249,7 +251,7 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None, asks: BTreeMap::new(), remote_asks: Vec::new() };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None, asks: BTreeMap::new(), remote_asks: Vec::new(), show: rundr_show::Panels::default() };
         engine.find_flagged();
         engine
     }

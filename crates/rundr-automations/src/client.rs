@@ -129,6 +129,9 @@ pub struct Client {
     board: Arc<crate::boardfiles::BoardFiles>,
     /// What the board was last changed to: its own number, so that a board write rebuilds nothing of what [`Client::revision`] keys.
     board_revision: u64,
+    /// What every terminal shows in the Agent panel, as last read (docs/agent-panel.md): the specs as they were sent, which the panel checks again before it draws.
+    show: Arc<rundr_show::Snapshot>,
+    show_revision: u64,
 }
 
 /// An engine that lives in this process, and what it has asked that nobody carried out yet.
@@ -333,7 +336,7 @@ impl Client {
         let board_sigs = crate::boardfiles::sigs(&dir);
         let board = Arc::new(crate::boardfiles::read(&dir, &Default::default(), [true, true]));
         let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default(), board_sigs, board: board.clone() };
-        Client { revision: REVISIONS.fetch_add(1, Ordering::Relaxed), replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default(), board, board_revision: REVISIONS.fetch_add(1, Ordering::Relaxed) }
+        Client { revision: REVISIONS.fetch_add(1, Ordering::Relaxed), replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default(), board, board_revision: REVISIONS.fetch_add(1, Ordering::Relaxed), show: Arc::default(), show_revision: REVISIONS.fetch_add(1, Ordering::Relaxed) }
     }
 
     fn engine_dir(&self) -> PathBuf {
@@ -381,6 +384,22 @@ impl Client {
     pub fn pretend_board(&mut self, board: crate::boardfiles::BoardFiles) {
         self.board = Arc::new(board);
         self.board_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// What every terminal shows in the Agent panel, as last read. Never read here: the looks do it, on a worker.
+    pub fn show(&self) -> &rundr_show::Snapshot {
+        &self.show
+    }
+
+    /// A number that is another one whenever what the terminals show was read again: what the panel keeps of what it made from [`Client::show`] is good while it is the same.
+    pub fn show_revision(&self) -> u64 {
+        self.show_revision
+    }
+
+    /// What a scene says the terminals show (a scene has no engine).
+    pub fn pretend_show(&mut self, show: rundr_show::Snapshot) {
+        self.show = Arc::new(show);
+        self.show_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What a scene says the engine is (running, not running, an older build): the in-process engine does the work whichever it says.

@@ -43,6 +43,11 @@ pub enum Command {
     /// A person answers a question a script asked (`ui.pick`, `ui.input`): `value` is the id of the choice (a list of them for a pick of several) or the text; none: Esc, the script gets `null`. The first answer
     /// wins. Needs an engine that runs, and the window's session: the command line cannot answer for a person.
     Answer { prompt: String, value: Option<serde_json::Value> },
+    /// The person answers what a terminal shows in the Agent panel (docs/agent-panel.md): the showing numbered `seq` of `terminal`. Checked against the spec it answers; one that was replaced or answered
+    /// already is refused. Needs an engine that runs (it keeps what is shown), and the window's session: the command line cannot answer for a person.
+    ShowAnswer { terminal: String, seq: u64, answer: rundr_show::Answer },
+    /// What a terminal shows in the Agent panel is taken away (the panel's close). Needs an engine that runs.
+    ShowClear { terminal: String },
     /// The person is at the keyboard in a workspace (what `awayFor` reads).
     Present { workspace: String },
     /// Carry the old per-space "Tell the agent" switches over, once.
@@ -60,7 +65,7 @@ pub enum By {
 impl Command {
     /// Whether the command can only be done by an engine that runs: it needs a core, a terminal or a run in flight.
     pub fn needs_engine(&self) -> bool {
-        matches!(self, Command::RunNow { .. } | Command::DeliverNow { .. } | Command::SkipWaiting { .. } | Command::Held { .. } | Command::Queue { .. } | Command::Replay { .. } | Command::Present { .. } | Command::Answer { .. })
+        matches!(self, Command::RunNow { .. } | Command::DeliverNow { .. } | Command::SkipWaiting { .. } | Command::Held { .. } | Command::Queue { .. } | Command::Replay { .. } | Command::Present { .. } | Command::Answer { .. } | Command::ShowAnswer { .. } | Command::ShowClear { .. })
     }
 
     /// Whether a window must carry a session to give it ([`crate::ipc::authorise`]): everything the command line cannot do, but what only tells the engine something harmless (the person is here, a
@@ -126,6 +131,14 @@ impl Engine {
             Command::RestoreDefaults => done(self.restore_defaults(now)?),
             Command::RunNow { id, workspace, event } => done(self.run_now(by, &id, &workspace, event, now)?),
             Command::Answer { prompt, value } => done(self.answer_prompt(&prompt, value, now)?),
+            Command::ShowAnswer { terminal, seq, answer } => {
+                self.show.answer(&terminal, seq, answer).map_err(|why| why.words())?;
+                done(Vec::new())
+            }
+            Command::ShowClear { terminal } => {
+                self.show.clear(&terminal);
+                done(Vec::new())
+            }
             Command::DeliverNow { workspace } => done(self.deliver_now(&workspace, now)),
             Command::SkipWaiting { id, workspace } => done(self.skip_waiting(&id, &workspace, now)?),
             Command::ForgetWorkspace { workspace } => done(self.forget_workspace(&workspace, now)?),

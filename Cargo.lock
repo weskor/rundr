@@ -3293,6 +3293,7 @@ dependencies = [
  "rquickjs",
  "rundr-board",
  "rundr-explain",
+ "rundr-show",
  "rundr-testkit",
  "rundr-when",
  "schemars",
