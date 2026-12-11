@@ -1,0 +1,20 @@
+[package]
+name = "rundr-show"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# What an agent shows a person in the Agent panel (docs/agent-panel.md): the spec and its check against the catalog, the answer and its check against the spec,
+# one terminal's content as a machine, and the table of them the engine keeps and a window reads. Pure: no clock, no socket, no disk, no UI. Layer `domain`:
+# it depends on nothing of rundr's.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rundr-testkit.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

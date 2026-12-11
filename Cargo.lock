@@ -3699,6 +3699,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-show"
+version = "0.0.0"
+dependencies = [
+ "rundr-testkit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rundr-skills"
 version = "0.0.0"
 dependencies = [

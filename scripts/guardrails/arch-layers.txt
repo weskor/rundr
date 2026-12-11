@@ -7,6 +7,7 @@ opencode-kit | vendor | the two modules of opencode-kit rundr uses
 opencode-code-view | vendor | OpenCode's diff and code viewer
 rundr-term | domain | terminal grid and renderer
 rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
+rundr-show | domain | what an agent shows in the Agent panel (docs/agent-panel.md): the spec and its check against the catalog, the answer and its check against the spec, one terminal's content as a machine, the table of them and its snapshot (pure; no clock, no socket, no disk, no UI)
 rundr-skills | domain | the skills rundr carries (`skills/`, embedded), the agents it can teach them to and how (each way with its source), `rundr skill …`'s grammar and lines, and the plan that installs them into an agent's skills folder (pure over a file-system trait; no window, no socket)
 rundr-when | base | the one way a time is written (`ago`, `until`, `left`, `duration`, `short`, `full`): pure, so the engine and the board's command line say a time as the window does; `rundr_kernel::when` re-exports it
 rundr-explain | domain | walkthrough model, generator, store, coverage

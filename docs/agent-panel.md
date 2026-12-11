@@ -1,181 +1,183 @@
-# The agent panel (proposal)
+# The agent panel
 
-**Status: an idea, not built.** Nothing here exists in the code yet. This page is the whole idea, written down so it can be decided and then built in slices. Where it names an existing piece of rundr, the name
-is real; where it says "proposed", it is a choice still open to change.
+**Status: the first slice is being built.** "Built" below is in the code; "Later" is decided in outline and not built. The first version of this page was a proposal; what changed from it, and why, is
+in "What changed from the proposal" at the end.
 
 ## The problem
 
-An agent can show a person only terminal text. What it wants to show is often not text: a table of test results, a plan with steps ticked off, which files a change touches, a diagram, a choice between
-three options. Printed in the terminal it scrolls away under the agent's own tool output, cannot be updated in place, and cannot be answered except by typing.
+An agent can show a person only terminal text, and can ask only through its own program's prompt. What it wants to show is often not text (a table of test results, a plan with its steps ticked off, a
+choice between three options), and printed in the terminal it scrolls away under the agent's own tool output. What it wants to ask it can ask only where its own program draws the question.
 
 ## The idea
 
-A third panel in a space's side region, beside **Changes** and **Files** (`crates/features/side`, README "The side panel"): **Agent**. An agent describes what it wants shown as **JSON constrained to a
-catalog of components rundr owns**; rundr checks it against the catalog and draws it with its own views. The agent never runs code in the window and never draws pixels: it picks components and fills
-their props. A press, a pick or a typed answer goes back to the agent.
+A third panel in a space's side region, beside **Changes** and **Files** (`crates/features/side`, README "The side panel"): **Agent**. An agent describes what it wants shown as **JSON held to a catalog
+of components rundr owns**; rundr checks it against the catalog and draws it with its own views. The agent never runs code in the window and never draws pixels: it picks components and fills their
+props. A press, a pick or typed text goes back to the agent as one answer.
 
-The model is [json-render](https://github.com/vercel-labs/json-render) (Vercel Labs, Apache-2.0): "AI generates interfaces from JSON specs constrained to a catalog of components and actions you define;
-the catalog keeps generated UI predictable and type-safe, with no arbitrary code execution". Its `@json-render/tui` package draws such specs in a terminal (TypeScript, Node 24). **rundr does not take
-the package** (it is Node, Zod and a second UI system beside rune); it takes the **idea and, proposed, the spec format**, so a model that already writes json-render specs writes rundr's.
+The model is [json-render](https://github.com/vercel-labs/json-render) (Vercel Labs, Apache-2.0): interfaces from JSON specs held to a catalog you define. **rundr takes the idea and the spec's
+shape, not the package** (it is Node, Zod and a second UI system beside rune).
 
-Why a panel and not a TUI in a pane: a panel follows the theme, the keyboard grammar, the regions and screen reader landmarks, the contrast census and the frame budgets (`docs/design-system.md`); a TUI
-in a terminal gets none of that, and it already works today without rundr doing anything.
+Why a panel and not a TUI in a pane: a panel follows the theme, the keyboard grammar, the regions and screen reader landmarks, the contrast census and the frame budgets (`docs/design-system.md`).
 
-## What rundr already has
+## What the first slice is for
 
-| Need | Existing piece |
-|---|---|
-| A place beside the terminals that a space remembers | the side region and its panels (`crates/features/side`; open, front, width and maximised per space in `ui.json`) |
-| Teaching an agent a command without pasting a file | skills (`skills/`, `crates/rundr-skills`, `docs/skills.md`; today `board`) |
-| A command an agent calls that reaches a long-lived owner | `rundr board` to the engine's socket (`docs/board.md`), with request ids so a retry never repeats (`b1931d9`) |
-| Model-generated JSON with a schema, checks and limits | the walkthrough (`crates/rundr-explain`, its generator in README) |
-| Diagrams | Mermaid, drawn for walkthroughs |
-| Sending text into an agent's pane, queued while it works | "Send to agent" (README "Reading and sending") |
-| Making untrusted text safe to show | terminal titles are cleaned where they enter (`59618fa`, `17bb195`); only web and mail links go to the system's opener (`9c76dba`) |
-| Rendering and measuring a view without a person | scenes and poses (`AGENTS.md`, `docs/architecture.md` "Testing") |
+**The answer loop.** Reading is already served: an agent can write a Markdown file, and the Files pane's preview draws its tables, task lists and Mermaid and reads the file again when it changes. What
+rundr could not do is let an agent ask the person something and get the answer back. So the first slice is one component for everything that is only read (`Markdown`) and three for answering
+(`Button`, `Pick`, `Input`), with a command that waits for the answer. Whether agents use it well (whether they reach for `rundr show --wait` instead of their own program's question) is what the slice
+is there to find out.
 
-## How it would work
-
-```mermaid
-flowchart LR
-  A[Agent in a pane] -->|"rundr show: a spec, or JSONL patches"| C[rundr CLI]
-  C -->|socket, checked against the catalog| O[owner: engine or window]
-  O --> P["Agent panel in the space's side region"]
-  P -->|"press / pick / input"| R["answer: the CLI's stdout (--wait), or typed into the agent's pane"]
-  S[skills/show/SKILL.md] -.teaches.-> A
-```
-
-### The command (proposed)
+## The command
 
 ```sh
-rundr show spec.json            # replace what the panel shows with this spec
+rundr show spec.json            # show this spec in place of what this terminal shows
 rundr show -                    # the spec on stdin
-rundr show --stream             # stdin is JSONL patches (json-render's SpecStream); the panel fills in as they arrive
-rundr show --wait               # block until the person answers; print the answer as JSON on stdout
-rundr show --clear              # take this agent's content away
-rundr show --catalog            # print the catalog (components, props, events) for a prompt
+rundr show --wait spec.json     # show it and wait for the person's answer; the answer is one line of JSON on stdout
+rundr show --wait               # wait for the answer to what this terminal already shows (after a timeout: ask again)
+rundr show --wait --timeout 60  # how long to wait, in seconds (default 90, at most 3600)
+rundr show --clear              # take this terminal's content away
+rundr show --catalog            # print the catalog (components, props, the answer, the limits) for a prompt
 ```
 
-- **Who is showing.** The command finds its own terminal (herdr-core's terminal id in its environment, as `rundr board` finds its actor) and from it the space and the agent. Content belongs to that
-  terminal: a spec from a process outside any rundr terminal is refused with a message that says so.
-- **Errors go back to the agent**, in words it can act on: the element, the prop, what was expected (`elements.t1.props.rows[3]: 4 cells, the table has 3 columns`). Nothing half-valid is drawn.
-- **Exit codes:** 0 shown (or answered, with `--wait`); 1 refused (catalog, size, not in a terminal); 2 usage; 3 no window to show it in (the spec is kept, see "Lifecycle").
-- **Request ids** as `rundr board` has them, so a retried `show --wait` never shows twice or answers twice.
+- **Who is showing.** The command reads its terminal from `HC_TERMINAL_ID`, which herdr-core sets in every terminal it starts, as `rundr board` does. Content belongs to that terminal. Outside a
+  terminal the core knows, the spec is refused with a message that says so.
+- **Errors go back to the agent** in words it can act on, each with its place: `elements.go.props.tone: one of "default", "primary", "danger"`. Everything wrong is said at once (up to 20). Nothing
+  half-valid is drawn and nothing is cut short.
+- **Exit codes:** 0 shown (with `--wait`: answered); 1 refused (the catalog, a limit, not in a terminal the core knows); 2 usage; 3 the engine is not running; 4 no answer yet (the timeout passed:
+  `rundr show --wait` asks again without showing again); 5 it ended without an answer (the person cleared it, or something newer replaced it).
+- **A wait is short on purpose.** An agent's own program stops a command that runs too long, usually after a couple of minutes, and a person may take longer than that. So a wait ends by itself
+  (exit 4) and is asked again; the answer is kept for whoever asks, and asking twice reads the same answer.
+- **A show is done once:** it carries a request id as `rundr board`'s commands do, so one whose answer was lost and which is sent again does not show twice.
 
-### The spec (proposed: json-render's shape)
+## The spec
+
+json-render's shape: `root`, a flat `elements` map, `children` by key, `on` for events.
 
 ```json
 {
   "root": "page",
   "elements": {
-    "page":  { "type": "Stack",   "props": { "gap": "m" }, "children": ["title", "tests", "go"] },
-    "title": { "type": "Heading", "props": { "text": "Test run" }, "children": [] },
-    "tests": { "type": "Table",   "props": { "columns": ["Suite", "Result"], "rows": [["core", "pass"], ["app", "2 failed"]] }, "children": [] },
-    "go":    { "type": "Button",  "props": { "label": "Fix the failures" }, "on": { "press": { "action": "answer", "params": { "value": "fix" } } }, "children": [] }
+    "page":  { "type": "Stack", "children": ["tests", "which", "note", "go", "stop"] },
+    "tests": { "type": "Markdown", "props": { "text": "## Test run\n\n| Suite | Result |\n|---|---|\n| core | pass |\n| app | 2 failed |" } },
+    "which": { "type": "Pick", "props": { "label": "Which first?", "options": [{ "value": "app", "label": "app", "detail": "2 failures" }, "core"] } },
+    "note":  { "type": "Input", "props": { "label": "Anything to leave out?" } },
+    "go":    { "type": "Button", "props": { "label": "Fix the failures", "tone": "primary" }, "on": { "press": { "action": "answer", "params": { "value": "fix" } } } },
+    "stop":  { "type": "Button", "props": { "label": "Stop here" } }
   }
 }
 ```
 
-- `root` + a flat `elements` map + `children` by key + `on` for events: json-render's format, so streaming patches address one element by key.
-- **Props carry no styling.** No colour, size, font or spacing literal: spacing and tone are **words** (`gap: "s" | "m" | "l"`, `tone: "default" | "muted" | "success" | "warning" | "error"`) that map to
-  `rundr-ui`'s tokens. This is the "Tokens only" rule (`AGENTS.md`) applied to the agent too.
-- **Limits** (proposed, checked before drawing): 200 elements, depth 12, 64 KiB per spec, 1 000 table rows, 4 KiB of text per element, 20 patches a second. Over a limit is refused, never truncated
-  silently.
+- **Props carry no styling.** No colour, size, font or spacing number: a gap and a tone are **words** (`gap: "s" | "m" | "l"`, `tone: "default" | "primary" | "danger"`) that a view turns into
+  `rundr-ui`'s tokens. This is the "Tokens only" rule (`AGENTS.md`) applied to the agent too. A prop the catalog has not is refused, with the props the component has.
+- **`on` may be left out.** A control answers by itself; `"on": { "press": { "action": "answer" } }` says the same. A Button's value is its key unless `on.press.params.value` gives another. There is
+  one action, `answer`; an agent cannot define one.
+- **Every element is under the root, once.** A child that is not there, an element in two places, a circle and an element under nothing are each refused with their place.
+- **Text is plain.** A label is one line; no text may hold a control character (an escape sequence starts with one) or a direction override (which makes text read as something it is not).
+- **Limits**, checked before anything is drawn: a spec 64 KiB, 200 elements, 12 deep; Markdown 32 KiB an element; a label 200 characters, an option's detail 500, a value 200; a Pick 50 options;
+  typed text 4 KiB.
 
-### The catalog (proposed first set)
+The types, the check and the limits are `crates/rundr-show` (pure: no clock, no socket, no disk, no UI).
 
-Small on purpose: each component is a rune view that meets the design system, has scenes and poses, and is inside the frame budgets. Add one only when an agent needs it, not to match json-render's 16.
+## The catalog
 
-| Component | Props | Events |
+Small on purpose: each component is a rune view that meets the design system, has scenes and poses, and is inside the frame budgets. One is added when an agent needs it.
+
+| Component | Props | Answers with |
 |---|---|---|
-| `Stack` | `direction` (`vertical`/`horizontal`), `gap`, `title?` | |
-| `Heading` | `text`, `level` (1-3) | |
-| `Text` | `text`, `tone` | |
-| `Markdown` | `text` (the subset the Overview's description already draws) | |
-| `List` | `items: [{ text, status?: pending/running/done/failed/skipped, detail? }]` | `select` (the item's index) |
-| `Table` | `columns`, `rows`, `align?` | `select` (the row's index) |
-| `KeyValue` | `pairs: [[key, value]]` | |
-| `Progress` | `value` 0-1 or `indeterminate`, `label` | |
-| `Code` | `text`, `lang?`, `path?`, `line?` (a path opens in Files, read-only, as a terminal path link does) | |
-| `Mermaid` | `source` (drawn as the walkthrough draws it) | |
-| `Button` | `label`, `tone` (`default`/`primary`/`danger`) | `press` |
-| `Pick` | `options: [{ value, label, detail? }]`, `multiple` | `change`, `submit` |
-| `Input` | `label`, `placeholder?`, `multiline` | `submit` |
+| `Stack` | `gap`; its `children` one under another | |
+| `Markdown` | `text`: headings, lists, task lists, tables, code, links | |
+| `Button` | `label`, `tone` | `press`: its value |
+| `Pick` | `label`, `options: [{ value, label, detail }]` or plain strings, `multiple` | `submit`: the option's value, or a list of them |
+| `Input` | `label`, `placeholder`, `multiline` | `submit`: the text |
 
-**Actions** are fixed by rundr; an agent cannot define one. Proposed: `answer` (send a value back), `open` (a web link, behind the same question a terminal link gets; a path, in Files), `clear`.
-There is no action that runs a command, writes a file or types into another terminal.
+The catalog is one table in the code: the check reads the names it allows from it, and `rundr show --catalog` and the skill's catalog section are written from it, so a component cannot be checked one
+way and described another.
 
-### Answers (proposed)
+## The answer
 
-Two ways, chosen by the agent:
+One press or one submit sends the whole form, once for each spec shown:
 
-1. **`--wait`**: the command blocks until the person answers and prints `{ "element": "go", "event": "press", "value": "fix" }`. Best for a question in the middle of the agent's work.
-2. **Into the pane**: without `--wait`, an answer is typed into the agent's pane as a short line (`[rundr] go: fix`), queued while the agent works, exactly as "Send to agent" queues notes. Best for a
-   panel that stays up while the agent goes on.
+```json
+{ "element": "go", "event": "press", "value": "fix", "values": { "which": "app", "note": "not the slow ones" } }
+```
 
-An answer is sent once (request id), says in the panel that it went ("Sent to Claude Code"), and the control it came from is disabled until the agent shows a new spec.
+`element` is the control that sent it and `value` its value; `values` has every Pick's and Input's value (`null` where nothing was picked). A spec with a Pick or an Input and no Button gets a **Send**
+button from the panel. After the answer the controls are done ("Sent to Claude Code") until the agent shows something new.
 
-### The panel
+The window makes the answer and the engine takes it. The engine checks it against the spec it answers: a value that is not the spec's, an option that was not offered, or text that could not have been
+typed is refused, and so is an answer to a spec that has been replaced since (each showing has a number, and an answer names the one it answers).
 
-- **Where:** a tab "Agent" in the space's side region, beside Changes and Files, with the agent's name in it ("Agent · Claude Code"). One per space, proposed (see "Open questions").
-- **Opening:** the first `rundr show` in a space adds the tab. Whether it also opens the region is a setting (proposed default: it opens the region if it is closed, it **never takes the keyboard**, and it
-  never comes in front of a panel the person has in front; the tab shows a dot instead).
-- **Keyboard:** the side panel's rules (`side.focus`, Escape returns to the terminal and keeps the panel). Inside it, the Changes view's grammar where it applies (`j`/`k`, `Enter`, `q`), and every control
-  is a Tab stop in a roving group as the window's other regions are (`b92f885`).
-- **Who said it:** the strip names the agent and when it last changed the panel. If the agent's terminal ends, the content stays, marked "Claude Code has ended", with its controls disabled.
-- **Width:** the side region's rules; the panel asks for 480 pt like the Overview.
+**The answer is read by `rundr show --wait`, and is not typed into the agent's pane.** Typing it was in the proposal; it waits for a rule (see "Later").
 
-### Lifecycle (proposed)
+## The panel
 
-- Content belongs to the terminal that showed it and is replaced by its next `show`, cleared by `show --clear`, by closing the tab, or when the terminal is removed.
-- Not saved across a window restart at first (an old panel would be misleading). Kept by the owner while no window is open, so a window that opens finds the latest one.
-- Several agents in one space: the panel shows the one whose terminal was focused last, with a switch in the strip ("2 agents"). See "Open questions".
+- **Where:** a tab "Agent" in the space's side region, beside Changes and Files. A space has the tab while one of its terminals shows something.
+- **It never opens the region and never takes the keyboard.** Opening the region narrows the terminals, and an agent's program redraws when its terminal is resized. The tab carries a dot while it has
+  something unread; with the region closed the dot is on the region's button, and a spec that asks is said once as a notification, as an agent that needs you is.
+- **Who said it:** the panel's head names the agent and when it showed this. Several terminals of one space that show something are switched between in the head.
+- **Ended:** when the terminal is gone from the core, what it showed stays to be read, marked ended, with its controls done.
+- **Clear:** the head's close button takes the content away (the agent's `--clear` does the same); a wait for it ends with exit 5.
+- **Keyboard:** the side panel's rules (`side.focus`; Escape returns to the terminal and keeps the panel). Every control is a Tab stop.
+
+## Who owns what
+
+```mermaid
+flowchart LR
+  A[Agent in a pane] -->|"rundr show: a spec"| C[rundr CLI]
+  C -->|"socket: checked against the catalog"| E[engine: the table of what every terminal shows]
+  E -->|"snapshot file"| W[window: checks again, draws the Agent panel]
+  W -->|"socket: the answer, with the window's session"| E
+  E -->|"rundr show --wait: the answer"| C
+  S[the show skill] -.teaches.-> A
+```
+
+- **The engine owns the content** (`rundr automation serve`, the process that already owns the board): one table in memory, at most 64 terminals, written as a snapshot for windows whenever it changes.
+  It outlives the window, so an agent that shows something with no window open is seen when one opens, and it is where a wait is answered. A terminal that ends makes room first; with none ended, a new
+  terminal is refused, never an old one dropped.
+- **Not kept across a restart of the engine:** an old panel would be misleading.
+- **A window checks every spec again** before it draws: the snapshot is a file any process of the user can write.
+- **An answer carries the window's session**, as every command only the window's page may give does: an agent that answers its own question through the socket does it on purpose, not by accident.
 
 ## Safety
 
-- **Everything in a spec is untrusted.** Text is drawn as text (Markdown only in `Markdown`, the subset already drawn elsewhere); titles and labels are cleaned where they enter, as terminal titles are.
-- **No code, no styling, no file access.** The catalog is data; actions are rundr's three; links go through the existing opener rules (web and mail only to the system, after a question).
-- **No focus theft, no spam:** never takes the keyboard; patch rate and size limits; a setting to turn the panel off per agent kind.
-- **A test that the panel reaches no write API**, as `files::tests::the_pane_reaches_no_write_api` does for Files.
+- **Everything in a spec is untrusted.** Text is drawn as text; Markdown is the subset the Overview's description draws; links go through the opener's rules (web and mail only, after the question a
+  terminal link gets).
+- **No code, no styling, no file access, one action.** The catalog is data.
+- **No focus theft.** The panel never takes the keyboard and never opens the region.
+- **What is shown is the agent's, and looks it:** the head names the agent, and the panel has no component that looks like one of rundr's own dialogs.
+- **Bounded:** the limits above; 64 terminals; one answer for each showing.
 
-## Where the code would go (proposed)
+## Later, in this order
 
-Follow `AGENTS.md`, "Which crate do I touch"; features never depend on each other.
-
-- **Domain:** a pure crate (`rundr-show`, proposed) with the spec types, the catalog, validation, the patch applier and limits. No clock, no socket, no UI. Table tests for validation and patches.
-- **Transport:** the `rundr show` CLI and its socket messages. **Open:** through the engine (always running, already has the socket and request ids; it relays to the window) or straight to the window.
-- **Feature:** `crates/features/agent-panel` (proposed): the panel's views, its state machine (`docs/architecture.md`, "Explicit state machines": empty, streaming, ready, answered, ended, error), scenes
-  and poses for each component.
-- **Skill:** a skill named show in `skills/`, written as `board`'s is and embedded in `crates/rundr-skills` beside it, with a generated catalog section from the domain crate so the skill and the code cannot drift.
-- **Docs:** this page becomes the reference once built; README gets "The agent panel" beside "The side panel".
-
-## Open questions
-
-1. **One panel per space or per agent?** Proposed: per space, showing the last focused agent's content, with a switch.
-2. **Owner:** the engine or the window? The engine survives the window and already has request ids; the window is the only one that draws.
-3. **Opening by itself:** open the region on first show, or only mark the tab? Default and setting.
-4. **Persistence:** keep the last spec across a restart (in `ui.json`) or start empty?
-5. **Automations:** may an automation's script show in the panel too (`ui.show` beside `ui.pick` and `ui.input`, `docs/automations.md` "Run by hand")?
-6. **Spec format:** json-render's exactly (cheap, models know it) or rundr's own (freer, but every prompt must teach it)?
-7. **Another machine:** a space whose terminals live on another machine: does the agent there reach this window's panel through the core?
-
-## First slice (proposed)
-
-Read-only, enough to learn whether agents use it well:
-
-- the domain crate with `Stack`, `Heading`, `Text`, `List`, `Table`, `KeyValue`, validation and limits;
-- `rundr show <file|->` and `--clear`, one owner (decided from open question 2), no streaming, no answers;
-- the panel tab, empty and ready states, with scenes and poses;
-- the skill, installed like `board`.
-
-**Done when:** an agent in a rundr terminal, taught by the skill, runs `rundr show` with a test-result table and the Agent tab shows it beside the terminals in both themes; a spec that breaks the catalog
-is refused with a message naming the element and prop; `scripts/test.sh` (the gate) passes, including the contrast census and the frame budgets.
-
-Then, in order: answers (`Button`, `Pick`, `Input`, `--wait` and into the pane), streaming patches, `Progress`, `Code`, `Markdown`, `Mermaid`.
+1. **Answers typed into the agent's pane** (a panel that stays up while the agent goes on). It needs a rule first: the value is the agent's and the label is all the person sees, so a pane whose
+   program is no longer a known agent (the agent ended, a shell is there) must take nothing, and the panel must show the text it will send. It goes through "Send to agent"'s one call and its
+   refusals (README "Reading and sending").
+2. **Streaming** (`--stream`, JSONL patches by element key: the reason for the flat `elements` map).
+3. **More components**, each when an agent needs it: a list with states, a table with a row to pick, key and value, progress, code with a path, a diagram.
+4. **A setting** to turn the panel off for an agent kind.
+5. **Automations:** `ui.show` beside `ui.pick` and `ui.input` (`docs/automations.md`, "Run by hand").
+6. **Another machine:** an agent whose terminal lives on another machine has no engine socket there; today it is refused.
 
 ## Not in scope
 
 - Taking `@json-render/*` or any Node runtime into rundr.
 - Agent-defined components, styles, scripts or actions.
-- A drawing surface (`Canvas`, charts) before a real need.
+- A drawing surface (a canvas, charts) before a real need.
 - Changing what Changes or Files do.
+
+## What changed from the proposal
+
+| The proposal | Now | Why |
+|---|---|---|
+| First slice read-only: `Stack`, `Heading`, `Text`, `List`, `Table`, `KeyValue` | First slice is the answer loop: `Stack`, `Markdown`, `Button`, `Pick`, `Input`, `--wait` | Markdown in the Files pane already shows tables, task lists and diagrams; asking is what rundr could not do, and it is what tells whether agents use the panel |
+| Thirteen components | Five; `Heading`, `Text`, `List`, `Table`, `KeyValue` are Markdown | Each component costs scenes, poses, the census and a budget; a model writes Markdown without being taught |
+| `--wait` blocks until the person answers | A wait ends after 90 s (exit 4) and is asked again | An agent's program stops a command that runs for minutes |
+| Without `--wait`, the answer is typed into the pane | Not yet | A press would type the agent's own text into whatever the pane runs then |
+| Opens the region on the first show | Never opens it; a dot and a notification | Opening narrows the terminals, and the agent's program redraws |
+| Owner: the engine or the window | The engine | It outlives the window, already has the socket and request ids, and is where a wait can be answered |
+| Kept across a restart, or not | Not kept | An old panel would be misleading |
+| One answer is one control's value | One answer is the whole form | An agent that asks two things should get both |
+| `on` needed on every control | `on` may be left out | Less for a model to get wrong; the shape stays json-render's |
+| Exit 3: no window to show it in | Exit 3: no engine; 4: no answer yet; 5: ended without one | The command talks to the engine, which keeps the content until a window shows it |
+
+Still open: whether an agent's `ui` outlines (`rune-parts`, which the Overview and the walkthrough already draw inside Markdown) are drawn in the panel's Markdown too, so that rundr has one grammar for
+what an agent draws and not two.
