@@ -146,7 +146,7 @@ Follow `AGENTS.md`, "Which crate do I touch"; features never depend on each othe
 - **Transport:** the `rundr show` CLI and its socket messages. **Open:** through the engine (always running, already has the socket and request ids; it relays to the window) or straight to the window.
 - **Feature:** `crates/features/agent-panel` (proposed): the panel's views, its state machine (`docs/architecture.md`, "Explicit state machines": empty, streaming, ready, answered, ended, error), scenes
   and poses for each component.
-- **Skill:** `skills/show/SKILL.md`, embedded in `crates/rundr-skills` beside `board`, generated catalog section from the domain crate so the skill and the code cannot drift.
+- **Skill:** a skill named show in `skills/`, written as `board`'s is and embedded in `crates/rundr-skills` beside it, with a generated catalog section from the domain crate so the skill and the code cannot drift.
 - **Docs:** this page becomes the reference once built; README gets "The agent panel" beside "The side panel".
 
 ## Open questions
