@@ -88,6 +88,8 @@ fn grammar_and_exit_codes() {
     let (_, json, _) = run_args(&["list", "--json"]);
     let rows: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(rows[0]["name"], "board");
+    assert_eq!(rows[1]["name"], "show");
+    assert_eq!(rows.as_array().unwrap().len(), 2);
     // No home folder: no guess where to write.
     for verb in ["install", "uninstall", "status"] {
         assert_eq!(run_at(&[verb], None).0, 1, "{verb}");

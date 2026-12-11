@@ -82,6 +82,7 @@ fn the_text_names_how_this_binary_is_called() {
     let out = argv(words(&["pi"]), &facts(Mode::Started, true, Some("'/opt/my tools/rundr'")));
     assert_eq!(out.len(), 3);
     assert!(out[2].contains("'/opt/my tools/rundr' skill show board"));
+    assert!(out[2].contains("'/opt/my tools/rundr' skill show show"));
     let words_in_text = text().split_whitespace().count();
     assert!((40..=60).contains(&words_in_text), "{words_in_text} words");
 }

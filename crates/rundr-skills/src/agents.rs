@@ -271,10 +271,11 @@ impl Agent {
 pub fn launch_text(exe: &str) -> String {
     let command = |rest: &str| code(&format!("{exe} {rest}"));
     let mut text = format!(
-        "This terminal runs in rundr. {} names what rundr can teach you and {} prints one skill. Read {} before you take tasks from rundr's board or hand work to another agent.",
+        "This terminal runs in rundr. {} names what rundr can teach you and {} prints one skill. Read {} before you take tasks from rundr's board or hand work to another agent, and {} before you ask the person a choice.",
         command("skill list"),
         command("skill show <name>"),
-        command("skill show board")
+        command("skill show board"),
+        command("skill show show")
     );
     if exe != "rundr" {
         text += &format!(" Wherever a skill says {}, run {} instead.", code("rundr"), code(exe));

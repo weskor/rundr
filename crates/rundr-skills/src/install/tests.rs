@@ -145,6 +145,11 @@ fn board() -> Skill {
     find("board").unwrap()
 }
 
+/// The skills of the plumbing tests: one, so that what they count is the folders and the states, not how many skills rundr carries. The tests that run `rundr skill` as a person does use all of them.
+fn only_board() -> [Skill; 1] {
+    [board()]
+}
+
 fn want() -> String {
     installed_text(&board(), "/opt/a/rundr")
 }
@@ -165,7 +170,7 @@ fn words(lines: &[Line]) -> Vec<String> {
 fn go(fs: &Fake, this: Option<&This>, uninstall: bool) -> Vec<Line> {
     let at = at();
     let default = self::this();
-    let job = Job { fs, at: &at, skills: all(), this: Some(this.unwrap_or(&default)) };
+    let job = Job { fs, at: &at, skills: &only_board(), this: Some(this.unwrap_or(&default)) };
     if uninstall { super::uninstall(&job) } else { super::install(&job) }
 }
 
@@ -324,7 +329,7 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
         fs.dir("/h/.claude");
         rundrs(&fs, CLAUDE, OLD, Some(50));
         let t = this();
-        let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+        let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
         let steps = plan(&job, uninstall);
         assert!(steps.iter().any(|s| s.op != Op::Leave), "{steps:?}");
         fs.file(&format!("{CLAUDE}/SKILL.md"), "edited while the plan was on screen");
@@ -337,7 +342,7 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
     let fs = Fake::default();
     fs.dir("/h/.claude");
     let t = this();
-    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
     let steps = plan(&job, false);
     fs.file(&format!("{CLAUDE}/SKILL.md"), "mine");
     let before = fs.snapshot();
@@ -514,17 +519,17 @@ fn a_documented_variable_moves_the_marker_and_the_unread_folder_says_so() {
     let (fs, t) = (Fake::default(), this());
     fs.dir("/x/codex");
     let at = Where::new(HOME).with("CODEX_HOME", "/x/codex");
-    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
     let out = words(&super::install(&job));
     assert!(out[0].contains(SHARED), "Codex is where CODEX_HOME says: {out:?}");
     let fs = Fake::default();
     fs.dir("/h/.codex");
-    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
     assert!(super::install(&job).is_empty(), "~/.codex is not Codex while CODEX_HOME is set");
     let fs = Fake::default();
     fs.dir("/h/.claude");
     let at = Where::new(HOME).with("CLAUDE_CONFIG_DIR", "/x/claude");
-    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
     super::install(&job);
     let shelf = shelves(&job).into_iter().find(|s| s.folder.path == ".claude/skills").unwrap();
     assert_eq!(shelf.unread, Some("CLAUDE_CONFIG_DIR"));
@@ -715,7 +720,8 @@ fn a_real_home_end_to_end() {
     assert!(!said.contains(".pi"), "Pi reads the shared folder: {said}");
     assert_eq!(std::fs::read_to_string(shared.join("SKILL.md")).unwrap(), want());
     assert_eq!(std::fs::metadata(shared.join("SKILL.md")).unwrap().permissions().mode() & 0o777, 0o644);
-    assert_eq!(std::fs::read_dir(shared.parent().unwrap()).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(shared.parent().unwrap()).unwrap().count(), all().len(), "one folder for each skill");
+    assert_eq!(std::fs::read_to_string(shared.parent().unwrap().join("rundr-show/SKILL.md")).unwrap(), installed_text(&find("show").unwrap(), "/opt/a/rundr"));
     assert!(std::fs::read_dir(&shared).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains("rundr-tmp")));
     // Only the agents' folders that were there, and the two skills folders that were written, are in the home.
     assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 4);
@@ -787,7 +793,7 @@ fn uninstall_visits_the_default_folder_and_the_moved_one() {
     let (moved, default) = ("/x/xdg/crush/skills/rundr-board", "/h/.config/crush/skills/rundr-board");
     let at = Where::new(HOME).with("XDG_CONFIG_HOME", "/x/xdg");
     let t = this();
-    let job = Job { fs: &fs, at: &at, skills: all(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
     // Earlier runs, one with the variable unset and one with it set.
     rundrs(&fs, default, OLD, Some(50));
     rundrs(&fs, moved, OLD, Some(50));

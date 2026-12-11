@@ -3269,6 +3269,7 @@ dependencies = [
  "rundr-perf",
  "rundr-service",
  "rundr-settings",
+ "rundr-show",
  "rundr-skills",
  "rundr-term",
  "rundr-testkit",

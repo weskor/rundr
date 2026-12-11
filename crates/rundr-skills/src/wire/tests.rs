@@ -86,7 +86,7 @@ fn a_start_reads_first_and_writes_only_when_a_found_folder_is_not_current() {
     // Keep with nothing written: writes, and records that this machine was brought to `installed`.
     let out = disk(&home, Ask::Keep, &state);
     assert!(skill.is_file() && home.join(".claude/skills/rundr-board/SKILL.md").is_file() && state.join(MARKER).is_file());
-    assert_eq!(out.lines.iter().filter(|l| l.verb == Verb::Wrote).count(), 4);
+    assert_eq!(out.lines.iter().filter(|l| l.verb == Verb::Wrote).count(), 4 * crate::all().len());
     // Keep with everything current: reads, writes nothing (the file is not even touched).
     let stamp = std::fs::metadata(&skill).unwrap().modified().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -100,7 +100,7 @@ fn a_start_reads_first_and_writes_only_when_a_found_folder_is_not_current() {
     // The agent in a folder that is gone from the table's reach: current stays current; a missing one is written.
     std::fs::remove_dir_all(home.join(".claude/skills")).unwrap();
     let out = disk(&home, Ask::Keep, &state);
-    assert_eq!(out.lines.iter().filter(|l| l.verb == Verb::Wrote).count(), 2);
+    assert_eq!(out.lines.iter().filter(|l| l.verb == Verb::Wrote).count(), 2 * crate::all().len());
     // The setting is not `installed` when the window starts and the file says it was: uninstall (what rundr wrote; the edited file stays), and the file goes.
     let out = disk(&home, Ask::Release, &state);
     assert!(!home.join(".claude/skills/rundr-board").exists() && skill.is_file());

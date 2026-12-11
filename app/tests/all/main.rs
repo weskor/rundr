@@ -4,6 +4,7 @@
 
 mod common;
 mod scratch;
+mod skill_catalog;
 mod slow {
     mod change;
     mod film;

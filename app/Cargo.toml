@@ -65,6 +65,8 @@ libc = "0.2"
 base64 = "0.22"
 
 [dev-dependencies]
+# The `show` skill's catalog section is checked against `rundr_show::docs()` (`tests/all/skill_catalog.rs`): both crates are `domain`, so only a crate above them may hold the two.
+rundr-show.workspace = true
 png = "0.18"
 tempfile.workspace = true
 rundr-core = { workspace = true, features = ["fake"] }
