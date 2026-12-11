@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::clean;
 
-const NOT_RUNNING: &str = "the automation engine is not running: start rundr (or `rundr automation serve --ensure`) first";
+pub(crate) const NOT_RUNNING: &str = "the automation engine is not running: start rundr (or `rundr automation serve --ensure`) first";
 const OLDER_ENGINE: &str = "The rundr engine that is running is older than this rundr and hands out tasks by its old rule. A person restarts it: `rundr automation engine restart`.";
 
 /// How long in all a request whose answer is lost is asked again: the engine keeps a claim request's token that long, and a margin.

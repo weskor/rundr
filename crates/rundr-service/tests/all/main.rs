@@ -13,4 +13,6 @@ mod loop_e2e;
 mod one_engine;
 mod one_poller;
 mod request_ids;
+mod show;
+mod show_exits;
 mod wake;

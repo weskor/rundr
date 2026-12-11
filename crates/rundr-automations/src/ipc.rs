@@ -86,6 +86,21 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<String>,
     },
+    /// `rundr show`: `terminal` (the caller's `HC_TERMINAL_ID`, if it has one) shows the spec `spec`; the engine checks it and answers [`Reply::Shown`] with the showing's number, or refuses with every issue,
+    /// one a line. The host decides whether the core knows the terminal. No session is needed: the engine owns the content and the command line is who gives it (agents included).
+    Show {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<String>,
+        spec: String,
+        /// The request id ([`crate::once`]): a show asked again with it answers the same number and shows nothing twice.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<String>,
+    },
+    /// What `rundr show --wait` asks, again and again: [`Reply::Waiting`] with what the terminal's content says.
+    ShowWait {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<String>,
+    },
     /// Stop. `handover`: finish the run in flight, take no new one, release the lease and exit (a newer build is taking over); else the same, now.
     Stop { handover: bool },
 }

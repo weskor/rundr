@@ -16,6 +16,7 @@
 //! The window's settings and the programs rundr knows come in through [`Config`]; this crate has no window and no settings crate.
 #![deny(unsafe_code)]
 
+pub mod agent_cli;
 mod board;
 pub mod board_cli;
 pub mod process;
@@ -31,6 +32,8 @@ pub mod places;
 mod pool;
 pub mod reach;
 mod run;
+mod show;
+pub mod show_cli;
 mod socket;
 pub mod why;
 

@@ -729,6 +729,11 @@ impl Fake {
         w.emit_doc();
     }
 
+    /// The terminal ends (its program exited with code 0): the core no longer lists it as live, and says it finished.
+    pub fn end_terminal(&self, address: &str) {
+        self.world().finish(address, "exited", Some(0));
+    }
+
     /// The live terminals as `terminal.list` answers.
     pub fn live(&self) -> Value {
         json!({ "terminals": self.world().live() })

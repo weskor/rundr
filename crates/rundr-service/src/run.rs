@@ -234,6 +234,9 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
     let closing = Arc::new(AtomicBool::new(false));
     // What a dead engine's windows left: their sessions are not this engine's.
     ipc::sweep_sessions(&ipc::session_dir(store.root()));
+    // The table of what the terminals show is not kept across a restart: the file of the engine before and the request ids of its shows go.
+    rundr_automations::showfile::remove(&dir);
+    engine.forget_shows();
     #[cfg(unix)]
     match ipc::listen(&socket) {
         Ok(listener) => crate::socket::serve(listener, tx.clone(), closing.clone()),
@@ -561,6 +564,7 @@ impl Host {
         self.said_status.retain(|a, _| records.live.contains_key(a));
         self.records = records;
         self.board_changed();
+        self.show_follow();
     }
 
     // ---- workspaces -------------------------------------------------------------------------------------------------------------------------
@@ -870,6 +874,8 @@ impl Host {
             Ask::Board { command, login, profile, terminal, request } => self.board_ask(*command, &login, profile.as_deref(), terminal.as_deref(), request.as_deref(), now),
             Ask::BoardRead { task } => self.board_read(&task),
             Ask::BoardWho { login, profile, terminal } => self.board_who(&login, profile.as_deref(), terminal.as_deref()),
+            Ask::Show { terminal, spec, request } => self.show_ask(terminal.as_deref(), &spec, request.as_deref(), now),
+            Ask::ShowWait { terminal } => self.show_wait(terminal.as_deref()),
             Ask::Stop { handover } => {
                 let effects = life::step(&mut self.phase, life::Event::StopAsked { now, handover });
                 self.phase_effects(effects, now);
@@ -917,9 +923,11 @@ impl Host {
                     return Answer::failed(0, "the automation engine is stopping");
                 }
                 let present = matches!(*command, rundr_automations::engine::Command::Present { .. });
+                let note = self.show_note(&command);
                 match self.engine.command_once(by, *command, request.as_deref(), now) {
                     Ok((reply, outs)) => {
                         self.run_outputs(outs);
+                        self.show_noted(note);
                         if !present {
                             self.mark_dirty();
                         }

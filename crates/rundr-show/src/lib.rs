@@ -6,6 +6,7 @@
 //!   takes it, since the one who sends it is only a process of the same user.
 //! * [`machine`] is one terminal's content (empty, shown, answered, ended); [`Panels`] is the table of them the engine keeps, and [`Snapshot`] is what it writes for a window, which checks
 //!   every spec again before it draws ([`Entry::checked`]).
+//! * [`cli`] is `rundr show`'s grammar, lines and exit codes; [`waiting`] is one `--wait` as a machine.
 //!
 //! Pure: no clock, no socket, no disk. Everything in a spec is untrusted text: a label is one line with no control or direction-override characters, Markdown may have line breaks and nothing
 //! else of the kind, and no prop carries a colour, a size or a font.
@@ -14,9 +15,11 @@
 
 mod answer;
 mod catalog;
+pub mod cli;
 pub mod machine;
 mod panels;
 mod spec;
+pub mod waiting;
 
 pub use answer::{Answer, Did, Given, clean_typed};
 pub use catalog::{CATALOG, Component, Kind, Prop, docs};
@@ -32,8 +35,12 @@ pub type Ms = u64;
 #[cfg(test)]
 mod answer_tests;
 #[cfg(test)]
+mod cli_tests;
+#[cfg(test)]
 mod machine_tests;
 #[cfg(test)]
 mod panels_tests;
 #[cfg(test)]
 mod spec_tests;
+#[cfg(test)]
+mod waiting_tests;

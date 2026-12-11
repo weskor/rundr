@@ -3674,6 +3674,7 @@ dependencies = [
  "rundr-explain",
  "rundr-perf",
  "rundr-power",
+ "rundr-show",
  "rundr-term",
  "rundr-testkit",
  "rundr-when",

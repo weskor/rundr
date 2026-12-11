@@ -45,6 +45,7 @@ pub mod sendrec;
 pub mod sendstore;
 pub mod script;
 pub mod shell;
+pub mod showfile;
 pub mod sources;
 pub mod store;
 pub mod text;

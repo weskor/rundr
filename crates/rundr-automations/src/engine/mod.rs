@@ -14,6 +14,7 @@ mod manual;
 mod route;
 mod replay;
 mod seed;
+mod show;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -36,6 +37,7 @@ pub use journal::RECOVERED;
 pub use seed::{TELL_PROMPT, Tell};
 pub use holds::{HeldAction, HeldPhase, HeldView, stamp};
 pub use info::{Shown, info_of};
+pub use show::Showing;
 
 /// What the app tells the engine.
 #[derive(Debug)]

@@ -183,9 +183,9 @@ fn main() {
             let mut io = rundr_automations::cli::Io::from_process();
             std::process::exit(rundr_automations::cli::run(&family, &rest, &mut io));
         }
-        Some("board") => {
+        Some(word @ ("board" | "show")) => {
             let rest: Vec<String> = args.collect();
-            std::process::exit(rundr_service::board_cli::run(&rest, &mut rundr_automations::cli::Io::from_process()));
+            std::process::exit(rundr_service::agent_cli::run(word, &rest, &mut rundr_automations::cli::Io::from_process()));
         }
         Some("skill" | "skills") => std::process::exit(rundr_settings::teach::skill_cli(&args.collect::<Vec<_>>())),
         _ => {}

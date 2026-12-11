@@ -20,7 +20,8 @@ pub const MAX_PANELS: usize = 64;
 pub const SNAPSHOT_VERSION: u32 = 1;
 
 /// What `rundr show --wait` is told about a terminal's content.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "wait", rename_all = "snake_case")]
 pub enum Wait {
     /// Nothing is shown: there is nothing to wait for.
     Nothing,
@@ -90,6 +91,11 @@ impl Panels {
 
     pub fn state(&self, terminal: &str) -> Option<&State> {
         self.by_terminal.get(terminal)
+    }
+
+    /// Every terminal that has a state, by id.
+    pub fn terminals(&self) -> impl Iterator<Item = (&str, &State)> {
+        self.by_terminal.iter().map(|(t, s)| (t.as_str(), s))
     }
 
     pub fn is_empty(&self) -> bool {

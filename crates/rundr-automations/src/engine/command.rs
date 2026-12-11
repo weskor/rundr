@@ -79,10 +79,11 @@ impl Command {
         matches!(self, Command::Resume { .. } | Command::RunNow { .. })
     }
 
-    /// What the command line may ask: create (an agent's automation arrives paused), pause, resume (not what waits for the person's review), delete, and a re-read. Everything else is the window's page:
-    /// approving a shell command, a person's own creation, Settings, overrides, running one, sending a held message.
+    /// What the command line may ask: create (an agent's automation arrives paused), pause, resume (not what waits for the person's review), delete, a re-read, and to take away what its own terminal
+    /// shows in the Agent panel (`rundr show --clear`). Everything else is the window's page: approving a shell command, a person's own creation, Settings, overrides, running one, sending a held
+    /// message, answering what an agent shows.
     pub fn allowed_by_cli(&self) -> bool {
-        matches!(self, Command::Create { source: Source::Agent { .. }, .. } | Command::Pause { .. } | Command::Resume { .. } | Command::Delete { .. } | Command::Refresh)
+        matches!(self, Command::Create { source: Source::Agent { .. }, .. } | Command::Pause { .. } | Command::Resume { .. } | Command::Delete { .. } | Command::Refresh | Command::ShowClear { .. })
     }
 }
 
@@ -95,6 +96,10 @@ pub enum Reply {
     Created { definition: Box<Definition> },
     /// What the board answered to a write that made something (a post, a reply, a task): the done list keeps it so a retry is answered with it ([`crate::ipc::Ask::Board`]).
     Board { answer: Box<rundr_board::Reply> },
+    /// The number of the showing a show made ([`crate::ipc::Ask::Show`]): the done list keeps it so a retry is answered with it.
+    Shown { seq: u64 },
+    /// What a terminal's content says to `rundr show --wait` ([`crate::ipc::Ask::ShowWait`]).
+    Waiting { wait: rundr_show::Wait },
 }
 
 impl Engine {

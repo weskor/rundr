@@ -63,6 +63,10 @@ struct Seen {
     /// The board's two files as last looked at, and what was read of them ([`crate::boardfiles`]).
     board_sigs: crate::boardfiles::Sigs,
     board: Arc<crate::boardfiles::BoardFiles>,
+    /// What every terminal shows in the Agent panel as last read ([`crate::showfile`]), the signature of the file it came from, and the engine it was read for.
+    show: Arc<rundr_show::Snapshot>,
+    show_sig: Signature,
+    show_for: Option<(u32, Ms)>,
 }
 
 fn signature(path: &std::path::Path) -> Signature {
@@ -164,6 +168,7 @@ pub struct Looked {
     built_for: Vec<Workspace>,
     stale: u64,
     board: Option<Arc<crate::boardfiles::BoardFiles>>,
+    show: Option<Arc<rundr_show::Snapshot>>,
     changed: bool,
 }
 
@@ -259,7 +264,26 @@ impl Look {
             seen.board.clone()
         });
         changed |= board.is_some();
-        Looked { state: seen.state.clone(), live: live_now, facts, once, replica, board, built_for: self.list, stale: self.stale, changed }
+        // What the terminals show in the Agent panel: read when the file moved or the engine did, and only that engine's file counts. A file over its limit reads as nothing.
+        let show = {
+            let sig = crate::showfile::signature(&dir);
+            let engine = match &seen.state {
+                EngineState::Running { pid, since, .. } => Some((*pid, *since)),
+                _ => None,
+            };
+            if (sig, engine) == (seen.show_sig, seen.show_for) {
+                None
+            } else {
+                (seen.show_sig, seen.show_for) = (sig, engine);
+                let read = crate::showfile::shown(&dir, engine);
+                (read != *seen.show).then(|| {
+                    seen.show = Arc::new(read);
+                    seen.show.clone()
+                })
+            }
+        };
+        changed |= show.is_some();
+        Looked { state: seen.state.clone(), live: live_now, facts, once, replica, board, show, built_for: self.list, stale: self.stale, changed }
     }
 }
 
@@ -335,7 +359,7 @@ impl Client {
         // The board's files are part of this first read, so the page never says "No board yet" of a board that is there.
         let board_sigs = crate::boardfiles::sigs(&dir);
         let board = Arc::new(crate::boardfiles::read(&dir, &Default::default(), [true, true]));
-        let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default(), board_sigs, board: board.clone() };
+        let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default(), board_sigs, board: board.clone(), show: Arc::default(), show_sig: None, show_for: None };
         Client { revision: REVISIONS.fetch_add(1, Ordering::Relaxed), replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default(), board, board_revision: REVISIONS.fetch_add(1, Ordering::Relaxed), show: Arc::default(), show_revision: REVISIONS.fetch_add(1, Ordering::Relaxed) }
     }
 
@@ -498,6 +522,10 @@ impl Client {
             self.board = board;
             self.board_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
         }
+        if let Some(show) = looked.show {
+            self.show = show;
+            self.show_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+        }
         if let Some(replica) = looked.replica {
             self.replica = replica;
             self.fresh = self.fresh.max(looked.stale);
@@ -621,7 +649,7 @@ impl Client {
     fn created(&mut self, command: Command, now: Ms) -> Result<Created, String> {
         match self.run(command, now)? {
             Reply::Created { definition } => Ok(Created { definition: *definition, outputs: Vec::new() }),
-            Reply::Done | Reply::Board { .. } => Err("the engine did not say what it made".to_owned()),
+            Reply::Done | Reply::Board { .. } | Reply::Shown { .. } | Reply::Waiting { .. } => Err("the engine did not say what it made".to_owned()),
         }
     }
 

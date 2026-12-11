@@ -12,6 +12,7 @@ rundr-automations.workspace = true
 rundr-board.workspace = true
 rundr-explain.workspace = true
 rundr-power.workspace = true
+rundr-show.workspace = true
 rundr-when.workspace = true
 serde.workspace = true
 libc = "0.2"
