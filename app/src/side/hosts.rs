@@ -40,11 +40,14 @@ impl SideHost for Rundr {
         self.run(match panel {
             Panel::Changes => "change.open",
             Panel::Files => "files.open",
+            Panel::Agent => "agent.open",
         }, serde_json::Value::Null, tx);
     }
 
     fn side_select(&mut self, panel: Panel, tx: &mut Tx) {
-        self.side_event(Event::Select { panel }, tx);
+        // The Agent tab is offered while an agent shows something, before the region holds it: pressing it brings it in.
+        let fits = self.side_fits();
+        self.side_event(if self.side_state().has(panel) { Event::Select { panel } } else { Event::Show { panel, fits } }, tx);
     }
 
     fn side_close_tab(&mut self, panel: Panel, tx: &mut Tx) {

@@ -808,7 +808,7 @@ impl Rundr {
                 self.close_change(tx);
                 return;
             }
-            "side.toggle" | "side.focus" | "side.maximize" | "side.close" => {
+            "side.toggle" | "side.focus" | "side.maximize" | "side.close" | "agent.open" | "agent.close" => {
                 if let Err(e) = self.side_command(name, a, tx) {
                     return self.fail(e);
                 }

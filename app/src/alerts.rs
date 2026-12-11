@@ -102,6 +102,16 @@ fn banner(title: &str, body: &str) {
 fn banner(_title: &str, _body: &str) {}
 
 impl Rundr {
+    /// What the window calls the agent in terminal `addr`: its own name, else its program ("Claude Code"), else "An agent".
+    pub fn agent_display_name(&self, addr: &str) -> String {
+        let app = self.model.agents.get(addr).and_then(|a| a.app.clone());
+        self.live
+            .get(addr)
+            .and_then(|r| r.get("name").and_then(Value::as_str).map(|n| titles::safe(n, titles::ROW)).filter(|s| !s.is_empty()))
+            .or_else(|| app.as_deref().map(titles::agent_name))
+            .unwrap_or_else(|| "An agent".into())
+    }
+
     /// The top of an agent's family: a sub-agent lives where its top agent does.
     pub fn root_agent(&self, addr: &str) -> String {
         let mut cur = addr.to_owned();
@@ -132,11 +142,7 @@ impl Rundr {
             return;
         }
         let rec = self.live.get(addr);
-        let app = self.model.agents.get(addr).and_then(|a| a.app.clone());
-        let name = rec
-            .and_then(|r| r.get("name").and_then(Value::as_str).map(|n| titles::safe(n, titles::ROW)).filter(|s| !s.is_empty()))
-            .or_else(|| app.as_deref().map(titles::agent_name))
-            .unwrap_or_else(|| "An agent".into());
+        let name = self.agent_display_name(addr);
         // A sub-agent lives where its top agent does.
         let home = self.root_agent(addr);
         let place = self.model.pane_of(&home).and_then(|pane| {

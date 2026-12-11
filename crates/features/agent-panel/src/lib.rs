@@ -1,0 +1,263 @@
+#![forbid(unsafe_code)]
+//! The Agent panel (`docs/agent-panel.md`): a third panel in a space's side region, beside Changes and Files. An agent describes what it wants shown as JSON held to a catalog of components rundr owns
+//! (`rundr-show`); the engine keeps what every terminal shows and writes it as a snapshot ([`Client::show`]); this panel checks each entry again and draws it with the window's own views, and a press,
+//! a pick or typed text goes back as one [`rundr_show::Answer`] (the engine command `ShowAnswer`).
+//!
+//! - [`plan`]: what an entry comes to before anything is drawn: the one function between an `Entry` and a view. An entry that fails the check draws none of it.
+//! - [`form`]: what the person has picked and typed for a showing, and the answer it makes.
+//! - [`machine`]: the phases of that form for the terminal in view: filling in, sent, refused, answered, ended.
+//! - [`view`]: the head (who said it, when, the switch between agents, the close button) and the body (the spec's tree).
+//!
+//! **It never opens the region, never brings its tab in front and never takes the keyboard**: what arrives makes a dot ([`unread`]) and, for a spec that asks, one notification ([`AgentPanelHost::needs_you`]).
+//! The tab is there while a terminal of the space shows something ([`available`]). The window implements [`AgentPanelHost`] and calls [`register`] once; nothing here names its state.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rundr_automations::client::Client;
+use rundr_automations::engine::Command;
+use rundr_kernel::command::cmd;
+use rundr_show::Entry;
+use rundr_ui::window::{Commands, Panel, Panels};
+use rune::{TextEdit, Tx};
+
+pub mod fixtures;
+pub mod form;
+pub mod machine;
+pub mod plan;
+mod poses;
+pub mod scenes;
+pub mod view;
+
+#[cfg(test)]
+mod safe_tests;
+
+pub use rundr_automations::model::Ms;
+pub use rundr_show::Snapshot;
+pub use scenes::{AgentPanelScenes, Arrange};
+
+use form::Form;
+
+/// What the panel asks of the window: the engine's client (the snapshot it last read, and the way to send the person's answer), which space a terminal is in and what its agent is called, the clock,
+/// and the window's own commands, links and notifications.
+pub trait AgentPanelHost: Panels + Commands + rundr_kernel::host::Opener + rundr_kernel::host::ShellHost + 'static {
+    /// The panel's state, which the window owns.
+    fn agent(&self) -> &Page;
+    fn agent_mut(&mut self) -> &mut Page;
+    /// The engine as the window has it, once the window opened it.
+    fn engine(&self) -> Option<&Client>;
+    /// The window's clock in ms (a scene pins it, so the times read the same in every render).
+    fn now_ms(&self) -> Ms;
+    /// The selected space.
+    fn active_space(&self) -> Option<&str>;
+    /// The space the terminal (a herdr-core terminal id) is in; none when it is in no space (gone).
+    fn terminal_space(&self, terminal: &str) -> Option<&str>;
+    /// What the window calls the agent in that terminal everywhere else ("Claude Code").
+    fn agent_name(&self, terminal: &str) -> String;
+    /// Sends `command` to the engine **off the UI thread** as the control `key`: the answer comes back to [`answered`].
+    fn engine_send(&mut self, key: String, command: Command, request: String);
+    /// The agent in `terminal` asked something and the panel is not in view: said once, as an agent that needs the person is (settings decide whether it sounds or shows).
+    fn needs_you(&mut self, terminal: &str);
+    /// The selected space's region lets go of the Agent panel's tab, if it holds it: what the side machine says it shows then. Whether the region changed.
+    fn withdraw(&mut self, tx: &mut Tx) -> bool;
+}
+
+/// What changed in an entry, as far as "unread" is concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Mark {
+    seq: u64,
+    answered: bool,
+    ended: bool,
+}
+
+impl Mark {
+    fn of(entry: &Entry) -> Mark {
+        Mark { seq: entry.seq, answered: entry.answer.is_some(), ended: entry.ended }
+    }
+}
+
+/// What the panel keeps.
+#[derive(Default)]
+pub struct Page {
+    /// The terminal the person chose in each space; it stays until its content goes.
+    chosen: BTreeMap<String, String>,
+    /// The form of each terminal's showing.
+    forms: BTreeMap<String, Form>,
+    /// What each terminal showed when the panel was last in front.
+    seen: BTreeMap<String, Mark>,
+    /// The showings said aloud already.
+    told: BTreeSet<(String, u64)>,
+    /// The snapshot's revision the forms were last made from.
+    revision: u64,
+    /// A text a field's handler reaches when its form is gone.
+    stray: TextEdit,
+    /// Commands sent, for request ids.
+    sent: u64,
+}
+
+/// How recent a showing must be to be said aloud: an old one is a dot, not a notification.
+const NEW_MS: Ms = 2 * 60 * 1000;
+
+/// The snapshot the engine's client last read: empty until the engine's half is there.
+pub fn snapshot(s: &dyn AgentPanelHost) -> Option<&Snapshot> {
+    s.engine().map(Client::show)
+}
+
+/// What `space`'s terminals show, the one that changed last first.
+pub fn entries<'a>(s: &'a dyn AgentPanelHost, space: &str) -> Vec<&'a Entry> {
+    let mut found: Vec<&Entry> = snapshot(s).map_or_else(Vec::new, |snap| snap.panels.iter().filter(|e| s.terminal_space(&e.terminal) == Some(space)).collect());
+    found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.terminal.cmp(&b.terminal)));
+    found
+}
+
+/// Whether a terminal of `space` shows something: the tab is there.
+pub fn available(s: &dyn AgentPanelHost, space: &str) -> bool {
+    snapshot(s).is_some_and(|snap| snap.panels.iter().any(|e| s.terminal_space(&e.terminal) == Some(space)))
+}
+
+/// The entry in view in `space`: the person's choice while it still has content, else the one that changed last.
+pub fn in_view<'a>(s: &'a dyn AgentPanelHost, space: &str) -> Option<&'a Entry> {
+    let all = entries(s, space);
+    let chosen = s.agent().chosen.get(space);
+    chosen.and_then(|t| all.iter().find(|e| e.terminal == *t)).or_else(|| all.first()).copied()
+}
+
+/// Whether something of `space` changed since the Agent panel was last in front: the dot on its tab and on the titlebar's button.
+pub fn unread(s: &dyn AgentPanelHost, space: &str) -> bool {
+    let page = s.agent();
+    entries(s, space).iter().any(|e| page.seen.get(&e.terminal) != Some(&Mark::of(e)))
+}
+
+/// The person chose which of the space's agents is in view.
+pub fn choose(s: &mut dyn AgentPanelHost, space: &str, terminal: &str) {
+    s.agent_mut().chosen.insert(space.to_owned(), terminal.to_owned());
+}
+
+/// Sends the answer `sender` makes of the form of `terminal`'s showing (a press or a submit). Nothing goes while the controls are busy or done, or when `sender` has nothing to send.
+pub fn send(s: &mut dyn AgentPanelHost, terminal: &str, sender: &str) {
+    let Some((seq, spec)) = snapshot(s).and_then(|snap| snap.panels.iter().find(|e| e.terminal == terminal)).and_then(|e| Some((e.seq, e.checked().ok()?.0))) else { return };
+    let now = s.now_ms();
+    let page = s.agent_mut();
+    let Some(form) = page.forms.get_mut(terminal).filter(|f| f.seq == seq) else { return };
+    // The Send button answers as the control that has a value to send.
+    let sender = if sender == form::SEND_KEY { form.send_as(&spec) } else { Some(sender.to_owned()) };
+    let Some(answer) = sender.and_then(|k| form.answer(&spec, &k)) else { return };
+    if machine::step(&mut form.state, machine::Event::Send).is_empty() {
+        return;
+    }
+    page.sent += 1;
+    let request = format!("show-{now}-{}", page.sent);
+    s.engine_send(format!("show-answer:{terminal}:{seq}"), Command::ShowAnswer { terminal: terminal.to_owned(), seq, answer }, request);
+}
+
+/// The head's close button: the terminal's content is taken away.
+pub fn clear(s: &mut dyn AgentPanelHost, terminal: &str) {
+    let page = s.agent_mut();
+    page.sent += 1;
+    let request = format!("show-clear-{}-{}", s.now_ms(), s.agent().sent);
+    s.engine_send(format!("show-clear:{terminal}"), Command::ShowClear { terminal: terminal.to_owned() }, request);
+}
+
+/// The engine's word on a command sent as `key` (`show-answer:<terminal>:<seq>`, `show-clear:<terminal>`): a refusal of an answer is shown in the panel, with the controls live again, and a yes waits for the snapshot
+/// to say so; a refusal of the close is a toast.
+pub fn answered(s: &mut dyn AgentPanelHost, key: &str, result: Result<(), String>) {
+    let Some((kind, rest)) = key.split_once(':') else { return };
+    // The close button's command: nothing waits on it, and a refusal is said.
+    if let (true, Err(why)) = (kind == "show-clear", &result) {
+        s.toast("Agent panel", why, true);
+    }
+    let (true, Some((terminal, seq))) = (kind == "show-answer", rest.rsplit_once(':')) else { return };
+    if let (Err(why), Ok(seq)) = (result, seq.parse::<u64>())
+        && let Some(form) = s.agent_mut().forms.get_mut(terminal).filter(|f| f.seq == seq)
+    {
+        machine::step(&mut form.state, machine::Event::Refused(why));
+    }
+}
+
+/// The window's poll: the forms follow the snapshot (a new showing starts a form again, an answer or an end is what the controls show), what the person has seen is kept while the panel is in front,
+/// a spec that asks is said once, and the region lets go of the tab when the last content went. True when something drawn changed.
+pub fn tick(s: &mut dyn AgentPanelHost, tx: &mut Tx) -> bool {
+    let Some(space) = s.active_space().map(str::to_owned) else { return false };
+    let revision = s.engine().map_or(0, Client::show_revision);
+    let mut changed = false;
+    if revision != s.agent().revision {
+        changed = true;
+        follow(s, revision);
+    }
+    let here = entries(s, &space).iter().map(|e| (e.terminal.clone(), Mark::of(e))).collect::<Vec<_>>();
+    if s.panel_front(Panel::Agent).is_some() {
+        let page = s.agent_mut();
+        for (terminal, mark) in &here {
+            changed |= page.seen.insert(terminal.clone(), *mark) != Some(*mark);
+        }
+    }
+    changed | (here.is_empty() && s.withdraw(tx))
+}
+
+/// The forms follow the snapshot read at `revision`; what is new and asks is said.
+fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
+    let now = s.now_ms();
+    let loud = !s.seams_allowed();
+    let Some(snap) = s.engine().map(|c| c.show().clone()) else { return };
+    let mut say = Vec::new();
+    let in_front = s.panel_front(Panel::Agent).is_some();
+    let page = s.agent_mut();
+    page.revision = revision;
+    page.forms.retain(|terminal, _| snap.panels.iter().any(|e| e.terminal == *terminal));
+    page.seen.retain(|terminal, _| snap.panels.iter().any(|e| e.terminal == *terminal));
+    page.chosen.retain(|_, terminal| snap.panels.iter().any(|e| e.terminal == *terminal));
+    page.told.retain(|(terminal, _)| snap.panels.iter().any(|e| e.terminal == *terminal));
+    for entry in &snap.panels {
+        if page.forms.get(&entry.terminal).is_none_or(|f| f.seq != entry.seq) {
+            let form = match entry.checked() {
+                Ok((spec, _)) => Form::new(entry.seq).with_fields(&spec),
+                Err(_) => Form::new(entry.seq),
+            };
+            page.forms.insert(entry.terminal.clone(), form);
+        }
+        let asks = entry.checked().is_ok_and(|(spec, _)| spec.asks());
+        if let Some(form) = page.forms.get_mut(&entry.terminal) {
+            let answered = entry.checked().is_ok_and(|(_, a)| a.is_some());
+            machine::step(&mut form.state, machine::Event::Snapshot { answered, ended: entry.ended });
+        }
+        let fresh = now.saturating_sub(entry.at as Ms) < NEW_MS;
+        if asks && fresh && !entry.ended && entry.answer.is_none() && page.told.insert((entry.terminal.clone(), entry.seq)) && loud && !in_front {
+            say.push(entry.terminal.clone());
+        }
+    }
+    for terminal in say {
+        s.needs_you(&terminal);
+    }
+}
+
+/// `agent.open` and `agent.close`: the panel in the selected space's region, with the keyboard; nothing in a space whose agents show nothing.
+pub fn agent_command(s: &mut dyn AgentPanelHost, name: &str, tx: &mut Tx) -> Result<(), String> {
+    let space = s.active_space().map(str::to_owned).ok_or("no space")?;
+    match name {
+        "agent.open" => {
+            if !available(s, &space) {
+                return Err("no agent of this space shows anything".to_owned());
+            }
+            s.panel_show(Panel::Agent, &space, tx);
+        }
+        _ => s.panel_close(Panel::Agent, tx),
+    }
+    Ok(())
+}
+
+/// Lists the panel's commands, palette entries, scenes, poses and area in the window's tables.
+pub fn register<H: AgentPanelScenes>(r: &mut rundr_ui::story::Registry<H>) {
+    r.poses_from(poses::POSES);
+    r.command(cmd("agent.open", &[], "Open the Agent panel of the selected space: what its agents show, and the questions they ask. It does nothing in a space whose agents show nothing."));
+    r.command(cmd("agent.close", &[], "Close the Agent panel of the selected space: its tab leaves the strip and the other tab is back.").keeping());
+    r.palette("Open agent panel", "agent.open", Some("files.close"));
+    r.palette("Close agent panel", "agent.close", Some("agent.open"));
+    scenes::register(r);
+}
+
+impl Page {
+    /// What a scene says the person has done with the form of `terminal`'s showing `seq`.
+    pub fn pretend(&mut self, terminal: &str, seq: u64, change: impl FnOnce(&mut Form)) {
+        let form = self.forms.entry(terminal.to_owned()).or_insert_with(|| Form::new(seq));
+        change(form);
+    }
+}

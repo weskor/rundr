@@ -31,12 +31,15 @@ impl Rundr {
             return Ok(());
         }
         let state = self.side_state();
+        if name.starts_with("agent.") {
+            return rundr_feature_agent_panel::agent_command(self, name, tx);
+        }
         if name != "side.toggle" && state == State::Closed {
             return Err("no side panel is open: open one with change.open or files.open".to_owned());
         }
         match name {
             "side.toggle" => {
-                let panel = a.get("panel").and_then(Value::as_str).and_then(Panel::parse).ok_or("side.toggle: panel is \"changes\" or \"files\"")?;
+                let panel = a.get("panel").and_then(Value::as_str).and_then(Panel::parse).ok_or("side.toggle: panel is \"changes\", \"files\" or \"agent\"")?;
                 if state.has(panel) {
                     let fits = self.side_fits();
                     self.side_event(Event::Toggle { panel, fits }, tx);
@@ -45,6 +48,7 @@ impl Rundr {
                     match panel {
                         Panel::Changes => self.open_change(None, tx),
                         Panel::Files => rundr_feature_files::open_files(self, None, tx),
+                        Panel::Agent => rundr_feature_agent_panel::agent_command(self, "agent.open", tx),
                     }
                 }
             }

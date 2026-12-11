@@ -2,7 +2,7 @@
 
 use super::*;
 use rundr_testkit::machine_table::{self, Spec, matrix, outcome};
-use rundr_ui::window::Panel::{Changes, Files};
+use rundr_ui::window::Panel::{Agent, Changes, Files};
 
 fn state_variant(s: &State) -> &'static str {
     match s {
@@ -26,15 +26,13 @@ fn event_variant(e: &Event) -> &'static str {
         Event::PressedPanel => "PressedPanel",
         Event::Reveal { .. } => "Reveal",
         Event::Measured { .. } => "Measured",
+        Event::Withdrawn { .. } => "Withdrawn",
     }
 }
 
 /// A state with its data, as a row says it: `Open[front|behind, who has the keyboard]`.
 fn describe(s: &State) -> String {
-    let tabs = |t: &Tabs| match t.behind {
-        Some(b) => format!("{}|{}", t.front.word(), b.word()),
-        None => t.front.word().to_owned(),
-    };
+    let tabs = |t: &Tabs| [Some(t.front), t.behind, t.last].into_iter().flatten().map(|p| p.word()).collect::<Vec<_>>().join("|");
     match s {
         State::Closed => "Closed".to_owned(),
         State::Open { tabs: t, focus } => format!("Open[{}, {}]", tabs(t), if *focus == Focus::Panel { "panel" } else { "terminal" }),
@@ -48,26 +46,29 @@ fn run(mut s: State, e: Event) -> String {
     outcome(&before, &describe(&s), &effects.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>())
 }
 
-const EVENTS: [&str; 21] = [
+const EVENTS: [&str; 23] = [
     "show files", "show changes", "show files nofit", "toggle changes", "toggle files", "select files", "select changes", "close changes", "close files", "close region", "maximise", "restore",
-    "restore nofit", "focus panel", "leave", "leave nofit", "pressed panel", "reveal", "reveal nofit", "fits", "nofit",
+    "restore nofit", "focus panel", "leave", "leave nofit", "pressed panel", "reveal", "reveal nofit", "fits", "nofit", "agent gone", "files gone",
 ];
 
 #[test]
 fn every_state_meets_every_event() {
-    let both = Tabs { front: Changes, behind: Some(Files) };
+    let both = Tabs { front: Changes, behind: Some(Files), last: None };
     let one = Tabs::one(Changes);
+    let agent_over = Tabs { front: Agent, behind: Some(Changes), last: None };
     let table = matrix(&EVENTS, &[
         ("closed", &[
             "Open[files, panel] [Animate, Save, FocusPanel]", "Open[changes, panel] [Animate, Save, FocusPanel]", "Max[files, narrow] [Animate, Save, FocusPanel]",
             "Open[changes, panel] [Animate, Save, FocusPanel]", "Open[files, panel] [Animate, Save, FocusPanel]", "ignored", "ignored", "ignored", "ignored", "ignored",
             "ignored", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored",
+            "ignored", "ignored",
         ]),
         ("open, terminal has the keyboard", &[
             "Open[files|changes, panel] [Save, FocusPanel]", "Open[changes, panel] [Save, FocusPanel]", "Open[files|changes, panel] [Save, FocusPanel]",
             "Closed [Animate, Save]", "Open[files|changes, panel] [Save, FocusPanel]", "ignored", "Open[changes, panel] [Save, FocusPanel]", "Closed [Animate, Save]",
             "ignored", "Closed [Animate, Save]", "Max[changes, person] [Animate, Save, FocusPanel]", "ignored", "ignored", "Open[changes, panel] [FocusPanel]",
             "ignored", "ignored", "Open[changes, panel]", "ignored", "ignored", "ignored", "Max[changes, narrow] [Animate, FocusPanel]",
+            "ignored", "ignored",
         ]),
         ("open, panel has the keyboard", &[
             "Open[files|changes, panel] [Save, FocusPanel]", "Open[changes, panel] [Save, FocusPanel]", "Open[files|changes, panel] [Save, FocusPanel]",
@@ -75,6 +76,7 @@ fn every_state_meets_every_event() {
             "Closed [Animate, Save, FocusTerminal]", "ignored", "Closed [Animate, Save, FocusTerminal]", "Max[changes, person] [Animate, Save, FocusPanel]", "ignored",
             "ignored", "ignored", "Open[changes, terminal] [FocusTerminal]", "Open[changes, terminal] [FocusTerminal]", "ignored",
             "Open[changes, terminal] [FocusTerminal]", "Open[changes, terminal] [FocusTerminal]", "ignored", "Max[changes, narrow] [Animate, FocusPanel]",
+            "ignored", "ignored",
         ]),
         ("open, two panels", &[
             "Open[files|changes, panel] [Save, FocusPanel]", "Open[changes|files, panel] [Save, FocusPanel]", "Open[files|changes, panel] [Save, FocusPanel]",
@@ -83,6 +85,7 @@ fn every_state_meets_every_event() {
             "Max[changes|files, person] [Animate, Save, FocusPanel]", "ignored", "ignored", "ignored", "Open[changes|files, terminal] [FocusTerminal]",
             "Open[changes|files, terminal] [FocusTerminal]", "ignored", "Open[changes|files, terminal] [FocusTerminal]", "Open[changes|files, terminal] [FocusTerminal]",
             "ignored", "Max[changes|files, narrow] [Animate, FocusPanel]",
+            "ignored", "Open[changes, panel] [Save]",
         ]),
         ("maximised by the person", &[
             "Max[files|changes, person] [Save, FocusPanel]", "Max[changes, person] [Save, FocusPanel]", "Max[files|changes, person] [Save, FocusPanel]",
@@ -90,12 +93,14 @@ fn every_state_meets_every_event() {
             "Closed [Animate, Save, FocusTerminal]", "ignored", "Closed [Animate, Save, FocusTerminal]", "ignored", "Open[changes, panel] [Animate, Save, FocusPanel]",
             "ignored", "ignored", "Open[changes, terminal] [Animate, Save, FocusTerminal]", "ignored", "ignored",
             "Open[changes, terminal] [Animate, Save, FocusTerminal]", "Closed [Animate, Save, FocusTerminal]", "ignored", "ignored",
+            "ignored", "ignored",
         ]),
         ("maximised by a narrow window", &[
             "Max[files|changes, narrow] [Save, FocusPanel]", "Max[changes, narrow] [Save, FocusPanel]", "Max[files|changes, narrow] [Save, FocusPanel]",
             "Closed [Animate, Save, FocusTerminal]", "Max[files|changes, narrow] [Save, FocusPanel]", "ignored", "Max[changes, narrow] [Save, FocusPanel]",
             "Closed [Animate, Save, FocusTerminal]", "ignored", "Closed [Animate, Save, FocusTerminal]", "ignored", "ignored", "ignored", "ignored", "ignored",
             "ignored", "ignored", "Closed [Animate, Save, FocusTerminal]", "Closed [Animate, Save, FocusTerminal]", "Open[changes, panel] [Animate]", "ignored",
+            "ignored", "ignored",
         ]),
         ("maximised, two panels", &[
             "Max[files|changes, person] [Save, FocusPanel]", "Max[changes|files, person] [Save, FocusPanel]", "Max[files|changes, person] [Save, FocusPanel]",
@@ -103,6 +108,27 @@ fn every_state_meets_every_event() {
             "Max[changes|files, person] [Save, FocusPanel]", "Max[files, person] [Save]", "Max[changes, person] [Save]", "Closed [Animate, Save, FocusTerminal]",
             "ignored", "Open[changes|files, panel] [Animate, Save, FocusPanel]", "ignored", "ignored", "Open[changes|files, terminal] [Animate, Save, FocusTerminal]",
             "ignored", "ignored", "Open[changes|files, terminal] [Animate, Save, FocusTerminal]", "Closed [Animate, Save, FocusTerminal]", "ignored", "ignored",
+            "ignored", "Max[changes, person] [Save]",
+        ]),
+        ("open, the agent over the changes", &[
+            "Open[files|agent|changes, panel] [Save, FocusPanel]", "Open[changes|agent, panel] [Save, FocusPanel]", "Open[files|agent|changes, panel] [Save, FocusPanel]",
+            "Open[changes|agent, panel] [Save, FocusPanel]", "Open[files|agent|changes, panel] [Save, FocusPanel]", "ignored", "Open[changes|agent, panel] [Save, FocusPanel]",
+            "Open[agent, panel] [Save]", "ignored", "Closed [Animate, Save, FocusTerminal]", "Max[agent|changes, person] [Animate, Save, FocusPanel]", "ignored", "ignored",
+            "ignored", "Open[agent|changes, terminal] [FocusTerminal]", "Open[agent|changes, terminal] [FocusTerminal]", "ignored", "Open[agent|changes, terminal] [FocusTerminal]",
+            "Open[agent|changes, terminal] [FocusTerminal]", "ignored", "Max[agent|changes, narrow] [Animate, FocusPanel]", "Open[changes, panel] [Save]", "ignored",
+        ]),
+        ("open, only the agent", &[
+            "Open[files|agent, panel] [Save, FocusPanel]", "Open[changes|agent, panel] [Save, FocusPanel]", "Open[files|agent, panel] [Save, FocusPanel]",
+            "Open[changes|agent, panel] [Save, FocusPanel]", "Open[files|agent, panel] [Save, FocusPanel]", "ignored", "ignored", "ignored", "ignored",
+            "Closed [Animate, Save, FocusTerminal]", "Max[agent, person] [Animate, Save, FocusPanel]", "ignored", "ignored", "ignored", "Open[agent, terminal] [FocusTerminal]",
+            "Open[agent, terminal] [FocusTerminal]", "ignored", "Open[agent, terminal] [FocusTerminal]", "Open[agent, terminal] [FocusTerminal]", "ignored",
+            "Max[agent, narrow] [Animate, FocusPanel]", "Closed [Animate, Save, FocusTerminal]", "ignored",
+        ]),
+        ("maximised by a narrow window, the agent over the changes", &[
+            "Max[files|agent|changes, narrow] [Save, FocusPanel]", "Max[changes|agent, narrow] [Save, FocusPanel]", "Max[files|agent|changes, narrow] [Save, FocusPanel]",
+            "Max[changes|agent, narrow] [Save, FocusPanel]", "Max[files|agent|changes, narrow] [Save, FocusPanel]", "ignored", "Max[changes|agent, narrow] [Save, FocusPanel]",
+            "Max[agent, narrow] [Save]", "ignored", "Closed [Animate, Save, FocusTerminal]", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored", "ignored",
+            "Closed [Animate, Save, FocusTerminal]", "Closed [Animate, Save, FocusTerminal]", "Open[agent|changes, panel] [Animate]", "ignored", "Max[changes, narrow] [Save]", "ignored",
         ]),
     ]);
     let (closed, term, panel) = (State::Closed, State::Open { tabs: one, focus: Focus::Terminal }, State::Open { tabs: one, focus: Focus::Panel });
@@ -116,6 +142,9 @@ fn every_state_meets_every_event() {
             ("maximised by the person", State::Maximised { tabs: one, by: By::Person }),
             ("maximised by a narrow window", State::Maximised { tabs: one, by: By::Narrow }),
             ("maximised, two panels", State::Maximised { tabs: both, by: By::Person }),
+            ("open, the agent over the changes", State::Open { tabs: agent_over, focus: Focus::Panel }),
+            ("open, only the agent", State::Open { tabs: Tabs::one(Agent), focus: Focus::Panel }),
+            ("maximised by a narrow window, the agent over the changes", State::Maximised { tabs: agent_over, by: By::Narrow }),
         ],
         events: vec![
             ("show files", Event::Show { panel: Files, fits: true }),
@@ -139,11 +168,13 @@ fn every_state_meets_every_event() {
             ("reveal nofit", Event::Reveal { fits: false }),
             ("fits", Event::Measured { fits: true }),
             ("nofit", Event::Measured { fits: false }),
+            ("agent gone", Event::Withdrawn { panel: Agent }),
+            ("files gone", Event::Withdrawn { panel: Files }),
         ],
         state_variant,
         event_variant,
         state_variants: &["Closed", "Open", "Maximised"],
-        event_variants: &["Show", "Toggle", "Select", "CloseTab", "Close", "Maximise", "Restore", "FocusPanel", "LeavePanel", "PressedPanel", "Reveal", "Measured"],
+        event_variants: &["Show", "Toggle", "Select", "CloseTab", "Close", "Maximise", "Restore", "FocusPanel", "LeavePanel", "PressedPanel", "Reveal", "Measured", "Withdrawn"],
         run,
         table: &table,
     });
@@ -183,7 +214,7 @@ fn escape_at_the_top_of_a_panel_gives_the_keyboard_back_and_keeps_the_panel() {
 #[test]
 fn the_region_never_holds_a_panel_it_has_no_tab_for() {
     let mut s = after(State::Closed, &[Event::Show { panel: Changes, fits: true }, Event::Show { panel: Files, fits: true }]);
-    assert_eq!(s.tabs(), Some(Tabs { front: Files, behind: Some(Changes) }));
+    assert_eq!(s.tabs(), Some(Tabs { front: Files, behind: Some(Changes), last: None }));
     step(&mut s, Event::CloseTab { panel: Files });
     assert_eq!(s.tabs(), Some(Tabs::one(Changes)));
     step(&mut s, Event::CloseTab { panel: Changes });

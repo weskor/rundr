@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub mod menu;
+pub mod options;
 #[cfg(test)]
 mod tests;
 

@@ -240,7 +240,7 @@ impl Rundr {
 
     /// Does what the release means, through the command of the same name.
     fn drag_commit(&mut self, intent: &Intent, tx: &mut Tx) {
-        let Some((name, args)) = commands::command_of(&self.model, intent) else { return };
+        let Some((name, args)) = machine::command_of(&self.model, intent) else { return };
         if let Some(error) = self.run_as(name, args, true, tx).get("error").and_then(|e| e.as_str()) {
             // What a drop could not do (the model refused it) is said as any command's failure is.
             let error = error.to_owned();

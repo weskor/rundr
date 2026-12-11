@@ -3248,6 +3248,7 @@ dependencies = [
  "rundr-change",
  "rundr-core",
  "rundr-explain",
+ "rundr-feature-agent-panel",
  "rundr-feature-automations-ui",
  "rundr-feature-board",
  "rundr-feature-dictation",
@@ -3362,6 +3363,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-feature-agent-panel"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-automations",
+ "rundr-change",
+ "rundr-kernel",
+ "rundr-show",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+ "serde_json",
+]
+
+[[package]]
 name = "rundr-feature-automations-ui"
 version = "0.0.0"
 dependencies = [
@@ -3471,6 +3489,7 @@ dependencies = [
  "rundr-settings",
  "rundr-testkit",
  "rune",
+ "rune-kit",
  "rune-theme-opencode",
  "serde_json",
 ]

@@ -41,6 +41,8 @@ pub struct Strip<'a> {
     pub owner: Owner,
     /// The panel to offer behind `+`, while one is closed.
     pub add: Option<&'a TabDesc>,
+    /// An agent of the space shows something: the Agent tab is in the strip even before the region holds it (pressing it brings it in).
+    pub agent: bool,
     /// Maximised, and by whom: a window too narrow to restore has no restore button.
     pub maximised: Option<By>,
     pub keymap: &'a Keymap,
@@ -107,7 +109,7 @@ fn tab<H: SideHost>(p: &'static Pal, s: &Strip, d: &TabDesc) -> El {
 /// The strip: 48 pt, 12 in from each side, the tabs, `+`, and at the end the maximise or restore button and the close button.
 pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip) -> El {
     let mut tabs = row().key("side-tabs").gap(space::S2).center_y().min_w(0.0).shrink();
-    for d in s.tabs.iter().filter(|d| s.open.has(d.panel)) {
+    for d in s.tabs.iter().filter(|d| s.open.has(d.panel) || (s.agent && d.panel == Panel::Agent)) {
         tabs = tabs.child(tab::<H>(p, s, d));
     }
     let mut bar = row().key("side-strip").w_full().h(space::H_BAR).pl(space::S5).pr(space::S5).gap(space::S4).center_y().child(tabs);

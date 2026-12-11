@@ -15,7 +15,6 @@ use rundr_change::rows::Row;
 use rundr_change::select::Selection;
 use crate::change::tests::{press, runtime, scene};
 use crate::change::ChangeView;
-use crate::requests::ask::{pane_order};
 use rundr_automations::ask::{About, Agent, Choice, Side, choose};
 use crate::requests::send_support::{idle_agent, typed_text};
 use crate::toasts::ToastView;
@@ -181,9 +180,9 @@ fn three_tabs(s: &mut Rundr) {
 #[test]
 fn a_tabs_panes_are_ordered_by_when_they_were_focused_the_focused_one_the_ones_it_left_newest_first_then_the_rest() {
     let t = tab("t", &[("p1", "a"), ("p2", "b"), ("p3", "c"), ("p4", "d")], "p3", &["p1", "gone", "p2"]);
-    assert_eq!(pane_order(&t), ["p3", "p2", "p1", "p4"], "p2 was left last, a closed pane is not one, p4 was never focused");
+    assert_eq!(t.pane_order(), ["p3", "p2", "p1", "p4"], "p2 was left last, a closed pane is not one, p4 was never focused");
     let lone = tab("t", &[("p1", "a")], "missing", &[]);
-    assert_eq!(pane_order(&lone), ["p1"], "a focus on a pane that is gone is the first one");
+    assert_eq!(lone.pane_order(), ["p1"], "a focus on a pane that is gone is the first one");
 }
 
 #[test]

@@ -29,6 +29,8 @@ pub struct Side {
     pub resize: rundr_feature_side::resize::State,
     pub holds: rundr_feature_side::hold::Holds,
     pub panel_w: f32,
+    /// The Agent panel's forms and what was seen of them (`rundr_feature_agent_panel`).
+    pub agent: rundr_feature_agent_panel::Page,
 }
 
 impl Rundr {
@@ -136,6 +138,7 @@ impl Rundr {
         match panel {
             Panel::Changes => self.change_left(space, false),
             Panel::Files => rundr_feature_files::files_hidden(self),
+            Panel::Agent => {}
         }
     }
 
@@ -150,6 +153,7 @@ impl Rundr {
                 }
             }
             Panel::Files => rundr_feature_files::files_closed(self, space),
+            Panel::Agent => {}
         }
     }
 
@@ -157,6 +161,7 @@ impl Rundr {
         match panel {
             Panel::Changes => self.change_entered(space),
             Panel::Files => rundr_feature_files::files_shown(self, space, tx),
+            Panel::Agent => {}
         }
     }
 

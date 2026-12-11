@@ -6,7 +6,7 @@ use rundr_feature_settings::{Entry, Section, always};
 use rundr_feature_open_in::{self, Choice, Platform, Target};
 use crate::state::Rundr;
 use rune::{El, KeyEvent, Tx, row, text};
-use rune_kit::{Combobox, ComboboxOption, Kit, TextInput};
+use rune_kit::{Combobox, Kit, TextInput};
 
 pub const ENTRIES: &[Entry<Rundr>] = &[
     Entry {
@@ -33,33 +33,6 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
     },
 ];
 
-/// The options of the chooser: Auto (with what it would pick), every editor that is installed, your own command; and the id of the current choice. An editor that
-/// is chosen and not installed (any more) is listed as such, and kept.
-pub fn options(saved: &str, found: &[rundr_feature_open_in::Found]) -> (Vec<ComboboxOption>, String) {
-    let first = found.iter().find_map(|f| rundr_feature_open_in::app(f.id));
-    let mut auto = ComboboxOption::new(rundr_feature_open_in::AUTO, "Auto");
-    auto.detail = first.map_or("no editor was found".to_owned(), |a| format!("{}, the first one found", a.label));
-    let mut options = vec![auto];
-    for f in found {
-        if let Some(app) = rundr_feature_open_in::app(f.id) {
-            let mut o = ComboboxOption::new(app.id, app.label);
-            o.detail = match &f.how {
-                rundr_feature_open_in::How::Program(path) => path.to_string_lossy().into_owned(),
-                rundr_feature_open_in::How::Bundle(_) => "app".to_owned(),
-            };
-            options.push(o);
-        }
-    }
-    options.push(ComboboxOption::new(rundr_feature_open_in::CUSTOM, "Custom command"));
-    if saved != rundr_feature_open_in::AUTO && saved != rundr_feature_open_in::CUSTOM && !found.iter().any(|f| f.id == saved) {
-        let label = rundr_feature_open_in::app(saved).map_or(saved, |a| a.label);
-        let mut gone = ComboboxOption::new(saved, format!("{label} (not installed)"));
-        gone.disabled = true;
-        options.push(gone);
-    }
-    (options, saved.to_owned())
-}
-
 /// A command as it reads in a shell, for the line that says what will run: an argument with a blank in it is quoted.
 pub fn shown(program: &str, args: &[String]) -> String {
     std::iter::once(program).chain(args.iter().map(String::as_str)).map(|w| if w.is_empty() || w.contains(char::is_whitespace) { format!("\"{w}\"") } else { w.to_owned() }).collect::<Vec<_>>().join(" ")
@@ -80,7 +53,7 @@ pub fn runs(s: &Rundr) -> Result<(String, String), String> {
 
 fn editor(s: &Rundr, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
     let found = rundr_feature_open_in::installed(s);
-    let (options, current) = options(&s.settings.open_in, &found);
+    let (options, current) = rundr_feature_open_in::options::options(&s.settings.open_in, &found);
     let chooser = Combobox::new("open-in-box", &s.page.app.open_in_box, &options, |s: &mut Rundr| &mut s.page.app.open_in_box)
         .label("Open in")
         .current(Some(&current))
@@ -130,18 +103,4 @@ fn custom(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         }
     }
     rows
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_editor_that_is_chosen_and_not_installed_any_more_stays_in_the_chooser_and_says_so() {
-        let (options, current) = options("sublime-text", &rundr_feature_open_in::fixed(["zed"]));
-        let gone = options.last().unwrap();
-        assert_eq!((gone.label.as_str(), gone.disabled, gone.id.as_str(), current.as_str()), ("Sublime Text (not installed)", true, "sublime-text", "sublime-text"));
-        assert!(super::options("custom", &[]).0.iter().all(|o| !o.disabled), "your own command is never listed as gone");
-    }
-
 }

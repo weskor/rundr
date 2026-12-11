@@ -33,11 +33,11 @@ mod rich;
 
 mod spaces;
 use spaces::{avatars, names, rail, sidebar, sidebar_local, trees};
-mod shell;
+pub(crate) mod shell;
 pub(crate) mod side;
 use rundr_feature_side::{By, Focus, State, Tabs};
 use rundr_ui::window::Panel::{Changes, Files};
-mod automations;
+pub(crate) mod automations;
 pub(crate) mod board;
 mod automations_pump;
 mod send;

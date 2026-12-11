@@ -16,6 +16,7 @@
 //! pointer or a release over nothing is [`Effect::Cancelled`] or an uncommitted [`Event::Up`]: the state goes back to rest, no intent runs, and the
 //! drawing of the lifted tab and of the target goes with it.
 
+mod command;
 mod hit;
 #[cfg(test)]
 mod space_tests;
@@ -23,6 +24,7 @@ mod space_tests;
 mod table_tests;
 
 use crate::layout::Edge;
+pub use command::command_of;
 use hit::{Hit, hit_test};
 use std::time::Duration;
 

@@ -22,23 +22,25 @@ pub trait Effects: Commands + Sized + 'static {
     fn write_settings(&mut self);
 }
 
-/// The two panels of a space's side region (`app/src/side`): the Changes view and the Files pane. They open beside the terminals; a space has one region, holding at most one of each.
+/// The three panels of a space's side region (`app/src/side`): the Changes view, the Files pane and what an agent shows (`docs/agent-panel.md`). They open beside the terminals; a space has one region, holding at most one of each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Panel {
     Changes,
     Files,
+    Agent,
 }
 
 impl Panel {
     /// Every panel, in the order the region's strip draws their tabs.
-    pub const ALL: [Panel; 2] = [Panel::Changes, Panel::Files];
+    pub const ALL: [Panel; 3] = [Panel::Changes, Panel::Files, Panel::Agent];
 
     /// The word a command or a script uses for it.
     pub fn word(self) -> &'static str {
         match self {
             Panel::Changes => "changes",
             Panel::Files => "files",
+            Panel::Agent => "agent",
         }
     }
 

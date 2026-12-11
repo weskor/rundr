@@ -1,6 +1,41 @@
 # scope/metric | n | note: what scripts/census.sh counts over the app's element trees (scripts/census.mjs says how). A number may only fall: a worse one fails, and one that could
 # be lowered fails with --strict. trees and text-runs are floors: what was measured may not fall (--update, with the reason in the commit). Only areas are stored: `all` is the
 # total over areas that overlap, reported and not kept. Refresh with scripts/census.sh <area> --update; it writes lower numbers and refuses a rise.
+agent-panel/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
+agent-panel/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
+agent-panel/disabled-text:dark | 14 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
+agent-panel/disabled-text:light | 14 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
+agent-panel/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
+agent-panel/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
+agent-panel/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
+agent-panel/pose-focus-clipped | 6 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
+agent-panel/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
+agent-panel/pose-small-hit-boxes | 2 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
+agent-panel/pose-small-hit-kinds | 2 | kinds of pressable thing of the poses under 24 pt on a side
+agent-panel/pose-text-runs:dark | 556 | text runs of the poses measured: a floor, it may not fall without --update
+agent-panel/pose-text-runs:light | 556 | text runs of the poses measured: a floor, it may not fall without --update
+agent-panel/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
+agent-panel/pose-text-under-3:light | 0 | text runs of the poses under 3:1
+agent-panel/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
+agent-panel/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
+agent-panel/pose-trees | 36 | trees of the poses (dark and light): a floor, it may not fall without --update
+agent-panel/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
+agent-panel/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
+agent-panel/pose-warnings | 0 | framework warnings of the poses
+agent-panel/small-hit-boxes | 7 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
+agent-panel/small-hit-kinds | 4 | kinds of pressable thing under 24 pt on a side
+agent-panel/text-runs:dark | 375 | text runs measured: a floor, it may not fall without --update
+agent-panel/text-runs:light | 375 | text runs measured: a floor, it may not fall without --update
+agent-panel/text-under-3:dark | 0 | text runs under 3:1
+agent-panel/text-under-3:light | 0 | text runs under 3:1
+agent-panel/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
+agent-panel/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
+agent-panel/trees | 24 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+agent-panel/type-styles | 12 | distinct type styles of the scenes' text
+agent-panel/type-weights | 2 | distinct weights of the scenes' text
+agent-panel/unnamed-controls | 0 | pressable or editable controls with no accessible name
+agent-panel/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
+agent-panel/warnings | 0 | framework warnings
 automations/covered-by-floating | 12 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 automations/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 automations/disabled-text:dark | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)

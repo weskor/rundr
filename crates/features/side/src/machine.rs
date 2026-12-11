@@ -12,34 +12,46 @@
 use rundr_ui::window::Panel;
 use serde::{Deserialize, Serialize};
 
-/// The panels a region holds: the one in front and, when both are open, the one behind it.
+/// The panels a region holds, in the order they were brought forward: the one in front, then up to two behind it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tabs {
     pub front: Panel,
     pub behind: Option<Panel>,
+    /// The third panel, when all are open (an older `ui.json` has none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<Panel>,
 }
 
 impl Tabs {
     pub fn one(panel: Panel) -> Tabs {
-        Tabs { front: panel, behind: None }
+        Tabs { front: panel, behind: None, last: None }
+    }
+
+    /// The panels in the order they were brought forward, the one in front first.
+    fn held(self) -> impl Iterator<Item = Panel> {
+        [Some(self.front), self.behind, self.last].into_iter().flatten()
+    }
+
+    fn of(mut panels: impl Iterator<Item = Panel>) -> Option<Tabs> {
+        let front = panels.next()?;
+        Some(Tabs { front, behind: panels.next(), last: panels.next() })
     }
 
     pub fn has(self, panel: Panel) -> bool {
-        self.front == panel || self.behind == Some(panel)
+        self.held().any(|p| p == panel)
     }
 
     /// `panel` in front: opened if it was not, the one that was in front behind it; brought forward if it was behind.
     pub fn bring(self, panel: Panel) -> Tabs {
-        if self.front == panel { self } else { Tabs { front: panel, behind: Some(self.front) } }
+        if self.front == panel {
+            return self;
+        }
+        Tabs::of(std::iter::once(panel).chain(self.held().filter(|p| *p != panel))).unwrap_or(self)
     }
 
-    /// Without `panel`; none when it was the only one. The one that was behind comes to the front.
+    /// Without `panel`; none when it was the only one. The one that was behind comes to the front when `panel` was.
     pub fn without(self, panel: Panel) -> Option<Tabs> {
-        if !self.has(panel) {
-            return Some(self);
-        }
-        let rest = if self.front == panel { self.behind } else { Some(self.front) };
-        rest.map(Tabs::one)
+        Tabs::of(self.held().filter(|p| *p != panel))
     }
 
     /// The open panels in the order the strip draws their tabs.
@@ -47,9 +59,9 @@ impl Tabs {
         Panel::ALL.into_iter().filter(move |p| self.has(*p))
     }
 
-    /// A panel that is closed and could be added: the strip's `+` is there only while there is one.
+    /// A panel that is closed and could be added: the strip's `+` is there only while there is one. The Agent panel is never offered: its tab is there while an agent shows something.
     pub fn closed(self) -> Option<Panel> {
-        Panel::ALL.into_iter().find(|p| !self.has(*p))
+        Panel::ALL.into_iter().find(|p| !self.has(*p) && *p != Panel::Agent)
     }
 }
 
@@ -146,6 +158,9 @@ pub enum Event {
     LeavePanel { fits: bool },
     /// A press inside the panel's card.
     PressedPanel,
+    /// `panel` has nothing to show any more (the Agent panel's last content went): its tab leaves the region as its cross would, whoever has the keyboard keeps it, and the panel behind it comes to the
+    /// front; the region closes when it was the only one.
+    Withdrawn { panel: Panel },
     /// A terminal is asked for (a press in its pane, a pane, tab or agent chosen): the keyboard goes to it. A maximised panel gives the room back when the terminals can be beside it, and
     /// steps aside (closes) when they cannot.
     Reveal { fits: bool },
@@ -207,6 +222,14 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
         },
         (State::Open { focus, .. }, Event::Close) => (State::Closed, closing(if focus == Focus::Panel { Owner::Panel } else { Owner::Terminal })),
         (State::Maximised { .. }, Event::Close) => (State::Closed, closing(Owner::Panel)),
+        (State::Open { tabs, focus }, Event::Withdrawn { panel }) if tabs.has(panel) => match tabs.without(panel) {
+            Some(rest) => (State::Open { tabs: rest, focus }, vec![Save]),
+            None => (State::Closed, closing(if focus == Focus::Panel { Owner::Panel } else { Owner::Terminal })),
+        },
+        (State::Maximised { tabs, by }, Event::Withdrawn { panel }) if tabs.has(panel) => match tabs.without(panel) {
+            Some(rest) => (State::Maximised { tabs: rest, by }, vec![Save]),
+            None => (State::Closed, closing(Owner::Panel)),
+        },
         // ---- the room
         (State::Open { tabs, .. }, Event::Maximise) => (State::Maximised { tabs, by: By::Person }, vec![Animate, Save, FocusPanel]),
         (State::Maximised { tabs, by: By::Person }, Event::Restore { fits: true }) => (State::Open { tabs, focus: Focus::Panel }, vec![Animate, Save, FocusPanel]),

@@ -9,6 +9,7 @@ mod dictation;
 mod ports;
 mod automations;
 mod board;
+mod agent_panel;
 #[cfg(test)]
 mod pages_tests;
 #[cfg(test)]
@@ -92,6 +93,7 @@ pub fn registry() -> &'static Registry {
         rundr_feature_files::register(&mut r);
         rundr_feature_automations_ui::register(&mut r);
         rundr_feature_board::register(&mut r);
+        rundr_feature_agent_panel::register(&mut r);
         rundr_feature_find_files::register(&mut r);
         rundr_feature_rewind::register(&mut r);
         rundr_feature_tips::register(&mut r);

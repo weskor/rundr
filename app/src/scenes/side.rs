@@ -36,7 +36,7 @@ fn window_width() -> f32 {
 
 /// Open beside the terminals: `front`, and `behind` if both are open, with the keyboard in `focus`.
 pub const fn beside(front: Panel, behind: Option<Panel>, focus: Focus) -> State {
-    State::Open { tabs: Tabs { front, behind }, focus }
+    State::Open { tabs: Tabs { front, behind, last: None }, focus }
 }
 
 /// The panel in front beside the terminals, wide enough for what it holds (the Changes view's tree is the person's to open under 900 pt: it is open here, and the sidebar is the rail), the keyboard in the terminals: the scene

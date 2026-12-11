@@ -683,7 +683,7 @@ fn session_dir(s: &Rundr) -> std::path::PathBuf {
 fn behind(files_over: bool) -> rundr_feature_side::State {
     use rundr_feature_side::{By, State, Tabs};
     use rundr_ui::window::Panel::{Changes, Files};
-    State::Maximised { tabs: if files_over { Tabs { front: Files, behind: Some(Changes) } } else { Tabs::one(Changes) }, by: By::Person }
+    State::Maximised { tabs: if files_over { Tabs { front: Files, behind: Some(Changes), last: None } } else { Tabs::one(Changes) }, by: By::Person }
 }
 
 #[test]

@@ -69,7 +69,7 @@ fn open(s: &mut Rundr, name: &str, defaults: bool) {
 }
 
 /// An engine of the scene's own, in this process, adopted by the window as the one that runs (the Changes scenes of the queue have no Automations page).
-pub(super) fn attach_engine(s: &mut Rundr, name: &str, defaults: bool) {
+pub(crate) fn attach_engine(s: &mut Rundr, name: &str, defaults: bool) {
     // Every scene (and every test that draws one) has a folder of its own: they run side by side. It is under the scene's own `RUNDR_HOME` (the caller's scratch folder, or a test's
     // guard), so nothing is left in the system temp folder.
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

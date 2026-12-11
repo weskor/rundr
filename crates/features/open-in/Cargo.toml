@@ -10,6 +10,7 @@ publish.workspace = true
 rundr-kernel.workspace = true
 rundr-settings.workspace = true
 rune.workspace = true
+rune-kit.workspace = true
 opencode-ui.workspace = true
 rune-theme-opencode.workspace = true
 serde_json.workspace = true

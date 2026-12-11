@@ -173,6 +173,26 @@ impl Tab {
         self.focused.clone().filter(|p| self.root.find(p).is_some()).or_else(|| self.root.panes().first().map(|n| n.id.clone()))
     }
 
+    /// The panes that show a terminal, most recently focused first: the focused one, the ones it left (newest first), then the rest in the layout's order.
+    pub fn pane_order(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut add = |id: &str| {
+            if self.root.find(id).is_some_and(|n| n.terminal().is_some()) && !out.iter().any(|o| o == id) {
+                out.push(id.to_owned());
+            }
+        };
+        if let Some(focused) = self.focused_pane() {
+            add(&focused);
+        }
+        for id in self.before.iter().rev() {
+            add(id);
+        }
+        for n in self.root.panes() {
+            add(&n.id);
+        }
+        out
+    }
+
     /// What's drawn: only the zoomed pane when one is zoomed.
     pub fn shown(&self) -> &Node {
         self.zoomed.as_deref().and_then(|z| self.root.find(z)).unwrap_or(&self.root)

@@ -105,6 +105,7 @@ impl Rundr {
                 self.toast("Automations", why, true, None);
             }
             ("queue", result) => self.queued_to_agent_answered(key, result, tx),
+            ("show-answer" | "show-clear", result) => rundr_feature_agent_panel::answered(self, key, result),
             _ => {}
         }
     }

@@ -17,27 +17,6 @@ use rundr_core::model::Tab;
 use rune::Tx;
 use serde_json::Value;
 
-/// The panes of `tab` that show a terminal, most recently focused first: the focused one, the ones it left (newest first), then the rest in the
-/// layout's order.
-pub fn pane_order(tab: &Tab) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut add = |id: &str| {
-        if tab.root.find(id).is_some_and(|n| n.terminal().is_some()) && !out.iter().any(|o| o == id) {
-            out.push(id.to_owned());
-        }
-    };
-    if let Some(focused) = tab.focused_pane() {
-        add(&focused);
-    }
-    for id in tab.before.iter().rev() {
-        add(id);
-    }
-    for n in tab.root.panes() {
-        add(&n.id);
-    }
-    out
-}
-
 /// The toast's words for a text that went to the clipboard.
 const COPIED: &str = "question copied";
 
@@ -57,7 +36,7 @@ impl Rundr {
         tabs.sort_by_key(|(t, _)| Some(t.id.as_str()) != front);
         let mut out = Vec::new();
         for (tab, tab_title) in tabs {
-            for pane in pane_order(tab) {
+            for pane in tab.pane_order() {
                 let Some(own) = tab.root.find(&pane).and_then(|n| n.terminal()) else { continue };
                 let address = self.swapped.get(&pane).map_or(own, String::as_str);
                 let Some(record) = self.live.get(address).filter(|r| keep(r)) else { continue };

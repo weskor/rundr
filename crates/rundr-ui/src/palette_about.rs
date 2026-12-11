@@ -88,6 +88,8 @@ const ABOUT: &[(&str, &str)] = &[
     ("change.grep", "Find text anywhere in the repository"),
     ("files.open", "Browse the folder and read its files"),
     ("files.close", "Close the Files panel"),
+    ("agent.open", "What the agents of this space show and ask"),
+    ("agent.close", "Close the Agent panel"),
     ("files.jump", "Jump to any file of the folder"),
     ("files.reload", "Read the open file again"),
     ("files.refresh", "Look at the disk again"),

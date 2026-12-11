@@ -21,6 +21,8 @@ pub(crate) fn describe(s: &Rundr, panel: Panel, space: &str) -> TabDesc {
             TabDesc { panel, label, count, tip, command: "change.open", glyph: &rundr_ui::icons::CHANGES, dot: s.sends.any_unseen() }
         }
         Panel::Files => TabDesc { panel, label: "Files".to_owned(), count: None, tip: "The files of this space".to_owned(), command: "files.open", glyph: &rune_theme_opencode::icons::FILETREE, dot: false },
+        // The dot: something an agent showed that nobody looked at (the panel never opens by itself).
+        Panel::Agent => TabDesc { panel, label: "Agent".to_owned(), count: None, tip: "What the agents of this space show and ask".to_owned(), command: "agent.open", glyph: &rune_theme_opencode::icons::SPEECH_BUBBLE, dot: rundr_feature_agent_panel::unread(s, space) },
     }
 }
 
@@ -33,6 +35,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     let content = match tabs.front {
         Panel::Changes => crate::change::frame::content(s, cx, k, layer),
         Panel::Files => rundr_feature_files::view::content(s, cx, k, layer),
+        Panel::Agent => rundr_feature_agent_panel::view::content(s, k),
     };
     let maximised = match state {
         State::Maximised { by, .. } => Some(by),
@@ -40,7 +43,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     };
     let remote = s.change_is_remote(space);
     let add = tabs.closed().filter(|panel| !(*panel == Panel::Files && remote)).map(|panel| &descs[Panel::ALL.iter().position(|p| *p == panel).unwrap_or(0)]);
-    let strip = region::strip::<Rundr>(p, &Strip { tabs: &descs, open: tabs, owner: state.owner(), add, maximised, keymap: &s.keymap });
+    let strip = region::strip::<Rundr>(p, &Strip { tabs: &descs, open: tabs, owner: state.owner(), add, agent: rundr_feature_agent_panel::available(s, space), maximised, keymap: &s.keymap });
     let card = rundr_ui::region::wrap("side", rundr_ui::region::Fill::Grow, region::card_of::<Rundr>(p, strip, content));
     if matches!(maximised, Some(By::Person | By::Narrow)) {
         return region::maximised(p, card);

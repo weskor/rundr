@@ -34,6 +34,7 @@ rundr-feature-find-files.workspace = true
 rundr-feature-files.workspace = true
 rundr-feature-automations-ui.workspace = true
 rundr-feature-board.workspace = true
+rundr-feature-agent-panel.workspace = true
 rundr-feature-settings.workspace = true
 rundr-feature-terminal-safety.workspace = true
 rundr-feature-overview.workspace = true

@@ -216,6 +216,13 @@ fn files_button(s: &Rundr, k: &Kit) -> El {
     rundr_ui::widgets::tip(button, rundr_feature_files::REMOTE)
 }
 
+/// The Agent toggle, there while an agent of the space shows something; a dot on it while nothing of it was looked at (the panel never opens by itself).
+fn agent_button(s: &Rundr, k: &Kit) -> Option<El> {
+    let space = s.model.active.as_deref().filter(|id| rundr_feature_agent_panel::available(s, id))?;
+    let (button, accent) = (panel_button(s, k, "titlebar-agent", &ic::SPEECH_BUBBLE, Panel::Agent, ["Open agent", "Hide agent", "Show agent"], "agent.open"), tokens::colors(k.dark).accent);
+    Some(if rundr_feature_agent_panel::unread(s, space) { button.child(el().key("titlebar-agent-dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(accent).a11y_hidden()) } else { button })
+}
+
 impl Rundr {
     /// Opens the menu of every tab of the selected space, under its button: choosing one shows it, as pressing its tab does.
     fn tabs_menu(&mut self, tx: &mut Tx) {
@@ -284,7 +291,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
     // shows that view's tab again, as it does while the view is open behind another tab.
     let all = scrolls.then(|| rundr_ui::widgets::tip(end_button_open(k, "tabs-all", &ic::MENU, "All tabs", false, s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));
-    let buttons: Vec<El> = [all, Some(panel_button(s, k, "titlebar-changes", &rundr_ui::icons::CHANGES, Panel::Changes, ["Open changes", "Hide changes", "Show changes"], "change.open")), Some(files_button(s, k))].into_iter().flatten().collect();
+    let buttons: Vec<El> = [all, Some(panel_button(s, k, "titlebar-changes", &rundr_ui::icons::CHANGES, Panel::Changes, ["Open changes", "Hide changes", "Show changes"], "change.open")), Some(files_button(s, k)), agent_button(s, k)].into_iter().flatten().collect();
     let built = match s.model.active_space() {
         Some(_) => bar.trailing(rundr_ui::roving::toolbar(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons), "Views")).build(k),
         _ => bar.build(k),

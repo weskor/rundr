@@ -174,7 +174,7 @@ fn what_is_read_is_what_is_visible_a_terminal_with_the_keyboard_beside_the_panel
     // Closed, or covered by the Files panel in front of it, or by the Settings page: nothing is.
     for (what, state, page) in [
         ("the region is closed", State::Closed, false),
-        ("the Files panel is in front of it", State::Open { tabs: Tabs { front: Files, behind: Some(Changes) }, focus: Focus::Panel }, false),
+        ("the Files panel is in front of it", State::Open { tabs: Tabs { front: Files, behind: Some(Changes), last: None }, focus: Focus::Panel }, false),
         ("the Settings page covers it", beside(Focus::Panel), true),
     ] {
         let mut s = reading("side-hidden");
@@ -191,10 +191,10 @@ fn what_is_read_is_what_is_visible_a_terminal_with_the_keyboard_beside_the_panel
 #[test]
 fn a_restart_restores_the_region_with_the_keyboard_in_the_terminals_and_remembers_the_terminals_width() {
     let mut s = scene("side-restart", "change-review");
-    s.side_put("sp1", State::Open { tabs: Tabs { front: Files, behind: Some(Changes) }, focus: Focus::Panel });
+    s.side_put("sp1", State::Open { tabs: Tabs { front: Files, behind: Some(Changes), last: None }, focus: Focus::Panel });
     s.ui.side.get_mut("sp1").unwrap().terminal_width = Some(777.0);
     s.save_ui();
     let again = restart("side-restart");
-    assert_eq!(again.ui.side["sp1"].state, State::Open { tabs: Tabs { front: Files, behind: Some(Changes) }, focus: Focus::Terminal });
+    assert_eq!(again.ui.side["sp1"].state, State::Open { tabs: Tabs { front: Files, behind: Some(Changes), last: None }, focus: Focus::Terminal });
     assert_eq!(again.ui.side["sp1"].terminal_width, Some(777.0));
 }

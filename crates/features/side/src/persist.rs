@@ -48,8 +48,8 @@ pub fn migrate(ui: &mut Value) {
             continue;
         }
         let tabs = match (changes, files) {
-            ((true, true), (open, _)) => Tabs { front: Panel::Changes, behind: open.then_some(Panel::Files) },
-            ((open, _), (true, true)) => Tabs { front: Panel::Files, behind: open.then_some(Panel::Changes) },
+            ((true, true), (open, _)) => Tabs { front: Panel::Changes, behind: open.then_some(Panel::Files), last: None },
+            ((open, _), (true, true)) => Tabs { front: Panel::Files, behind: open.then_some(Panel::Changes), last: None },
             _ => continue,
         };
         let entry = SideUi { state: State::Open { tabs, focus: Focus::Terminal }, terminal_width: None };
@@ -73,8 +73,8 @@ mod tests {
         });
         migrate(&mut ui);
         let open = |tabs| Some(SideUi { state: State::Open { tabs, focus: Focus::Terminal }, terminal_width: None });
-        assert_eq!(side_of(&ui, "a"), open(Tabs { front: Panel::Changes, behind: Some(Panel::Files) }));
-        assert_eq!(side_of(&ui, "b"), open(Tabs { front: Panel::Files, behind: Some(Panel::Changes) }));
+        assert_eq!(side_of(&ui, "a"), open(Tabs { front: Panel::Changes, behind: Some(Panel::Files), last: None }));
+        assert_eq!(side_of(&ui, "b"), open(Tabs { front: Panel::Files, behind: Some(Panel::Changes), last: None }));
         // A space whose selected tab was a terminal's gets no region.
         assert_eq!(side_of(&ui, "c"), None);
         // What else the entries kept stays, and the tab flags are gone.
