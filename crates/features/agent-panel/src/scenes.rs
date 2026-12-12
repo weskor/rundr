@@ -23,6 +23,8 @@ pub enum Arrange {
     /// The same as [`Arrange::Alone`], with the content real: what the terminals show was shown to the scene's own engine, which numbers it and takes the answer
     /// ([`rundr_automations::client::Client::show_in_process`]), where the other scenes only say what is shown.
     Live,
+    /// What the terminals showed is gone and the keyboard is in the panel: the region keeps the tab and says that nothing is shown now.
+    Empty,
 }
 
 /// What a scene arranges of the window beyond the host: the terminals, the engine's snapshot as if the engine had written it, and the region.
@@ -49,6 +51,7 @@ pub fn register<H: AgentPanelScenes>(r: &mut Registry<H>) {
     r.scene("agent-narrow", narrow::<H>);
     r.scene("agent-unread", unread::<H>);
     r.scene("agent-unshowable", unshowable::<H>);
+    r.scene("agent-nothing", nothing::<H>);
     r.area(Area { name: "agent-panel", about: "the Agent panel: what an agent shows, and the questions it asks", paths: &["crates/features/agent-panel/", "app/src/hosts/agent_panel.rs", "app/src/scenes/agent_panel.rs"], scenes: &["agent-*"], stories: &[] });
 }
 
@@ -132,4 +135,9 @@ pub fn unread<H: AgentPanelScenes>(s: &mut H) {
 pub fn unshowable<H: AgentPanelScenes>(s: &mut H) {
     let bad = serde_json::json!({ "root": "x", "elements": { "x": { "type": "Script", "props": { "src": "alert(1)" } } } });
     put(s, vec![entry("t1", 13, fixtures::MIN, bad)], Arrange::Alone);
+}
+
+/// Everything that was shown went while the keyboard is in the panel: the tab stays, the panel says so.
+pub fn nothing<H: AgentPanelScenes>(s: &mut H) {
+    put(s, Vec::new(), Arrange::Empty);
 }

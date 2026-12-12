@@ -5,6 +5,7 @@ rundr-change::ChangeHost | 11
 rundr-change::RequestFacts | 1
 rundr-change::Views | 2
 rundr-core::Window | 14
+rundr-feature-agent-panel::AgentLinks | 1
 rundr-feature-agent-panel::AgentPanelHost | 10
 rundr-feature-agent-panel::AgentPanelScenes | 1
 rundr-feature-automations-ui::AutosHost | 19

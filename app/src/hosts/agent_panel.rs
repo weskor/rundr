@@ -4,7 +4,7 @@
 use crate::state::Rundr;
 use rundr_automations::{client::Client, engine::Command, model::Ms};
 use rundr_core::model::Alert;
-use rundr_feature_agent_panel::{AgentPanelHost, AgentPanelScenes, Arrange, Page, Snapshot};
+use rundr_feature_agent_panel::{AgentLinks, AgentPanelHost, AgentPanelScenes, Arrange, Page, Snapshot};
 use rundr_feature_side::{Focus, State, Tabs, machine::Event};
 use rundr_kernel::host::SceneHost as _;
 use rundr_ui::window::Panel;
@@ -23,6 +23,10 @@ impl AgentPanelHost for Rundr {
     fn withdraw(&mut self, tx: &mut Tx) -> bool { self.side_state().has(Panel::Agent) && self.side_event(Event::Withdrawn { panel: Panel::Agent }, tx) }
 }
 
+impl AgentLinks for Rundr {
+    fn ask_link(&mut self, shown: &str, target: &str) { rundr_feature_terminal_safety::open_link(self, rundr_term::LinkTarget::External(rundr_term::links::Target::Url(target.to_owned())), Some(shown)) }
+}
+
 impl AgentPanelScenes for Rundr {
     fn scene_agent(&mut self, snapshot: Snapshot, arrange: Arrange) {
         if arrange == Arrange::Unread {
@@ -38,8 +42,8 @@ impl AgentPanelScenes for Rundr {
         }
         self.poll_automations();
         let _ = self.toasts.take_queue();
-        self.side_put("sp1", State::Open { tabs: Tabs::one(if arrange == Arrange::Unread { Panel::Files } else { Panel::Agent }), focus: Focus::Terminal });
-        let width = match arrange { Arrange::Narrow => Some(640.0), Arrange::Alone | Arrange::Live => Some(420.0), Arrange::Unread => None };
+        self.side_put("sp1", State::Open { tabs: Tabs::one(if arrange == Arrange::Unread { Panel::Files } else { Panel::Agent }), focus: if arrange == Arrange::Empty { Focus::Panel } else { Focus::Terminal } });
+        let width = match arrange { Arrange::Narrow => Some(640.0), Arrange::Alone | Arrange::Live | Arrange::Empty => Some(420.0), Arrange::Unread => None };
         self.ui.side.entry("sp1".to_owned()).or_default().terminal_width = width;
     }
 }

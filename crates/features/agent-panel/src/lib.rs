@@ -41,7 +41,7 @@ use plan::{Plan, Plans};
 
 /// What the panel asks of the window: the engine's client (the snapshot it last read, and the way to send the person's answer), which space a terminal is in and what its agent is called, the clock,
 /// and the window's own commands, links and notifications.
-pub trait AgentPanelHost: Panels + Commands + rundr_kernel::host::Opener + rundr_kernel::host::ShellHost + 'static {
+pub trait AgentPanelHost: Panels + Commands + AgentLinks + rundr_kernel::host::ShellHost + 'static {
     /// The panel's state, which the window owns.
     fn agent(&self) -> &Page;
     fn agent_mut(&mut self) -> &mut Page;
@@ -61,6 +61,13 @@ pub trait AgentPanelHost: Panels + Commands + rundr_kernel::host::Opener + rundr
     fn needs_you(&mut self, terminal: &str);
     /// The selected space's region lets go of the Agent panel's tab, if it holds it: what the side machine says it shows then. Whether the region changed.
     fn withdraw(&mut self, tx: &mut Tx) -> bool;
+}
+
+/// What the panel asks of the window for a link in an agent's Markdown: the same question a link in a terminal's text gets.
+pub trait AgentLinks {
+    /// The person pressed a link that shows `shown` and goes to `target` (an `https://` address; `shown` is empty when the words are not known): the window opens it at once when `shown` is the
+    /// address and asks first otherwise, as it does for a link in terminal text (`rundr_term::links::doubt`).
+    fn ask_link(&mut self, shown: &str, target: &str);
 }
 
 /// What changed in an entry, as far as "unread" is concerned.
@@ -96,6 +103,8 @@ pub struct Page {
     stray: TextEdit,
     /// Commands sent, for request ids.
     sent: u64,
+    /// Whether the last poll found the space with no content and the keyboard in the terminals (the moment the region may let go of the tab): the event is sent again only when this turns true.
+    letting_go: bool,
 }
 
 /// How recent a showing must be to be said aloud: an old one is a dot, not a notification.
@@ -136,9 +145,12 @@ pub fn choose(s: &mut dyn AgentPanelHost, space: &str, terminal: &str) {
     s.agent_mut().chosen.insert(space.to_owned(), terminal.to_owned());
 }
 
-/// Sends the answer `sender` makes of the form of `terminal`'s showing (a press or a submit). Nothing goes while the controls are busy or done, or when `sender` has nothing to send.
-pub fn send(s: &mut dyn AgentPanelHost, terminal: &str, sender: &str) {
-    let Some(seq) = snapshot(s).and_then(|snap| snap.panels.iter().find(|e| e.terminal == terminal)).map(|e| e.seq) else { return };
+/// Sends the answer `sender` makes of the form of `terminal`'s showing number `seq`, the one the control was drawn for (a press or a submit). Nothing goes when the terminal shows another number
+/// by now, while the controls are busy, done or the showing is too new ([`machine::DWELL_MS`]), or when `sender` has nothing to send.
+pub fn send(s: &mut dyn AgentPanelHost, terminal: &str, seq: u64, sender: &str) {
+    if snapshot(s).and_then(|snap| snap.panels.iter().find(|e| e.terminal == terminal)).map(|e| e.seq) != Some(seq) {
+        return;
+    }
     let now = s.now_ms();
     let page = s.agent_mut();
     let Some(Plan::Show { spec, .. }) = page.plans.get(terminal, seq) else { return };
@@ -146,12 +158,21 @@ pub fn send(s: &mut dyn AgentPanelHost, terminal: &str, sender: &str) {
     // The Send button answers as the control that has a value to send.
     let sender = if sender == form::SEND_KEY { form.send_as(spec) } else { Some(sender.to_owned()) };
     let Some(answer) = sender.and_then(|k| form.answer(spec, &k)) else { return };
-    if machine::step(&mut form.state, machine::Event::Send).is_empty() {
+    if machine::step(&mut form.state, machine::Event::Send { now }).is_empty() {
         return;
     }
     page.sent += 1;
     let request = format!("show-{now}-{}", page.sent);
     s.engine_send(format!("show-answer:{terminal}:{seq}"), Command::ShowAnswer { terminal: terminal.to_owned(), seq, answer }, request);
+}
+
+/// A press on the link `url` of an agent's Markdown `source` (what the kit draws): only an `https://` address is a link at all; it opens by the terminal's rule, with the words the link shows
+/// against where it goes, so a link that says one address and goes to another is asked about whatever way it was pressed.
+pub fn open_link(s: &mut dyn AgentPanelHost, source: &str, url: &str) {
+    match rundr_change::safe::open_rule(url, "") {
+        rundr_change::safe::Link::Refused => s.toast("Link not opened", &format!("{url} is not an https address, so it is not opened."), false),
+        rundr_change::safe::Link::Origin | rundr_change::safe::Link::Https => s.ask_link(&rundr_change::safe::link_text(source, url), url),
+    }
 }
 
 /// The head's close button: the terminal's content is taken away.
@@ -195,7 +216,10 @@ pub fn tick(s: &mut dyn AgentPanelHost, tx: &mut Tx) -> bool {
             changed |= page.seen.insert(terminal.clone(), *mark) != Some(*mark);
         }
     }
-    changed | (here.is_empty() && s.withdraw(tx))
+    // Content that went never moves the keyboard: the region lets go of the tab only while the keyboard is in the terminals, and is asked again when it gets there.
+    let letting_go = here.is_empty() && !s.panel_keys();
+    let turned = std::mem::replace(&mut s.agent_mut().letting_go, letting_go) != letting_go && letting_go;
+    changed | (turned && s.withdraw(tx))
 }
 
 /// The forms follow the snapshot read at `revision`; what is new and asks is said.
@@ -219,7 +243,12 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
         };
         let asks = spec.is_some_and(|spec| spec.asks());
         if page.forms.get(&entry.terminal).is_none_or(|f| f.seq != entry.seq) {
-            page.forms.insert(entry.terminal.clone(), spec.map_or_else(|| Form::new(entry.seq), |spec| Form::new(entry.seq).with_fields(spec)));
+            let mut form = spec.map_or_else(|| Form::new(entry.seq), |spec| Form::new(entry.seq).with_fields(spec));
+            // A showing that replaces another under a panel that is in view takes no press at first.
+            if in_front && page.forms.contains_key(&entry.terminal) {
+                machine::step(&mut form.state, machine::Event::Replaced { now });
+            }
+            page.forms.insert(entry.terminal.clone(), form);
         }
         if let Some(form) = page.forms.get_mut(&entry.terminal) {
             machine::step(&mut form.state, machine::Event::Snapshot { answered, ended: entry.ended });

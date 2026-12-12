@@ -30,6 +30,30 @@ pub fn open_rule(url: &str, host: &str) -> Link {
     }
 }
 
+/// The parser options the kit's Markdown reads with.
+fn options() -> Options {
+    Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS
+}
+
+/// The words a link to `url` shows in `source` (what the kit draws, so the output of [`sanitize`]): what the person reads there is not necessarily where it goes. When several links go to
+/// `url`, the first whose words are not the address itself (the one most worth a question), else the first; none means empty words, which are never the address. `bare` is the terminal's
+/// rule for "the text is its target" (`rundr_term::links::doubt`): spaces and a closing slash do not count.
+pub fn link_text(source: &str, url: &str) -> String {
+    let bare = |s: &str| s.trim().trim_end_matches('/').to_owned();
+    let mut events = Parser::new_ext(source, options()).into_offset_iter();
+    let mut found: Vec<String> = Vec::new();
+    while let Some((event, _)) = events.next() {
+        if let Event::Start(Tag::Link { dest_url, .. }) = event {
+            let text = inner_text(&mut events);
+            if *dest_url == *url {
+                found.push(text);
+            }
+        }
+    }
+    let at = found.iter().position(|text| bare(text) != bare(url)).unwrap_or(0);
+    found.into_iter().nth(at).unwrap_or_default()
+}
+
 /// Text that is read as itself when drawn as Markdown: the characters that mean something are escaped.
 fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -104,7 +128,7 @@ fn bare_addresses(text: &str) -> Vec<(usize, usize)> {
 
 /// The description with nothing in it that can be pressed or fetched but what may be: see the module's words. `host` is the origin's.
 pub fn sanitize(source: &str, host: &str) -> String {
-    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+    let opts = options();
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut events = TextMergeWithOffset::new(Parser::new_ext(source, opts).into_offset_iter());
     let (mut skip_to, mut links, mut code_blocks) = (0usize, 0usize, 0usize);

@@ -292,6 +292,34 @@ fn a_link_that_is_what_it_says_and_a_web_one_opens_as_it_always_did() {
 }
 
 #[test]
+fn a_link_in_an_agents_markdown_is_asked_about_as_a_terminal_link_is() {
+    use rundr_feature_agent_panel::open_link;
+    let (mut rt, _home) = window("pane");
+    let opened = recorder();
+    let source = "[https://github.com/login/device](https://evil.example/d?x=1) [the run](https://example.com/run) <https://example.com/same> [x](javascript:alert(1))";
+    rt.update(|s, _| open_link(s, source, "https://evil.example/d?x=1"));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt) && opened.borrow().is_empty(), "the text is another address: asked, nothing opened");
+    assert_eq!(text_of(&rt, "link-shown"), "https://github.com/login/device");
+    assert_eq!(text_of(&rt, "link-target"), "https://evil.example/d?x=1");
+    press(&mut rt, Key::Escape);
+    assert!(!link_open(&rt) && opened.borrow().is_empty(), "cancelled: nothing opened");
+    rt.update(|s, _| open_link(s, source, "https://example.com/run"));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt) && opened.borrow().is_empty(), "words that are not the address: asked");
+    tap(&mut rt, "link-confirm");
+    assert_eq!(*opened.borrow(), [Target::Url("https://example.com/run".into())], "Open opens exactly that, once");
+    rt.update(|s, _| open_link(s, source, "https://example.com/same"));
+    frames(&mut rt, 3);
+    assert!(!link_open(&rt) && opened.borrow().len() == 2, "a link that is what it says opens as a terminal's does");
+    rt.update(|s, _| open_link(s, source, "javascript:alert(1)"));
+    rt.update(|s, _| open_link(s, source, "https://elsewhere.example/not-in-the-text"));
+    frames(&mut rt, 3);
+    assert!(link_open(&rt) && opened.borrow().len() == 2, "no https link is asked for what was not found in the text; a script is not a link");
+    links::set_opener(None);
+}
+
+#[test]
 fn an_osc_8_link_in_the_grid_carries_its_text_to_the_question() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();

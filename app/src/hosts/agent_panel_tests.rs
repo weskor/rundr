@@ -47,25 +47,30 @@ fn waiting(rt: &mut Runtime<Rundr>) -> Wait {
     rt.state.automations.as_mut().and_then(|a| a.client.local_engine()).expect("the scene's engine is in this process").show_wait("t1")
 }
 
-#[test]
-fn a_press_in_the_panel_is_the_answer_the_engine_holds_for_the_wait_and_the_panel_draws_it_as_sent() {
+fn window(scene: &str) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
     let home = rundr_testkit::tmp::Tmp::new("agent-live");
     rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "agent-live").expect("the scene");
+    let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == scene).expect("the scene");
     build(&mut s);
     let text = rune::text::TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
     let mut rt = Runtime::with_text(s, crate::views::view, (1280.0, 800.0), Env::new(true, 1.0), text);
     frames(&mut rt, 4);
     poll(&mut rt);
+    (rt, home)
+}
+
+#[test]
+fn a_press_in_the_panel_is_the_answer_the_engine_holds_for_the_wait_and_the_panel_draws_it_as_sent() {
+    let (mut rt, _home) = window("agent-live");
 
     let Wait::Pending { seq } = waiting(&mut rt) else { panic!("the engine holds what t1 shows, unanswered") };
     assert!(has(&rt, "agent-go") && !has(&rt, "agent-sent"), "the form is up and nothing was sent");
 
     // The person picks the second option, types a note, and presses the primary button.
     tap(&mut rt, "agent-which-1");
-    tap(&mut rt, "agent-note-field");
+    tap(&mut rt, &format!("agent-note-field-{seq}"));
     rt.key(KeyEvent { key: Key::Text("only the term one".into()), mods: Mods::default() });
     frames(&mut rt, 3);
     tap(&mut rt, "agent-go");
@@ -79,4 +84,71 @@ fn a_press_in_the_panel_is_the_answer_the_engine_holds_for_the_wait_and_the_pane
     let drawn = words(&rt);
     assert!(drawn.contains("Fix the failures") && has(&rt, "agent-sent"), "the panel draws what was sent: {drawn}");
     assert!(!drawn.contains("Not sent"), "{drawn}");
+}
+
+/// The agent in `t1` shows the same form again to the scene's engine: the number of the new showing.
+fn reshow(rt: &mut Runtime<Rundr>) -> u64 {
+    let at = rundr_feature_agent_panel::fixtures::NOW;
+    let spec = rundr_feature_agent_panel::fixtures::form().to_string();
+    let seq = rt.state.automations.as_mut().expect("the scene's engine").client.show_in_process("t1", &spec, at).expect("the engine takes it");
+    poll(rt);
+    seq
+}
+
+fn answered_seq(rt: &mut Runtime<Rundr>) -> Option<u64> {
+    match waiting(rt) {
+        Wait::Answered { seq, .. } => Some(seq),
+        _ => None,
+    }
+}
+
+/// A press the old controls made, a press in the first 400 ms of a showing that replaced another, and the keyboard of the old field: none of them answers the new showing.
+#[test]
+fn a_new_showing_is_not_answered_by_a_press_meant_for_the_old_one_or_in_its_first_400_ms_or_by_the_old_field() {
+    use rundr_feature_agent_panel::{machine::DWELL_MS, send};
+    let (mut rt, _home) = window("agent-live");
+    let Wait::Pending { seq: first } = waiting(&mut rt) else { panic!("the engine holds the first showing") };
+    tap(&mut rt, &format!("agent-note-field-{first}"));
+    // The field's own text input is the element that holds the keyboard.
+    let typing = |rt: &Runtime<Rundr>| rt.elements().iter().any(|e| e.focused && e.key.as_deref() == Some("input"));
+    assert!(typing(&rt), "the keyboard is in the first showing's field");
+
+    let second = reshow(&mut rt);
+    frames(&mut rt, 3);
+    assert_ne!(second, first);
+    assert!(has(&rt, &format!("agent-note-field-{second}")) && !has(&rt, &format!("agent-note-field-{first}")));
+    assert!(!typing(&rt), "the keyboard did not move into the new showing's field");
+
+    let arrived = rt.state.activity_clock.now();
+    // The first 400 ms: nothing is taken, though the controls are drawn as live.
+    rt.state.activity_clock.pin(arrived + 399);
+    rt.update(|s, _| send(s, "t1", second, "go"));
+    poll(&mut rt);
+    assert_eq!(answered_seq(&mut rt), None, "a press 399 ms after the replace answers nothing");
+    // After them, a press the old controls were drawn for is refused by its number; the new one's goes.
+    rt.state.activity_clock.pin(arrived + DWELL_MS as u64);
+    rt.update(|s, _| send(s, "t1", first, "go"));
+    poll(&mut rt);
+    assert_eq!(answered_seq(&mut rt), None, "a press built for number {first} sends nothing while the terminal shows {second}");
+    rt.update(|s, _| send(s, "t1", second, "go"));
+    poll(&mut rt);
+    assert_eq!(answered_seq(&mut rt), Some(second), "the press for the showing that is there goes, 400 ms after it came");
+}
+
+/// What goes never moves the keyboard: the tab stays while the keyboard is in the panel (drawing that nothing is shown), and leaves, once, when the person has gone to the terminals.
+#[test]
+fn the_tab_of_content_that_went_stays_while_the_keyboard_is_in_the_panel_and_goes_after_it_left() {
+    use rundr_feature_side::{Focus, State, machine::Event};
+    use rundr_ui::window::Panel;
+    let (mut rt, _home) = window("agent-live");
+    let side = |rt: &Runtime<Rundr>| rt.state.side_state();
+    rt.update(|s, tx| { s.side_event(Event::FocusPanel, tx); });
+    assert!(matches!(side(&rt), State::Open { focus: Focus::Panel, .. }), "the keyboard is in the panel");
+    rt.state.automations.as_mut().expect("the scene's engine").client.pretend_show(rundr_feature_agent_panel::Snapshot::default());
+    poll(&mut rt);
+    assert!(side(&rt).has(Panel::Agent) && matches!(side(&rt), State::Open { focus: Focus::Panel, .. }), "the tab stays and the keyboard with it");
+    assert!(has(&rt, "agent-nothing"), "the panel says that nothing is shown");
+    rt.update(|s, tx| { s.side_event(Event::LeavePanel { fits: true }, tx); });
+    poll(&mut rt);
+    assert!(!side(&rt).has(Panel::Agent), "the keyboard went to the terminals: the tab leaves");
 }

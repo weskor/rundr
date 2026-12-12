@@ -8,7 +8,7 @@
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::markdown_style;
-use rundr_change::safe::{self, Link};
+use rundr_change::safe;
 use rundr_show::{Checked, Choice, Entry, Gap, Node, Part, Tone};
 use rundr_ui::buttons::{self, CONTROL_H};
 use rundr_ui::tokens::{self, radius, space, ty};
@@ -20,7 +20,7 @@ use rune_theme_opencode::icons as ic;
 use crate::form::{Form, SEND_KEY};
 use crate::pick_row::{Row, pick_row};
 use crate::plan::Plan;
-use crate::{AgentPanelHost, choose, clear, entries, in_view, send};
+use crate::{AgentPanelHost, choose, clear, entries, in_view, open_link, send};
 
 /// The key of the panel's scroller.
 pub const SCROLL: &str = "agent-scroll";
@@ -30,6 +30,8 @@ struct Ctx<'a> {
     p: &'static Pal,
     k: &'a Kit,
     terminal: &'a str,
+    /// The number of the showing the controls are drawn for: a press answers that showing or nothing.
+    seq: u64,
     form: &'a Form,
     live: bool,
     /// The spec has no Button: Enter in a Pick submits it.
@@ -42,7 +44,7 @@ struct Ctx<'a> {
 pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
     let p = theme::pal(k.dark);
     let Some(space) = s.active_space() else { return empty(k, "Nothing to show.") };
-    let Some(entry) = in_view(s, space) else { return empty(k, "No agent of this space shows anything.") };
+    let Some(entry) = in_view(s, space) else { return empty(k, "Nothing is shown now.") };
     let all = entries(s, space);
     let name = s.agent_name(&entry.terminal);
     let head = head::<H>(s, p, k, entry, &name, space, &all);
@@ -64,7 +66,7 @@ pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
                     &stray
                 }
             };
-            let cx = Ctx { p, k, terminal: &entry.terminal, form, live, submits: !spec.has_button(), width };
+            let cx = Ctx { p, k, terminal: &entry.terminal, seq: entry.seq, form, live, submits: !spec.has_button(), width };
             let mut body = col().key("agent-body").w_full().gap(space::S5).child(node::<H>(&cx, spec.root()));
             if spec.asks() && !spec.has_button() {
                 body = body.child(buttons_row(vec![send_button::<H>(&cx, spec)]));
@@ -205,6 +207,7 @@ fn markdown<H: AgentPanelHost>(cx: &Ctx, key: &str, source: &str) -> El {
     let p = cx.p;
     let style = markdown_style(p, p.text, cx.width);
     let safe = safe::sanitize(source, "");
+    let drawn = safe.clone();
     Markdown::new(safe)
         .style(style)
         .autolink(false)
@@ -212,10 +215,7 @@ fn markdown<H: AgentPanelHost>(cx: &Ctx, key: &str, source: &str) -> El {
         .selectable(true)
         .scroll_wide(true)
         .on_link_tx(move |s: &mut H, url: &str, tx: &mut Tx| {
-            match safe::open_rule(url, "") {
-                Link::Refused => s.toast("Link not opened", &format!("{url} is not an https address, so it is not opened."), false),
-                Link::Origin | Link::Https => s.open_url(url),
-            }
+            open_link(s, &drawn, url);
             tx.blur();
         })
         .link_help(|url| Some(url.to_owned()))
@@ -238,8 +238,8 @@ fn button<H: AgentPanelHost>(cx: &Ctx, key: &str, label: &str, tone: Tone) -> El
         Tone::Primary => buttons::text_button(cx.p, "agent-button", label, true),
         Tone::Danger => buttons::danger_button(cx.p, "agent-button", label),
     };
-    let (terminal, sender) = (cx.terminal.to_owned(), key.to_owned());
-    buttons::member(b, cx.p).key(format!("agent-{key}")).on_press(move |h: &mut H, _tx: &mut Tx| send(h, &terminal, &sender))
+    let (terminal, seq, sender) = (cx.terminal.to_owned(), cx.seq, key.to_owned());
+    buttons::member(b, cx.p).key(format!("agent-{key}")).on_press(move |h: &mut H, _tx: &mut Tx| send(h, &terminal, seq, &sender))
 }
 
 /// The Send button of a spec that asks and has no Button of its own: primary, at the end; it does nothing while nothing can be sent (a single Pick with nothing picked and no other field).
@@ -247,8 +247,8 @@ fn send_button<H: AgentPanelHost>(cx: &Ctx, spec: &Checked) -> El {
     if !cx.live || cx.form.send_as(spec).is_none() {
         return done_button(cx, "send", "Send");
     }
-    let terminal = cx.terminal.to_owned();
-    buttons::member(buttons::text_button(cx.p, "agent-button", "Send", true), cx.p).key(SEND_KEY).on_press(move |h: &mut H, _tx: &mut Tx| send(h, &terminal, SEND_KEY))
+    let (terminal, seq) = (cx.terminal.to_owned(), cx.seq);
+    buttons::member(buttons::text_button(cx.p, "agent-button", "Send", true), cx.p).key(SEND_KEY).on_press(move |h: &mut H, _tx: &mut Tx| send(h, &terminal, seq, SEND_KEY))
 }
 
 /// A Pick: its label, then a row for each option (the label and, muted, the detail) with a radio mark, or a check mark with `multiple`. The pointer and Space pick; Enter submits when the spec has no
@@ -257,10 +257,10 @@ fn pick<H: AgentPanelHost>(cx: &Ctx, key: &str, label: Option<&str>, options: &[
     let mut rows = col().key(format!("agent-{key}-options")).w_full().gap(space::S1);
     for (i, option) in options.iter().enumerate() {
         let on = cx.form.is_picked(key, &option.value);
-        let (terminal, field, value) = (cx.terminal.to_owned(), key.to_owned(), option.value.clone());
+        let (terminal, seq, field, value) = (cx.terminal.to_owned(), cx.seq, key.to_owned(), option.value.clone());
         let row_key = format!("agent-{key}-{i}");
         let row = Row { key: row_key, label: &option.label, detail: option.detail.as_deref(), on, multiple, live: cx.live };
-        rows = rows.child(pick_row::<H>(cx.p, cx.k.dark, row, move |h: &mut H| toggle(h, &terminal, &field, &value, multiple)));
+        rows = rows.child(pick_row::<H>(cx.p, cx.k.dark, row, move |h: &mut H| toggle(h, &terminal, seq, &field, &value, multiple)));
     }
     let c = tokens::colors(cx.k.dark);
     let mut group = col().key(format!("agent-{key}")).w_full().gap(space::S4);
@@ -271,21 +271,22 @@ fn pick<H: AgentPanelHost>(cx: &Ctx, key: &str, label: Option<&str>, options: &[
     if !(cx.submits && cx.live) {
         return group;
     }
-    let (terminal, field) = (cx.terminal.to_owned(), key.to_owned());
+    let (terminal, seq, field) = (cx.terminal.to_owned(), cx.seq, key.to_owned());
     group.on_key(move |h: &mut H, ev: &rune::KeyEvent, tx: &mut Tx| {
         if ev.key != rune::Key::Enter || ev.mods != rune::Mods::default() {
             return false;
         }
         if !tx.key_repeat() {
-            send(h, &terminal, &field);
+            send(h, &terminal, seq, &field);
         }
         true
     })
 }
 
-/// A press on an option: the form takes it (a `multiple` Pick ticks or unticks).
-fn toggle<H: AgentPanelHost>(h: &mut H, terminal: &str, key: &str, value: &str, multiple: bool) {
-    if let Some(form) = h.agent_mut().forms.get_mut(terminal).filter(|f| f.state.is_live()) {
+/// A press on an option of the showing `seq`: the form takes it (a `multiple` Pick ticks or unticks) while it is that showing's and takes presses.
+fn toggle<H: AgentPanelHost>(h: &mut H, terminal: &str, seq: u64, key: &str, value: &str, multiple: bool) {
+    let now = h.now_ms();
+    if let Some(form) = h.agent_mut().forms.get_mut(terminal).filter(|f| f.seq == seq && f.state.takes(now)) {
         form.pick(key, value, multiple);
     }
 }
@@ -295,11 +296,11 @@ fn input<H: AgentPanelHost>(cx: &Ctx, key: &str, label: &str, placeholder: Optio
     // The field draws the form's own text state: the one its handlers edit. A form that is gone has none (the field is drawn empty).
     let none = rune::TextEdit::default();
     let edit = cx.form.edit_of(key).unwrap_or(&none);
-    let (terminal, seq, field) = (cx.terminal.to_owned(), cx.form.seq, key.to_owned());
+    let (terminal, seq, field) = (cx.terminal.to_owned(), cx.seq, key.to_owned());
     let reach = reaching::<H>(terminal, seq, field);
     // Enter (Ctrl+Enter in several lines) submits only where the spec has no Button of its own.
     let (terminal, field) = (cx.terminal.to_owned(), key.to_owned());
-    let submit = move |h: &mut H, _tx: &mut Tx| send(h, &terminal, &field);
+    let submit = move |h: &mut H, _tx: &mut Tx| send(h, &terminal, seq, &field);
     let built = if multiline {
         let mut a = TextArea::new(edit).label(label.to_owned()).spellcheck(false).width(None).auto_grow(3, 8).return_inserts_newline(true).read_only(!cx.live).on_edit(reach);
         if let Some(ph) = placeholder {
@@ -316,7 +317,7 @@ fn input<H: AgentPanelHost>(cx: &Ctx, key: &str, label: &str, placeholder: Optio
         t.build(cx.k)
     };
     let c = tokens::colors(cx.k.dark);
-    col().key(format!("agent-{key}")).w_full().gap(space::S3).child(text(label.to_owned()).font(ty::UI_MED).color(c.text).wrap().key(format!("agent-{key}-label"))).child(built.key(format!("agent-{key}-field")))
+    col().key(format!("agent-{key}")).w_full().gap(space::S3).child(text(label.to_owned()).font(ty::UI_MED).color(c.text).wrap().key(format!("agent-{key}-label"))).child(built.key(format!("agent-{key}-field-{seq}")))
 }
 
 /// What a field's handler reaches its text through.
