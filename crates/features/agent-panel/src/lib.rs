@@ -103,8 +103,9 @@ pub struct Page {
     stray: TextEdit,
     /// Commands sent, for request ids.
     sent: u64,
-    /// Whether the last poll found the space with no content and the keyboard in the terminals (the moment the region may let go of the tab): the event is sent again only when this turns true.
-    letting_go: bool,
+    /// The spaces whose last poll, while they were the selected one, found them with no content and the keyboard in the terminals (the moment the region may let go of the tab): a space enters this
+    /// set when that turns true and the event is sent then, once; another space's turn is its own.
+    letting_go: BTreeSet<String>,
 }
 
 /// How recent a showing must be to be said aloud: an old one is a dot, not a notification.
@@ -218,7 +219,8 @@ pub fn tick(s: &mut dyn AgentPanelHost, tx: &mut Tx) -> bool {
     }
     // Content that went never moves the keyboard: the region lets go of the tab only while the keyboard is in the terminals, and is asked again when it gets there.
     let letting_go = here.is_empty() && !s.panel_keys();
-    let turned = std::mem::replace(&mut s.agent_mut().letting_go, letting_go) != letting_go && letting_go;
+    let page = s.agent_mut();
+    let turned = if letting_go { page.letting_go.insert(space) } else { page.letting_go.remove(&space); false };
     changed | (turned && s.withdraw(tx))
 }
 
@@ -244,8 +246,8 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
         let asks = spec.is_some_and(|spec| spec.asks());
         if page.forms.get(&entry.terminal).is_none_or(|f| f.seq != entry.seq) {
             let mut form = spec.map_or_else(|| Form::new(entry.seq), |spec| Form::new(entry.seq).with_fields(spec));
-            // A showing that replaces another under a panel that is in view takes no press at first.
-            if in_front && page.forms.contains_key(&entry.terminal) {
+            // A showing that arrives under a panel that is in view (the first, one after a clear, or a replacement) takes no press at first.
+            if in_front {
                 machine::step(&mut form.state, machine::Event::Replaced { now });
             }
             page.forms.insert(entry.terminal.clone(), form);

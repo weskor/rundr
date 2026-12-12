@@ -64,6 +64,9 @@ fn window(scene: &str) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
 #[test]
 fn a_press_in_the_panel_is_the_answer_the_engine_holds_for_the_wait_and_the_panel_draws_it_as_sent() {
     let (mut rt, _home) = window("agent-live");
+    // The window's first look at a showing under the panel is a showing that arrived: a pick or a press takes nothing for its first 400 ms, and the person has had them by now.
+    let arrived = rt.state.activity_clock.now();
+    rt.state.activity_clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
 
     let Wait::Pending { seq } = waiting(&mut rt) else { panic!("the engine holds what t1 shows, unanswered") };
     assert!(has(&rt, "agent-go") && !has(&rt, "agent-sent"), "the form is up and nothing was sent");
@@ -133,6 +136,29 @@ fn a_new_showing_is_not_answered_by_a_press_meant_for_the_old_one_or_in_its_firs
     rt.update(|s, _| send(s, "t1", second, "go"));
     poll(&mut rt);
     assert_eq!(answered_seq(&mut rt), Some(second), "the press for the showing that is there goes, 400 ms after it came");
+}
+
+/// The first 400 ms are for every showing that arrives under a panel in view, also the one after a clear (the form was dropped by then): a press that lands there sends nothing.
+#[test]
+fn a_showing_that_comes_after_a_clear_under_the_panel_takes_no_press_in_its_first_400_ms() {
+    use rundr_feature_agent_panel::{machine::DWELL_MS, send};
+    use rundr_feature_side::machine::Event;
+    let (mut rt, _home) = window("agent-live");
+    // The keyboard is in the panel, so the emptied panel stays in view (with the keyboard in the terminals the region lets go of the tab, and what comes next arrives under no panel).
+    rt.update(|s, tx| { s.side_event(Event::FocusPanel, tx); });
+    rt.state.automations.as_mut().expect("the scene's engine").client.pretend_show(rundr_feature_agent_panel::Snapshot::default());
+    poll(&mut rt);
+    let seq = reshow(&mut rt);
+    frames(&mut rt, 3);
+    let arrived = rt.state.activity_clock.now();
+    rt.state.activity_clock.pin(arrived + DWELL_MS as u64 - 1);
+    rt.update(|s, _| send(s, "t1", seq, "go"));
+    poll(&mut rt);
+    assert_eq!(answered_seq(&mut rt), None, "a press 399 ms after the first showing after a clear answers nothing");
+    rt.state.activity_clock.pin(arrived + DWELL_MS as u64);
+    rt.update(|s, _| send(s, "t1", seq, "go"));
+    poll(&mut rt);
+    assert_eq!(answered_seq(&mut rt), Some(seq));
 }
 
 /// What goes never moves the keyboard: the tab stays while the keyboard is in the panel (drawing that nothing is shown), and leaves, once, when the person has gone to the terminals.

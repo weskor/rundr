@@ -34,6 +34,8 @@ struct Fake {
     asked: usize,
     /// The first this many shows are lost: the engine did not answer.
     show_fails: usize,
+    /// The first this many shows (after the lost ones) are turned away as too soon after the last.
+    too_fast: usize,
     /// The request id of every show asked.
     ids: Vec<String>,
 }
@@ -66,6 +68,9 @@ fn go(fake: &mut Fake, clock: &Pretend, terminal: Option<&str>, args: &[&str], s
         f.ids.push(id.to_owned());
         if f.shows <= f.show_fails {
             return Err(Failed::Broken("timed out".to_owned()));
+        }
+        if f.shows <= f.show_fails.saturating_add(f.too_fast) {
+            return Err(Failed::TooFast(format!("{} (within 100 ms)", rundr_show::TOO_FAST)));
         }
         f.show.clone().unwrap_or(Ok(1))
     };
@@ -220,13 +225,18 @@ fn a_lost_reply_never_ends_a_wait_before_its_timeout_and_is_never_taken_for_a_re
     let said = go(&mut fake, &clock, Some("t1"), &["--wait", "--showing", "1"], vec![]);
     assert_eq!(said.code, 0, "{}", said.err);
     assert_eq!(fake.asked, 5, "every lost ask was asked again");
-    // A wait that hears nothing until its time is up is "not answered yet", with the command to run again.
+    // A wait that hears nothing until its time is up is not "not answered yet" (nothing was learned): the engine did not answer, exit 3, with the showing to ask about again.
     let mut fake = Fake { show: Some(Ok(3)), waits: VecDeque::from([lost()]), ..Fake::default() };
     let silent = go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "5", "-"], SPEC.to_vec());
-    assert_eq!(silent.code, 4, "{}", silent.err);
-    assert!(silent.err.contains("--showing 3"), "{}", silent.err);
+    assert_eq!(silent.code, 3, "{}", silent.err);
+    assert!(silent.err.contains("did not answer") && silent.err.contains("--showing 3") && !silent.err.contains("has not answered"), "{}", silent.err);
     let mut fake = Fake { waits: VecDeque::from([lost()]), ..Fake::default() };
-    assert_eq!(go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "5"], vec![]).code, 4);
+    let bare = go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "5"], vec![]);
+    assert_eq!(bare.code, 3);
+    assert!(!bare.err.contains("rundr show --wait"), "no command to run is named without a number: {}", bare.err);
+    // A late look that was heard ends as before: the last ask decides.
+    let mut fake = Fake { waits: VecDeque::from([lost(), Ok(Wait::Pending { seq: 1 })]), ..Fake::default() };
+    assert_eq!(go(&mut fake, &Pretend::default(), Some("t1"), &["--wait", "--timeout", "5", "--showing", "1"], vec![]).code, 4);
 }
 
 #[test]
@@ -242,7 +252,26 @@ fn a_show_whose_reply_is_lost_is_asked_again_with_the_same_request_id_and_gives_
     let before = clock.at.get();
     let said = go(&mut fake, &clock, Some("t1"), &["--wait", "-"], SPEC.to_vec());
     assert_eq!(said.code, 3, "{}", said.err);
-    assert!(said.err.contains("did not answer") && said.err.contains("may or may not"), "{}", said.err);
-    assert!(clock.at.get() - before >= Duration::from_secs(60), "it kept asking for a while: {:?}", clock.at.get() - before);
+    assert!(said.err.contains("did not answer") && said.err.contains("may or may not") && said.err.contains("safe"), "{}", said.err);
+    assert!(!said.err.contains("rundr show --wait"), "no bare wait is named: {}", said.err);
+    let kept = clock.at.get() - before;
+    assert!(kept >= Duration::from_secs(30) && kept < Duration::from_secs(40), "it kept asking for 30 seconds, not 90: {kept:?}");
     assert!(fake.ids.len() > 10 && fake.ids.iter().all(|id| *id == fake.ids[0]));
+}
+
+#[test]
+fn a_show_turned_away_as_too_soon_waits_the_gap_and_asks_once_more_and_a_second_refusal_is_exit_1() {
+    let clock = Pretend::default();
+    // `rundr show a.json && rundr show --wait b.json`: the second is two process starts after the first.
+    let mut fake = Fake { too_fast: 1, show: Some(Ok(9)), waits: VecDeque::from([Ok(Wait::Answered { seq: 9, answer: answer() })]), ..Fake::default() };
+    let said = go(&mut fake, &clock, Some("t1"), &["--wait", "-"], SPEC.to_vec());
+    assert_eq!(said.code, 0, "{}", said.err);
+    assert_eq!(fake.shows, 2);
+    assert_eq!(fake.ids[0], fake.ids[1], "the same request id");
+    assert!(clock.at.get() >= Duration::from_millis(100) && clock.at.get() < Duration::from_secs(1), "it waited the gap, through the pace: {:?}", clock.at.get());
+
+    let mut fake = Fake { too_fast: 2, ..Fake::default() };
+    let said = go(&mut fake, &clock, Some("t1"), &["-"], SPEC.to_vec());
+    assert_eq!(said.code, 1, "{}", said.err);
+    assert_eq!(fake.shows, 2, "asked once more, not more");
 }

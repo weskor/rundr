@@ -3,8 +3,10 @@
 //! [`ASK_EVERY`] until the machine [`rundr_show::waiting`] has an outcome or the timeout passes. The engine decides whether the caller's terminal is one the core knows; this side says which terminal
 //! the caller says it is (`HC_TERMINAL_ID`, as `rundr board` reads it).
 //!
-//! **A show is done once:** it has one request id, and an answer that is lost is asked again with the same id on a new connection (for [`RETRY_FOR`], as `rundr board` does), so the engine shows it once;
-//! when that gives up the exit is 3 ("did not answer"), not 1: the spec may or may not be shown, and 1 means it was refused. A wait asks again until its timeout whatever one ask lost. The clock and the sleep come in
+//! **A show is done once:** it has one request id, and an answer that is lost is asked again with the same id on a new connection (for [`SHOW_RETRY_FOR`]), so the engine shows it once;
+//! when that gives up the exit is 3 ("did not answer"), not 1: the spec may or may not be shown, and 1 means it was refused. A show the engine turned away for coming too soon after the last
+//! ([`rundr_show::panels::TOO_FAST`]) waits the gap out and asks once more, since two commands of a script start well inside it. A wait asks again until its timeout whatever one ask lost, and a
+//! timeout that follows a lost ask is exit 3, not "not answered yet". The clock and the sleep come in
 //! ([`Pace`]), and so does the engine ([`Engine`]): the exit codes are tested without a socket or a second of waiting.
 
 use std::io::Write;
@@ -14,11 +16,11 @@ use rundr_automations::cli::Io;
 use rundr_automations::engine::{By, Command, Reply};
 use rundr_automations::ipc::{self, Ask};
 use rundr_automations::store::Store;
-use rundr_show::Wait;
+use rundr_show::{MIN_SHOW_GAP_MS, TOO_FAST, Wait};
 use rundr_show::cli::{self as grammar, ASK_EVERY, CLEARED_LINE, EXIT_NO_ENGINE, EXIT_OK, EXIT_REFUSED, EXIT_USAGE, Source, Verb};
 use rundr_show::waiting::{Effect, Event, Outcome, State, step};
 
-use crate::board_cli::{NOT_RUNNING, RETRY_FOR};
+use crate::board_cli::NOT_RUNNING;
 
 /// Why the engine gave no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +29,8 @@ pub enum Failed {
     NoEngine,
     /// The engine said no, in words for the caller.
     Refused(String),
+    /// The engine said no because the terminal showed less than [`MIN_SHOW_GAP_MS`] ago: the one refusal that a moment later is not one.
+    TooFast(String),
     /// Nothing answered that made sense: what went wrong on the way.
     Broken(String),
 }
@@ -53,6 +57,9 @@ const READ: Duration = Duration::from_secs(10);
 /// How long a show whose answer was lost waits between two asks with the same request id.
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 
+/// How long a show keeps asking again for an answer that is lost (its own, not the board's: an agent's program gives a command about a minute, and this plus one read of [`READ`] ends inside it).
+const SHOW_RETRY_FOR: Duration = Duration::from_secs(30);
+
 /// The engine's socket.
 pub struct Socket {
     store: Store,
@@ -78,6 +85,7 @@ impl Socket {
     fn ask(&self, ask: Ask) -> Result<ipc::Answer, Failed> {
         self.connect()?.ask(ask).map_err(|e| match e {
             ipc::Error::Refused(why) if why.starts_with("not a request:") => Failed::Refused("the rundr engine that is running is older than this rundr and does not know `rundr show`: a person restarts it with `rundr automation engine restart`".to_owned()),
+            ipc::Error::Refused(why) if why.starts_with(TOO_FAST) => Failed::TooFast(why),
             ipc::Error::Refused(why) => Failed::Refused(why),
             other => Failed::Broken(other.to_string()),
         })
@@ -131,9 +139,9 @@ fn failed(io: &mut Io, why: Failed) -> i32 {
             complain(io, NOT_RUNNING);
             EXIT_NO_ENGINE
         }
-        Failed::Refused(why) => refuse(io, &why),
+        Failed::Refused(why) | Failed::TooFast(why) => refuse(io, &why),
         Failed::Broken(why) => {
-            complain(io, &format!("the engine did not answer ({why}): what was asked may or may not have been done; `rundr show --wait` says what this terminal shows"));
+            complain(io, &format!("the engine did not answer ({why}): the spec may or may not be shown; showing it again is safe (it replaces what is there)"));
             EXIT_NO_ENGINE
         }
     }
@@ -196,13 +204,13 @@ pub fn run_with(args: &[String], io: &mut Io, engine: &mut Engine, pace: &mut Pa
             let timeout = Duration::from_secs(timeout_s);
             loop {
                 // A lost ask is not an end: it is asked again, until the time is up.
-                let mut effects = match (engine.wait)(&terminal) {
-                    Ok(wait) => step(&mut state, Event::Saw(wait)),
-                    Err(Failed::Broken(_)) => Vec::new(),
+                let (mut effects, lost) = match (engine.wait)(&terminal) {
+                    Ok(wait) => (step(&mut state, Event::Saw(wait)), false),
+                    Err(Failed::Broken(_)) => (Vec::new(), true),
                     Err(why) => return failed(io, why),
                 };
                 if effects.is_empty() && (pace.ran_for)() >= timeout {
-                    effects = step(&mut state, Event::TimedOut);
+                    effects = step(&mut state, if lost { Event::TimedOutUnheard } else { Event::TimedOut });
                 }
                 if let Some(Effect::Finish(outcome)) = effects.into_iter().next() {
                     return finish(io, &outcome);
@@ -225,7 +233,7 @@ fn finish(io: &mut Io, outcome: &Outcome) -> i32 {
     code
 }
 
-/// Reads the spec and shows it, once: the number of the showing, or the exit code that says why not. An answer that is lost is asked again with the same request id for [`RETRY_FOR`].
+/// Reads the spec and shows it, once: the number of the showing, or the exit code that says why not. An answer that is lost is asked again with the same request id for [`SHOW_RETRY_FOR`], and one turned away as too soon is asked once more after the gap.
 fn show(io: &mut Io, engine: &mut Engine, pace: &mut Pace, terminal: &str, source: &Source) -> Result<u64, i32> {
     let text = match source {
         Source::Stdin => grammar::read_spec(&mut io.stdin),
@@ -233,9 +241,14 @@ fn show(io: &mut Io, engine: &mut Engine, pace: &mut Pace, terminal: &str, sourc
     };
     let text = text.map_err(|why| refuse(io, &why))?;
     let (id, began) = (request_id(), (pace.ran_for)());
+    let mut waited_the_gap = false;
     loop {
         match (engine.show)(terminal, &text, &id) {
-            Err(Failed::Broken(_)) if (pace.ran_for)().saturating_sub(began) < RETRY_FOR => (pace.sleep)(RETRY_EVERY),
+            Err(Failed::Broken(_)) if (pace.ran_for)().saturating_sub(began) < SHOW_RETRY_FOR => (pace.sleep)(RETRY_EVERY),
+            Err(Failed::TooFast(_)) if !waited_the_gap => {
+                waited_the_gap = true;
+                (pace.sleep)(Duration::from_millis(MIN_SHOW_GAP_MS));
+            }
             other => return other.map_err(|why| failed(io, why)),
         }
     }

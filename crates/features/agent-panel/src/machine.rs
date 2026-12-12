@@ -1,7 +1,7 @@
 //! The phases of the form of the terminal in view, as one machine (docs/architecture.md, "Explicit state machines"): what a person may do with the controls of what an agent showed.
 //!
 //! * **Filling**: the controls are live. A press or a submit builds the answer and sends it.
-//! * **Settling**: a showing that replaced another while the panel was in view: drawn live like Filling, but for [`DWELL_MS`] after it arrived a press or a submit does nothing, so a key still held
+//! * **Settling**: a showing that arrived under a panel in view (it replaced another, or is the first, or the first after a clear): drawn live like Filling, but for [`DWELL_MS`] after it arrived a press or a submit does nothing, so a key still held
 //!   or a pointer that stayed where the old controls were answers nothing the person has not read. The times come in with the events; the machine reads no clock.
 //! * **Sent**: the answer is out and the engine has not said yes or no: the controls are busy (a second press sends nothing).
 //! * **Refused**: the engine did not take it; its words are shown in the panel and the controls are live again.
@@ -13,6 +13,11 @@ use crate::Ms;
 
 /// How long a showing that replaced another takes no press and no submit.
 pub const DWELL_MS: Ms = 400;
+
+/// The dwell that ends at `from` is over at `now`. A `now` more than a whole dwell before `from` is a clock that was set back: the dwell is over, or it would never end.
+fn dwelled(now: Ms, from: Ms) -> bool {
+    now >= from || now + DWELL_MS < from
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -36,7 +41,7 @@ impl State {
     pub fn takes(&self, now: Ms) -> bool {
         match self {
             State::Filling | State::Refused(_) => true,
-            State::Settling(from) => now >= *from,
+            State::Settling(from) => dwelled(now, *from),
             State::Sent | State::Answered | State::Ended => false,
         }
     }
@@ -71,7 +76,7 @@ pub enum Effect {
 pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let (next, effects) = match (&*state, event) {
         (State::Filling | State::Refused(_), Event::Send { .. }) => (State::Sent, vec![Effect::SendAnswer]),
-        (State::Settling(from), Event::Send { now }) if now >= *from => (State::Sent, vec![Effect::SendAnswer]),
+        (State::Settling(from), Event::Send { now }) if dwelled(now, *from) => (State::Sent, vec![Effect::SendAnswer]),
         // Too soon after the showing came, busy, or done: nothing is sent.
         (State::Settling(_) | State::Sent | State::Answered | State::Ended, Event::Send { .. }) => return Vec::new(),
         (State::Sent, Event::Refused(why)) => (State::Refused(why), Vec::new()),

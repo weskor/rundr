@@ -472,15 +472,15 @@ The Changes view and the Files pane open **beside the terminals** of a space, as
 An agent can show a person only terminal text, and can ask only through its own program's prompt. **Agent**, a third panel in the side region beside Changes and Files, lets it show a page and ask a choice, a confirmation or a short text, and get the answer back. It describes what to show as JSON held to a small catalog of components rundr owns (`Stack`, `Markdown`, `Button`, `Pick`, `Input`); rundr checks it and draws it in its own style, so an agent gives no colour, no code and no pixels.
 
 ```sh
-rundr show spec.json            # show this spec in place of what this terminal shows
+rundr show spec.json            # show this spec in place of what this terminal shows; prints `shown (#N)`
 rundr show --wait spec.json     # show it and wait for the person's answer: one line of JSON on stdout
-rundr show --wait               # wait again for the answer to what is already shown (exit 4: not yet)
+rundr show --wait --showing N   # wait again for the answer to showing N, and to no other (after exit 4: not yet)
 rundr show --clear              # take this terminal's content away
 ```
 
-- **The answer comes back through `rundr show --wait`**, not typed into the agent's pane. A wait ends by itself after 90 seconds (exit 4) and is asked again; exit 5 is "ended without an answer", 1 is a spec the catalog refused (each line names an element and a prop), 3 is no engine. `rundr show --catalog` prints the components.
+- **The answer comes back through `rundr show --wait`**, not typed into the agent's pane. A wait ends by itself after 90 seconds (exit 4) and is asked again for the same showing by its number; exit 5 is "ended without an answer", 1 is refused (a spec the catalog refuses has a line for each element and prop), 3 is no engine, or one that did not answer. `rundr show --catalog` prints the components.
 - **Content belongs to the terminal** the command runs in (`HC_TERMINAL_ID`) and is kept by the engine, `rundr automation serve`, so it outlives the window; it is not kept across a restart of the engine.
-- **It never opens the side region and never takes the keyboard**: the tab carries a dot while there is something unread, and a spec that asks is said once as a notification.
+- **It never opens the side region and never takes the keyboard**, and content that goes does not move the keyboard either: the tab carries a dot while there is something unread, and a spec that asks is said once as a notification. A link in what an agent shows is asked about, as a link in terminal text is, when its words are not its address.
 - **Taught by a skill:** `rundr skill show show` teaches an agent when to ask this way and how to read each exit code; `rundr skill install` writes it beside the `board` skill (`docs/skills.md`).
 
 What it is for, the spec, the answer, the limits and what is decided but not built: `docs/agent-panel.md`.

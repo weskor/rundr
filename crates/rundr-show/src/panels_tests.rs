@@ -85,7 +85,13 @@ fn a_terminal_that_shows_again_within_the_gap_is_refused_and_another_is_not() {
     let mut panels = Panels::default();
     let first = panels.show("t1", button("One"), 1000).unwrap();
     let why = panels.show("t1", button("Two"), 1000 + MIN_SHOW_GAP_MS - 1).expect_err("99 ms after");
-    assert!(why.contains("one spec") && why.contains("100 ms"), "{why}");
+    assert!(why.contains("one spec") && why.contains("100 ms") && why.starts_with(crate::panels::TOO_FAST), "{why}");
+    // The other refusals are not the one the command line waits out.
+    let mut full = Panels::default();
+    for i in 0..crate::panels::MAX_PANELS {
+        full.show(&format!("x{i}"), button("One"), 1000).unwrap();
+    }
+    assert!(!full.show("extra", button("One"), 1000).expect_err("full").starts_with(crate::panels::TOO_FAST));
     assert_eq!(panels.wait("t1"), Wait::Pending { seq: first }, "a refused show changes nothing");
     assert!(panels.show("t2", button("Other"), 1000 + MIN_SHOW_GAP_MS - 1).is_ok(), "the gap is each terminal's own");
     assert!(panels.show("t1", button("Three"), 1000 + MIN_SHOW_GAP_MS).is_ok(), "100 ms after is taken");

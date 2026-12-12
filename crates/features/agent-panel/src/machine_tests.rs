@@ -83,3 +83,12 @@ fn a_replacing_showing_takes_nothing_for_the_dwell() {
     }
     assert!(s.takes(AT + DWELL_MS) && !step(&mut s, Event::Send { now: AT + DWELL_MS }).is_empty());
 }
+
+/// The harm: the clock set back (a time more than a dwell before the instant the dwell ends) must not leave the controls dropping every press for ever.
+#[test]
+fn a_clock_set_back_does_not_keep_the_dwell() {
+    let mut s = State::Settling(AT + DWELL_MS);
+    assert!(!s.takes(AT) && !s.takes(AT + DWELL_MS - 1), "inside the dwell: nothing");
+    assert!(s.takes(AT - 1), "before the showing arrived: the dwell is over");
+    assert!(!step(&mut s, Event::Send { now: AT - 1 }).is_empty());
+}

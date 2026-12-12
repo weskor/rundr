@@ -74,7 +74,7 @@ fn code(text: &str) -> String {
     format!("{fence}{pad}{}{pad}{fence}", text.replace('\n', " "))
 }
 
-/// The plain text of the events up to the end matching the start just read.
+/// The text of the events up to the end matching the start just read: everything the kit draws of it as words (text, code, raw HTML, breaks).
 fn inner_text<'a>(events: &mut impl Iterator<Item = (Event<'a>, Range<usize>)>) -> String {
     let (mut depth, mut text) = (1, String::new());
     for (event, _) in events {
@@ -86,7 +86,8 @@ fn inner_text<'a>(events: &mut impl Iterator<Item = (Event<'a>, Range<usize>)>) 
                     break;
                 }
             }
-            Event::Text(t) | Event::Code(t) => text.push_str(&t),
+            // Raw HTML in the words is drawn as text by the kit, so it is part of what is read.
+            Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => text.push_str(&t),
             Event::SoftBreak | Event::HardBreak => text.push(' '),
             _ => {}
         }
@@ -236,6 +237,29 @@ mod tests {
         for src in ["[a](javascript:x) ![b](https://c.example/d.png) https://e.example/f", "see [x](http://y.example) and <https://z.example>"] {
             assert_eq!(s(&s(src)), s(src), "{src:?}");
         }
+    }
+
+    #[test]
+    fn a_links_words_are_everything_that_is_drawn_of_it_and_the_first_link_that_says_something_else_decides() {
+        let words = |src: &str, url: &str| link_text(src, url);
+        // Two links to one address: the one whose words are not the address is the one asked about, whatever the order.
+        assert_eq!(words("[https://b](https://b) and [the docs](https://b)", "https://b"), "the docs");
+        assert_eq!(words("[the docs](https://b) and [https://b](https://b)", "https://b"), "the docs");
+        // Words that hold the address in markup are not the address.
+        assert_eq!(words("[**https://a**](https://b)", "https://b"), "https://a");
+        assert_eq!(words("[`https://a`](https://b)", "https://b"), "https://a");
+        // A reference-style link is the words of the reference.
+        assert_eq!(words("[https://a][r]\n\n[r]: https://b\n", "https://b"), "https://a");
+        // Raw HTML in the words is drawn as text, so it is part of them: `<b>https://b` is not `https://b`.
+        assert_eq!(words("[<b>https://b](https://b)", "https://b"), "<b>https://b");
+        assert_eq!(words("[https://b<br>](https://b)", "https://b"), "https://b<br>");
+        // A link whose words are its address says so (it is not asked about); a line break in the words is a space.
+        assert_eq!(words("[https://b](https://b)", "https://b"), "https://b");
+        assert_eq!(words("<https://b>", "https://b"), "https://b");
+        assert_eq!(words("[a\nb](https://b)", "https://b"), "a b");
+        // An address that is in no link has no words at all (empty is never the address).
+        assert_eq!(words("see https://b and [other](https://c)", "https://b"), "");
+        assert_eq!(words("", "https://b"), "");
     }
 
     #[test]

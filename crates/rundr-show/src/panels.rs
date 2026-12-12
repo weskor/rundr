@@ -24,6 +24,9 @@ use crate::spec::{Checked, Issue, check_value};
 pub const MAX_PANELS: usize = 64;
 /// How soon a terminal may show again, in ms: a loop of `rundr show` would write the snapshot and wake every window each time. One spec can hold what there is to show.
 pub const MIN_SHOW_GAP_MS: Ms = 100;
+/// How the words of the refusal of a show that came before [`MIN_SHOW_GAP_MS`] begin: the one refusal that is not final, since it is taken once the gap has passed. The command line tells it from the
+/// others by this mark, which the engine's words carry across the socket, and waits the gap out ([`TOO_FAST`] is the engine's and the command line's alone to share).
+pub const TOO_FAST: &str = "shown again too fast";
 pub const SNAPSHOT_VERSION: u32 = 1;
 
 /// What `rundr show --wait` is told about a terminal's content.
@@ -58,7 +61,7 @@ impl Panels {
         // A clock that went back lets a show through: the gap is only measured forwards.
         self.recent.retain(|_, before| at >= *before && at - *before < MIN_SHOW_GAP_MS);
         if self.recent.contains_key(terminal) {
-            return Err(format!("shown again within {MIN_SHOW_GAP_MS} ms: put what you have to show in one spec"));
+            return Err(format!("{TOO_FAST} (within {MIN_SHOW_GAP_MS} ms): put what you have to show in one spec"));
         }
         if !self.by_terminal.contains_key(terminal) && self.by_terminal.len() >= MAX_PANELS {
             let oldest_ended = self.by_terminal.iter().filter(|(_, s)| matches!(s, State::Ended(..))).map(|(t, s)| (s.shown().map_or(0, |x| x.at), t.clone())).min();

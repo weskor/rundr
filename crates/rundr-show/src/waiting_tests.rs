@@ -23,6 +23,9 @@ fn effect(e: &Effect) -> String {
         Outcome::Cleared => "Cleared",
         Outcome::Ended => "Ended",
         Outcome::Replaced => "Replaced",
+        Outcome::NotHeard { showing: None } => "NotHeard",
+        Outcome::NotHeard { showing: Some(1) } => "NotHeard 1",
+        Outcome::NotHeard { showing: Some(_) } => "NotHeard of another",
     }
     .to_owned()
 }
@@ -53,18 +56,19 @@ fn event_variant(e: &Event) -> &'static str {
     match e {
         Event::Saw(_) => "Saw",
         Event::TimedOut => "TimedOut",
+        Event::TimedOutUnheard => "TimedOutUnheard",
     }
 }
 
 const I: &str = IGNORED;
-const ORDER: [&str; 7] = ["nothing", "pending", "pending-newer", "answered", "answered-newer", "ended", "timeout"];
+const ORDER: [&str; 8] = ["nothing", "pending", "pending-newer", "answered", "answered-newer", "ended", "timeout", "timeout-unheard"];
 
 #[rustfmt::skip]
 const TABLE: &[(&str, &[&str])] = &[
-    //                nothing           pending         pending-newer        answered              answered-newer        ended            timeout
-    ("locating",   &["done [Nothing]", "waiting 1",    "waiting 2",         "done [Answered]",    "done [Answered]",    "done [Ended]",  "done [NoAnswerYet]"]),
-    ("waiting",    &["done [Cleared]", I,              "done [Replaced]",   "done [Answered]",    "done [Replaced]",    "done [Ended]",  "done [NoAnswerYet 1]"]),
-    ("done",       &[I,                I,              I,                   I,                    I,                    I,               I]),
+    //                nothing           pending         pending-newer        answered              answered-newer        ended            timeout                 timeout-unheard
+    ("locating",   &["done [Nothing]", "waiting 1",    "waiting 2",         "done [Answered]",    "done [Answered]",    "done [Ended]",  "done [NoAnswerYet]",   "done [NotHeard]"]),
+    ("waiting",    &["done [Cleared]", I,              "done [Replaced]",   "done [Answered]",    "done [Replaced]",    "done [Ended]",  "done [NoAnswerYet 1]", "done [NotHeard 1]"]),
+    ("done",       &[I,                I,              I,                   I,                    I,                    I,               I,                      I]),
 ];
 
 #[test]
@@ -78,6 +82,7 @@ fn every_state_meets_every_event() {
         ("answered-newer", Event::Saw(Wait::Answered { seq: 2, answer: answer() })),
         ("ended", Event::Saw(Wait::Ended)),
         ("timeout", Event::TimedOut),
+        ("timeout-unheard", Event::TimedOutUnheard),
     ];
     let table = machine_table::matrix(&ORDER, TABLE);
     machine_table::check(Spec {
@@ -87,7 +92,7 @@ fn every_state_meets_every_event() {
         state_variant,
         event_variant,
         state_variants: &["Locating", "Waiting", "Done"],
-        event_variants: &["Saw", "TimedOut"],
+        event_variants: &["Saw", "TimedOut", "TimedOutUnheard"],
         run,
         table: &table,
     });

@@ -43,15 +43,17 @@ rundr show --catalog                 # print the catalog (components, props, the
   no such variable, or with an id herdr-core does not have, is refused in words that say so.
 - **Errors go back to the agent** in words it can act on, each with its place: `elements.go.props.tone: one of "default", "primary", "danger"`. Everything wrong is said at once (up to 20). Nothing
   half-valid is drawn and nothing is cut short.
-- **Exit codes:** 0 shown (with `--wait`: answered); 1 refused (the catalog, a limit, not a terminal herdr-core has, too many terminals showing, shown again too fast); 2 usage; 3 the engine is not
-  running or did not answer; 4 no answer yet; 5 it ended without an answer (the person cleared it, another showing replaced it, the terminal is gone).
+- **Exit codes:** 0 shown (with `--wait`: answered); 1 refused (the catalog, a limit, not a terminal herdr-core has, too many terminals showing); 2 usage; 3 the engine is not running or did not
+  answer; 4 no answer yet; 5 it ended without an answer (the person cleared it, another showing replaced it, the terminal is gone).
 - **A wait is short on purpose.** An agent's own program stops a command that runs too long, usually after a couple of minutes, and a person may take longer than that. So a wait ends by itself
   (exit 4) and is asked again; the line of exit 4 names the command, `rundr show --wait --showing N`, which waits again and does not show again. The answer is kept for whoever asks, and asking twice
   reads the same answer.
 - **A wait is for one showing.** Each showing has a number. `--wait --showing N` ends 5 when the terminal shows another number by then, so an answer to a later question is never read as the answer
   to an earlier one. `rundr show --wait` with neither a spec nor a number reads whatever is shown now.
-- **A show is done once:** it carries a request id as `rundr board`'s commands do. When the engine's reply is lost the command asks again with the same id (for 90 seconds) and nothing is shown
-  twice; a lost reply inside a wait is asked again until the wait's time is up.
+- **A show is done once:** it carries a request id as `rundr board`'s commands do. When the engine's reply is lost the command asks again with the same id (for 30 seconds) and nothing is shown
+  twice; when that gives up it exits 3 and says the spec may or may not be shown. A lost reply inside a wait is asked again until the wait's time is up; a wait that never reached the engine ends 3.
+- **Two shows one after the other are taken.** A terminal shows at most once in 100 ms; the command line waits that out and asks once more, so `rundr show a.json && rundr show --wait b.json`
+  shows both in turn.
 - With `--wait`, stdout holds only the answer's line; every other word is on stderr.
 
 ## The spec
@@ -126,8 +128,8 @@ typed is refused, and so is an answer to a showing that has been replaced since.
   stays and says that nothing is shown now; the tab leaves when the person has left it. With the keyboard in the terminals, the panel behind comes forward, or the region closes if Agent was alone.
 - **Who said it:** the panel's head names the agent and when it showed this. Several terminals of one space that show something are switched between in the head.
 - **A Pick** is a list of rows, each one pressable thing with its mark, its label and its detail; a radio mark picks one, a check mark any number.
-- **A new showing is not live at once.** One that replaces another while the panel is in view takes no press for the first 400 ms, and the keyboard that was in the old showing's field is not in
-  the new one's: a press or an Enter meant for the old question does not answer the new one. A control answers only the showing it was drawn for.
+- **A new showing is not live at once.** One that arrives while the panel is in view (the first, one after a clear, or one that replaces another) takes no press for the first 400 ms, and the
+  keyboard that was in the old showing's field is not in the new one's: a press or an Enter meant for the old question does not answer the new one. A control answers only the showing it was drawn for.
 - **Ended:** when the terminal is gone from herdr-core, what it showed stays to be read, marked ended, with its controls done.
 - **Clear:** the head's close button ("Clear what Codex shows") takes the content away (the agent's `--clear` does the same); a wait for it ends with exit 5.
 - **Keyboard:** the side panel's rules (`side.focus`; Escape returns to the terminal and keeps the panel). Every control is a Tab stop.

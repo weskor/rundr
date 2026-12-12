@@ -190,6 +190,8 @@ pub fn outcome_lines(outcome: &Outcome) -> (i32, String) {
         Outcome::Answered(answer) => (EXIT_OK, answer_line(answer)),
         Outcome::NoAnswerYet { showing: Some(seq) } => (EXIT_NO_ANSWER, format!("the person has not answered yet: `rundr show --wait --showing {seq}` waits again for this showing (it does not show again)")),
         Outcome::NoAnswerYet { showing: None } => (EXIT_NO_ANSWER, "the person has not answered yet: `rundr show --wait` waits again (it does not show again)".to_owned()),
+        Outcome::NotHeard { showing: Some(seq) } => (EXIT_NO_ENGINE, format!("the engine did not answer in time: it is not known whether the person answered; `rundr show --wait --showing {seq}` asks again for this showing (it does not show again)")),
+        Outcome::NotHeard { showing: None } => (EXIT_NO_ENGINE, "the engine did not answer in time: it is not known what this terminal shows".to_owned()),
         Outcome::Nothing => (EXIT_ENDED, "nothing is shown in this terminal: there is nothing to wait for".to_owned()),
         Outcome::Cleared => (EXIT_ENDED, "it ended without an answer: what this terminal showed was cleared".to_owned()),
         Outcome::Ended => (EXIT_ENDED, "it ended without an answer: the terminal ended".to_owned()),
