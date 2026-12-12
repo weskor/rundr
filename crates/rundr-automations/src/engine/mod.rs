@@ -253,7 +253,7 @@ impl Engine {
             Err(e) => (File::default(), Some(e.0)),
         };
         let sig = store.signature();
-        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None, asks: BTreeMap::new(), remote_asks: Vec::new(), show: rundr_show::Panels::default() };
+        let mut engine = Engine { store, file, error, slots: BTreeMap::new(), agents: BTreeMap::new(), tickets: BTreeMap::new(), next_ticket: 1, default_tz, clock: now, sig, flagged: BTreeSet::new(), handed: BTreeMap::new(), handed_to: None, next_hold: 1 << 40, reader: false, recovers: true, histories: BTreeMap::new(), once: None, asks: BTreeMap::new(), remote_asks: Vec::new(), show: rundr_show::Panels::starting_after(now.max(0) as u64) };
         engine.find_flagged();
         engine
     }

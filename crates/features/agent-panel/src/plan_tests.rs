@@ -80,3 +80,17 @@ fn the_send_button_answers_as_a_control_that_has_something_to_send() {
     let sender = form.send_as(&spec).expect("the Pick answers");
     assert_eq!(form.answer(&spec, &sender).map(|a| a.value), Some(Given::Many(vec!["core".into(), "app".into()])));
 }
+
+#[test]
+fn a_snapshot_is_checked_once_for_each_revision_however_often_it_is_drawn() {
+    let entries = [entry("t1", 1, 0, fixtures::form()), entry("t2", 2, 0, fixtures::form())];
+    let mut plans = Plans::default();
+    assert_eq!(plans.refresh(7, &entries), 2);
+    for _ in 0..3 {
+        assert_eq!(plans.refresh(7, &entries), 0, "a draw of the same revision checks nothing");
+        assert!(matches!(plans.get("t1", 1), Some(Plan::Show { .. })));
+    }
+    assert!(plans.get("t1", 2).is_none(), "a plan is for the showing it was made from");
+    assert_eq!(plans.refresh(8, &entries[..1]), 1);
+    assert!(plans.get("t2", 2).is_none(), "and what the snapshot no longer has is gone");
+}

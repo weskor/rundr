@@ -34,6 +34,8 @@ struct Said {
     err: String,
 }
 
+/// The clock's step that lets a terminal show again.
+const MIN_GAP: i64 = rundr_show::MIN_SHOW_GAP_MS as i64;
 const GO: &str = r#"{ "root": "go", "elements": { "go": { "type": "Button", "props": { "label": "Go" } } } }"#;
 const OTHER: &str = r#"{ "root": "page", "elements": { "page": { "type": "Stack", "children": ["note", "stop"] }, "note": { "type": "Markdown", "props": { "text": "Done?" } }, "stop": { "type": "Button", "props": { "label": "Stop" } } } }"#;
 
@@ -153,6 +155,7 @@ fn the_command_line_cannot_answer_for_the_person_and_a_window_can_and_an_answer_
     assert!(by_hand(By::Window, Some("made-up")).is_err());
     assert_eq!(table(&lab).panels[0].answer, None);
 
+    lab.advance(MIN_GAP);
     assert_eq!(show(&lab, Some("t1"), &["-"], OTHER).code, 0);
     let second = seq_of(&lab, "t1");
     assert_ne!(first, second);
@@ -226,6 +229,7 @@ fn a_show_with_a_request_id_is_done_once_and_clear_takes_the_content_away_from_t
     assert_eq!(lab.said.lines().iter().filter(|l| l.contains("t1: shown")).count(), 1, "and shows nothing twice: {:?}", lab.said.lines());
     assert_eq!(seq_of(&lab, "t1"), a);
     // Not the same request: another showing. Asked again with the first id, the first answer, and what is shown stays the newer.
+    lab.advance(MIN_GAP);
     let c = ask(OTHER, None);
     assert_ne!(c, a);
     assert_eq!(ask(GO, Some("same")), a);
@@ -249,6 +253,7 @@ fn a_wait_is_ended_by_a_clear_and_by_something_newer_and_with_no_engine_the_comm
         std::thread::spawn(move || show_at(&home, now, Some("t1"), &["--wait", "--timeout", "30"], ""))
     };
     std::thread::sleep(std::time::Duration::from_millis(700));
+    lab.advance(MIN_GAP);
     assert_eq!(show(&lab, Some("t1"), &["-"], OTHER).code, 0, "something newer");
     let said = waiter.join().unwrap();
     assert_eq!(said.code, 5, "{}", said.err);
@@ -284,4 +289,43 @@ fn a_window_reads_at_most_the_engines_limits_and_anything_more_reads_as_nothing_
     let text = |bytes: usize| serde_json::Value::String("a".repeat(bytes - 2));
     assert_eq!(shown(vec![entry(0, text(MAX_BYTES))]), 1);
     assert_eq!(shown(vec![small(1), entry(0, text(MAX_BYTES + 1))]), 0, "one spec over the limit voids the table");
+}
+
+#[test]
+fn a_terminal_cannot_flood_and_a_retry_of_a_show_is_not_a_second_one() {
+    let mut lab = lab();
+    lab.start();
+    let ask = |lab: &Lab, terminal: &str, spec: &str, request: Option<&str>| {
+        let (mut client, _) = ipc::Client::to_running(lab.store().root(), lab.now(), std::time::Duration::from_secs(10)).unwrap();
+        client.ask(Ask::Show { terminal: Some(terminal.into()), spec: spec.into(), request: request.map(str::to_owned) }).unwrap()
+    };
+    let first = ask(&lab, "t1", GO, Some("one"));
+    assert!(matches!(first.reply, Some(Reply::Shown { .. })), "{first:?}");
+    lab.advance(MIN_GAP - 1);
+    let quick = show(&lab, Some("t1"), &["-"], OTHER);
+    assert_eq!(quick.code, 1, "{}", quick.out);
+    assert!(quick.err.contains("put what you have to show in one spec"), "{}", quick.err);
+    assert_eq!(ask(&lab, "t1", GO, Some("one")).reply, first.reply, "a retry of the same request id is the same show, not a refused one");
+    assert_eq!(show(&lab, Some("t2"), &["-"], GO).code, 0, "another terminal is not held back");
+    lab.advance(1);
+    assert_eq!(show(&lab, Some("t1"), &["-"], OTHER).code, 0, "the gap passed");
+    lab.stop();
+}
+
+#[test]
+fn a_showing_after_the_engine_started_again_has_a_number_above_every_one_before() {
+    let mut lab = lab();
+    lab.start();
+    let mut before = Vec::new();
+    for terminal in ["t1", "t2"] {
+        assert_eq!(show(&lab, Some(terminal), &["-"], GO).code, 0);
+        before.push(seq_of(&lab, terminal));
+    }
+    lab.stop();
+    lab.advance(1000);
+    lab.start();
+    assert_eq!(show(&lab, Some("t1"), &["-"], GO).code, 0);
+    let after = seq_of(&lab, "t1");
+    assert!(before.iter().all(|b| after > *b), "{after} after {before:?}");
+    lab.stop();
 }

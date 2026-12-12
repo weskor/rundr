@@ -114,5 +114,6 @@ A spec with a Pick or an Input and no Button gets a Send button from the window.
 Limits (over one, the spec is refused with the element and the prop named; nothing is cut short):
 a spec 65536 bytes, 200 elements, 12 deep; Markdown 32768 bytes; a label 200 characters, a detail 500, a value 200;
 a Pick 50 options; typed text 4096 bytes. A key is 1 to 64 of a-z, A-Z, 0-9, - and _.
+A terminal may show again 100 ms after it showed last (sooner is refused: put what you have to show in one spec).
 A label is one line of plain text; no text may hold control or direction-override characters.
 <!-- catalog:end -->

@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use crate::panels::MIN_SHOW_GAP_MS;
 use crate::spec::{MAX_BYTES, MAX_DEPTH, MAX_DETAIL, MAX_ELEMENTS, MAX_INPUT, MAX_LABEL, MAX_MARKDOWN, MAX_OPTIONS, MAX_VALUE};
 
 /// Which component: what the check and a view match on.
@@ -143,6 +144,7 @@ pub fn docs() -> String {
          Limits (over one, the spec is refused with the element and the prop named; nothing is cut short):\n\
          a spec {MAX_BYTES} bytes, {MAX_ELEMENTS} elements, {MAX_DEPTH} deep; Markdown {MAX_MARKDOWN} bytes; a label {MAX_LABEL} characters, a detail {MAX_DETAIL}, a value {MAX_VALUE};\n\
          a Pick {MAX_OPTIONS} options; typed text {MAX_INPUT} bytes. A key is 1 to 64 of a-z, A-Z, 0-9, - and _.\n\
+         A terminal may show again {MIN_SHOW_GAP_MS} ms after it showed last (sooner is refused: put what you have to show in one spec).\n\
          A label is one line of plain text; no text may hold control or direction-override characters.\n",
     );
     out

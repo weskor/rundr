@@ -24,6 +24,7 @@ pub mod fixtures;
 pub mod form;
 pub mod machine;
 pub mod plan;
+mod pick_row;
 mod poses;
 pub mod scenes;
 pub mod view;
@@ -36,6 +37,7 @@ pub use rundr_show::Snapshot;
 pub use scenes::{AgentPanelScenes, Arrange};
 
 use form::Form;
+use plan::{Plan, Plans};
 
 /// What the panel asks of the window: the engine's client (the snapshot it last read, and the way to send the person's answer), which space a terminal is in and what its agent is called, the clock,
 /// and the window's own commands, links and notifications.
@@ -88,6 +90,8 @@ pub struct Page {
     told: BTreeSet<(String, u64)>,
     /// The snapshot's revision the forms were last made from.
     revision: u64,
+    /// What each terminal's showing comes to, checked once for each revision of the snapshot: a frame reads it and checks nothing.
+    plans: Plans,
     /// A text a field's handler reaches when its form is gone.
     stray: TextEdit,
     /// Commands sent, for request ids.
@@ -97,7 +101,7 @@ pub struct Page {
 /// How recent a showing must be to be said aloud: an old one is a dot, not a notification.
 const NEW_MS: Ms = 2 * 60 * 1000;
 
-/// The snapshot the engine's client last read: empty until the engine's half is there.
+/// The snapshot the engine's client last read (`engine/show.json`): none while the window has no engine.
 pub fn snapshot(s: &dyn AgentPanelHost) -> Option<&Snapshot> {
     s.engine().map(Client::show)
 }
@@ -134,13 +138,14 @@ pub fn choose(s: &mut dyn AgentPanelHost, space: &str, terminal: &str) {
 
 /// Sends the answer `sender` makes of the form of `terminal`'s showing (a press or a submit). Nothing goes while the controls are busy or done, or when `sender` has nothing to send.
 pub fn send(s: &mut dyn AgentPanelHost, terminal: &str, sender: &str) {
-    let Some((seq, spec)) = snapshot(s).and_then(|snap| snap.panels.iter().find(|e| e.terminal == terminal)).and_then(|e| Some((e.seq, e.checked().ok()?.0))) else { return };
+    let Some(seq) = snapshot(s).and_then(|snap| snap.panels.iter().find(|e| e.terminal == terminal)).map(|e| e.seq) else { return };
     let now = s.now_ms();
     let page = s.agent_mut();
+    let Some(Plan::Show { spec, .. }) = page.plans.get(terminal, seq) else { return };
     let Some(form) = page.forms.get_mut(terminal).filter(|f| f.seq == seq) else { return };
     // The Send button answers as the control that has a value to send.
-    let sender = if sender == form::SEND_KEY { form.send_as(&spec) } else { Some(sender.to_owned()) };
-    let Some(answer) = sender.and_then(|k| form.answer(&spec, &k)) else { return };
+    let sender = if sender == form::SEND_KEY { form.send_as(spec) } else { Some(sender.to_owned()) };
+    let Some(answer) = sender.and_then(|k| form.answer(spec, &k)) else { return };
     if machine::step(&mut form.state, machine::Event::Send).is_empty() {
         return;
     }
@@ -202,21 +207,21 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
     let in_front = s.panel_front(Panel::Agent).is_some();
     let page = s.agent_mut();
     page.revision = revision;
+    page.plans.refresh(revision, &snap.panels);
     page.forms.retain(|terminal, _| snap.panels.iter().any(|e| e.terminal == *terminal));
     page.seen.retain(|terminal, _| snap.panels.iter().any(|e| e.terminal == *terminal));
     page.chosen.retain(|_, terminal| snap.panels.iter().any(|e| e.terminal == *terminal));
     page.told.retain(|(terminal, _)| snap.panels.iter().any(|e| e.terminal == *terminal));
     for entry in &snap.panels {
+        let (spec, answered) = match page.plans.get(&entry.terminal, entry.seq) {
+            Some(Plan::Show { spec, answered, .. }) => (Some(spec), answered.is_some()),
+            _ => (None, false),
+        };
+        let asks = spec.is_some_and(|spec| spec.asks());
         if page.forms.get(&entry.terminal).is_none_or(|f| f.seq != entry.seq) {
-            let form = match entry.checked() {
-                Ok((spec, _)) => Form::new(entry.seq).with_fields(&spec),
-                Err(_) => Form::new(entry.seq),
-            };
-            page.forms.insert(entry.terminal.clone(), form);
+            page.forms.insert(entry.terminal.clone(), spec.map_or_else(|| Form::new(entry.seq), |spec| Form::new(entry.seq).with_fields(spec)));
         }
-        let asks = entry.checked().is_ok_and(|(spec, _)| spec.asks());
         if let Some(form) = page.forms.get_mut(&entry.terminal) {
-            let answered = entry.checked().is_ok_and(|(_, a)| a.is_some());
             machine::step(&mut form.state, machine::Event::Snapshot { answered, ended: entry.ended });
         }
         let fresh = now.saturating_sub(entry.at as Ms) < NEW_MS;

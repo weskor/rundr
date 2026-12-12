@@ -14,11 +14,12 @@ use rundr_ui::buttons::{self, CONTROL_H};
 use rundr_ui::tokens::{self, radius, space, ty};
 use rundr_ui::{caveat, scrolls, theme, when};
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Checkbox, Kit, Markdown, RadioItem, TextArea, TextInput};
+use rune_kit::{Kit, Markdown, TextArea, TextInput};
 use rune_theme_opencode::icons as ic;
 
 use crate::form::{Form, SEND_KEY};
-use crate::plan::{Plan, UNSHOWABLE, plan};
+use crate::pick_row::{Row, pick_row};
+use crate::plan::Plan;
 use crate::{AgentPanelHost, choose, clear, entries, in_view, send};
 
 /// The key of the panel's scroller.
@@ -45,9 +46,11 @@ pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
     let all = entries(s, space);
     let name = s.agent_name(&entry.terminal);
     let head = head::<H>(s, p, k, entry, &name, space, &all);
-    let body = match plan(entry) {
-        Plan::Unshowable => notice(k, "agent-unshowable", UNSHOWABLE),
-        Plan::Show { spec, answered, ended } => {
+    let body = match s.agent().plans.get(&entry.terminal, entry.seq) {
+        // The snapshot was read this frame and the poll has not planned it yet: the next frame draws it.
+        None => col().key("agent-body"),
+        Some(Plan::Unshowable) => notice(k, "agent-unshowable", &format!("{name} sent something rundr could not show.")),
+        Some(Plan::Show { spec, answered, ended }) => {
             let width = (s.panel_width() - 2.0 * space::S6).max(200.0);
             let form = s.agent().forms.get(&entry.terminal).filter(|f| f.seq == entry.seq);
             let live = form.is_some_and(|f| f.state.is_live());
@@ -64,7 +67,7 @@ pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
             let cx = Ctx { p, k, terminal: &entry.terminal, form, live, submits: !spec.has_button(), width };
             let mut body = col().key("agent-body").w_full().gap(space::S5).child(node::<H>(&cx, spec.root()));
             if spec.asks() && !spec.has_button() {
-                body = body.child(buttons_row(vec![send_button::<H>(&cx, &spec)]));
+                body = body.child(buttons_row(vec![send_button::<H>(&cx, spec)]));
             }
             if let Some(why) = form.state.refusal() {
                 body = body.child(refusal(k, why));
@@ -72,7 +75,7 @@ pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
             if let Some(sent) = answered {
                 body = body.child(quiet(k, "agent-sent", format!("Sent to {name} \u{b7} {}", sent.label)));
             }
-            if ended {
+            if *ended {
                 body = body.child(quiet(k, "agent-ended", format!("{name}\u{2019}s terminal has ended.")));
             }
             body
@@ -115,7 +118,7 @@ fn head<H: AgentPanelHost>(s: &H, p: &'static Pal, k: &Kit, entry: &Entry, name:
         .min_w(0.0)
         .child(text(name.to_owned()).font(ty::UI_MED).color(c.text).single_line().truncate_fade().key("agent-name"))
         .child(when::stamp(ty::UI_SMALL, c.muted, entry.at as i64, s.now_ms()).key("agent-when"));
-    let close = buttons::member(buttons::icon_button(p, "agent-close", &ic::XMARK_SMALL, &format!("Clear what {name} shows"), CONTROL_H, false), p).on_press(move |h: &mut H, _tx: &mut Tx| clear(h, &terminal));
+    let close = buttons::member(buttons::icon_button(p, "agent-close", &ic::XMARK_SMALL, &format!("Clear what {name} shows"), CONTROL_H, false), p).help(format!("Clear what {name} shows: ends its wait for an answer")).on_press(move |h: &mut H, _tx: &mut Tx| clear(h, &terminal));
     let mut head = col().key("agent-head").w_full().px(space::S6).py(space::S4).gap(space::S4).child(row().w_full().gap(space::S4).center_y().child(words).child(close));
     if all.len() > 1 {
         head = head.child(switch::<H>(s, p, k, entry, space, all));
@@ -251,25 +254,13 @@ fn send_button<H: AgentPanelHost>(cx: &Ctx, spec: &Checked) -> El {
 /// A Pick: its label, then a row for each option (the label and, muted, the detail) with a radio mark, or a check mark with `multiple`. The pointer and Space pick; Enter submits when the spec has no
 /// Button.
 fn pick<H: AgentPanelHost>(cx: &Ctx, key: &str, label: Option<&str>, options: &[Choice], multiple: bool) -> El {
-    let mut rows = col().key(format!("agent-{key}-options")).w_full().gap(space::S4);
+    let mut rows = col().key(format!("agent-{key}-options")).w_full().gap(space::S1);
     for (i, option) in options.iter().enumerate() {
         let on = cx.form.is_picked(key, &option.value);
         let (terminal, field, value) = (cx.terminal.to_owned(), key.to_owned(), option.value.clone());
         let row_key = format!("agent-{key}-{i}");
-        let mark = if multiple {
-            let mut c = Checkbox::new(on).label(option.label.clone()).disabled(!cx.live);
-            if let Some(d) = &option.detail {
-                c = c.description(d.clone());
-            }
-            c.on_toggle(move |h: &mut H| toggle(h, &terminal, &field, &value, true)).build(cx.k)
-        } else {
-            let mut r = RadioItem::new(option.label.clone(), on).disabled(!cx.live);
-            if let Some(d) = &option.detail {
-                r = r.description(d.clone());
-            }
-            r.on_select(move |h: &mut H| toggle(h, &terminal, &field, &value, false)).build(cx.k)
-        };
-        rows = rows.child(mark.key(row_key));
+        let row = Row { key: row_key, label: &option.label, detail: option.detail.as_deref(), on, multiple, live: cx.live };
+        rows = rows.child(pick_row::<H>(cx.p, cx.k.dark, row, move |h: &mut H| toggle(h, &terminal, &field, &value, multiple)));
     }
     let c = tokens::colors(cx.k.dark);
     let mut group = col().key(format!("agent-{key}")).w_full().gap(space::S4);

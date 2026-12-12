@@ -69,9 +69,10 @@ impl Engine {
         before.into_iter().filter(|t| matches!(self.show.state(t), Some(State::Ended(..)))).collect()
     }
 
-    /// An engine that starts has nothing shown, and no request id of an old show answers a new one: the ones it kept are forgotten.
-    pub fn forget_shows(&mut self) {
-        self.show = Panels::default();
+    /// An engine that starts has nothing shown, and no request id of an old show answers a new one: the ones it kept are forgotten. Its showings are numbered from its start time `now`, so none has the
+    /// number of one an earlier engine made (a window keeps a person's draft and what was sent by that number).
+    pub fn forget_shows(&mut self, now: Ms) {
+        self.show = Panels::starting_after(now.max(0) as u64);
         let dir = crate::lease::dir_of(self.store.root());
         let table = self.once.get_or_insert_with(|| crate::once::Table::read(&dir));
         let before = table.entries.len();

@@ -33,11 +33,13 @@ impl AgentPanelScenes for Rundr {
         }
         self.activity_clock.pin(rundr_feature_agent_panel::fixtures::NOW as u64);
         crate::scenes::automations::attach_engine(self, "agent", false);
-        if let Some(a) = self.automations.as_mut() { a.client.pretend_show(snapshot) }
+        if let Some(a) = self.automations.as_mut() {
+            if arrange == Arrange::Live { for e in &snapshot.panels { a.client.show_in_process(&e.terminal, &e.spec.to_string(), e.at as i64).expect("the scene's engine takes what its terminals show"); } } else { a.client.pretend_show(snapshot) }
+        }
         self.poll_automations();
         let _ = self.toasts.take_queue();
         self.side_put("sp1", State::Open { tabs: Tabs::one(if arrange == Arrange::Unread { Panel::Files } else { Panel::Agent }), focus: Focus::Terminal });
-        let width = match arrange { Arrange::Narrow => Some(640.0), Arrange::Alone => Some(420.0), Arrange::Unread => None };
+        let width = match arrange { Arrange::Narrow => Some(640.0), Arrange::Alone | Arrange::Live => Some(420.0), Arrange::Unread => None };
         self.ui.side.entry("sp1".to_owned()).or_default().terminal_width = width;
     }
 }

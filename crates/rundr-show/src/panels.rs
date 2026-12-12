@@ -1,7 +1,12 @@
 //! The table of what every terminal shows: what the engine keeps in memory, and the snapshot it writes for a window.
 //!
 //! Content belongs to the terminal that showed it. The table numbers each showing (so an answer to one that was replaced is refused), holds at most [`MAX_PANELS`] terminals (one that has
-//! ended makes room first; with none ended a new terminal is refused, never an old one dropped), and is not kept across a restart of its owner: an old panel would be misleading.
+//! ended makes room first; with none ended a new terminal is refused, never an old one dropped), takes a show from a terminal only [`MIN_SHOW_GAP_MS`] after its last, and is not kept across a restart of
+//! its owner: an old panel would be misleading.
+//!
+//! **A number is never used twice, not even by two owners one after the other.** A window keeps what a person picked and typed, and the phase (sent, refused), by (terminal, number); a table that began
+//! again at 1 would put an old draft or an old "sent" on new content. So the owner gives the table the number to count from ([`Panels::starting_after`]: its start time in ms), and a later owner's
+//! numbers are above an earlier one's: the gap bounds what one table numbers in a second (64 terminals, one show each 100 ms: 640) below the 1000 that a second of start time adds.
 //!
 //! A [`Snapshot`] carries each spec as it was sent; its reader checks it again ([`Entry::checked`]) before drawing, since the file is one any process of the user can write.
 
@@ -17,6 +22,8 @@ use crate::spec::{Checked, Issue, check_value};
 
 /// How many terminals may have content at once.
 pub const MAX_PANELS: usize = 64;
+/// How soon a terminal may show again, in ms: a loop of `rundr show` would write the snapshot and wake every window each time. One spec can hold what there is to show.
+pub const MIN_SHOW_GAP_MS: Ms = 100;
 pub const SNAPSHOT_VERSION: u32 = 1;
 
 /// What `rundr show --wait` is told about a terminal's content.
@@ -36,11 +43,23 @@ pub enum Wait {
 pub struct Panels {
     last_seq: u64,
     by_terminal: BTreeMap<String, State>,
+    /// When each terminal showed last, for the ones that did less than [`MIN_SHOW_GAP_MS`] ago: what a clear or an end does not forget.
+    recent: BTreeMap<String, Ms>,
 }
 
 impl Panels {
+    /// An empty table whose first number is above `n`: the owner's start time in ms, so that no number of a table repeats one of an earlier owner's.
+    pub fn starting_after(n: u64) -> Panels {
+        Panels { last_seq: n, ..Panels::default() }
+    }
+
     /// The terminal shows `spec` (in place of what it showed). `Ok` is the showing's number; `Err` when the table is full of terminals that have not ended.
     pub fn show(&mut self, terminal: &str, spec: Checked, at: Ms) -> Result<u64, String> {
+        // A clock that went back lets a show through: the gap is only measured forwards.
+        self.recent.retain(|_, before| at >= *before && at - *before < MIN_SHOW_GAP_MS);
+        if self.recent.contains_key(terminal) {
+            return Err(format!("shown again within {MIN_SHOW_GAP_MS} ms: put what you have to show in one spec"));
+        }
         if !self.by_terminal.contains_key(terminal) && self.by_terminal.len() >= MAX_PANELS {
             let oldest_ended = self.by_terminal.iter().filter(|(_, s)| matches!(s, State::Ended(..))).map(|(t, s)| (s.shown().map_or(0, |x| x.at), t.clone())).min();
             match oldest_ended {
@@ -51,6 +70,7 @@ impl Panels {
         self.last_seq += 1;
         let seq = self.last_seq;
         step(self.by_terminal.entry(terminal.to_owned()).or_insert(State::Empty), Event::Show(Shown { seq, at, spec }));
+        self.recent.insert(terminal.to_owned(), at);
         Ok(seq)
     }
 

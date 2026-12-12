@@ -73,7 +73,7 @@ json-render's shape: `root`, a flat `elements` map, `children` by key, `on` for 
 - **Every element is under the root, once.** A child that is not there, an element in two places, a circle and an element under nothing are each refused with their place.
 - **Text is plain.** A label is one line; no text may hold a control character (an escape sequence starts with one) or a direction override (which makes text read as something it is not).
 - **Limits**, checked before anything is drawn: a spec 64 KiB, 200 elements, 12 deep; Markdown 32 KiB an element; a label 200 characters, an option's detail 500, a value 200; a Pick 50 options;
-  typed text 4 KiB.
+  typed text 4 KiB; a terminal shows again no sooner than 100 ms after its last show (`MIN_SHOW_GAP_MS`; sooner is refused: put what you have to show in one spec).
 
 The types, the check and the limits are `crates/rundr-show` (pure: no clock, no socket, no disk, no UI).
 

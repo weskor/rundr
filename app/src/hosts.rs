@@ -17,6 +17,8 @@ mod automations_tests;
 #[cfg(test)]
 mod focus_return_tests;
 #[cfg(test)]
+mod agent_panel_tests;
+#[cfg(test)]
 mod row_estimate_tests;
 #[cfg(test)]
 mod automations_calls_tests;

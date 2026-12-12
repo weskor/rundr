@@ -420,10 +420,28 @@ impl Client {
         self.show_revision
     }
 
-    /// What a scene says the terminals show (a scene has no engine).
+    /// What a scene says the terminals show, with no engine behind it: a press in the panel is refused ("nothing is shown").
     pub fn pretend_show(&mut self, show: rundr_show::Snapshot) {
         self.show = Arc::new(show);
         self.show_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The agent in `terminal` shows `spec` to the engine of this process (what `rundr show` does to the running one, minus the terminal check the service's host makes), and the window reads what the
+    /// engine now holds. The number of the showing. A scene whose content is real, and a test of the whole loop, use it; a command done here ([`Client::run_once`]) reads the engine's table again.
+    pub fn show_in_process(&mut self, terminal: &str, spec: &str, now: Ms) -> Result<u64, String> {
+        let local = self.local.as_mut().ok_or("the engine is not in this process")?;
+        let seq = local.engine.show(terminal, spec, None, now)?.seq;
+        let shown = local.engine.show_snapshot();
+        self.adopt_show(shown);
+        Ok(seq)
+    }
+
+    /// What the in-process engine's table says now, as the window's: the revision moves only when it differs.
+    fn adopt_show(&mut self, shown: rundr_show::Snapshot) {
+        if *self.show != shown {
+            self.show = Arc::new(shown);
+            self.show_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// What a scene says the engine is (running, not running, an older build): the in-process engine does the work whichever it says.
@@ -634,6 +652,8 @@ impl Client {
         if let Some(l) = self.local.as_mut() {
             let (reply, outs) = l.engine.command_once(By::Window, command, request.as_deref(), now)?;
             l.pending.extend(outs);
+            let shown = l.engine.show_snapshot();
+            self.adopt_show(shown);
             return Ok(reply);
         }
         let done = self.call().run(command, request, now);

@@ -1,5 +1,6 @@
 //! The scenes of the panel (`agent-…`): the window of one space with two terminals (`t1`, `t2`) at the instant the fixtures are drawn at, an engine of the scene's own that is told what the
-//! terminals show ([`rundr_automations::client::Client::pretend_show`]), and the region beside the terminals with the Agent panel in front. Nothing is said aloud in a scene, and nothing reaches a real engine.
+//! terminals show ([`rundr_automations::client::Client::pretend_show`]; `agent-live` shows it to the engine for real), and the region beside the terminals with the Agent panel in front. Nothing is said aloud in a
+//! scene, and nothing reaches a real engine.
 
 use rundr_kernel::host::SceneHost;
 use rundr_kernel::registry::Area;
@@ -19,6 +20,9 @@ pub enum Arrange {
     Narrow,
     /// The Files pane in front and the Agent panel not in the region: its tab is offered, with its dot.
     Unread,
+    /// The same as [`Arrange::Alone`], with the content real: what the terminals show was shown to the scene's own engine, which numbers it and takes the answer
+    /// ([`rundr_automations::client::Client::show_in_process`]), where the other scenes only say what is shown.
+    Live,
 }
 
 /// What a scene arranges of the window beyond the host: the terminals, the engine's snapshot as if the engine had written it, and the region.
@@ -34,6 +38,7 @@ fn put<H: AgentPanelScenes>(s: &mut H, panels: Vec<Entry>, arrange: Arrange) {
 pub fn register<H: AgentPanelScenes>(r: &mut Registry<H>) {
     r.scene("agent-report", report::<H>);
     r.scene("agent-form", form::<H>);
+    r.scene("agent-live", live::<H>);
     r.scene("agent-multiple", multiple::<H>);
     r.scene("agent-buttons", buttons::<H>);
     r.scene("agent-answered", answered::<H>);
@@ -59,6 +64,11 @@ pub fn form<H: AgentPanelScenes>(s: &mut H) {
         f.pick("which", "term", false);
         f.typed("note").text = "the flaky ones".to_owned();
     });
+}
+
+/// The form, shown to the scene's own engine as an agent in `t1` would show it, with nothing picked or typed: pressing it answers the engine, which the panel then reads.
+pub fn live<H: AgentPanelScenes>(s: &mut H) {
+    put(s, vec![entry("t1", 0, 2 * fixtures::MIN, fixtures::form())], Arrange::Live);
 }
 
 /// A Pick with `multiple` and no Button: the Send button, with two options ticked.

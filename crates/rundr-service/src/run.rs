@@ -236,7 +236,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
     ipc::sweep_sessions(&ipc::session_dir(store.root()));
     // The table of what the terminals show is not kept across a restart: the file of the engine before and the request ids of its shows go.
     rundr_automations::showfile::remove(&dir);
-    engine.forget_shows();
+    engine.forget_shows(now);
     #[cfg(unix)]
     match ipc::listen(&socket) {
         Ok(listener) => crate::socket::serve(listener, tx.clone(), closing.clone()),

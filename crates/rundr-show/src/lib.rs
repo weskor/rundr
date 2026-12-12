@@ -24,7 +24,7 @@ pub mod waiting;
 pub use answer::{Answer, Did, Given, clean_typed};
 pub use catalog::{CATALOG, Component, Kind, Prop, docs};
 pub use machine::{Refusal, Shown, State};
-pub use panels::{Entry, MAX_PANELS, Panels, SNAPSHOT_VERSION, Snapshot, Wait};
+pub use panels::{Entry, MAX_PANELS, MIN_SHOW_GAP_MS, Panels, SNAPSHOT_VERSION, Snapshot, Wait};
 pub use spec::{
     Checked, Choice, Gap, Issue, MAX_BYTES, MAX_DEPTH, MAX_DETAIL, MAX_ELEMENTS, MAX_INPUT, MAX_ISSUES, MAX_LABEL, MAX_MARKDOWN, MAX_OPTIONS, MAX_VALUE, Node, Part, Tone, check, check_value,
 };
