@@ -158,8 +158,9 @@ pub enum Event {
     LeavePanel { fits: bool },
     /// A press inside the panel's card.
     PressedPanel,
-    /// `panel` has nothing to show any more (the Agent panel's last content went): its tab leaves the region as its cross would, whoever has the keyboard keeps it, and the panel behind it comes to the
-    /// front; the region closes when it was the only one.
+    /// `panel` has nothing to show any more (the Agent panel's last content went): while the keyboard is in the terminals and the region is beside them, its tab leaves the region as its cross would
+    /// and the panel behind it comes to the front (the region closes when it was the only one). While the keyboard is in the panel, or the region is maximised, nothing changes and nothing is asked:
+    /// what goes must never move the keyboard, so the feature sends it again when the person has left. It never yields [`Effect::FocusTerminal`].
     Withdrawn { panel: Panel },
     /// A terminal is asked for (a press in its pane, a pane, tab or agent chosen): the keyboard goes to it. A maximised panel gives the room back when the terminals can be beside it, and
     /// steps aside (closes) when they cannot.
@@ -222,13 +223,11 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
         },
         (State::Open { focus, .. }, Event::Close) => (State::Closed, closing(if focus == Focus::Panel { Owner::Panel } else { Owner::Terminal })),
         (State::Maximised { .. }, Event::Close) => (State::Closed, closing(Owner::Panel)),
-        (State::Open { tabs, focus }, Event::Withdrawn { panel }) if tabs.has(panel) => match tabs.without(panel) {
-            Some(rest) => (State::Open { tabs: rest, focus }, vec![Save]),
-            None => (State::Closed, closing(if focus == Focus::Panel { Owner::Panel } else { Owner::Terminal })),
-        },
-        (State::Maximised { tabs, by }, Event::Withdrawn { panel }) if tabs.has(panel) => match tabs.without(panel) {
-            Some(rest) => (State::Maximised { tabs: rest, by }, vec![Save]),
-            None => (State::Closed, closing(Owner::Panel)),
+        // Content that goes never moves the keyboard or the terminals: only while the keyboard is in the terminals and the region is beside them does the tab leave. Anywhere else the panel
+        // stays (its feature says that nothing is shown now) and the feature sends the event again once the person has left it.
+        (State::Open { tabs, focus: Focus::Terminal }, Event::Withdrawn { panel }) if tabs.has(panel) => match tabs.without(panel) {
+            Some(rest) => (State::Open { tabs: rest, focus: Focus::Terminal }, vec![Save]),
+            None => (State::Closed, closing(Owner::Terminal)),
         },
         // ---- the room
         (State::Open { tabs, .. }, Event::Maximise) => (State::Maximised { tabs, by: By::Person }, vec![Animate, Save, FocusPanel]),

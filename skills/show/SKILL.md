@@ -15,11 +15,11 @@ description: Ask the person a choice or a confirmation, or keep a result in view
 ## The commands
 
 ```sh
-rundr show spec.json            # show this spec in place of what this terminal shows
+rundr show spec.json            # show this spec in place of what this terminal shows; it prints `shown (#N)`: N is this showing's number
 rundr show -                    # the spec on stdin
 rundr show --wait spec.json     # show it and wait for the person's answer; the answer is one line of JSON on stdout
-rundr show --wait               # wait for the answer to what this terminal already shows (after a timeout: ask again)
-rundr show --wait --timeout 60  # how long to wait, in seconds (default 90, at most 3600)
+rundr show --wait --showing N   # wait for the answer to showing N, and to no other (after `shown (#N)`, or after exit 4)
+rundr show --wait --timeout 60  # how long to wait, in seconds (default 90, at most 3600); goes with either form of wait
 rundr show --clear              # take this terminal's content away
 rundr show --catalog            # print the catalog (components, props, the answer, the limits)
 ```
@@ -54,13 +54,13 @@ The answer is one line of JSON on stdout:
 
 ## Waiting
 
-A wait is short on purpose: it ends by itself after 90 seconds, because your own program stops a command that runs too long. Read the exit code:
+A wait is short on purpose: it ends by itself after 90 seconds, because your own program stops a command that runs too long. A wait is for one showing, which is numbered: `rundr show <spec>` prints `shown (#N)`, and `rundr show --wait <spec>` that runs out of time prints the number in the command to run next. Wait with `rundr show --wait --showing N`, never with a bare `rundr show --wait` (that one reads whatever the terminal shows now, which may be somebody else's question). Read the exit code:
 
 - **0:** answered. Read the line on stdout and go on.
-- **4:** the person has not answered yet. Run `rundr show --wait` again, with no spec (it does not show again, and the answer is kept: asking twice reads the same one). Keep doing so while the answer matters to what you do next, with no loop of your own that spins: the wait is the pause.
-- **5:** it ended without an answer: the person cleared it, something newer replaced it, or the terminal ended. Do not ask again. Go on without the answer, or say in the terminal that you could not get it.
-- **1:** the spec was refused. Every line on stderr names an element and a prop (`elements.go.props.tone: one of "default", "primary", "danger"`); fix all of them and send it again.
-- **3:** the rundr engine is not running. Say so in the terminal and ask there instead.
+- **4:** the person has not answered yet. Run the command stderr names, `rundr show --wait --showing N` (it does not show again, and the answer is kept: asking twice reads the same one), with no loop of your own that spins: the wait is the pause. **The loop has an end:** ask again at most ten times (about a quarter of an hour). Then say in the terminal that the question is still in the Agent panel, and stop asking until the person says something.
+- **5:** it ended without an answer: the person cleared it, something newer replaced it (another showing, whoever made it), or the terminal ended. Do not ask again. Go on without the answer, or say in the terminal that you could not get it.
+- **1:** refused; stderr says why. Lines that name an element and a prop (`elements.go.props.tone: one of "default", "primary", "danger"`) are the spec's to fix: fix all of them and send it again. The others (not in a rundr terminal, too many terminals showing, shown again too fast, the engine is stopping) are not fixed by sending again: say so in the terminal and ask there.
+- **3:** the rundr engine is not running or did not answer. Say so in the terminal and ask there instead; do not send the spec again in a loop. When it did not answer, the spec may or may not be shown: `rundr show --wait` says what the terminal shows now.
 - **2:** the command was used wrongly; `rundr show --catalog` and the list above say how.
 
 ## Rules

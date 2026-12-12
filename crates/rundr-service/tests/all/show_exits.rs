@@ -32,6 +32,10 @@ struct Fake {
     clear: Option<Result<(), Failed>>,
     shows: usize,
     asked: usize,
+    /// The first this many shows are lost: the engine did not answer.
+    show_fails: usize,
+    /// The request id of every show asked.
+    ids: Vec<String>,
 }
 
 /// A clock that moves only when it is slept on.
@@ -56,9 +60,13 @@ fn go(fake: &mut Fake, clock: &Pretend, terminal: Option<&str>, args: &[&str], s
     let mut io = Io { stdin: Box::new(std::io::Cursor::new(stdin)), stdout: Box::new(out.clone()), stderr: Box::new(err.clone()), env, cwd: std::env::temp_dir(), home: std::env::temp_dir(), now: 0, interactive: false };
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
     let fake = RefCell::new(fake);
-    let mut show = |_: &str, _: &str, _: &str| {
+    let mut show = |_: &str, _: &str, id: &str| {
         let mut f = fake.borrow_mut();
         f.shows += 1;
+        f.ids.push(id.to_owned());
+        if f.shows <= f.show_fails {
+            return Err(Failed::Broken("timed out".to_owned()));
+        }
         f.show.clone().unwrap_or(Ok(1))
     };
     let mut wait = |_: &str| {
@@ -154,7 +162,7 @@ fn exit_4_is_the_timeout_with_no_answer_and_it_passes_in_no_time() {
     let clock = Pretend::default();
     let said = go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "5", "-"], SPEC.to_vec());
     assert_eq!(said.code, 4, "{}", said.err);
-    assert!(said.err.contains("has not answered yet") && said.err.contains("rundr show --wait"), "{}", said.err);
+    assert!(said.err.contains("has not answered yet") && said.err.contains("`rundr show --wait --showing 1`"), "{}", said.err);
     assert_eq!(said.out, "");
     assert!(clock.at.get() >= Duration::from_secs(5) && clock.at.get() < Duration::from_secs(6), "{:?}", clock.at.get());
     assert!((10..=20).contains(&clock.sleeps.get()), "it asked every 250 to 500 ms: {}", clock.sleeps.get());
@@ -177,4 +185,64 @@ fn exit_5_is_ended_without_an_answer_and_says_which_way() {
         assert!(said.err.contains(word), "{word}: {}", said.err);
         assert_eq!(said.out, "");
     }
+}
+
+#[test]
+fn a_wait_is_for_one_showing_and_an_answer_to_another_is_never_its_answer() {
+    let clock = Pretend::default();
+    let mut fake = Fake { show: Some(Ok(5)), waits: VecDeque::from([Ok(Wait::Pending { seq: 5 })]), ..Fake::default() };
+    let timed_out = go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "2", "-"], SPEC.to_vec());
+    assert_eq!(timed_out.code, 4, "{}", timed_out.err);
+    assert!(timed_out.err.contains("`rundr show --wait --showing 5`"), "the line names the command to run again: {}", timed_out.err);
+    // Meanwhile something else showed #6 and the person answered it.
+    fake.waits = VecDeque::from([Ok(Wait::Answered { seq: 6, answer: answer() })]);
+    let other = go(&mut fake, &clock, Some("t1"), &["--wait", "--showing", "5"], vec![]);
+    assert_eq!((other.code, other.out.as_str()), (5, ""), "{}", other.err);
+    assert!(other.err.contains("newer"), "{}", other.err);
+    fake.waits = VecDeque::from([Ok(Wait::Pending { seq: 6 })]);
+    assert_eq!(go(&mut fake, &clock, Some("t1"), &["--wait", "--showing", "5"], vec![]).code, 5, "pending for another number is the end too");
+    // Its own answer, read twice the same.
+    fake.waits = VecDeque::from([Ok(Wait::Pending { seq: 5 }), Ok(Wait::Answered { seq: 5, answer: answer() })]);
+    let first = go(&mut fake, &clock, Some("t1"), &["--wait", "--showing", "5"], vec![]);
+    fake.waits = VecDeque::from([Ok(Wait::Answered { seq: 5, answer: answer() })]);
+    let again = go(&mut fake, &clock, Some("t1"), &["--wait", "--showing=5"], vec![]);
+    assert_eq!((first.code, again.code), (0, 0), "{} {}", first.err, again.err);
+    assert_eq!(serde_json::from_str::<Answer>(first.out.trim()).unwrap(), answer());
+    assert_eq!(again.out, first.out);
+    assert_eq!(fake.shows, 1, "no wait of these showed again");
+}
+
+#[test]
+fn a_lost_reply_never_ends_a_wait_before_its_timeout_and_is_never_taken_for_a_refused_spec() {
+    let clock = Pretend::default();
+    let lost = || Err(Failed::Broken("timed out".to_owned()));
+    let mut fake = Fake { waits: VecDeque::from([lost(), lost(), Ok(Wait::Pending { seq: 1 }), lost(), Ok(Wait::Answered { seq: 1, answer: answer() })]), ..Fake::default() };
+    let said = go(&mut fake, &clock, Some("t1"), &["--wait", "--showing", "1"], vec![]);
+    assert_eq!(said.code, 0, "{}", said.err);
+    assert_eq!(fake.asked, 5, "every lost ask was asked again");
+    // A wait that hears nothing until its time is up is "not answered yet", with the command to run again.
+    let mut fake = Fake { show: Some(Ok(3)), waits: VecDeque::from([lost()]), ..Fake::default() };
+    let silent = go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "5", "-"], SPEC.to_vec());
+    assert_eq!(silent.code, 4, "{}", silent.err);
+    assert!(silent.err.contains("--showing 3"), "{}", silent.err);
+    let mut fake = Fake { waits: VecDeque::from([lost()]), ..Fake::default() };
+    assert_eq!(go(&mut fake, &clock, Some("t1"), &["--wait", "--timeout", "5"], vec![]).code, 4);
+}
+
+#[test]
+fn a_show_whose_reply_is_lost_is_asked_again_with_the_same_request_id_and_gives_up_with_exit_3_not_1() {
+    let clock = Pretend::default();
+    let mut fake = Fake { show_fails: 2, show: Some(Ok(7)), ..Fake::default() };
+    let said = go(&mut fake, &clock, Some("t1"), &["-"], SPEC.to_vec());
+    assert_eq!((said.code, said.out.trim()), (0, "shown (#7)"), "{}", said.err);
+    assert_eq!(fake.ids.len(), 3);
+    assert!(fake.ids.iter().all(|id| *id == fake.ids[0]), "one request id for every try: {:?}", fake.ids);
+
+    let mut fake = Fake { show_fails: usize::MAX, ..Fake::default() };
+    let before = clock.at.get();
+    let said = go(&mut fake, &clock, Some("t1"), &["--wait", "-"], SPEC.to_vec());
+    assert_eq!(said.code, 3, "{}", said.err);
+    assert!(said.err.contains("did not answer") && said.err.contains("may or may not"), "{}", said.err);
+    assert!(clock.at.get() - before >= Duration::from_secs(60), "it kept asking for a while: {:?}", clock.at.get() - before);
+    assert!(fake.ids.len() > 10 && fake.ids.iter().all(|id| *id == fake.ids[0]));
 }

@@ -2,7 +2,7 @@
 //! every terminal shows is the engine's ([`rundr_automations::engine::Engine::show`]); what is here is what only the host knows, the core's picture of the terminals, and what it does with a change:
 //! the log line, and the file the windows read ([`rundr_automations::showfile`]), written whole whenever the table changed.
 //!
-//! **Who may show:** only a terminal the core has now. A caller outside one (no `HC_TERMINAL_ID`, or an id the core does not list) is refused in words that say so, and nothing is written. A terminal
+//! **Who may show, or wait:** only a terminal the core has now (a wait may also name one the table holds as ended). A caller outside one (no `HC_TERMINAL_ID`, or an id the core does not list) is refused in words that say so, and nothing is written. A terminal
 //! the core stops listing ends its content ([`Host::show_follow`]), which stays to be read.
 //!
 //! The log says what happened and where, never what: a show (the terminal, how many elements, whether it asks), an answer (the terminal and the control's key, never what was typed), a clear, an end.
@@ -11,6 +11,7 @@ use rundr_automations::engine::{Command, Reply};
 use rundr_automations::ipc::Answer;
 use rundr_automations::model::Ms;
 use rundr_automations::showfile::{self, ShowFile};
+use rundr_show::Wait;
 use rundr_show::cli::not_a_terminal;
 
 use crate::run::Host;
@@ -49,11 +50,18 @@ impl Host {
         }
     }
 
-    /// What `rundr show --wait` asks: what the terminal's content says now.
+    /// What `rundr show --wait` asks: what the terminal's content says now. The caller must be in a terminal the core has, as for a show, unless the table still holds the terminal as ended (its answer
+    /// is still to be read): the check is for a caller that names a terminal that never was.
     pub(crate) fn show_wait(&self, terminal: Option<&str>) -> Answer {
-        let Some(t) = terminal.filter(|t| !t.is_empty()) else { return Answer::failed(0, not_a_terminal("HC_TERMINAL_ID is not set here")) };
+        let wait = match terminal.filter(|t| !t.is_empty()).map(|t| self.engine.show_wait(t)) {
+            Some(Wait::Nothing) | None => match self.show_terminal(terminal) {
+                Ok(t) => self.engine.show_wait(&t),
+                Err(why) => return Answer::failed(0, why),
+            },
+            Some(held) => held,
+        };
         let mut a = Answer::done(0);
-        a.reply = Some(Reply::Waiting { wait: self.engine.show_wait(t) });
+        a.reply = Some(Reply::Waiting { wait });
         a
     }
 

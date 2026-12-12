@@ -16,7 +16,9 @@ fn effect(e: &Effect) -> String {
     let Effect::Finish(o) = e;
     match o {
         Outcome::Answered(_) => "Answered",
-        Outcome::NoAnswerYet => "NoAnswerYet",
+        Outcome::NoAnswerYet { showing: None } => "NoAnswerYet",
+        Outcome::NoAnswerYet { showing: Some(1) } => "NoAnswerYet 1",
+        Outcome::NoAnswerYet { showing: Some(_) } => "NoAnswerYet of another",
         Outcome::Nothing => "Nothing",
         Outcome::Cleared => "Cleared",
         Outcome::Ended => "Ended",
@@ -61,7 +63,7 @@ const ORDER: [&str; 7] = ["nothing", "pending", "pending-newer", "answered", "an
 const TABLE: &[(&str, &[&str])] = &[
     //                nothing           pending         pending-newer        answered              answered-newer        ended            timeout
     ("locating",   &["done [Nothing]", "waiting 1",    "waiting 2",         "done [Answered]",    "done [Answered]",    "done [Ended]",  "done [NoAnswerYet]"]),
-    ("waiting",    &["done [Cleared]", I,              "done [Replaced]",   "done [Answered]",    "done [Replaced]",    "done [Ended]",  "done [NoAnswerYet]"]),
+    ("waiting",    &["done [Cleared]", I,              "done [Replaced]",   "done [Answered]",    "done [Replaced]",    "done [Ended]",  "done [NoAnswerYet 1]"]),
     ("done",       &[I,                I,              I,                   I,                    I,                    I,               I]),
 ];
 

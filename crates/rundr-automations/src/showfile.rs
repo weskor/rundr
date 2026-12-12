@@ -77,8 +77,13 @@ pub fn read(dir: &Path) -> Option<ShowFile> {
     serde_json::from_str(&text).ok()
 }
 
-/// What a window shows: the table the file holds when it is the running engine's (`engine`: its pid and start, from the lease), nothing otherwise.
+/// What a window shows: the table the file holds when it is the running engine's (`engine`: its pid and start, from the lease) and within the limits an engine keeps, nothing otherwise. It runs on the
+/// look's worker, so that the window never checks more than [`rundr_show::MAX_PANELS`] entries of [`rundr_show::MAX_BYTES`] each: a file with more, or an entry whose spec is longer as JSON, shows nothing.
 pub fn shown(dir: &Path, engine: Option<(u32, Ms)>) -> Snapshot {
     let Some(engine) = engine else { return Snapshot::default() };
-    read(dir).filter(|f| (f.pid, f.started) == engine).map(|f| f.snapshot).unwrap_or_default()
+    read(dir).filter(|f| (f.pid, f.started) == engine).map(|f| f.snapshot).filter(within_limits).unwrap_or_default()
+}
+
+fn within_limits(snapshot: &Snapshot) -> bool {
+    snapshot.panels.len() <= rundr_show::MAX_PANELS && snapshot.panels.iter().all(|e| serde_json::to_vec(&e.spec).is_ok_and(|json| json.len() <= rundr_show::MAX_BYTES))
 }

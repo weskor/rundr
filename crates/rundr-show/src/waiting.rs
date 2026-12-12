@@ -1,7 +1,7 @@
 //! One `rundr show --wait`, as a machine (docs/architecture.md, "Explicit state machines"): what each look at the engine's answer means for the one who waits.
 //!
-//! * **locating**: the wait was given no spec, so it waits for what the terminal shows *now*; the first look says which showing that is.
-//! * **waiting**: it waits for the showing numbered `seq` (the one it just made, or the one the first look found).
+//! * **locating**: the wait was given neither a spec nor a showing number, so it waits for what the terminal shows *now*; the first look says which showing that is.
+//! * **waiting**: it waits for the showing numbered `seq` (the one it just made, the one it was told, or the one the first look found), and for no other: another number, pending or answered, is the end of it.
 //! * **done**: it has its outcome; nothing after it changes it.
 //!
 //! A look that finds the showing answered ends the wait with the answer (asked again, the same answer: the table keeps it). A look that finds something else (nothing, the end of the terminal, another
@@ -30,8 +30,8 @@ pub enum Event {
 pub enum Outcome {
     /// The person answered the showing waited for.
     Answered(Answer),
-    /// The time passed with no answer: the person may answer later, and the wait is asked again.
-    NoAnswerYet,
+    /// The time passed with no answer: the person may answer later, and the wait is asked again, for `showing` when it is known.
+    NoAnswerYet { showing: Option<u64> },
     /// Nothing is shown in the terminal (a wait without a spec, and nothing to wait for).
     Nothing,
     /// What was waited for was taken away.
@@ -66,7 +66,8 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let finish = |outcome: Outcome| (State::Done, vec![Effect::Finish(outcome)]);
     let (to, effects) = match (&*state, event) {
         (State::Done, _) => return Vec::new(),
-        (_, Event::TimedOut) => finish(Outcome::NoAnswerYet),
+        (State::Locating, Event::TimedOut) => finish(Outcome::NoAnswerYet { showing: None }),
+        (State::Waiting { seq }, Event::TimedOut) => finish(Outcome::NoAnswerYet { showing: Some(*seq) }),
         (State::Locating, Event::Saw(Wait::Nothing)) => finish(Outcome::Nothing),
         (State::Locating, Event::Saw(Wait::Pending { seq })) => (State::Waiting { seq }, Vec::new()),
         (State::Locating, Event::Saw(Wait::Answered { answer, .. })) => finish(Outcome::Answered(answer)),

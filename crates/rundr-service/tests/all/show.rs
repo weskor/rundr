@@ -121,7 +121,7 @@ fn a_spec_shown_from_a_terminal_the_core_has_reaches_the_file_and_a_window_that_
 fn a_terminal_the_core_does_not_have_is_refused_and_nothing_is_written() {
     let mut lab = lab();
     lab.start();
-    for (terminal, args) in [(Some("no-such-terminal"), vec!["-"]), (None, vec!["-"]), (Some("no-such-terminal"), vec!["--wait", "-"])] {
+    for (terminal, args) in [(Some("no-such-terminal"), vec!["-"]), (None, vec!["-"]), (Some("no-such-terminal"), vec!["--wait", "-"]), (Some("no-such-terminal"), vec!["--wait"]), (None, vec!["--wait", "--showing", "1"])] {
         let said = show(&lab, terminal, &args, GO);
         assert_eq!(said.code, 1, "{}", said.err);
         assert!(said.err.contains("rundr show is for an agent in a rundr terminal"), "{}", said.err);
@@ -265,4 +265,23 @@ fn a_wait_is_ended_by_a_clear_and_by_something_newer_and_with_no_engine_the_comm
     assert_eq!(show(&lab, Some("t1"), &["--clear"], "").code, 3);
     assert_eq!(show(&lab, Some("t1"), &["-"], GO).code, 3);
     assert_eq!(show(&lab, Some("t1"), &["--catalog"], "").code, 0, "the catalog needs no engine");
+}
+
+#[test]
+fn a_window_reads_at_most_the_engines_limits_and_anything_more_reads_as_nothing_shown() {
+    use rundr_show::{Entry, MAX_BYTES, MAX_PANELS, Snapshot};
+    let lab = lab();
+    let dir = lab.dir();
+    let entry = |n: usize, spec: serde_json::Value| Entry { terminal: format!("t{n}"), seq: n as u64 + 1, at: 0, spec, answer: None, ended: false };
+    let small = |n: usize| entry(n, serde_json::from_str(GO).unwrap());
+    let shown = |panels: Vec<Entry>| {
+        showfile::write(&dir, &showfile::ShowFile { pid: 7, started: 9, snapshot: Snapshot { panels, ..Snapshot::default() } }).unwrap();
+        showfile::shown(&dir, Some((7, 9))).panels.len()
+    };
+    assert_eq!(shown((0..MAX_PANELS).map(small).collect()), MAX_PANELS, "the table's own limit is read");
+    assert_eq!(shown((0..=MAX_PANELS).map(small).collect()), 0, "one entry more is not read at all");
+    // A string spec of exactly MAX_BYTES as JSON (two quotes and the text), and one byte more.
+    let text = |bytes: usize| serde_json::Value::String("a".repeat(bytes - 2));
+    assert_eq!(shown(vec![entry(0, text(MAX_BYTES))]), 1);
+    assert_eq!(shown(vec![small(1), entry(0, text(MAX_BYTES + 1))]), 0, "one spec over the limit voids the table");
 }

@@ -11,17 +11,23 @@ fn words(line: &str) -> Vec<String> {
 
 #[test]
 fn an_option_it_does_not_know_is_refused_and_never_ignored() {
-    for line in ["--wat spec.json", "--wait --clear", "--clear spec.json", "--catalog --wait", "--timeout 5 spec.json", "a.json b.json", "--wait --timeout 0", "--wait --timeout 3601", "--wait --timeout soon", "--wait --timeout", ""] {
+    for line in ["--wat spec.json", "--wait --clear", "--clear spec.json", "--catalog --wait", "--timeout 5 spec.json", "a.json b.json", "--wait --timeout 0", "--wait --timeout 3601", "--wait --timeout soon", "--wait --timeout", "--showing 5", "--showing 5 --wait a.json", "--wait --showing", "--wait --showing five", "--wait --showing -1", "--wait --showing 1.5", "--clear --showing 5", ""] {
         assert!(parse(&words(line)).is_err(), "{line:?} must be usage");
     }
 }
 
 #[test]
 fn a_wait_has_a_default_timeout_and_may_have_a_spec() {
-    assert_eq!(parse(&words("--wait")), Ok(Verb::Wait { spec: None, timeout_s: 90 }));
-    assert_eq!(parse(&words("--wait --timeout 3600 -")), Ok(Verb::Wait { spec: Some(Source::Stdin), timeout_s: 3600 }));
-    assert_eq!(parse(&words("--wait --timeout=1 a.json")), Ok(Verb::Wait { spec: Some(Source::File("a.json".into())), timeout_s: 1 }));
+    assert_eq!(parse(&words("--wait")), Ok(Verb::Wait { spec: None, showing: None, timeout_s: 90 }));
+    assert_eq!(parse(&words("--wait --timeout 3600 -")), Ok(Verb::Wait { spec: Some(Source::Stdin), showing: None, timeout_s: 3600 }));
+    assert_eq!(parse(&words("--wait --timeout=1 a.json")), Ok(Verb::Wait { spec: Some(Source::File("a.json".into())), showing: None, timeout_s: 1 }));
     assert_eq!(parse(&words("-- --odd.json")), Ok(Verb::Show { spec: Source::File("--odd.json".into()) }));
+}
+
+#[test]
+fn a_wait_for_a_showing_names_its_number_and_takes_no_spec() {
+    assert_eq!(parse(&words("--wait --showing 5")), Ok(Verb::Wait { spec: None, showing: Some(5), timeout_s: 90 }));
+    assert_eq!(parse(&words("--wait --showing=7 --timeout 3")), Ok(Verb::Wait { spec: None, showing: Some(7), timeout_s: 3 }));
 }
 
 #[test]

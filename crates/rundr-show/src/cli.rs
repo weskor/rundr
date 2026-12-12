@@ -11,12 +11,12 @@ use crate::waiting::Outcome;
 
 /// Shown; with `--wait`, answered.
 pub const EXIT_OK: i32 = 0;
-/// Refused: the catalog, a limit, a terminal the core does not know, the table is full.
+/// Refused: the catalog, a limit, a terminal the core does not know, the table is full, the engine is stopping. Never a connection that broke: that is [`EXIT_NO_ENGINE`].
 pub const EXIT_REFUSED: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
-/// No engine runs.
+/// No engine runs, or it did not answer.
 pub const EXIT_NO_ENGINE: i32 = 3;
-/// The time passed with no answer: `rundr show --wait` asks again.
+/// The time passed with no answer: `rundr show --wait --showing N` asks again.
 pub const EXIT_NO_ANSWER: i32 = 4;
 /// It ended without an answer: cleared, replaced, or the terminal is gone.
 pub const EXIT_ENDED: i32 = 5;
@@ -46,8 +46,8 @@ pub enum Verb {
     Clear,
     /// Show a spec.
     Show { spec: Source },
-    /// Wait for the answer; with a spec, show it first.
-    Wait { spec: Option<Source>, timeout_s: u64 },
+    /// Wait for the answer; with a spec, show it first; with `showing`, wait for that showing and no other. With neither, wait for whatever the terminal shows now.
+    Wait { spec: Option<Source>, showing: Option<u64>, timeout_s: u64 },
 }
 
 /// What is wrong with the words given, as a sentence.
@@ -56,7 +56,7 @@ pub struct Usage {
     pub words: String,
 }
 
-pub const USAGE: &str = "usage: rundr show <file|-> | --wait [--timeout S] [<file|->] | --clear | --catalog";
+pub const USAGE: &str = "usage: rundr show <file|-> | --wait [--timeout S] [--showing N | <file|->] | --clear | --catalog";
 
 /// What `rundr show --help` prints (exit 0).
 pub const HELP: &str = "\
@@ -64,12 +64,14 @@ rundr show: put something in this terminal's Agent panel, and wait for the perso
 
   rundr show <file|->                         show this spec in place of what this terminal shows (`-` reads it from standard input)
   rundr show --wait <file|->                  show it and wait for the answer: one line of JSON on standard output
-  rundr show --wait [--timeout S]             wait for the answer to what this terminal shows now; S is 1 to 3600 seconds (default 90)
+  rundr show --wait --showing N [--timeout S] wait for the answer to showing N (the number `shown (#N)` said) and to no other; S is 1 to 3600 seconds (default 90)
+  rundr show --wait [--timeout S]             wait for the answer to whatever this terminal shows now, whichever showing that is (prefer --showing N)
   rundr show --clear                          take this terminal's content away
   rundr show --catalog                        print the components, their props, the answer and the limits
 
-Exit codes: 0 shown (with --wait: answered), 1 refused (the words say why), 2 usage, 3 the engine is not running,
-4 no answer yet (the time passed; `rundr show --wait` asks again and does not show again), 5 it ended without an answer (cleared, replaced, or the terminal is gone).
+Exit codes: 0 shown (with --wait: answered), 1 refused (the words say why), 2 usage, 3 the engine is not running or did not answer,
+4 no answer yet (the time passed; the line names the `rundr show --wait --showing N` that asks again and does not show again),
+5 it ended without an answer (cleared, replaced by another showing, or the terminal is gone).
 ";
 
 fn usage(words: impl Into<String>) -> Usage {
@@ -83,6 +85,7 @@ pub fn parse(args: &[String]) -> Result<Verb, Usage> {
     }
     let (mut wait, mut clear, mut catalog) = (false, false, false);
     let mut timeout: Option<u64> = None;
+    let mut showing: Option<u64> = None;
     let mut sources: Vec<Source> = Vec::new();
     let mut options_over = false;
     let mut words = args.iter();
@@ -101,6 +104,11 @@ pub fn parse(args: &[String]) -> Result<Verb, Usage> {
                 let value = words.next().ok_or_else(|| usage("--timeout needs the seconds to wait."))?;
                 timeout = Some(seconds(value)?);
             }
+            "--showing" => {
+                let value = words.next().ok_or_else(|| usage("--showing needs the number of the showing: `shown (#N)` said it."))?;
+                showing = Some(number(value)?);
+            }
+            _ if word.starts_with("--showing=") => showing = Some(number(&word["--showing=".len()..])?),
             _ if word.starts_with("--timeout=") => timeout = Some(seconds(&word["--timeout=".len()..])?),
             other => return Err(usage(format!("{other:?} is not an option of rundr show."))),
         }
@@ -110,19 +118,26 @@ pub fn parse(args: &[String]) -> Result<Verb, Usage> {
     }
     let source = sources.pop();
     if clear || catalog {
-        if wait || timeout.is_some() || source.is_some() || (clear && catalog) {
-            return Err(usage("--clear and --catalog stand alone: they do not go with a spec, --wait, --timeout or each other."));
+        if wait || timeout.is_some() || showing.is_some() || source.is_some() || (clear && catalog) {
+            return Err(usage("--clear and --catalog stand alone: they do not go with a spec, --wait, --showing, --timeout or each other."));
         }
         return Ok(if clear { Verb::Clear } else { Verb::Catalog });
     }
     if timeout.is_some() && !wait {
         return Err(usage("--timeout is for --wait."));
     }
+    if showing.is_some() && (!wait || source.is_some()) {
+        return Err(usage("--showing N is for --wait with no spec: it waits for that showing."));
+    }
     match (wait, source) {
-        (true, spec) => Ok(Verb::Wait { spec, timeout_s: timeout.unwrap_or(DEFAULT_TIMEOUT_S) }),
+        (true, spec) => Ok(Verb::Wait { spec, showing, timeout_s: timeout.unwrap_or(DEFAULT_TIMEOUT_S) }),
         (false, Some(spec)) => Ok(Verb::Show { spec }),
         (false, None) => Err(usage("Say what to show: a file, or - for standard input.")),
     }
+}
+
+fn number(text: &str) -> Result<u64, Usage> {
+    text.parse::<u64>().map_err(|_| usage(format!("--showing is the number of a showing, as `shown (#N)` says it; {text:?} is not.")))
 }
 
 fn seconds(text: &str) -> Result<u64, Usage> {
@@ -173,7 +188,8 @@ pub fn answer_line(answer: &Answer) -> String {
 pub fn outcome_lines(outcome: &Outcome) -> (i32, String) {
     match outcome {
         Outcome::Answered(answer) => (EXIT_OK, answer_line(answer)),
-        Outcome::NoAnswerYet => (EXIT_NO_ANSWER, "the person has not answered yet: `rundr show --wait` asks again (it does not show again)".to_owned()),
+        Outcome::NoAnswerYet { showing: Some(seq) } => (EXIT_NO_ANSWER, format!("the person has not answered yet: `rundr show --wait --showing {seq}` waits again for this showing (it does not show again)")),
+        Outcome::NoAnswerYet { showing: None } => (EXIT_NO_ANSWER, "the person has not answered yet: `rundr show --wait` waits again (it does not show again)".to_owned()),
         Outcome::Nothing => (EXIT_ENDED, "nothing is shown in this terminal: there is nothing to wait for".to_owned()),
         Outcome::Cleared => (EXIT_ENDED, "it ended without an answer: what this terminal showed was cleared".to_owned()),
         Outcome::Ended => (EXIT_ENDED, "it ended without an answer: the terminal ended".to_owned()),
