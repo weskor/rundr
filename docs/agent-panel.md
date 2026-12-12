@@ -1,7 +1,8 @@
 # The agent panel
 
-**Status: the first slice is being built.** "Built" below is in the code; "Later" is decided in outline and not built. The first version of this page was a proposal; what changed from it, and why, is
-in "What changed from the proposal" at the end.
+**Status: the first slice is built.** An agent in a rundr terminal shows a page or asks the person something with `rundr show`, the Agent panel draws it beside the terminals, and the answer comes back
+through `rundr show --wait`. "Later" is decided in outline and not built. It has been run against rundr's own stand-ins for herdr-core and for an agent, and by nobody with a real agent yet: see "Not
+proven". The first version of this page was a proposal; what changed from it, and why, is in the table at the end.
 
 ## The problem
 
@@ -29,24 +30,29 @@ is there to find out.
 ## The command
 
 ```sh
-rundr show spec.json            # show this spec in place of what this terminal shows
-rundr show -                    # the spec on stdin
-rundr show --wait spec.json     # show it and wait for the person's answer; the answer is one line of JSON on stdout
-rundr show --wait               # wait for the answer to what this terminal already shows (after a timeout: ask again)
-rundr show --wait --timeout 60  # how long to wait, in seconds (default 90, at most 3600)
-rundr show --clear              # take this terminal's content away
-rundr show --catalog            # print the catalog (components, props, the answer, the limits) for a prompt
+rundr show spec.json                 # show this spec in place of what this terminal shows; prints `shown (#N)`
+rundr show -                         # the spec on stdin
+rundr show --wait spec.json          # show it and wait for the person's answer: one line of JSON on stdout
+rundr show --wait --showing N        # wait for the answer to showing N, and to no other
+rundr show --wait --timeout 60       # how long to wait, in seconds (default 90, at most 3600)
+rundr show --clear                   # take this terminal's content away
+rundr show --catalog                 # print the catalog (components, props, the answer, the limits) for a prompt
 ```
 
-- **Who is showing.** The command reads its terminal from `HC_TERMINAL_ID`, which herdr-core sets in every terminal it starts, as `rundr board` does. Content belongs to that terminal. Outside a
-  terminal the core knows, the spec is refused with a message that says so.
+- **Who is showing.** The command reads its terminal from `HC_TERMINAL_ID`, which herdr-core sets in every terminal it starts, as `rundr board` does. Content belongs to that terminal. A caller with
+  no such variable, or with an id herdr-core does not have, is refused in words that say so.
 - **Errors go back to the agent** in words it can act on, each with its place: `elements.go.props.tone: one of "default", "primary", "danger"`. Everything wrong is said at once (up to 20). Nothing
   half-valid is drawn and nothing is cut short.
-- **Exit codes:** 0 shown (with `--wait`: answered); 1 refused (the catalog, a limit, not in a terminal the core knows); 2 usage; 3 the engine is not running; 4 no answer yet (the timeout passed:
-  `rundr show --wait` asks again without showing again); 5 it ended without an answer (the person cleared it, or something newer replaced it).
+- **Exit codes:** 0 shown (with `--wait`: answered); 1 refused (the catalog, a limit, not a terminal herdr-core has, too many terminals showing, shown again too fast); 2 usage; 3 the engine is not
+  running or did not answer; 4 no answer yet; 5 it ended without an answer (the person cleared it, another showing replaced it, the terminal is gone).
 - **A wait is short on purpose.** An agent's own program stops a command that runs too long, usually after a couple of minutes, and a person may take longer than that. So a wait ends by itself
-  (exit 4) and is asked again; the answer is kept for whoever asks, and asking twice reads the same answer.
-- **A show is done once:** it carries a request id as `rundr board`'s commands do, so one whose answer was lost and which is sent again does not show twice.
+  (exit 4) and is asked again; the line of exit 4 names the command, `rundr show --wait --showing N`, which waits again and does not show again. The answer is kept for whoever asks, and asking twice
+  reads the same answer.
+- **A wait is for one showing.** Each showing has a number. `--wait --showing N` ends 5 when the terminal shows another number by then, so an answer to a later question is never read as the answer
+  to an earlier one. `rundr show --wait` with neither a spec nor a number reads whatever is shown now.
+- **A show is done once:** it carries a request id as `rundr board`'s commands do. When the engine's reply is lost the command asks again with the same id (for 90 seconds) and nothing is shown
+  twice; a lost reply inside a wait is asked again until the wait's time is up.
+- With `--wait`, stdout holds only the answer's line; every other word is on stderr.
 
 ## The spec
 
@@ -73,9 +79,7 @@ json-render's shape: `root`, a flat `elements` map, `children` by key, `on` for 
 - **Every element is under the root, once.** A child that is not there, an element in two places, a circle and an element under nothing are each refused with their place.
 - **Text is plain.** A label is one line; no text may hold a control character (an escape sequence starts with one) or a direction override (which makes text read as something it is not).
 - **Limits**, checked before anything is drawn: a spec 64 KiB, 200 elements, 12 deep; Markdown 32 KiB an element; a label 200 characters, an option's detail 500, a value 200; a Pick 50 options;
-  typed text 4 KiB; a terminal shows again no sooner than 100 ms after its last show (`MIN_SHOW_GAP_MS`; sooner is refused: put what you have to show in one spec).
-
-The types, the check and the limits are `crates/rundr-show` (pure: no clock, no socket, no disk, no UI).
+  typed text 4 KiB; a terminal shows at most once in 100 ms.
 
 ## The catalog
 
@@ -89,33 +93,43 @@ Small on purpose: each component is a rune view that meets the design system, ha
 | `Pick` | `label`, `options: [{ value, label, detail }]` or plain strings, `multiple` | `submit`: the option's value, or a list of them |
 | `Input` | `label`, `placeholder`, `multiline` | `submit`: the text |
 
-The catalog is one table in the code: the check reads the names it allows from it, and `rundr show --catalog` and the skill's catalog section are written from it, so a component cannot be checked one
-way and described another.
+The catalog is one table in the code: the check reads the names it allows from it, and `rundr show --catalog` and the skill's catalog section are written from it (a test holds the skill's section to
+it), so a component cannot be checked one way and described another.
+
+**What Markdown draws:** headings, lists, task lists (read only), tables, code blocks, inline code and links to the web. An image is never fetched or read: it is drawn as its text. Raw HTML is drawn
+as text. A `ui` outline and a Mermaid fence are drawn as code blocks, not as figures (see "Still open").
 
 ## The answer
 
-One press or one submit sends the whole form, once for each spec shown:
+One press or one submit sends the whole form, once for each showing:
 
 ```json
 { "element": "go", "event": "press", "value": "fix", "values": { "which": "app", "note": "not the slow ones" } }
 ```
 
 `element` is the control that sent it and `value` its value; `values` has every Pick's and Input's value (`null` where nothing was picked). A spec with a Pick or an Input and no Button gets a **Send**
-button from the panel. After the answer the controls are done ("Sent to Claude Code") until the agent shows something new.
+button from the panel, which answers as the last Pick or Input that has a value. After the answer the controls are done ("Sent to Codex") until the agent shows something new.
 
 The window makes the answer and the engine takes it. The engine checks it against the spec it answers: a value that is not the spec's, an option that was not offered, or text that could not have been
-typed is refused, and so is an answer to a spec that has been replaced since (each showing has a number, and an answer names the one it answers).
+typed is refused, and so is an answer to a showing that has been replaced since. A refusal is shown in the panel in the engine's words, with the controls live again.
 
 **The answer is read by `rundr show --wait`, and is not typed into the agent's pane.** Typing it was in the proposal; it waits for a rule (see "Later").
 
 ## The panel
 
-- **Where:** a tab "Agent" in the space's side region, beside Changes and Files. A space has the tab while one of its terminals shows something.
-- **It never opens the region and never takes the keyboard.** Opening the region narrows the terminals, and an agent's program redraws when its terminal is resized. The tab carries a dot while it has
-  something unread; with the region closed the dot is on the region's button, and a spec that asks is said once as a notification, as an agent that needs you is.
+- **Where:** a tab "Agent" in the space's side region, beside Changes and Files. A space has the tab while one of its terminals shows something. `agent.open` and `agent.close` are in the palette
+  and the shortcut editor, and the titlebar has an Agent button while the space has content.
+- **It never opens the region and never takes the keyboard.** Opening the region narrows the terminals, and an agent's program redraws when its terminal is resized. The tab and the titlebar's
+  button carry a dot while there is something unread. A spec that asks, shown in the last two minutes while the panel is not in front, is said once as an agent that needs you is (the notification
+  names the agent, the tab and the space, and holds nothing the agent wrote).
+- **Content that goes does not move the keyboard either.** When the last content of a space goes (the agent cleared it) while the keyboard is in the panel or the region is maximised, the panel
+  stays and says that nothing is shown now; the tab leaves when the person has left it. With the keyboard in the terminals, the panel behind comes forward, or the region closes if Agent was alone.
 - **Who said it:** the panel's head names the agent and when it showed this. Several terminals of one space that show something are switched between in the head.
-- **Ended:** when the terminal is gone from the core, what it showed stays to be read, marked ended, with its controls done.
-- **Clear:** the head's close button takes the content away (the agent's `--clear` does the same); a wait for it ends with exit 5.
+- **A Pick** is a list of rows, each one pressable thing with its mark, its label and its detail; a radio mark picks one, a check mark any number.
+- **A new showing is not live at once.** One that replaces another while the panel is in view takes no press for the first 400 ms, and the keyboard that was in the old showing's field is not in
+  the new one's: a press or an Enter meant for the old question does not answer the new one. A control answers only the showing it was drawn for.
+- **Ended:** when the terminal is gone from herdr-core, what it showed stays to be read, marked ended, with its controls done.
+- **Clear:** the head's close button ("Clear what Codex shows") takes the content away (the agent's `--clear` does the same); a wait for it ends with exit 5.
 - **Keyboard:** the side panel's rules (`side.focus`; Escape returns to the terminal and keeps the panel). Every control is a Tab stop.
 
 ## Who owns what
@@ -124,27 +138,49 @@ typed is refused, and so is an answer to a spec that has been replaced since (ea
 flowchart LR
   A[Agent in a pane] -->|"rundr show: a spec"| C[rundr CLI]
   C -->|"socket: checked against the catalog"| E[engine: the table of what every terminal shows]
-  E -->|"snapshot file"| W[window: checks again, draws the Agent panel]
+  E -->|"a file, written when the table changes"| W[window: checks again, draws the Agent panel]
   W -->|"socket: the answer, with the window's session"| E
   E -->|"rundr show --wait: the answer"| C
   S[the show skill] -.teaches.-> A
 ```
 
-- **The engine owns the content** (`rundr automation serve`, the process that already owns the board): one table in memory, at most 64 terminals, written as a snapshot for windows whenever it changes.
-  It outlives the window, so an agent that shows something with no window open is seen when one opens, and it is where a wait is answered. A terminal that ends makes room first; with none ended, a new
-  terminal is refused, never an old one dropped.
-- **Not kept across a restart of the engine:** an old panel would be misleading.
-- **A window checks every spec again** before it draws: the snapshot is a file any process of the user can write.
-- **An answer carries the window's session**, as every command only the window's page may give does: an agent that answers its own question through the socket does it on purpose, not by accident.
+- **The engine owns the content** (`rundr automation serve`, the process that already owns the board): one table in memory, at most 64 terminals, written to a file of its own in the engine's folder
+  for windows whenever it changes. It outlives the window, so an agent that shows something with no window open is seen when one opens, and it is where a wait is answered. A terminal that ends makes
+  room first; with none ended, a new terminal is refused, never an old one dropped.
+- **Not kept across a restart of the engine:** an old panel would be misleading. Showings are numbered from the engine's start time, so a number is never used twice.
+- **A window checks every spec again** before it draws: the file is one any process of the user can write. It is read on a worker, only while it is the running engine's, and only up to the table's own
+  limits (64 entries of 64 KiB); more reads as nothing shown.
+- **An answer carries the window's session**, as every command only the window's page may give does: the command line cannot answer for a person. Clearing needs none: the agent clears its own.
+- **The terminal is the caller's word.** Any process of the user can name any terminal herdr-core has, as it can type into any of them through herdr-core; the check is against a caller that is in
+  no terminal at all.
+- **The engine's log** (`hc attach rundr-automations`) has one line for a show, an answer, a clear and an end, with the terminal and the control's key and never the text.
 
 ## Safety
 
-- **Everything in a spec is untrusted.** Text is drawn as text; Markdown is the subset the Overview's description draws; links go through the opener's rules (web and mail only, after the question a
-  terminal link gets).
+- **Everything in a spec is untrusted.** Text is drawn as text. A link in Markdown is a web link or nothing, and a press on one whose text is not its address is asked about as a link in terminal
+  text is.
 - **No code, no styling, no file access, one action.** The catalog is data.
-- **No focus theft.** The panel never takes the keyboard and never opens the region.
-- **What is shown is the agent's, and looks it:** the head names the agent, and the panel has no component that looks like one of rundr's own dialogs.
-- **Bounded:** the limits above; 64 terminals; one answer for each showing.
+- **No focus theft.** The panel never takes the keyboard and never opens the region, and content that goes does not move the keyboard.
+- **What is shown is the agent's, and looks it:** the head names the agent, and nothing the agent wrote leaves the panel's body (not the tab, a tooltip, the notification or the log).
+- **Bounded:** the limits above; 64 terminals; one show in 100 ms for a terminal; one answer for each showing.
+
+## Where the code is
+
+| What | Where |
+|---|---|
+| the spec and its check, the catalog, the answer, one terminal's content as a machine, the table, the wait as a machine, the command's grammar | `crates/rundr-show` |
+| the engine's table, the file for windows | `crates/rundr-automations/src/engine/show.rs`, `crates/rundr-automations/src/showfile.rs` |
+| who may show, the log, the command line's process | `crates/rundr-service/src/show.rs`, `crates/rundr-service/src/show_cli.rs` |
+| the panel: its views, its phases, its scenes and poses | `crates/features/agent-panel` (the window's half: `app/src/hosts/agent_panel.rs`) |
+| when the tab comes and goes | `crates/features/side/src/machine.rs` |
+| the skill | `skills/show/SKILL.md` |
+
+## Not proven
+
+- **No real agent has used it.** Whether a model taught by the skill reaches for it, writes specs that pass, and reads the exit codes as taught is what the slice is for.
+- **Not run against a real herdr-core or a real engine and window together.** The engine's half is tested against rundr's stand-in for the core; the panel against scenes; the two together in one
+  test in one process, with the window's own code and no socket.
+- The notification and the dot were not seen on a desktop.
 
 ## Later, in this order
 
@@ -156,6 +192,11 @@ flowchart LR
 4. **A setting** to turn the panel off for an agent kind.
 5. **Automations:** `ui.show` beside `ui.pick` and `ui.input` (`docs/automations.md`, "Run by hand").
 6. **Another machine:** an agent whose terminal lives on another machine has no engine socket there; today it is refused.
+
+## Still open
+
+Whether an agent's `ui` outlines (`rune-parts`, which the Overview and the walkthrough already draw inside Markdown) and Mermaid fences are drawn in the panel's Markdown too, so that rundr has one
+grammar for what an agent draws and not two. They need the Changes view's figure state, which the panel has not.
 
 ## Not in scope
 
@@ -170,7 +211,7 @@ flowchart LR
 |---|---|---|
 | First slice read-only: `Stack`, `Heading`, `Text`, `List`, `Table`, `KeyValue` | First slice is the answer loop: `Stack`, `Markdown`, `Button`, `Pick`, `Input`, `--wait` | Markdown in the Files pane already shows tables, task lists and diagrams; asking is what rundr could not do, and it is what tells whether agents use the panel |
 | Thirteen components | Five; `Heading`, `Text`, `List`, `Table`, `KeyValue` are Markdown | Each component costs scenes, poses, the census and a budget; a model writes Markdown without being taught |
-| `--wait` blocks until the person answers | A wait ends after 90 s (exit 4) and is asked again | An agent's program stops a command that runs for minutes |
+| `--wait` blocks until the person answers | A wait ends after 90 s (exit 4) and is asked again, for one showing by its number | An agent's program stops a command that runs for minutes; a wait with no number could read the answer to another question |
 | Without `--wait`, the answer is typed into the pane | Not yet | A press would type the agent's own text into whatever the pane runs then |
 | Opens the region on the first show | Never opens it; a dot and a notification | Opening narrows the terminals, and the agent's program redraws |
 | Owner: the engine or the window | The engine | It outlives the window, already has the socket and request ids, and is where a wait can be answered |
@@ -178,6 +219,5 @@ flowchart LR
 | One answer is one control's value | One answer is the whole form | An agent that asks two things should get both |
 | `on` needed on every control | `on` may be left out | Less for a model to get wrong; the shape stays json-render's |
 | Exit 3: no window to show it in | Exit 3: no engine; 4: no answer yet; 5: ended without one | The command talks to the engine, which keeps the content until a window shows it |
-
-Still open: whether an agent's `ui` outlines (`rune-parts`, which the Overview and the walkthrough already draw inside Markdown) are drawn in the panel's Markdown too, so that rundr has one grammar for
-what an agent draws and not two.
+| 20 patches a second | One show in 100 ms for a terminal | There is no streaming yet; a loop of shows must not write a file and wake every window each time |
+| Links: web and mail, after a question | Web only; asked about when the text is not the address | The rule a link in terminal text has |
