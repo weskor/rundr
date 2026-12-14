@@ -64,26 +64,31 @@ fn merged_path(login: Option<&std::ffi::OsStr>, usual: &[PathBuf], current: &std
     std::env::join_paths(dirs).ok()
 }
 
-/// Where a core of this session listens: `$HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock` (`$HC_SESSION`, `default`). None where neither is known (macOS without `XDG_RUNTIME_DIR`).
-fn socket_path() -> Option<PathBuf> {
-    if let Some(socket) = std::env::var_os("HC_SOCKET").filter(|s| !s.is_empty()) {
-        return Some(socket.into());
+/// Where a core of this session listens, as herdr-core places it: `$HC_SOCKET`; else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`; else, in its state directory,
+/// `$XDG_STATE_HOME/herdr-core/<session>/<session>.sock` (`~/.local/state` without `XDG_STATE_HOME`: macOS sets no `XDG_RUNTIME_DIR`). The session is `$HC_SESSION`, else `default`.
+fn socket_path() -> PathBuf {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    let session = var("HC_SESSION").map(|s| s.to_string_lossy().into_owned());
+    socket_at(var("HC_SOCKET"), var("XDG_RUNTIME_DIR"), var("XDG_STATE_HOME"), &home(), session.as_deref().unwrap_or("default"))
+}
+
+fn socket_at(socket: Option<std::ffi::OsString>, runtime: Option<std::ffi::OsString>, state: Option<std::ffi::OsString>, home: &Path, session: &str) -> PathBuf {
+    if let Some(socket) = socket {
+        return socket.into();
     }
-    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|s| !s.is_empty())?;
-    let session = std::env::var("HC_SESSION").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "default".to_owned());
-    Some(PathBuf::from(run).join("herdr-core").join(format!("{session}.sock")))
+    let file = format!("{session}.sock");
+    if let Some(run) = runtime {
+        return PathBuf::from(run).join("herdr-core").join(file);
+    }
+    state.map_or_else(|| home.join(".local/state"), PathBuf::from).join("herdr-core").join(session).join(file)
 }
 
 /// Whether a herdr-core is serving, **without starting one**: `hc connect`, `hc ls` and `hc server status` each start a core when none runs (measured on 0.1.22), so a program that must not start one asks
-/// here first. The core's socket is connected to and dropped; where its place is not known the process list is read for a `herdr-core serve`. None: it cannot be told (not a Unix system).
+/// here first. The core's socket is connected to and dropped. None: it cannot be told (not a Unix system).
 pub fn listening() -> Option<bool> {
     #[cfg(unix)]
     {
-        if let Some(path) = socket_path() {
-            return Some(std::os::unix::net::UnixStream::connect(path).is_ok());
-        }
-        let out = Command::new("ps").args(["-axo", "command="]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).lines().any(|l| l.split_whitespace().next().is_some_and(|p| p.ends_with("herdr-core")) && l.split_whitespace().nth(1) == Some("serve")))
+        Some(std::os::unix::net::UnixStream::connect(socket_path()).is_ok())
     }
     #[cfg(not(unix))]
     {
@@ -192,6 +197,16 @@ mod tests {
         assert_eq!(std::env::split_paths(&merged).collect::<Vec<_>>(), ["/custom/bin", "/opt/homebrew/bin", "/usr/bin", "/home/test/.local/bin", "/bin"].map(PathBuf::from));
         let fallback = merged_path(None, &usual, &current).unwrap();
         assert_eq!(std::env::split_paths(&fallback).collect::<Vec<_>>(), ["/home/test/.local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn the_socket_is_where_herdr_core_puts_it() {
+        let home = Path::new("/home/me");
+        let os = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(socket_at(os("/x/hc.sock"), os("/run/user/1"), os("/s"), home, "default"), PathBuf::from("/x/hc.sock"));
+        assert_eq!(socket_at(None, os("/run/user/1"), os("/s"), home, "work"), PathBuf::from("/run/user/1/herdr-core/work.sock"));
+        assert_eq!(socket_at(None, None, os("/s"), home, "work"), PathBuf::from("/s/herdr-core/work/work.sock"));
+        assert_eq!(socket_at(None, None, None, home, "default"), PathBuf::from("/home/me/.local/state/herdr-core/default/default.sock"));
     }
 
     // Fakes the binary with a shell script.
