@@ -74,6 +74,11 @@ impl Panes {
         self.unfolded.contains(id)
     }
 
+    /// The source of the diagram `id`, which is not drawn, is shown whole from now on.
+    pub fn unfold(&mut self, id: &str) {
+        self.unfolded.insert(id.to_owned());
+    }
+
     /// The cell the frame writes the viewport's scroll to.
     fn cell(&self, id: &str) -> Rc<Cell<Seen>> {
         self.seen.borrow_mut().entry(id.to_owned()).or_default().clone()
@@ -111,11 +116,12 @@ pub fn pan_key(id: &str) -> String {
     format!("diagram-{id}-pan")
 }
 
-/// Whose diagrams: a Change view's (kept in the view), or a tab of the Files pane's (kept in the tab, by its number).
+/// Whose diagrams: a Change view's (kept in the view), a tab of the Files pane's (kept in the tab, by its number), or the Agent panel's (kept in the form of the showing in view in the space).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Home {
     Change,
     Files(u64),
+    Agent,
 }
 
 /// What draws a generated `ui` block (the Changes view's prose may hold them; a Files tab's is a document and keeps them as code): the plan of one, and the words of the line over
@@ -354,7 +360,7 @@ impl Site<'_> {
 /// The source of the diagram `id`, which is not drawn, is shown whole.
 pub fn unfold_diagram(host: &mut impl DiagramHost, space: &str, home: Home, id: &str) {
     if let Some(panes) = host.diagram_panes(space, home) {
-        panes.unfolded.insert(id.to_owned());
+        panes.unfold(id);
     }
 }
 

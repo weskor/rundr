@@ -39,6 +39,7 @@ fn put<H: AgentPanelScenes>(s: &mut H, panels: Vec<Entry>, arrange: Arrange) {
 
 pub fn register<H: AgentPanelScenes>(r: &mut Registry<H>) {
     r.scene("agent-report", report::<H>);
+    r.scene("agent-diagram", diagram::<H>);
     r.scene("agent-form", form::<H>);
     r.scene("agent-live", live::<H>);
     r.scene("agent-multiple", multiple::<H>);
@@ -58,6 +59,11 @@ pub fn register<H: AgentPanelScenes>(r: &mut Registry<H>) {
 /// A report that only reads: Markdown with a heading, a table and a task list.
 pub fn report<H: AgentPanelScenes>(s: &mut H) {
     put(s, vec![entry("t1", 1, 4 * fixtures::MIN, fixtures::report())], Arrange::Alone);
+}
+
+/// A report with a flowchart drawn in it, and a second diagram that does not read: shown as code under the line that says so.
+pub fn diagram<H: AgentPanelScenes>(s: &mut H) {
+    put(s, vec![entry("t1", 14, 3 * fixtures::MIN, fixtures::diagram())], Arrange::Alone);
 }
 
 /// A form that asks: Markdown, a Pick with details (the second option is picked), an Input with some text typed in it, a primary and a default Button.

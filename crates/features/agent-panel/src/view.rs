@@ -12,6 +12,8 @@ use rundr_change::safe;
 use rundr_show::{Checked, Choice, Entry, Gap, Node, Part, Tone};
 use rundr_ui::buttons::{self, CONTROL_H};
 use rundr_ui::tokens::{self, radius, space, ty};
+use rundr_ui::mermaid_view::{self, Panes};
+use rundr_ui::mermaid;
 use rundr_ui::{caveat, scrolls, theme, when};
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Kit, Markdown, TextArea, TextInput};
@@ -21,6 +23,9 @@ use crate::form::{Form, SEND_KEY};
 use crate::pick_row::{Row, pick_row};
 use crate::plan::Plan;
 use crate::{AgentPanelHost, choose, clear, entries, in_view, open_link, send};
+
+/// How wide the panel is taken to be before its first layout (a region's usual width): a diagram is laid out for the width it is told, and the first frame is the only one that does not know it.
+const UNKNOWN_W: f32 = 600.0;
 
 /// The key of the panel's scroller.
 pub const SCROLL: &str = "agent-scroll";
@@ -38,6 +43,9 @@ struct Ctx<'a> {
     submits: bool,
     /// The width the Markdown has to draw code and tables in.
     width: f32,
+    /// The space the panel is in, and the zoom of the showing's diagrams (kept in the showing's form, not in the one an answered showing draws its controls from).
+    space: &'a str,
+    diagrams: &'a Panes,
 }
 
 /// The panel's content: the head, then the body in a scroller.
@@ -53,7 +61,8 @@ pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
         None => col().key("agent-body"),
         Some(Plan::Unshowable) => notice(k, "agent-unshowable", &format!("{name} sent something rundr could not show.")),
         Some(Plan::Show { spec, answered, ended }) => {
-            let width = (s.panel_width() - 2.0 * space::S6).max(200.0);
+            let laid = s.panel_width();
+            let width = ((if laid > 0.0 { laid } else { UNKNOWN_W }) - 2.0 * space::S6).max(200.0);
             let form = s.agent().forms.get(&entry.terminal).filter(|f| f.seq == entry.seq);
             let live = form.is_some_and(|f| f.state.is_live());
             // Once it was answered the controls show what was sent, not what the form held.
@@ -66,7 +75,9 @@ pub fn content<H: AgentPanelHost>(s: &H, k: &Kit) -> El {
                     &stray
                 }
             };
-            let cx = Ctx { p, k, terminal: &entry.terminal, seq: entry.seq, form, live, submits: !spec.has_button(), width };
+            let none = Panes::default();
+            let diagrams = s.agent().forms.get(&entry.terminal).filter(|f| f.seq == entry.seq).map_or(&none, |f| &f.diagrams);
+            let cx = Ctx { p, k, terminal: &entry.terminal, seq: entry.seq, form, live, submits: !spec.has_button(), width, space, diagrams };
             let mut body = col().key("agent-body").w_full().gap(space::S5).child(node::<H>(&cx, spec.root()));
             if spec.asks() && !spec.has_button() {
                 body = body.child(buttons_row(vec![send_button::<H>(&cx, spec)]));
@@ -202,25 +213,35 @@ fn buttons_row(buttons: Vec<El>) -> El {
     row().w_full().flex_wrap().gap(space::S4).center_y().children(buttons)
 }
 
-/// What the agent wrote as Markdown: the Overview's description's style, the text made safe first, a link only through the opener's rules.
+/// What the agent wrote as Markdown: the Overview's description's style, the text made safe first, a link only through the opener's rules. A fenced ```` ```mermaid ```` block is a diagram
+/// (`rundr_ui::mermaid_view`, with the Overview's caps and its way of showing one that is not drawn): the text is cut at each one and the Markdown draws what is between. The diagrams
+/// are named by the element's key, and their zoom is kept in the showing's form.
 fn markdown<H: AgentPanelHost>(cx: &Ctx, key: &str, source: &str) -> El {
     let p = cx.p;
     let style = markdown_style(p, p.text, cx.width);
     let safe = safe::sanitize(source, "");
-    let drawn = safe.clone();
-    Markdown::new(safe)
-        .style(style)
-        .autolink(false)
-        .tasks_read_only()
-        .selectable(true)
-        .scroll_wide(true)
-        .on_link_tx(move |s: &mut H, url: &str, tx: &mut Tx| {
-            open_link(s, &drawn, url);
-            tx.blur();
-        })
-        .link_help(|url| Some(url.to_owned()))
-        .build(kit(p))
-        .key(format!("agent-{key}"))
+    let safe = mermaid::guard(&safe).unwrap_or(safe);
+    let draw = |markdown: String, name: String| {
+        let drawn = markdown.clone();
+        Markdown::new(markdown)
+            .style(style.clone())
+            .autolink(false)
+            .tasks_read_only()
+            .selectable(true)
+            .scroll_wide(true)
+            .on_link_tx(move |s: &mut H, url: &str, tx: &mut Tx| {
+                open_link(s, &drawn, url);
+                tx.blur();
+            })
+            .link_help(|url| Some(url.to_owned()))
+            .build(kit(p))
+            .key(name)
+    };
+    let site = mermaid_view::Site { panes: cx.diagrams, home: mermaid_view::Home::Agent, ui: None, k: cx.k, style: style.clone(), space: cx.space, scope: format!("agent-{key}"), width: cx.width };
+    match site.flow::<H>(&safe, |range, i| draw(safe[range].to_owned(), format!("agent-{key}-md-{i}"))) {
+        Some(runs) => col().key(format!("agent-{key}")).w_full().gap(space::S5).children(runs),
+        None => draw(safe.clone(), format!("agent-{key}")),
+    }
 }
 
 /// A control that is done: `layer2` with the faint words, as a dialog's primary is while it cannot be pressed.

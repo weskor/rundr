@@ -90,7 +90,7 @@ Small on purpose: each component is a rune view that meets the design system, ha
 | Component | Props | Answers with |
 |---|---|---|
 | `Stack` | `gap`; its `children` one under another | |
-| `Markdown` | `text`: headings, lists, task lists, tables, code, links | |
+| `Markdown` | `text`: headings, lists, task lists, tables, code, links, ```` ```mermaid ```` diagrams | |
 | `Button` | `label`, `tone` | `press`: its value |
 | `Pick` | `label`, `options: [{ value, label, detail }]` or plain strings, `multiple` | `submit`: the option's value, or a list of them |
 | `Input` | `label`, `placeholder`, `multiline` | `submit`: the text |
@@ -99,7 +99,9 @@ The catalog is one table in the code: the check reads the names it allows from i
 it), so a component cannot be checked one way and described another.
 
 **What Markdown draws:** headings, lists, task lists (read only), tables, code blocks, inline code and links to the web. An image is never fetched or read: it is drawn as its text. Raw HTML is drawn
-as text. A `ui` outline and a Mermaid fence are drawn as code blocks, not as figures (see "Still open").
+as text. A fenced ```` ```mermaid ```` block is drawn as a diagram, as the Overview's description and the Files preview draw one (a card with zoom, pan and a copy button; the zoom is kept for the showing
+and goes with it). rundr's Mermaid has the caps it has everywhere: 20 KB a diagram, six a text; one over them, of a kind rundr does not draw or that does not read, stays a code block with a line that says
+why. A `ui` outline is drawn as a code block, not as a figure (see "Still open").
 
 ## The answer
 
@@ -183,6 +185,7 @@ flowchart LR
 - **Not run against a real herdr-core or a real engine and window together.** The engine's half is tested against rundr's stand-in for the core; the panel against scenes; the two together in one
   test in one process, with the window's own code and no socket.
 - The notification and the dot were not seen on a desktop.
+- A diagram in the panel was drawn in scenes (`agent-diagram`), not pressed in a live window: its zoom buttons run the Overview's code against the showing's form.
 
 ## Later, in this order
 
@@ -190,15 +193,15 @@ flowchart LR
    program is no longer a known agent (the agent ended, a shell is there) must take nothing, and the panel must show the text it will send. It goes through "Send to agent"'s one call and its
    refusals (README "Reading and sending").
 2. **Streaming** (`--stream`, JSONL patches by element key: the reason for the flat `elements` map).
-3. **More components**, each when an agent needs it: a list with states, a table with a row to pick, key and value, progress, code with a path, a diagram.
+3. **More components**, each when an agent needs it: a list with states, a table with a row to pick, key and value, progress, code with a path.
 4. **A setting** to turn the panel off for an agent kind.
 5. **Automations:** `ui.show` beside `ui.pick` and `ui.input` (`docs/automations.md`, "Run by hand").
 6. **Another machine:** an agent whose terminal lives on another machine has no engine socket there; today it is refused.
 
 ## Still open
 
-Whether an agent's `ui` outlines (`rune-parts`, which the Overview and the walkthrough already draw inside Markdown) and Mermaid fences are drawn in the panel's Markdown too, so that rundr has one
-grammar for what an agent draws and not two. They need the Changes view's figure state, which the panel has not.
+Whether an agent's `ui` outlines (`rune-parts`, which the Overview and the walkthrough already draw inside Markdown) are drawn in the panel's Markdown too, so that rundr has one grammar for what an
+agent draws and not two. (Mermaid fences are: the panel keeps the figure state of the showing in its form.)
 
 ## Not in scope
 

@@ -30,6 +30,18 @@ pub fn report() -> Value {
     })
 }
 
+/// A report with a flowchart in it between two paragraphs, and a diagram that does not read after them (it is drawn as code with the reason over it).
+pub fn diagram() -> Value {
+    let text = "## Where the answer goes\n\nA press in the panel travels to the engine and comes back as the snapshot:\n\n```mermaid\nflowchart TD\n  A[Press] --> B{Engine takes it?}\n  B -->|yes| C[Snapshot says answered]\n  B -->|no| D[Refused, controls live again]\n```\n\nThe second diagram has a mistake in it:\n\n```mermaid\nnot a diagram at all\n```";
+    json!({
+        "root": "page",
+        "elements": {
+            "page": { "type": "Stack", "props": { "gap": "m" }, "children": ["text"] },
+            "text": { "type": "Markdown", "props": { "text": text } }
+        }
+    })
+}
+
 /// A form that asks: Markdown, a Pick with details, an Input, a primary and a default Button.
 pub fn form() -> Value {
     json!({

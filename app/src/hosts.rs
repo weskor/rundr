@@ -201,11 +201,11 @@ impl SceneHost for Rundr {
 }
 
 impl rundr_ui::mermaid_view::DiagramHost for Rundr {
-    /// The zoom state of a home's diagrams: a Change view's, or a Files tab's.
     fn diagram_panes(&mut self, space: &str, home: rundr_ui::mermaid_view::Home) -> Option<&mut rundr_ui::mermaid_view::Panes> {
         match home {
             rundr_ui::mermaid_view::Home::Change => self.changes.get_mut(space).map(|v| &mut v.views.mermaid),
             rundr_ui::mermaid_view::Home::Files(id) => self.files.panes.get_mut(space)?.tabs.list.iter_mut().find(|t| t.id == id).map(|t| &mut t.diagrams),
+            rundr_ui::mermaid_view::Home::Agent => rundr_feature_agent_panel::diagram_panes(self, space),
         }
     }
 }

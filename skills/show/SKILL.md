@@ -68,7 +68,7 @@ A wait is short on purpose: it ends by itself after 90 seconds, because your own
 - **One question at a time.** A new `rundr show` replaces what this terminal showed, and its answer with it. If you have two things to ask, put both in one spec: one answer carries every Pick and Input.
 - **Never a secret**, as above. What you show is drawn on a screen other people may see.
 - **No styling.** There is none to give: no colour, size, font or HTML. A `gap` and a `tone` are words (`"s"`, `"m"`, `"l"`; `"default"`, `"primary"`, `"danger"`).
-- **Markdown for everything that is only read:** headings, lists, task lists, tables, code. Use a Button, a Pick or an Input only to ask.
+- **Markdown for everything that is only read:** headings, lists, task lists, tables, code, and a ```mermaid fence for a diagram. Use a Button, a Pick or an Input only to ask.
 - **Say what you asked.** The panel never takes the keyboard and never opens itself, so the person may not have looked: one line in the terminal ("Waiting for your answer in the Agent panel") is right.
 - **Clear what is no longer true:** `rundr show --clear` when what you showed has gone stale (the tests pass now, the plan was done).
 
@@ -86,7 +86,7 @@ Components:
 Stack: The container: its children one under another. The root is usually one.
   gap: the space between the children: "s", "m" (the default) or "l". Example: "m"
 
-Markdown: Text: headings, lists, task lists, tables, code and links. Everything you only want read goes here.
+Markdown: Text: headings, lists, task lists, tables, code and links. A ```mermaid fence is drawn as a diagram (a flowchart, a sequence diagram and the other kinds rundr draws; one that does not read stays code). Everything you only want read goes here.
   text (needed): the Markdown. Example: "## Tests\n\n| Suite | Result |\n|---|---|\n| core | pass |"
 
 Button: A press answers with the button's value (its key, unless `on.press.params.value` gives another) and the value of every Pick and Input.

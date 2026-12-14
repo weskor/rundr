@@ -66,7 +66,7 @@ pub const CATALOG: &[Component] = &[
     Component {
         kind: Kind::Markdown,
         name: "Markdown",
-        about: "Text: headings, lists, task lists, tables, code and links. Everything you only want read goes here.",
+        about: "Text: headings, lists, task lists, tables, code and links. A ```mermaid fence is drawn as a diagram (a flowchart, a sequence diagram and the other kinds rundr draws; one that does not read stays code). Everything you only want read goes here.",
         props: &[prop("text", "the Markdown", true, "\"## Tests\\n\\n| Suite | Result |\\n|---|---|\\n| core | pass |\"")],
         children: false,
         event: None,

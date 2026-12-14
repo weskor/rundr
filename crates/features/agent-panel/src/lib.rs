@@ -31,6 +31,8 @@ pub mod view;
 
 #[cfg(test)]
 mod safe_tests;
+#[cfg(test)]
+mod page_tests;
 
 pub use rundr_automations::model::Ms;
 pub use rundr_show::Snapshot;
@@ -41,7 +43,7 @@ use plan::{Plan, Plans};
 
 /// What the panel asks of the window: the engine's client (the snapshot it last read, and the way to send the person's answer), which space a terminal is in and what its agent is called, the clock,
 /// and the window's own commands, links and notifications.
-pub trait AgentPanelHost: Panels + Commands + AgentLinks + rundr_kernel::host::ShellHost + 'static {
+pub trait AgentPanelHost: Panels + Commands + AgentLinks + rundr_kernel::host::ShellHost + rundr_ui::mermaid_view::DiagramHost + 'static {
     /// The panel's state, which the window owns.
     fn agent(&self) -> &Page;
     fn agent_mut(&mut self) -> &mut Page;
@@ -234,24 +236,14 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
     let page = s.agent_mut();
     page.revision = revision;
     page.plans.refresh(revision, &snap.panels);
-    page.forms.retain(|terminal, _| snap.panels.iter().any(|e| e.terminal == *terminal));
-    page.seen.retain(|terminal, _| snap.panels.iter().any(|e| e.terminal == *terminal));
-    page.chosen.retain(|_, terminal| snap.panels.iter().any(|e| e.terminal == *terminal));
-    page.told.retain(|(terminal, _)| snap.panels.iter().any(|e| e.terminal == *terminal));
+    page.forget(&snap.panels);
     for entry in &snap.panels {
         let (spec, answered) = match page.plans.get(&entry.terminal, entry.seq) {
             Some(Plan::Show { spec, answered, .. }) => (Some(spec), answered.is_some()),
             _ => (None, false),
         };
         let asks = spec.is_some_and(|spec| spec.asks());
-        if page.forms.get(&entry.terminal).is_none_or(|f| f.seq != entry.seq) {
-            let mut form = spec.map_or_else(|| Form::new(entry.seq), |spec| Form::new(entry.seq).with_fields(spec));
-            // A showing that arrives under a panel that is in view (the first, one after a clear, or a replacement) takes no press at first.
-            if in_front {
-                machine::step(&mut form.state, machine::Event::Replaced { now });
-            }
-            page.forms.insert(entry.terminal.clone(), form);
-        }
+        start_form(&mut page.forms, entry, spec.map(|v| &**v), in_front, now);
         if let Some(form) = page.forms.get_mut(&entry.terminal) {
             machine::step(&mut form.state, machine::Event::Snapshot { answered, ended: entry.ended });
         }
@@ -263,6 +255,25 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
     for terminal in say {
         s.needs_you(&terminal);
     }
+}
+
+/// A showing that is not the one the terminal's form was made for starts a form again (and its diagrams their zoom): the first, one after a clear, or a replacement. One that arrives under a panel in
+/// view takes no press at first.
+fn start_form(forms: &mut BTreeMap<String, Form>, entry: &Entry, spec: Option<&rundr_show::Checked>, in_front: bool, now: Ms) {
+    if forms.get(&entry.terminal).is_some_and(|f| f.seq == entry.seq) {
+        return;
+    }
+    let mut form = spec.map_or_else(|| Form::new(entry.seq), |spec| Form::new(entry.seq).with_fields(spec));
+    if in_front {
+        machine::step(&mut form.state, machine::Event::Replaced { now });
+    }
+    forms.insert(entry.terminal.clone(), form);
+}
+
+/// The diagrams of the showing in view in `space`, which a press or a drag on one of them moves: none when nothing is shown there or the form of the showing is not made yet.
+pub fn diagram_panes<'a>(s: &'a mut dyn AgentPanelHost, space: &str) -> Option<&'a mut rundr_ui::mermaid_view::Panes> {
+    let (terminal, seq) = in_view(s, space).map(|e| (e.terminal.clone(), e.seq))?;
+    s.agent_mut().forms.get_mut(&terminal).filter(|f| f.seq == seq).map(|f| &mut f.diagrams)
 }
 
 /// `agent.open` and `agent.close`: the panel in the selected space's region, with the keyboard; nothing in a space whose agents show nothing.
@@ -291,6 +302,15 @@ pub fn register<H: AgentPanelScenes>(r: &mut rundr_ui::story::Registry<H>) {
 }
 
 impl Page {
+    /// What the panel kept for terminals that show nothing any more is dropped: their forms, with the zoom of their diagrams, what they showed last, their choice and what was said of them.
+    fn forget(&mut self, panels: &[Entry]) {
+        let shows = |terminal: &str| panels.iter().any(|e| e.terminal == terminal);
+        self.forms.retain(|terminal, _| shows(terminal));
+        self.seen.retain(|terminal, _| shows(terminal));
+        self.chosen.retain(|_, terminal| shows(terminal));
+        self.told.retain(|(terminal, _)| shows(terminal));
+    }
+
     /// What a scene says the person has done with the form of `terminal`'s showing `seq`.
     pub fn pretend(&mut self, terminal: &str, seq: u64, change: impl FnOnce(&mut Form)) {
         let form = self.forms.entry(terminal.to_owned()).or_insert_with(|| Form::new(seq));

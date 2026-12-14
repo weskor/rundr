@@ -1,4 +1,4 @@
-//! What the person has picked and typed in what an agent showed, kept for the showing (terminal, `seq`) and dropped when the number changes; and the one [`Answer`] a press or a submit makes of it.
+//! What the person has picked and typed in what an agent showed (and how far they zoomed its diagrams), kept for the showing (terminal, `seq`) and dropped when the number changes; and the one [`Answer`] a press or a submit makes of it.
 //!
 //! The answer carries the sender's key, `Did::Press` for a Button and `Did::Submit` for a Pick or an Input, its value and the value of every Pick and Input (`Given::Nothing` for a single Pick with
 //! nothing picked, `Given::Many` for `multiple`, `Given::One(text)` for an Input, the text as `rundr_show::clean_typed` lets it go). A single Pick that must send its own value and has none picked
@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use rundr_show::{Answer, Checked, Did, Given, Node, Part, clean_typed};
+use rundr_ui::mermaid_view::Panes;
 use rune::TextEdit;
 
 use crate::machine::State;
@@ -19,11 +20,13 @@ pub struct Form {
     pub state: State,
     picked: BTreeMap<String, Vec<String>>,
     typed: BTreeMap<String, TextEdit>,
+    /// The zoom and the scroll of the showing's diagrams: they go with the showing.
+    pub diagrams: Panes,
 }
 
 impl Form {
     pub fn new(seq: u64) -> Form {
-        Form { seq, state: State::Filling, picked: BTreeMap::new(), typed: BTreeMap::new() }
+        Form { seq, state: State::Filling, picked: BTreeMap::new(), typed: BTreeMap::new(), diagrams: Panes::default() }
     }
 
     /// The form as it was when `answer` was sent: what the controls of an answered showing show.

@@ -23,6 +23,10 @@ pub const POSES: &[Pose] = &[
     Pose::new("agent-form", "pick-arrows", &[Region("side"), Focus("agent-which-1"), Key("Down"), Expect("agent-which-2")]),
     Pose::new("agent-multiple", "send-hover", &[Hover("agent-send")]),
     Pose::new("agent-multiple", "send-focus", &[Region("side"), Focus("agent-send")]),
+    // A diagram in the panel's Markdown: its tools show under the pointer and are reached by the keyboard.
+    Pose::new("agent-diagram", "card-hover", &[Hover("diagram-agent-text-0-drawing")]),
+    Pose::new("agent-diagram", "tool-hover", &[Hover("diagram-agent-text-0-zoom-in")]),
+    Pose::new("agent-diagram", "tools-focus", &[Region("side"), Tap("diagram-agent-text-0-drawing"), Key("shift+Tab"), Expect("diagram-agent-text-0-zoom-out")]),
     // The tab's dot, with the pointer on the tab.
     Pose::new("agent-unread", "tab-hover", &[Hover("side-tab-agent")]),
 ];
