@@ -150,6 +150,24 @@ fn two_separators_pressed_before_the_texts_came_both_open() {
     assert!(v.body.diff.hidden(0, 0).unwrap() > 0, "the one nobody pressed is not");
 }
 
+/// A press that waited for texts is forgotten when the files change: the texts of the old files that arrive later open nothing of the new ones.
+#[test]
+fn a_press_is_forgotten_when_the_files_change() {
+    let root = home("join-press-reload").join("explain");
+    let _ = std::fs::remove_dir_all(&root);
+    let mut v = ChangeView::ready(1, fixture_split::loaded(&root), None);
+    assert!(ensure_if(&mut v, true));
+    v.code_sync();
+    assert!(drawn_mut(&mut v).request_expand(0, 1, Expand::Down), "the kit asks for the texts");
+    let _ = gaps::press(&mut v, 0).expect("a press; its answer never comes: the files changed");
+    assert!(crate::kit::sync(&mut v, true), "the files changed");
+    // The texts that come are the answer to another press, on the range above the first hunk.
+    let (old, new) = fixture_split::blobs().texts(PAIR, PAIR).unwrap();
+    gaps::texts_arrived(&mut v, Want { file: 0, gap: 0, how: Open::All }, Ok((old, new))).expect("the texts");
+    assert_eq!(v.body.diff.hidden(0, 0), Some(0), "the range of the press that was answered is open");
+    assert!(v.body.diff.hidden(0, 1).unwrap() > 0, "nobody pressed this range of these files");
+}
+
 /// What the kit opened by itself since the last poll is read into the model before the texts of a file come, which make the files again and replay only what the model recorded.
 #[test]
 fn a_range_the_kit_opened_before_texts_arrived_is_not_lost_to_them() {

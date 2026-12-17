@@ -24,6 +24,7 @@ use rundr_change::rows::Row;
 use rundr_explain::whitespace::Ws;
 use rundr_ui::tokens::ty;
 use rune::{Cursor, El, Tx, el, row, text};
+use rune_kit::diff::Side;
 use rune_kit::diff::{DiffLine, DiffRowMeta, DiffState, DiffView, FileDiff, FileStatus, Line, LineKind};
 use std::collections::{HashMap, HashSet};
 
@@ -243,9 +244,10 @@ pub(super) fn model_idx(shadow: Option<&Rewritten>, k: usize) -> usize {
     shadow.and_then(|q| q.to_model.get(k).copied()).unwrap_or(k)
 }
 
-/// Whether the line `n` of the model's file `f` is the one that stands for a hunk folded to one row, which is no line of the model's: a placeholder never matches a find, takes no note and is no selection.
-pub(super) fn is_placeholder(shadow: Option<&Rewritten>, f: usize, n: u32) -> bool {
-    shadow.is_some_and(|q| q.folds.contains_key(&(f, n)))
+/// Whether the line `n` on `side` of the model's file `f` is the one that stands for a hunk folded to one row, which is no line of the model's: a placeholder never matches a find, takes no note and is
+/// no selection. It is known by its number on the new side (`folds`); a removed line of the file with the same old number is another line.
+pub(super) fn is_placeholder(shadow: Option<&Rewritten>, f: usize, side: Side, n: u32) -> bool {
+    side == Side::New && shadow.is_some_and(|q| q.folds.contains_key(&(f, n)))
 }
 
 /// The kit's range of lines with the model's file number in it, as the model's own (`take`): `None` for a file the model has none for.

@@ -22,6 +22,10 @@ pub fn set_seen<V: ReviewViews>(v: &mut Change<V>, seen: HashSet<Key>) -> bool {
 
 pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
     let Some(mut kit) = v.views.review_mut().kit.take() else { return false };
+    // New files are other ranges: a press that waited for texts of the old ones opens nothing of theirs.
+    if files_changed {
+        kit.pressed.clear();
+    }
     // What the model keeps out of its rows is kept out of the kit's files too: a new state is told everything again.
     let mut changed = super::quiet::sync(v, &mut kit, files_changed);
     let files_changed = files_changed || changed;

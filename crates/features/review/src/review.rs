@@ -385,7 +385,8 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         lead.push(totals(v, p));
     }
     let nav = |key: &'static str, glyph: &'static rune::Icon, label: &'static str, to: &'static str, keys: &'static str| rundr_ui::buttons::member(rundr_ui::widgets::help_keys(icon_button(p, key, glyph, label, 36.0, false), [keys]), p).on_press(move |s: &mut H, tx: &mut Tx| s.run("change.move", json!({ "to": to }), tx));
-    // The viewed figure reads the same at every width; where the index fits it stands before it as its own run, `1/4  2 of 4 viewed`.
+    // The viewed figure is the one that never gives way, and its words are its name at every width (`.label`): its run says them while there is room (`2 of 4 viewed`), only the count at the last step
+    // (`2 of 4`; the tooltip says the words), and where the index fits, its position stands before it as its own run, `1/4  2 of 4 viewed`.
     let mut index = row()
         .key("chg-index")
         .gap(INDEX_GAP)
@@ -399,6 +400,10 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         (None, true) => Some(bits.viewed_words.clone()),
         (None, false) => None,
     };
+    index = index.label(match &bits.not_counted {
+        Some(w) => format!("{}. {w}", bits.viewed_words),
+        None => bits.viewed_words.clone(),
+    });
     if let Some(w) = help {
         index = index.help(w);
     }

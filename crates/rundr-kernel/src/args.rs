@@ -23,14 +23,16 @@ pub fn refusal<'a>(argv: &[String], rune: impl IntoIterator<Item = &'a str>) -> 
     Some(format!("rundr: no option is called {stray}; nothing was started (a scene is `--scene NAME` with `--snap FILE` or `--tree FILE`; `--help` lists Rune's options)"))
 }
 
-/// The arguments of a headless picture of a scene (`--scene`, once a story or a pose is rewritten into one; with `--snap` or `--tree`, and no `--at` or `--script`): the run's own plus `--settle`. A window lays its
+/// The arguments of a headless picture of a scene (`--scene`, once a story or a pose is rewritten into one; with `--snap` or `--tree`, and no `--at`, `--script`, `--measure`, `--measure-startup`, `--print-workload` or `--frames`): the run's own plus `--settle`. A window lays its
 /// cards out and then draws what the width they got asks for (the Changes bar's plan is made from its card's width, which a layout callback delivers). A frame drawn before that is the window's first, where
 /// no card has a width yet, every control of the bar is in its richest form and the narrow bars overlap; `--settle` runs the zero-time passes that deliver the widths before the picture is taken, so a bare
 /// `--scene NAME --tree out.json` shows what the window shows (a run with `--at` or `--script`, which is what the poses, `look.sh` and the census make, already did). `rewritten` is what `stories::rewrite` made of `argv`, if anything.
 pub fn settled(argv: &[String], rewritten: Option<Vec<String>>) -> Option<Vec<String>> {
     let run = rewritten.as_deref().unwrap_or(argv);
     let has = |name: &str| run.iter().any(|a| a.split('=').next() == Some(name));
-    if !has("--scene") || !(has("--snap") || has("--tree")) || has("--settle") || has("--at") || has("--script") {
+    // A measuring run (`--measure`, whose `--scene` and `--snap` are rune's own; `--measure-startup`; `--print-workload`) and a run of several frames (`--frames`, `--fps`) is not a picture: it is left as it is.
+    let other = ["--settle", "--at", "--script", "--measure", "--measure-startup", "--print-workload", "--frames", "--fps"];
+    if !has("--scene") || !(has("--snap") || has("--tree")) || other.iter().any(|name| has(name)) {
         return rewritten;
     }
     let mut run = run.to_vec();
@@ -95,7 +97,7 @@ mod settled_tests {
         let rewritten = argv("--scene story --snap out.png");
         assert_eq!(settled(&story, Some(rewritten)), Some(argv("--scene story --snap out.png --settle")));
         assert_eq!(settled(&argv("--scene change-side --tree=out.json"), None), Some(argv("--scene change-side --tree=out.json --settle")));
-        for line in ["", "--scene change-side", "--list-areas", "--scene change-side --tree out.json --settle", "--scene change-side --at 2 --tree out.json", "--scene split --script e.json --snap out.png"] {
+        for line in ["", "--scene change-side", "--list-areas", "--scene change-side --tree out.json --settle", "--scene change-side --at 2 --tree out.json", "--scene split --script e.json --snap out.png", "--scene perf-grid --measure --snap out.png", "--scene perf-grid --measure --per-frame --measure-out out.json --tree out.json", "--measure-startup --scene split --snap out.png", "--scene perf-grid --print-workload --tree out.json", "--scene split --frames 30 --fps 60 --snap out.png"] {
             assert_eq!(settled(&argv(line), None), None, "{line:?} is left as it is");
         }
     }

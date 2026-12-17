@@ -77,7 +77,7 @@ impl KitFind {
                 a == b || b.is_some_and(|(h, i)| v.quiet_class(f, h as usize, i as usize) != Ws::No)
             };
             let mut lines = shown_lines(diff, &same);
-            lines.retain(|&((f, _, n), _)| !is_placeholder(shadow, model_idx(shadow, f as usize), n));
+            lines.retain(|&((f, side, n), _)| !is_placeholder(shadow, model_idx(shadow, f as usize), side, n));
             let mut folded = SlabFind::default();
             for &((f, side, n), _) in &lines {
                 folded.push(diff.line_text(f as usize, LineRef::new(side, n)).unwrap_or(""));

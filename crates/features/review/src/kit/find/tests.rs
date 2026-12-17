@@ -109,9 +109,9 @@ fn the_kits_matches_are_the_vendored_viewers_in_both_layouts_with_ranges_hidden_
             assert_eq!(got, want, "query {query:?}, split {split}, range opened {open}, hatch.rs folded {fold}, hiding {hide:?}");
             assert_eq!(counts(&kit).0, want.len(), "the bar's count");
             let doc = kit.views.review().kit.as_deref().unwrap();
-            for (((f, _, n), _), _) in &doc.find.hits {
+            for (((f, side, n), _), _) in &doc.find.hits {
                 let shadow = doc.quiet.as_deref();
-                assert!(!crate::kit::quiet::is_placeholder(shadow, crate::kit::quiet::model_idx(shadow, *f as usize), *n), "a placeholder line is no match");
+                assert!(!crate::kit::quiet::is_placeholder(shadow, crate::kit::quiet::model_idx(shadow, *f as usize), *side, *n), "a placeholder line is no match");
             }
             total += want.len();
         }
@@ -177,4 +177,27 @@ fn a_context_line_is_one_match_marked_on_both_sides_of_a_split_row() {
     // Exactly one match is the current one.
     let current = |side, f: usize, n| find.marks(f, LineRef::new(side, n)).iter().filter(|m| m.1 == Mark::Active).count();
     assert_eq!(hits.iter().map(|&(f, s, n)| current(s, f, n)).sum::<usize>(), 1);
+}
+
+/// A folded whitespace hunk is one placeholder line, known by its number on the new side. A removed line of the same file whose OLD number is that number is another line, and is searched: the fixture's
+/// first hunk is moved to start at old line 35, so its removed `truncate` line is old line 42, and the folded hunk starts at new line 42.
+#[test]
+fn a_removed_line_numbered_like_the_placeholder_is_still_found() {
+    use rundr_change::fixture_ws::{self, Reading};
+    use rundr_change::rows::Row;
+    let root = home("find-placeholder").join("explain");
+    let _ = std::fs::remove_dir_all(&root);
+    let mut loaded = fixture_ws::loaded(&root, Reading::Nothing);
+    loaded.patch = fixture_ws::patch().replace("@@ -10,9 +10,11 @@", "@@ -35,9 +10,11 @@").replace("@@ -40,5 +42,5 @@", "@@ -50,5 +42,5 @@");
+    let raw: Vec<u8> = [fixture_ws::RENDER, fixture_ws::LAYOUT, fixture_ws::TABLE].iter().flat_map(|path| format!(":100644 100644 0000000 0000000 M\0{path}\0").into_bytes()).collect();
+    loaded.index = rundr_explain::diff::parse(&loaded.patch, &raw, &fixture_ws::BASE.to_owned(), &fixture_ws::HEAD.to_owned());
+    let mut v = ChangeView::ready(1, loaded, None);
+    assert!(ensure_if(&mut v, true));
+    assert!(v.set_hide_whitespace(true));
+    v.code_sync();
+    assert!(v.body.rows.iter().any(|r| matches!(r, Row::Ws { f: 0, h: 1 })), "the second hunk of render.rs is one row");
+    let shadow = v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()).expect("the shadow");
+    assert!(shadow.folds.contains_key(&(0, 42)), "the placeholder is new line 42");
+    let hits = kit_hits(&mut v, "truncate");
+    assert!(hits.contains(&(0, Side::Old, 42)), "the removed line numbered 42 is found: {hits:?}");
 }
