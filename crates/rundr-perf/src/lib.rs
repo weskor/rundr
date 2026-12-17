@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod frames;
+pub mod scripts;
 pub mod measure;
 pub mod run;
 pub mod startup;

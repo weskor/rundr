@@ -3,6 +3,8 @@
 //! A scene that is not a stress scene has no workload: it is still, and `drive` does nothing.
 
 use super::*;
+use rundr_feature_review::kitdiff::Road;
+use rundr_perf::scripts::{read_script, scroll_script, typing_script, wheel_script};
 use std::cell::RefCell;
 
 pub use rundr_perf::measure::Workload;
@@ -15,6 +17,9 @@ pub const SCENES: &[super::Scene] = &[
     ("motion-results", motion_results),
     ("perf-review-unified", review_unified),
     ("perf-review-split", review_split),
+    ("perf-review-unified-kit", |s| kit(s, Road::Annotations)),
+    ("perf-review-unified-kit-decorate", |s| kit(s, Road::Decorate)),
+    ("perf-review-unified-kit-bare", |s| kit(s, Road::Bare)),
     ("perf-tree-filter", tree_filter),
     ("perf-walk-read", walk_read),
     ("perf-overview-threads", overview_threads),
@@ -36,7 +41,7 @@ pub fn register(r: &mut crate::hosts::Registry) {
 /// The workload of the stress scene `name`.
 pub fn workload(name: &str) -> Option<Workload> {
     Some(match name {
-        "perf-review-unified" | "perf-review-split" | "perf-overview-threads" => Workload { frames: 300, script: scroll_script, size: None },
+        "perf-review-unified" | "perf-review-split" | "perf-overview-threads" | "perf-review-unified-kit" | "perf-review-unified-kit-decorate" | "perf-review-unified-kit-bare" => Workload { frames: 300, script: scroll_script, size: None },
         "perf-tree-filter" => Workload { frames: 240, script: |n| typing_script(n, "src/d04/m042", 3, Some("change-tree-filter")), size: None },
         "perf-walk-read" => Workload { frames: 240, script: read_script, size: None },
         "perf-sidebar" | "perf-grid" => Workload { frames: 240, script: |_| "[]".to_owned(), size: (name == "perf-grid").then_some("1886x1280") },
@@ -68,62 +73,18 @@ pub fn drive(s: &mut Rundr, t: f64) -> bool {
     changed
 }
 
-// ---- the scripts ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-/// The time of frame `k` at 120 frames a second, a hair early so the event is in that frame and not the next.
-fn at(k: usize) -> f64 {
-    (k as f64 / 120.0 - 1e-6).max(0.0)
-}
-
-fn script(events: Vec<serde_json::Value>) -> String {
-    serde_json::Value::Array(events).to_string()
-}
-
-/// Scrolling a long page: the wheel at every frame, a held `ctrl-d` (half a page) at every fifth, and back up after a hundred frames.
-fn scroll_script(frames: usize) -> String {
-    script((1..frames).map(|k| {
-        let up = (k / 100) % 2 == 1;
-        if k % 5 == 0 { json!({ "t": at(k), "type": "key", "name": if up { "u" } else { "d" }, "ctrl": true, "repeat": true }) } else { json!({ "t": at(k), "type": "wheel", "x": 760, "y": 420, "dy": if up { 96 } else { -96 } }) }
-    }).collect())
-}
-
-/// A scroller, by its key: the wheel at every frame, down, then up.
-fn wheel_script(frames: usize, key: &str) -> String {
-    script((1..frames).map(|k| json!({ "t": at(k), "type": "wheel", "key": key, "dy": if (k / 100) % 2 == 1 { 96 } else { -96 } })).collect())
-}
-
-/// Typing `typed` a character a frame, then deleting it, over and over (after `first` frames, and a tap on `focus` where the field has to be given the keyboard).
-fn typing_script(frames: usize, typed: &str, first: usize, focus: Option<&str>) -> String {
-    let mut events: Vec<serde_json::Value> = focus.map(|key| json!({ "t": 0.0, "type": "tap", "key": key })).into_iter().collect();
-    let n = typed.len();
-    let mut k = first;
-    while k + 2 * n < frames {
-        events.extend(typed.chars().enumerate().map(|(i, c)| json!({ "t": at(k + i), "type": "type", "text": c.to_string() })));
-        events.extend((0..n).map(|i| json!({ "t": at(k + n + i), "type": "key", "name": "Backspace" })));
-        k += 2 * n + 2;
-    }
-    script(events)
-}
-
-/// Reading a long walkthrough: the page scrolls at every frame, and every tenth the step changes, forward and back, so a step with the large diagram is in front half the time.
-fn read_script(frames: usize) -> String {
-    let mut events = Vec::new();
-    for k in 1..frames {
-        if k % 10 == 0 {
-            events.push(json!({ "t": at(k), "type": "key", "name": if (k / 10) % 2 == 1 { "l" } else { "h" } }));
-        } else {
-            events.push(json!({ "t": at(k), "type": "wheel", "x": 760, "y": 420, "dy": if (k / 60) % 2 == 1 { 64 } else { -64 } }));
-        }
-    }
-    script(events)
-}
-
 // ---- the Changes view ----------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /// 200 files of 50 changed lines each (10,000 lines) in Review, unified, scrolled by a script.
 pub fn review_unified(s: &mut Rundr) {
     change_space(s, 3);
     put_view(s, 1, rundr_change::fixture_stress::lines(200, 50));
+}
+
+/// The spike's scenes (`s27-diffview-spike`): the same change, its diff drawn by the kit's `DiffView` (`rundr_feature_review::kitdiff`), the cards under lines by `road`.
+fn kit(s: &mut Rundr, road: Road) {
+    review_unified(s);
+    rundr_feature_review::kitdiff::enter(s, road);
 }
 
 /// The same change in the split layout.

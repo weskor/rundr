@@ -46,6 +46,15 @@ pub struct State {
     pub under: HashMap<(u32, u32, u32), Vec<Row>>,
     /// The model's rows by what they are: the row to put the cursor on for something the code view reported.
     index: HashMap<Row, usize>,
+    /// The kit's diff, when the view is drawn by it (the spike's scenes, `kitdiff`).
+    pub kit: Option<Box<crate::kitdiff::KitDoc>>,
+}
+
+impl State {
+    /// The model's row index of `row`.
+    pub fn index_of(&self, row: &Row) -> Option<&usize> {
+        self.index.get(row)
+    }
 }
 
 /// The palette of the Changes view: OpenCode's, for the window's appearance. One source of truth for what it draws: `opencode_ui`'s palette
@@ -171,6 +180,9 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
 
     /// The code view's row the model's row `at` is drawn on, for scrolling to it: a note, a thread or the composer is drawn under its line.
     fn code_key_of(&self, at: usize) -> Option<String> {
+        if self.views.review().kit.is_some() {
+            return crate::kitdiff::key_of(self, at);
+        }
         let mut at = at;
         loop {
             let row = *self.body.rows.get(at)?;
@@ -286,6 +298,7 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
             }
             changed |= self.views.review_mut().doc.set_seen(seen);
         }
+        changed |= crate::kitdiff::sync(self);
         let mark = self.row(self.nav.cursor).and_then(loc_of);
         changed |= self.views.review_mut().doc.set_mark(mark);
         changed |= self.sync_selection();

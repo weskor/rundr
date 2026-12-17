@@ -48,6 +48,9 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     if v.browse.buffer.is_some() {
         return crate::buffer::column(s, v, space, p);
     }
+    if v.views.review().kit.is_some() {
+        return crate::kitdiff::column(s, space, p);
+    }
     let sp = space.to_owned();
     let viewer = DiffViewer::<H>::new(
         DIFF_KEY,
@@ -126,6 +129,14 @@ pub trait DiffActs: ReviewHost {
         // The wheel is known by the first row in view moving (`Change::watch_scroll`).
         v.nav.scroll_y.set(rows.start as f32);
         let mapped = v.rows_in_view(rows);
+        self.change_visible(space, mapped)
+    }
+
+    /// The kit's rows in view (the spike): what `rows_visible` is for the vendored viewer's.
+    fn kit_rows_visible(&mut self, space: &str, rows: std::ops::Range<usize>) -> bool {
+        let Some(v) = self.view_mut(space) else { return false };
+        v.nav.scroll_y.set(rows.start as f32);
+        let mapped = crate::kitdiff::rows_in_view(v, rows);
         self.change_visible(space, mapped)
     }
 }

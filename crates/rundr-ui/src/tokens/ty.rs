@@ -31,6 +31,8 @@ pub const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13
 pub const MONO: TextStyle = TextStyle::new(12.0, 440.0).mono().lh(16.0);
 /// 13/440/16 in the code font: the name in a node of a drawn diagram (a node's box is 16 a line).
 pub const MONO_NODE: TextStyle = TextStyle::new(13.0, 440.0).mono().lh(16.0);
+/// 13/440/24 in the code font: a line of the kit's diff (`rune_kit::diff::DiffView::code_font`; its rows are 24 pt).
+pub const CODE_ROW: TextStyle = TextStyle::new(13.0, 440.0).mono().lh(24.0);
 
 /// A style for the weights probe (`rundr_ui::fonts::weights`), the one place a weight is a variable: [`BODY`] in `weight`.
 pub const fn weighed(weight: f32) -> TextStyle {
