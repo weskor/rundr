@@ -4,7 +4,8 @@
 use super::*;
 use crate::kit::ensure_if;
 use crate::test_views::{ChangeView, home};
-use rundr_change::fixture_split::{self, PAIR};
+use rundr_change::fixture_split::{self, HATCH, PAIR};
+use rundr_explain::kinds::Kind;
 use rundr_change::{Open, Want};
 use rundr_settings::ChangeLayout;
 use rune::TextEdit;
@@ -13,25 +14,49 @@ type Hit = (usize, Side, u32);
 
 /// The change, drawn by the kit or by the vendored viewer, in the layout asked for; with `open`, the first lines of the range between the hunks of `pair.rs` open too; with `fold`, `hatch.rs` is folded.
 fn view(name: &str, kit: bool, split: bool, open: bool, fold: bool) -> ChangeView {
+    view_hiding(name, kit, split, open, fold, Hide::Nothing)
+}
+
+/// What the model hides from the view: nothing; whitespace-only changes and `hatch.rs` (a file after the one with lines); whitespace-only changes and `pair.rs` (the file the lines are in: `hatch.rs` is
+/// the kit's file 0 and the model's file 1, so a match's file is told in both numberings).
+#[derive(Clone, Copy, Debug)]
+enum Hide {
+    Nothing,
+    AfterTheLines,
+    BeforeTheLines,
+}
+
+fn view_hiding(name: &str, kit: bool, split: bool, open: bool, fold: bool, hide: Hide) -> ChangeView {
     let root = home(name).join("explain");
     let _ = std::fs::remove_dir_all(&root);
     let mut v = ChangeView::ready(1, fixture_split::loaded(&root), None);
     if split {
         assert!(v.fit_layout(ChangeLayout::Split, 2000.0), "room for two halves");
     }
+    if let Some(path) = match hide {
+        Hide::Nothing => None,
+        Hide::AfterTheLines => Some(HATCH),
+        Hide::BeforeTheLines => Some(PAIR),
+    } {
+        assert!(v.set_hide_whitespace(true));
+        v.kinds.kind_map.insert(path.to_owned(), Kind::Tests);
+        assert!(v.set_hide_tests(true));
+        assert_eq!(v.hidden_files().len(), 1);
+    }
     if kit {
         assert!(ensure_if(&mut v, true));
     }
-    v.code_sync();
+    crate::codeview::sync_with(&mut v, kit);
     if open {
         let (old, new) = fixture_split::blobs().texts(PAIR, PAIR).unwrap();
         v.texts_arrived(Want { file: 0, gap: 1, how: Open::Down }, Ok((old, new))).expect("the file's texts");
     }
     if fold {
-        v.body.diff.set_collapsed(1, true);
+        let hatch = v.body.diff.file_index(HATCH).expect("the added file");
+        v.body.diff.set_collapsed(hatch, true);
         v.rebuild_rows();
     }
-    v.code_sync();
+    crate::codeview::sync_with(&mut v, kit);
     v
 }
 
@@ -63,7 +88,7 @@ fn kit_hits(v: &mut ChangeView, query: &str) -> Vec<Hit> {
     assert_eq!(active(v).filter(|_| count > 0), hits.first().copied(), "a round of steps ends where it began");
     let kit = v.views.review().kit.as_deref().unwrap();
     for (((f, side, n), _), range) in &kit.find.hits {
-        let text = v.body.diff.line_text(*f as usize, LineRef::new(*side, *n)).expect("the line is shown");
+        let text = crate::kit::drawn(v).line_text(*f as usize, LineRef::new(*side, *n)).expect("the line is shown");
         assert!(text[range.clone()].eq_ignore_ascii_case(query), "{query:?} is at {range:?} of {text:?}");
     }
     hits
@@ -71,16 +96,23 @@ fn kit_hits(v: &mut ChangeView, query: &str) -> Vec<Hit> {
 
 const QUERIES: [&str; 8] = ["out", "let", "e", "hatch", "Line::", "unchanged", "OUT.", "no such text"];
 
+/// With whitespace-only changes hidden and a file hidden (before the lines, so the kit's file numbers are not the model's, or after them) the kit searches the lines it draws, and they are the lines the
+/// vendored viewer draws: the same matches in the same order, each in the model's file, none on the one row a folded hunk is drawn as.
 #[test]
 fn the_kits_matches_are_the_vendored_viewers_in_both_layouts_with_ranges_hidden_open_and_a_file_folded() {
     let mut total = 0;
-    for (n, (split, open, fold)) in (0..8).map(|n| (n & 1 == 1, n & 2 == 2, n & 4 == 4)).enumerate() {
-        let mut old = view(&format!("find-old-{n}"), false, split, open, fold);
-        let mut kit = view(&format!("find-kit-{n}"), true, split, open, fold);
+    for (n, (split, open, fold, hide)) in (0..24).map(|n| (n & 1 == 1, n & 2 == 2, n & 4 == 4, [Hide::Nothing, Hide::AfterTheLines, Hide::BeforeTheLines][n / 8usize])).enumerate() {
+        let mut old = view_hiding(&format!("find-old-{n}"), false, split, open, fold, hide);
+        let mut kit = view_hiding(&format!("find-kit-{n}"), true, split, open, fold, hide);
         for query in QUERIES {
             let (want, got) = (old_hits(&mut old, query), kit_hits(&mut kit, query));
-            assert_eq!(got, want, "query {query:?}, split {split}, range opened {open}, hatch.rs folded {fold}");
+            assert_eq!(got, want, "query {query:?}, split {split}, range opened {open}, hatch.rs folded {fold}, hiding {hide:?}");
             assert_eq!(counts(&kit).0, want.len(), "the bar's count");
+            let doc = kit.views.review().kit.as_deref().unwrap();
+            for (((f, _, n), _), _) in &doc.find.hits {
+                let shadow = doc.quiet.as_deref();
+                assert!(!crate::kit::quiet::is_placeholder(shadow, crate::kit::quiet::model_idx(shadow, *f as usize), *n), "a placeholder line is no match");
+            }
             total += want.len();
         }
     }

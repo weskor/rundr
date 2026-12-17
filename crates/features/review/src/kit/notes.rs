@@ -40,17 +40,19 @@ pub struct Cards {
     pub lines: HashSet<Key>,
 }
 
-/// The cards `under` the lines (`(file, hunk, line)` to the rows hung there), for the kit's `set_annotations`.
-pub fn cards_of(files: &[FileDiff], under: &HashMap<(u32, u32, u32), Vec<Row>>) -> Cards {
+/// The cards `under` the lines (`(file, hunk, line)` to the rows hung there), for the kit's `set_annotations`. `place(file)` is the kit's number of the model's file, or `None` for a file the kit does
+/// not draw: its cards hang nowhere. The annotation names the kit's file; [`Cards::by_id`] and [`Cards::lines`] the model's.
+pub fn cards_of(files: &[FileDiff], under: &HashMap<(u32, u32, u32), Vec<Row>>, place: &dyn Fn(usize) -> Option<usize>) -> Cards {
     let mut keys: Vec<(u32, u32, u32)> = under.keys().copied().collect();
     keys.sort_unstable();
     let mut out = Cards::default();
     for key @ (f, h, i) in keys {
         let Some(l) = files.get(f as usize).and_then(|file| file.hunks.get(h as usize)).and_then(|hunk| hunk.lines.get(i as usize)) else { continue };
         let Some((side, n)) = drawn(l.kind, l.old, l.new) else { continue };
+        let Some(shown) = place(f as usize) else { continue };
         for &r in &under[&key] {
             let id = card_id(r);
-            out.annotations.push(Annotation::new(f as usize, LineRef::new(side, n), id.clone()));
+            out.annotations.push(Annotation::new(shown, LineRef::new(side, n), id.clone()));
             out.by_id.insert(id, (f as usize, r));
             out.lines.insert((f as usize, side, n));
         }
@@ -76,12 +78,20 @@ pub fn without_outline(k: &Kit) -> Arc<Kit> {
     quiet
 }
 
-/// The model's side of a selection the kit made: the lines of `range` (a press, a drag, shift-press), or none (a press on the one selected line that lets go).
-pub(super) fn take<V: ReviewViews>(v: &mut Change<V>, range: Option<KitRange>) {
-    match range {
-        Some(r) => v.select_lines(r.file, diff_range(r)),
-        None => v.writing.selection = None,
+/// The model's side of a selection the kit made: the lines of `range` (a press, a drag, shift-press; its file is the kit's), or none (a press on the one selected line that lets go). False when the range
+/// is not one the model can hold (a file it has no number for, a line of a hunk drawn as one row): the model's selection stays, and the kit is told it again.
+pub(super) fn take<V: ReviewViews>(v: &mut Change<V>, range: Option<KitRange>) -> bool {
+    let Some(r) = range else {
+        v.writing.selection = None;
+        return true;
+    };
+    let Some(r) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::model_range(kit, r)) else { return false };
+    let folded = |at: LineRef| v.code_line_at(r.file, at.side, at.line).is_some_and(|(h, _)| v.views.review().index_of(&Row::Ws { f: r.file as u32, h }).is_some());
+    if folded(r.start) || folded(r.end) {
+        return false;
     }
+    v.select_lines(r.file, diff_range(r));
+    true
 }
 
 /// The model's side of the plus: a line inside the selection keeps it, so the note is anchored to the range; any other line is selected, and the note is on it.
@@ -100,13 +110,13 @@ fn selected<H: ReviewHost>(s: &mut H, space: &str, ev: DiffSelectEvent, tx: &mut
         DiffSelectPhase::SingleLineReclick(_) => (None, false),
     };
     let Some(v) = s.view_mut(space) else { return };
-    take(v, range);
-    // The kit already holds this selection: the poll does not hand it back.
+    let taken = take(v, range);
+    // The kit already holds this selection: the poll does not hand it back. One the model did not take is handed back at the next poll.
     let held = v.writing.selection;
     if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
-        kit.sel_seen = held;
+        kit.sel_seen = taken.then_some(held);
     }
-    if ended && range.is_some_and(|r| r.start != r.end) {
+    if taken && ended && range.is_some_and(|r| r.start != r.end) {
         s.run("change.note", serde_json::json!({ "scope": "line" }), tx);
     }
 }
@@ -140,25 +150,26 @@ fn halves(meta: &DiffRowMeta, split: Option<Option<Side>>, ok: impl Fn(Side, u32
 /// What a row's decoration reads, made once per build.
 struct Wire {
     space: String,
-    /// The width of the gutter of each file (the kit's, to the point).
+    /// The width of the gutter of each file, by the model's number for it (the kit's, to the point); 0 for a file the kit does not draw.
     gutters: Vec<f32>,
     by_new: Rc<HashMap<(usize, u32), (u32, u32)>>,
     by_old: Rc<HashMap<(usize, u32), (u32, u32)>>,
-    /// The line the model's cursor is on, and the width the rows have (a split row's new half starts at half of it).
+    /// The line the model's cursor is on (by the model's file number), and the width the rows have (a split row's new half starts at half of it).
     cursor: Option<DiffLine>,
     width: f32,
 }
 
-/// Puts the cards, the plus, the selection and the marks of lines on the builder.
+/// Puts the cards, the plus, the selection and the marks of lines on the builder. A row of the kit names its file by the kit's number; the model's own is what the model's tables are asked with, so each
+/// decoration first puts the model's number in the row (`quiet::model_meta`), and keeps the kit's for what is asked of the kit's state.
 pub fn wire<H: ReviewHost>(mut dv: DiffView<H>, v: &CV<H>, space: &str, p: &'static Pal) -> DiffView<H> {
-    let st = &v.body.diff;
+    let st = super::drawn(v);
     let sp = space.to_owned();
     let w = Rc::new(Wire {
         space: sp.clone(),
-        gutters: (0..st.files().len()).map(|f| dv.annotation_gutter_w(st, f)).collect(),
+        gutters: (0..super::model(v).files().len()).map(|f| super::quiet::kit_file_of(v, f).map_or(0.0, |k| dv.annotation_gutter_w(st, k))).collect(),
         by_new: v.views.review().by_new.clone(),
         by_old: v.views.review().by_old.clone(),
-        cursor: v.row(v.nav.cursor).and_then(|r| cursor_line(r, st.files())),
+        cursor: v.row(v.nav.cursor).and_then(|r| cursor_line(r, super::model(v).files())),
         width: v.nav.scroll_box.get()[0],
     });
     // The cards: the kit's annotation rows, at the width of the gutter of their file.
@@ -176,25 +187,32 @@ pub fn wire<H: ReviewHost>(mut dv: DiffView<H>, v: &CV<H>, space: &str, p: &'sta
         let sp = sp.clone();
         move |s: &mut H, ev: DiffSelectEvent, tx: &mut Tx| selected(s, &sp, ev, tx)
     });
-    // The rest of what a row carries that the kit has no place for: the seen bar, the signature, the wash of a line with a note, the cursor's bar and the plus.
-    dv.decorate_row(move |s: &H, meta: DiffRowMeta, row_el: El| {
+    // The rest of what a row carries that the kit has no place for: the seen bar, the signature, the wash of a line with a note, the cursor's bar and the plus. A line that stands for a hunk folded to one
+    // row gets that row and nothing else: no plus, no selection, no card and no seen bar.
+    dv.decorate_row(move |s: &H, kit_meta: DiffRowMeta, row_el: El| {
         let Some(v) = s.view(&w.space) else { return row_el };
+        let Some(doc) = v.views.review().kit.as_deref() else { return row_el };
+        let meta = super::quiet::model_meta(doc, kit_meta);
         match meta.kind {
-            DiffRowKind::Line => line::<H>(v, p, &w, meta, row_el),
+            DiffRowKind::Line => match super::quiet::fold_of(doc, &meta) {
+                Some(fold) => super::quiet::fold_row::<H>(v, meta.file, fold, w.gutters.get(meta.file).copied().unwrap_or(0.0), row_el, p),
+                None => line::<H>(v, p, &w, kit_meta.file, meta, row_el),
+            },
             DiffRowKind::Gap(gap) => gap_row::<H>(v, p, &w, meta, gap, row_el),
             _ => row_el,
         }
     })
 }
 
-fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, meta: DiffRowMeta, row_el: El) -> El {
+/// A line of a hunk: `meta` is the row with the model's file number in it, `kit_file` the kit's, which the kit's own state is asked with.
+fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, meta: DiffRowMeta, row_el: El) -> El {
     let Some(doc) = v.views.review().kit.as_deref() else { return row_el };
-    let st: &DiffState = &v.body.diff;
+    let st: &DiffState = super::drawn(v);
     let f = meta.file;
-    let split = (st.mode() == DiffMode::Split).then(|| st.single_column(f));
+    let split = (st.mode() == DiffMode::Split).then(|| st.single_column(kit_file));
     let sides = halves(&meta, split, |side, n| takes_note(&w.by_new, &w.by_old, f, side, n));
     let both = [(Side::Old, meta.old_line), (Side::New, meta.new_line)];
-    let seen = both.iter().any(|&(side, n)| n.is_some_and(|n| doc.seen.contains(&(f, side, n))));
+    let seen_at = |side: Side, n: Option<u32>| n.is_some_and(|n| doc.seen.contains(&(f, side, n)));
     let carded = both.iter().any(|&(side, n)| n.is_some_and(|n| doc.cards.lines.contains(&(f, side, n))));
     // A row with a card under its line is taller than the line: what marks the line is the line's own height.
     let sized = |e: El| if carded { e.h(LINE_H) } else { e.h_full() };
@@ -204,13 +222,21 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, meta: DiffRowMeta, 
     if noted {
         out = out.child(sized(el().key("noted").absolute(0.0, 0.0).w_full().fill(p.text.alpha(0.05)).inert().a11y_hidden()));
     }
-    // The bar of a changed line is 3 pt wide (the kit's `BAR`); a seen line's is the same colour at 40 %, as the vendored viewer drew it.
-    if seen {
-        out = out.child(sized(el().key("seen").absolute(0.0, 0.0).w(3.0).fill(p.code_bg.alpha(0.6)).a11y_hidden()));
+    // The bar of a changed line is 3 pt wide (the kit's `BAR`); a seen line's is the same colour at 40 %, as the vendored viewer drew it. A split row's halves are two lines: each has its own.
+    let bar = |e: El| e.w(3.0).fill(p.code_bg.alpha(0.6)).a11y_hidden();
+    if split == Some(None) {
+        if seen_at(Side::Old, meta.old_line) {
+            out = out.child(sized(bar(el().key("seen-old").absolute(0.0, 0.0))));
+        }
+        if seen_at(Side::New, meta.new_line) {
+            out = out.child(sized(el().key("seen-new").pin(None, Some(0.0), Some(0.0), None).w_frac(0.5).inert().a11y_hidden().child(bar(el().absolute(0.0, 0.0).h_full()))));
+        }
+    } else if both.iter().any(|&(side, n)| seen_at(side, n)) {
+        out = out.child(sized(bar(el().key("seen").absolute(0.0, 0.0))));
     }
     // A selected line has a 2 pt accent bar beside the diff's (patch 0021): the kit lights the row, as one fill for changed and unchanged lines alike.
-    let sel = st.selection().filter(|r| r.file == f).and_then(|r| {
-        let (a, b) = (st.row_of_line(f, r.start.side, r.start.line)?, st.row_of_line(f, r.end.side, r.end.line)?);
+    let sel = st.selection().filter(|r| r.file == kit_file).and_then(|r| {
+        let (a, b) = (st.row_of_line(kit_file, r.start.side, r.start.line)?, st.row_of_line(kit_file, r.end.side, r.end.line)?);
         Some((r, a.min(b), a.max(b)))
     });
     if sel.is_some_and(|(_, lo, hi)| (lo..=hi).contains(&meta.index)) {
@@ -266,7 +292,7 @@ fn gap_row<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, meta: DiffRowMet
     let gutter = w.gutters.get(meta.file).copied().unwrap_or(0.0);
     let row_el = match v.fold_section(meta.file, gap) {
         Some(sig) => {
-            let count = v.body.diff.hidden(meta.file, gap).map_or(3, |n| n.max(1).ilog10() as usize + 1) + " unchanged lines".len();
+            let count = super::model(v).hidden(meta.file, gap).map_or(3, |n| n.max(1).ilog10() as usize + 1) + " unchanged lines".len();
             let at = gutter + 12.0 + count as f32 * 6.2 + 12.0;
             row_el.child(row().key("signature").absolute(at, 0.0).h_full().w_full().items_center().inert().a11y_hidden().child(text(sig).font(ty::SMALL).color(p.faint).single_line().truncate_fade()))
         }

@@ -104,7 +104,7 @@ pub trait CursorActs: ReviewHost {
     fn texts_arrived(&mut self, id: &str, want: Want, texts: Result<(String, String), String>, tx: &mut Tx) {
         let Some(v) = self.view_mut(id) else { return };
         let path = v.body.diff.files().get(want.file).map(|f| f.path().to_owned()).unwrap_or_default();
-        match v.texts_arrived(want, texts) {
+        match crate::kit::texts_arrived(v, want, texts) {
             Ok(()) => {
                 if self.change_front() == Some(id) {
                     self.change_remember(tx);

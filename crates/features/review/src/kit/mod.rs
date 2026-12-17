@@ -12,29 +12,35 @@
 //! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
 //!
-//! - [`notes`]: the cards under lines (the kit's annotation rows), the gutter's plus, the drag on the numbers told to the model, and the marks of a line (a note's wash, the cursor's bar).
+//! - [`notes`]: the cards under lines (the kit's annotation rows), the gutter's plus, the drag on the numbers told to the model, and the marks of a line (a note's wash, the cursor's bar);
+//! - [`quiet`]: what the model keeps out of its rows (whitespace-only pairs, a hunk folded to one row, hidden files), and a file's note.
 //!
-//! Not yet, and what each does with the switch on: hunks folded to one row, hidden files and whitespace-only pairs
-//! (`set_quiet`, `set_hidden_files`): drawn as ordinary lines and files, the model's rows for them are not in the kit; the walkthrough's excerpts keep the vendored viewer.
+//! While the model hides something, the kit draws another `DiffState` than the model's ([`quiet::Rewritten`]), and its file numbers are not the model's (a hidden file is not in its list). Everything that
+//! names a file or a line to the kit, or takes one from it, goes through the map of [`quiet`] (`kit_file`, `model_file`, `kit_line`, `model_meta`), and what is told to the kit's state is told to
+//! [`drawn_mut`]'s, never to `Change::body.diff`, which is the model's own. The walkthrough's excerpts keep the vendored viewer.
 
 pub mod find;
 mod follow;
 mod gaps;
 mod highlight;
+#[cfg(test)]
+mod join_tests;
 mod look;
 mod map;
 mod notes;
+mod quiet;
 mod sync;
 mod view;
 
 pub use follow::{rows_in_view, scroll_to};
+pub use gaps::texts_arrived;
 pub use sync::{set_seen, sync};
 pub use view::column;
 
 
 use crate::prelude::*;
 use highlight::Highlights;
-use rune_kit::diff::Side;
+use rune_kit::diff::{DiffState, Side};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -60,8 +66,9 @@ pub struct KitDoc {
     /// The cards that hang under a line (a note, a thread, the composer): the kit's annotations, what each id is, and the model's `rows_seen` they were made from.
     cards: notes::Cards,
     cards_seen: u64,
-    /// The selection of the model the kit was last given or gave: a selection the model makes by itself (the keys) is handed to the kit when it is not this one.
-    sel_seen: Option<rundr_change::select::Selection>,
+    /// The selection of the model the kit was last given or gave: a selection the model makes by itself (the keys) is handed to the kit when it is not this one. `None`: the kit is told it again (a new
+    /// state, or a selection the model did not take).
+    sel_seen: Option<Option<rundr_change::select::Selection>>,
     /// The model's open unchanged lines by (file, old, new): the row of each, for the rows in view; and the `rows_rev` that was made from.
     ctx: HashMap<(u32, u32, u32), usize>,
     ctx_seen: u64,
@@ -72,20 +79,67 @@ pub struct KitDoc {
     hidden: Vec<Vec<Option<u32>>>,
     /// The find's matches in the lines the kit shows, while the bar is open.
     find: find::KitFind,
+    /// What the model keeps out of its rows (whitespace-only changes, hidden files) and so out of the kit's: the files the kit draws then, and what they were made from ([`quiet`]).
+    quiet: Option<Box<quiet::Rewritten>>,
+    recipe: Option<quiet::Recipe>,
+    recipe_rev: u64,
+    /// The ranges (model file, gap) a person pressed that had no texts to open: they open when the texts arrive ([`gaps::texts_arrived`]).
+    pressed: Vec<(usize, usize)>,
 }
 
 impl KitDoc {
     fn new() -> KitDoc {
-        KitDoc { hl: Rc::default(), provided: false, cards: notes::Cards::default(), cards_seen: u64::MAX, sel_seen: None, ctx: HashMap::new(), ctx_seen: u64::MAX, seen: HashSet::new(), gaps_rev: u64::MAX, hidden: Vec::new(), find: find::KitFind::default() }
+        KitDoc {
+            hl: Rc::default(),
+            provided: false,
+            cards: notes::Cards::default(),
+            cards_seen: u64::MAX,
+            sel_seen: None,
+            ctx: HashMap::new(),
+            ctx_seen: u64::MAX,
+            seen: HashSet::new(),
+            gaps_rev: u64::MAX,
+            hidden: Vec::new(),
+            find: find::KitFind::default(),
+            quiet: None,
+            recipe: None,
+            recipe_rev: u64::MAX,
+            pressed: Vec::new(),
+        }
     }
 }
 
-/// Whether `v` is drawn by the kit; a view that is not yet is made one when the switch is on.
-pub fn ensure<V: ReviewViews>(v: &mut Change<V>) -> bool {
-    ensure_if(v, on())
+/// The state the kit draws for `v`: the model's own, or, while the model hides something from the files ([`quiet`]), the files rewritten without it.
+pub(super) fn drawn<V: ReviewViews>(v: &Change<V>) -> &DiffState {
+    match v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()) {
+        Some(q) => &q.state,
+        None => model(v),
+    }
 }
 
-fn ensure_if<V: ReviewViews>(v: &mut Change<V>, on: bool) -> bool {
+/// The model's own `DiffState`: its files by the model's numbers, which of them are folded and which ranges of unchanged lines are open. It is what the kit draws when the model hides nothing, and not
+/// what it draws while the model does ([`drawn`]); every use of it says by this name that it means the model's.
+pub(super) fn model<V: ReviewViews>(v: &Change<V>) -> &DiffState {
+    &v.body.diff
+}
+
+/// The state the kit draws, given the shadow of the files (if there is one) and the model's own.
+pub(super) fn pick<'a>(shadow: &'a mut Option<Box<quiet::Rewritten>>, body: &'a mut DiffState) -> &'a mut DiffState {
+    match shadow.as_deref_mut() {
+        Some(q) => &mut q.state,
+        None => body,
+    }
+}
+
+pub(super) fn drawn_mut<V: ReviewViews>(v: &mut Change<V>) -> &mut DiffState {
+    if v.views.review().kit.as_deref().is_some_and(|k| k.quiet.is_some()) {
+        return &mut v.views.review_mut().kit.as_deref_mut().and_then(|k| k.quiet.as_deref_mut()).expect("a shadow: checked above").state;
+    }
+    &mut v.body.diff
+}
+
+/// Whether `v` is drawn by the kit; a view that is not yet is made one when `on` (the switch, `on()`) says so.
+pub(crate) fn ensure_if<V: ReviewViews>(v: &mut Change<V>, on: bool) -> bool {
     if v.views.review().kit.is_none() && on {
         v.views.review_mut().kit = Some(Box::new(KitDoc::new()));
     }
@@ -143,14 +197,17 @@ mod tests {
         assert!(!wanted(Some("KIT")));
     }
 
-    /// With the switch off a view holds no kit state at all: nothing to start a thread with, and the vendored viewer's document is the one that is kept up to date.
+    /// With the switch off a view holds no kit state at all: nothing to start a thread with, and the vendored viewer's document is the one that is kept up to date. The switch is a parameter of the
+    /// poll, so what this says does not depend on the environment the tests run in.
     #[test]
     fn a_view_made_with_the_switch_off_holds_no_kit_state() {
         let mut v = view("kit-off");
         assert!(!ensure_if(&mut v, wanted(None)));
-        v.code_sync();
-        assert!(v.views.review().kit.is_none() || on(), "no kit state unless the run's switch is on");
-        assert!(!v.views.review().doc.files().is_empty() || on(), "the vendored document holds the files");
+        crate::codeview::sync_with(&mut v, false);
+        assert!(v.views.review().kit.is_none(), "no kit state");
+        assert!(!v.views.review().doc.files().is_empty(), "the vendored document holds the files");
+        crate::codeview::sync_with(&mut v, false);
+        assert!(v.views.review().kit.is_none(), "and still none after another poll");
     }
 
     /// The model's cursor line is the line the kit marks, after a poll, whichever row of the model the cursor is on; on a header, a bar or a note the kit marks no line.
@@ -166,9 +223,11 @@ mod tests {
                 Row::Line { f, h, i } => {
                     let l = &v.body.diff.files()[f as usize].hunks[h as usize].lines[i as usize];
                     let marked = marked.unwrap_or_else(|| panic!("the kit marks the line of row {at}"));
-                    assert_eq!((marked.file, marked.at.line), (f as usize, l.new.or(l.old).unwrap()), "row {at}");
+                    // The side too: a removed line is marked by its old number, any other by its new one; the same number on the other side is another line.
+                    let (side, line) = map::drawn(l.kind, l.old, l.new).expect("a line has a number");
+                    assert_eq!((marked.file, marked.at.side, marked.at.line), (f as usize, side, line), "row {at}");
                 }
-                Row::Ctx { f, new, .. } => assert_eq!(marked.map(|m| (m.file, m.at.line)), Some((f as usize, new))),
+                Row::Ctx { f, new, .. } => assert_eq!(marked.map(|m| (m.file, m.at.side, m.at.line)), Some((f as usize, Side::New, new))),
                 row => assert_eq!(marked, None, "the kit marks no line on {row:?}"),
             }
         }
@@ -290,11 +349,11 @@ mod tests {
         let (note, thread, compose) = (Row::Saved { f: 0, h: 0, n: 3 }, Row::Thread { f: 0, h: 0, t: 1 }, Row::Compose { f: 0, h: 0 });
         let mut under = HashMap::new();
         under.insert((0, 0, added), vec![thread, note]);
-        let before = notes::cards_of(&files, &under);
+        let before = notes::cards_of(&files, &under, &Some);
         let id = |c: &notes::Cards, row: Row| c.annotations.iter().find(|a| a.id == notes::card_id(row)).map(|a| (a.file, a.at, c.by_id[&a.id]));
         // A card is added under an earlier line (a removed one): everything after it moves by one place in the list.
         under.insert((0, 0, removed), vec![compose]);
-        let after = notes::cards_of(&files, &under);
+        let after = notes::cards_of(&files, &under, &Some);
         assert_eq!(after.annotations.len(), before.annotations.len() + 1);
         assert_eq!(id(&before, note), id(&after, note), "the note is the same card");
         assert_eq!(id(&before, thread), id(&after, thread), "the thread is the same card");

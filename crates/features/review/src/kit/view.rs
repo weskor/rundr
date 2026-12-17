@@ -1,6 +1,6 @@
 //! The kit's `DiffView` over the model's own `DiffState`, with rundr's file header, the cursor on a bar, the seen line's bar and the cards under lines on it.
 
-use super::{gaps, look::diff_look};
+use super::{drawn, drawn_mut, gaps, look::diff_look, quiet};
 use crate::cursor::CursorActs;
 use crate::diff::DiffActs;
 use crate::OpenSpot;
@@ -15,14 +15,14 @@ use rune_kit::syntax::SyntaxTheme;
 
 /// The kit's state of the view of `space`: the model's own diff; for a space with no view, one that is empty.
 fn state<'a, H: ReviewHost>(s: &'a H, space: &str) -> &'a DiffState {
-    s.view(space).map_or(&s.review().kit_none, |v| &v.body.diff)
+    s.view(space).map_or(&s.review().kit_none, |v| drawn(v))
 }
 
 fn state_mut<'a, H: ReviewHost>(s: &'a mut H, space: &str) -> &'a mut DiffState {
     if s.view(space).is_none() {
         return &mut s.review_mut().kit_none;
     }
-    &mut s.view_mut(space).expect("the view is there: checked above").body.diff
+    drawn_mut(s.view_mut(space).expect("the view is there: checked above"))
 }
 
 /// The diff of the view of `space`, as the column of the code: the kit's view and the find bar floating over it.
@@ -50,6 +50,7 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
         let sp = sp.clone();
         move |s: &H, f: usize, _collapsed: bool| {
             let sp = sp.clone();
+            let f = quiet::model_of(s, &sp, f);
             // The chevron, the model's fold and the kit's `collapsed` are one fact (`body.diff`); the press folds through the model, which moves its cursor to the header and flips it.
             crate::diff::file_header(s, &sp.clone(), p, f, false).on_press(move |s: &mut H, tx: &mut Tx| {
                 if s.views_map().contains_key(&sp) {
@@ -68,6 +69,7 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     });
     let doc = v.views.review().kit.as_deref();
     dv = super::notes::wire(dv, v, space, p);
+    dv = quiet::note(dv, s, space, p);
     let content = dv.build(s, k);
     // The syntax colours the build asked for go to the worker, whose answer is the one redraw for them.
     if let Some(doc) = doc {

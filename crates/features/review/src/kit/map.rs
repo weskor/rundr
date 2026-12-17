@@ -23,8 +23,18 @@ pub fn cursor_line(row: Row, files: &[FileDiff]) -> Option<DiffLine> {
             Some(DiffLine { file: f as usize, at: LineRef::new(side, n) })
         }
         Row::Ctx { f, new, .. } => Some(DiffLine { file: f as usize, at: LineRef::new(Side::New, new) }),
+        // A hunk folded to one row is one line of the kit's (see `quiet`): the cursor on its row is on that line.
+        Row::Ws { f, h } => {
+            let n = placeholder(files.get(f as usize)?.hunks.get(h as usize)?)?;
+            Some(DiffLine { file: f as usize, at: LineRef::new(Side::New, n) })
+        }
         _ => None,
     }
+}
+
+/// The new number of the line of a hunk that stands for it while it is folded to one row: its first line that has one. A hunk with no such line (nothing but removed lines) is not folded in the kit.
+pub fn placeholder(hunk: &rune_kit::diff::Hunk) -> Option<u32> {
+    hunk.lines.iter().find_map(|l| l.new)
 }
 
 /// What the model knows of its rows, as the mapping asks it.
@@ -35,6 +45,8 @@ pub struct Model<'a> {
     pub index: &'a dyn Fn(&Row) -> Option<usize>,
     /// The index of the unchanged line with these numbers (file, old, new) that is open.
     pub ctx: &'a dyn Fn(u32, u32, u32) -> Option<usize>,
+    /// How many rows of cards (a note, a thread, the composer) follow the model's row `i`: they are drawn under it, in view with it.
+    pub after: &'a dyn Fn(usize) -> usize,
 }
 
 /// The index of the model's row the kit's row `meta` is. A row the model has no row for (a hidden file's, a gap that has nothing hidden) is `None`.
@@ -48,21 +60,35 @@ pub fn model_row(meta: &DiffRowMeta, m: &Model) -> Option<usize> {
             // A line on both sides (an unchanged one, in either layout) is its new number's; a pair of a removed and an added line (a split row) is the added one's, else the removed one's.
             let sides = [meta.new_line.map(|n| (Side::New, n)), meta.old_line.map(|n| (Side::Old, n))];
             sides.into_iter().flatten().find_map(|(side, n)| match (m.hunk_line)(f, side, n) {
-                Some((h, i)) => (m.index)(&Row::Line { f: f as u32, h, i }),
+                // A hunk folded to one row has no row of its lines: the row that stands for them is its one row.
+                Some((h, i)) => (m.index)(&Row::Line { f: f as u32, h, i }).or_else(|| (m.index)(&Row::Ws { f: f as u32, h })),
                 None => (m.ctx)(f as u32, meta.old_line.unwrap_or(0), meta.new_line.unwrap_or(0)),
             })
         }
     }
 }
 
-/// The first and the last of the model's rows among the kit's rows `rows`, and so the rows between them: what is in view, as the model counts rows.
-pub fn model_span(rows: std::ops::Range<usize>, meta: impl Fn(usize) -> Option<DiffRowMeta>, m: &Model) -> Option<(usize, usize)> {
-    let mut span: Option<(usize, usize)> = None;
-    for r in rows {
-        let Some(i) = meta(r).and_then(|meta| model_row(&meta, m)) else { continue };
-        span = Some(span.map_or((i, i), |(a, b)| (a.min(i), b.max(i))));
+/// The model's rows the kit's rows `rows` are, as one range: the longest run of rows with no row between them that the kit did not draw (the cards under a row are drawn with it). The model counts
+/// every row between the first and the last as seen, so a row the kit never drew (the kit and the model disagree for a poll after a range opened) must not be bridged: a shorter run is
+/// the smaller harm than a line counted as read that was never on screen.
+pub fn model_span(rows: std::ops::Range<usize>, meta: impl Fn(usize) -> Option<DiffRowMeta>, m: &Model) -> Option<std::ops::Range<usize>> {
+    let mut at: Vec<usize> = rows.filter_map(|r| meta(r).and_then(|meta| model_row(&meta, m))).collect();
+    at.sort_unstable();
+    at.dedup();
+    let (mut best, mut run): (Option<std::ops::Range<usize>>, Option<std::ops::Range<usize>>) = (None, None);
+    for i in at {
+        let end = i + 1 + (m.after)(i);
+        match run.as_mut() {
+            Some(r) if i <= r.end => r.end = r.end.max(end),
+            _ => {
+                run = Some(i..end);
+            }
+        }
+        if let Some(r) = run.clone().filter(|r| best.as_ref().is_none_or(|b| r.len() > b.len())) {
+            best = Some(r);
+        }
     }
-    span
+    best
 }
 
 #[cfg(test)]
@@ -119,7 +145,7 @@ mod tests {
             let hunk_line = |f: usize, side: Side, n: u32| if side == Side::New { self.by_new.get(&(f, n)).copied() } else { self.by_old.get(&(f, n)).copied() };
             let index = |row: &Row| self.rows.iter().position(|r| r == row);
             let ctx = |f: u32, old: u32, new: u32| ctx.get(&(f, old, new)).copied();
-            let m = Model { hunk_line: &hunk_line, index: &index, ctx: &ctx };
+            let m = Model { hunk_line: &hunk_line, index: &index, ctx: &ctx, after: &|_| 0 };
             self.diff.row_meta(r).and_then(|meta| model_row(&meta, &m))
         }
     }
@@ -165,10 +191,28 @@ mod tests {
         let hunk_line = |f: usize, side: Side, n: u32| if side == Side::New { w.by_new.get(&(f, n)).copied() } else { w.by_old.get(&(f, n)).copied() };
         let index = |row: &Row| w.rows.iter().position(|r| r == row);
         let ctx = |_: u32, _: u32, _: u32| None;
-        let model = Model { hunk_line: &hunk_line, index: &index, ctx: &ctx };
-        let (first, last) = model_span(3..9, m, &model).expect("rows 3..9 of the kit hold some of the model's");
-        assert!(first <= last && last < w.rows.len());
+        let model = Model { hunk_line: &hunk_line, index: &index, ctx: &ctx, after: &|_| 0 };
+        let span = model_span(3..9, m, &model).expect("rows 3..9 of the kit hold some of the model's");
+        assert!(!span.is_empty() && span.end <= w.rows.len());
         assert_eq!(model_span(0..0, m, &model), None, "nothing in view, no rows");
+    }
+
+    /// The rows in view are the rows the kit drew and no others: a row of the model that none of the kit's rows in view is (the kit and the model disagree for a poll after a range was opened) is not
+    /// bridged, so a line that was never on screen is never counted as read; the cards under a row are drawn with it and do not break a run.
+    #[test]
+    fn a_row_the_kit_did_not_draw_is_not_counted_in_view() {
+        let rows: Vec<Row> = (0..8).map(Row::File).collect();
+        let metas = |files: &'static [usize]| move |r: usize| files.get(r).map(|&file| DiffRowMeta { index: r, file, kind: DiffRowKind::FileHeader, old_line: None, new_line: None });
+        let index = |row: &Row| rows.iter().position(|r| r == row);
+        let (hunk_line, ctx) = (|_: usize, _: Side, _: u32| None, |_: u32, _: u32, _: u32| None);
+        let plain = Model { hunk_line: &hunk_line, index: &index, ctx: &ctx, after: &|_| 0 };
+        // Rows 0, 1, 2 and 5 were drawn: 3 and 4 were not, so the view is 0..3 (the longer run), not 0..6.
+        assert_eq!(model_span(0..4, metas(&[0, 1, 2, 5]), &plain), Some(0..3));
+        assert_eq!(model_span(0..4, metas(&[0, 4, 5, 6]), &plain), Some(4..7));
+        // One card follows row 2 (it is drawn with it): row 3 is that card, so row 4 is next to it and one run; with no card, row 3 is a hole.
+        let carded = Model { hunk_line: &hunk_line, index: &index, ctx: &ctx, after: &|i| usize::from(i == 2) };
+        assert_eq!(model_span(0..4, metas(&[0, 1, 2, 4]), &carded), Some(0..5));
+        assert_eq!(model_span(0..4, metas(&[0, 1, 2, 4]), &plain), Some(0..3));
     }
 
     /// In the split layout a removed and an added line share a row of the kit's: it is the model's row of one of them (the model keeps one row for a pair, on whichever line anchors it), never none and never two.

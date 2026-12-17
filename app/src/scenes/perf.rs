@@ -18,8 +18,8 @@ pub const SCENES: &[super::Scene] = &[
     ("perf-review-split", review_split),
     ("perf-review-unified-kit", |s| kit(s, review_unified)),
     ("perf-review-split-kit", |s| kit(s, review_split)),
-    ("perf-review-threads", review_threads),
-    ("perf-review-threads-kit", |s| kit(s, review_threads)),
+    ("perf-review-threads", |s| discussed(s, 2, 50)),
+    ("perf-review-threads-kit", |s| kit(s, |s| discussed(s, 2, 50))),
     ("perf-tree-filter", tree_filter),
     ("perf-walk-read", walk_read),
     ("perf-overview-threads", overview_threads),
@@ -119,9 +119,7 @@ pub fn overview_threads(s: &mut Rundr) {
     in_overview(s);
 }
 
-/// Review of two files of 50 added lines with 50 threads on them, scrolled by a script (not a budget: what many cards under lines cost).
-pub fn review_threads(s: &mut Rundr) { discussed(s, 2, 50); }
-
+/// A request with `threads` threads of discussion on `files` files of 50 added lines: the Overview's 400, and the Review's 50 on two files (scrolled by a script: what many cards under lines cost, not a budget).
 fn discussed(s: &mut Rundr, files: usize, threads: usize) {
     change_space(s, 3);
     let (loaded, discussions, placements, range) = rundr_change::fixture_stress::discussed(files, threads, rundr_core::model::now_ms());

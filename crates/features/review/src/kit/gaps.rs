@@ -8,6 +8,7 @@
 
 use super::KitDoc;
 use crate::cursor::CursorActs;
+use crate::codeview::CodeviewExt;
 use crate::prelude::*;
 use rundr_change::rows::{self, Row};
 use rundr_change::{Open, Want};
@@ -38,7 +39,7 @@ fn same(a: (u32, u32), b: (u32, u32), hidden: Option<u32>) -> bool {
 }
 
 /// The steps that open the same lines again, for the history the model replays when a file's texts arrive and the kit's folds are made again: the whole range, or as many steps from each end.
-fn steps(f: usize, gap: usize, was: (u32, u32), now: (u32, u32), all: bool) -> Vec<(usize, usize, Expand)> {
+pub(super) fn steps(f: usize, gap: usize, was: (u32, u32), now: (u32, u32), all: bool) -> Vec<(usize, usize, Expand)> {
     if all {
         return vec![(f, gap, Expand::All)];
     }
@@ -49,59 +50,118 @@ fn steps(f: usize, gap: usize, was: (u32, u32), now: (u32, u32), all: bool) -> V
 }
 
 /// Brings the model's record of the open lines up to what the kit shows, when the kit's view moved. The cursor goes to the bar the lines opened from, as a press on one of its buttons puts it. True when
-/// the model's rows were laid out again.
+/// the model's rows were laid out again. While the kit draws a shadow of the files (`quiet`), what it opened is also opened in the model's own state, and what the model opened by its own commands
+/// is opened in the shadow.
 pub fn read_back<V: ReviewViews>(v: &mut Change<V>, kit: &mut KitDoc, files_changed: bool) -> bool {
-    let rev = v.body.diff.rev();
-    if kit.gaps_rev == rev && !files_changed {
-        return false;
-    }
-    kit.gaps_rev = rev;
-    let known = !files_changed && kit.hidden.len() == v.body.diff.files().len();
+    let shadow = kit.quiet.is_some();
     let mut moved = Vec::new();
-    let mut hidden: Vec<Vec<Option<u32>>> = Vec::with_capacity(v.body.diff.files().len());
-    for (f, file) in v.body.diff.files().iter().enumerate() {
-        let now: Vec<Option<u32>> = (0..=file.hunks.len()).map(|gap| v.body.diff.hidden(f, gap)).collect();
-        // A folded file has no rows of its lines to ask about: what it shows is read when it opens.
-        if known && !v.body.diff.collapsed(f) {
-            for (gap, &h) in now.iter().enumerate() {
-                if kit.hidden[f].get(gap) == Some(&h) {
-                    continue;
+    {
+        let diff = match kit.quiet.as_deref() {
+            Some(q) => &q.state,
+            None => super::model(v),
+        };
+        let rev = diff.rev();
+        if kit.gaps_rev != rev || files_changed {
+            kit.gaps_rev = rev;
+            let known = !files_changed && kit.hidden.len() == diff.files().len();
+            let mut hidden: Vec<Vec<Option<u32>>> = Vec::with_capacity(diff.files().len());
+            for (k, file) in diff.files().iter().enumerate() {
+                let f = super::quiet::model_file(kit, k);
+                let now: Vec<Option<u32>> = (0..=file.hunks.len()).map(|gap| diff.hidden(k, gap)).collect();
+                // A folded file has no rows of its lines to ask about: what it shows is read when it opens.
+                if known && !diff.collapsed(k) {
+                    for (gap, &h) in now.iter().enumerate() {
+                        if kit.hidden[k].get(gap) == Some(&h) {
+                            continue;
+                        }
+                        let shown = opened(diff, k, gap);
+                        let was = v.body.reveals.get(f, gap);
+                        if !same(shown, was, h) {
+                            moved.push((f, gap, was, shown, h == Some(0)));
+                        }
+                    }
                 }
-                let shown = opened(&v.body.diff, f, gap);
-                let was = v.body.reveals.get(f, gap);
-                if !same(shown, was, h) {
-                    moved.push((f, gap, was, shown, h == Some(0)));
-                }
+                hidden.push(if known && diff.collapsed(k) { kit.hidden[k].clone() } else { now });
             }
+            kit.hidden = hidden;
         }
-        hidden.push(if known && v.body.diff.collapsed(f) { kit.hidden[f].clone() } else { now });
     }
-    kit.hidden = hidden;
-    let Some(&(f, gap, ..)) = moved.first() else { return false };
+    let first = moved.first().map(|&(f, gap, ..)| (f, gap));
     for (f, gap, was, now, all) in moved {
         v.body.reveals.set(f, gap, now);
-        v.body.history.extend(steps(f, gap, was, now, all));
+        let opening = steps(f, gap, was, now, all);
+        if shadow {
+            for &(f, gap, how) in &opening {
+                // The model's own state, which is not what is drawn here: what the kit opened in the shadow is opened in it too.
+                v.body.diff.expand(f, gap, how);
+            }
+        }
+        v.body.history.extend(opening);
     }
-    if let Some(i) = v.body.rows.iter().position(|r| *r == (Row::Bar { f: f as u32, gap: gap as u32 })) {
-        v.nav.cursor = i;
+    if let Some((f, gap)) = first {
+        if let Some(i) = v.body.rows.iter().position(|r| *r == (Row::Bar { f: f as u32, gap: gap as u32 })) {
+            v.nav.cursor = i;
+        }
+        v.lesson.rail.focus = false;
+        v.rebuild_rows();
     }
-    v.lesson.rail.focus = false;
-    v.rebuild_rows();
-    true
+    let mirrored = super::quiet::mirror(v, kit, files_changed);
+    if let (true, Some(q)) = (mirrored, kit.quiet.as_deref()) {
+        // What the shadow now shows is what the model shows: the next read starts from that.
+        kit.gaps_rev = q.state.rev();
+        kit.hidden = q.state.files().iter().enumerate().map(|(k, file)| (0..=file.hunks.len()).map(|gap| q.state.hidden(k, gap)).collect()).collect();
+    }
+    first.is_some() || mirrored
 }
 
-/// A press on a separator of a file whose texts are not there yet (the kit says only the file): they are fetched as for a bar of the old viewer, and what opens when they arrive is the model's
-/// own `open` with the first range that was waiting.
-pub fn fetch<H: ReviewHost>(s: &mut H, space: &str, f: usize, tx: &mut Tx) {
-    let Some(v) = s.view_mut(space) else { return };
-    let hunks = v.body.diff.files().get(f).map_or(0, |file| file.hunks.len());
-    let gap = (0..=hunks).find(|&g| v.body.diff.gap_pending(f, g)).unwrap_or(0);
+/// A press on a separator of a file whose texts are not there yet. The kit says only the file (`on_fetch_text`), and keeps which range was pressed and how (`GapFold::Pending { how }`) to itself, so
+/// the press cannot be answered as it was made: asked what would open, the model would guess. What is done instead is the same for every press: the ranges of the file that wait in the kit
+/// (`gap_pending`; with two pressed before the texts came, both) are remembered and, when the texts arrive, opened whole ([`texts_arrived`]). Upstream, `on_fetch_text(file, gap, how)` would let
+/// the model open exactly what was pressed.
+pub fn fetch<H: ReviewHost>(s: &mut H, space: &str, kit_file: usize, tx: &mut Tx) {
+    let Some(want) = s.view_mut(space).and_then(|v| press(v, kit_file)) else { return };
+    s.fetch_texts(space, want, tx);
+}
+
+/// What a press on a separator of the kit's file `kit_file` asks for: the pending ranges are remembered, the cursor goes to the first one's bar, and the first is what to fetch for.
+pub(super) fn press<V: ReviewViews>(v: &mut Change<V>, kit_file: usize) -> Option<Want> {
+    let f = super::quiet::model_file_of(v, kit_file);
+    let hunks = super::model(v).files().get(f).map_or(0, |file| file.hunks.len());
+    let waiting: Vec<usize> = (0..=hunks).filter(|&g| super::drawn(v).gap_pending(kit_file, g)).collect();
+    let &gap = waiting.first()?;
+    if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
+        for &g in &waiting {
+            if !kit.pressed.contains(&(f, g)) {
+                kit.pressed.push((f, g));
+            }
+        }
+    }
     if let Some(i) = v.body.rows.iter().position(|r| *r == (Row::Bar { f: f as u32, gap: gap as u32 })) {
         v.nav.cursor = i;
     }
-    // The first range only grows toward its hunk; any other from the hunk above.
-    let how = if gap == 0 { Open::Up } else { Open::Down };
-    s.fetch_texts(space, Want { file: f, gap, how }, tx);
+    Some(Want { file: f, gap, how: Open::All })
+}
+
+/// The texts of a file arrived (`CursorActs::texts_arrived`): the model's own `Change::texts_arrived`, with two things the kit needs around it. Before it, what the kit opened since the last poll is read
+/// into the model: the files are made again by it, with the model's own record of the open ranges replayed over them, and a range that is only in the kit would be lost. After it, every range of the
+/// file that was pressed while the texts were on their way ([`fetch`]) is opened whole. Views the kit does not draw are the model's own call, as before.
+pub fn texts_arrived<V: ReviewViews>(v: &mut Change<V>, want: Want, texts: Result<(String, String), String>) -> Result<(), String> {
+    if v.views.review().kit.is_none() {
+        return v.texts_arrived(want, texts);
+    }
+    v.code_sync();
+    let pressed: Vec<(usize, usize)> = v.views.review_mut().kit.as_deref_mut().map(|kit| std::mem::take(&mut kit.pressed)).unwrap_or_default();
+    let (mine, others): (Vec<_>, Vec<_>) = pressed.into_iter().partition(|&(f, _)| f == want.file);
+    if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
+        kit.pressed = others;
+    }
+    let arrived = v.texts_arrived(want, texts);
+    if arrived.is_ok() {
+        for (file, gap) in mine {
+            let _ = v.open(Want { file, gap, how: Open::All });
+        }
+    }
+    arrived
 }
 
 #[cfg(test)]

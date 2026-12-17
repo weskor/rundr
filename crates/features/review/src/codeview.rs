@@ -211,104 +211,7 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
 
     /// Brings the code view's state up to date with the model. True when something it draws changed.
     fn code_sync(&mut self) -> bool {
-        let mut changed = false;
-        let kit = crate::kit::ensure(self);
-        let fp = fingerprint(self.body.diff.files());
-        let files_changed = fp != self.views.review_mut().files_fp;
-        // A change of files and what follows from it (the folds and the rest) build the doc's rows once, in the plan.
-        let mut new_files = None;
-        if files_changed {
-            new_files = (!kit).then(|| self.body.diff.files().to_vec());
-            self.views.review_mut().files_fp = fp;
-            let (mut by_new, mut by_old) = (HashMap::new(), HashMap::new());
-            for (f, file) in self.body.diff.files().iter().enumerate() {
-                for (h, hunk) in file.hunks.iter().enumerate() {
-                    for (i, line) in hunk.lines.iter().enumerate() {
-                        let at = (h as u32, i as u32);
-                        if let Some(n) = line.new {
-                            by_new.insert((f, n), at);
-                        }
-                        if let Some(n) = line.old {
-                            by_old.insert((f, n), at);
-                        }
-                    }
-                }
-            }
-            self.views.review_mut().by_new = Rc::new(by_new);
-            self.views.review_mut().by_old = Rc::new(by_old);
-            self.views.review_mut().rows_seen = u64::MAX;
-            self.views.review_mut().cover_seen = u64::MAX;
-            changed = true;
-        }
-        if self.views.review_mut().rows_seen != self.body.rows_rev {
-            self.views.review_mut().rows_seen = self.body.rows_rev;
-            if !kit {
-                let mode = if self.drawn_split() { DiffMode::Split } else { DiffMode::Unified };
-                let files = self.body.diff.files();
-                let plan = DocPlan {
-                    files: new_files.take(),
-                    mode,
-                    wrap: self.body.wrap,
-                    collapsed: (0..files.len()).map(|f| self.body.diff.collapsed(f)).collect(),
-                    shown: files.iter().enumerate().map(|(f, file)| (0..=file.hunks.len()).map(|gap| self.body.reveals.get(f, gap)).collect()).collect(),
-                    hidden: self.hidden_files().into_iter().map(|f| f as usize).collect(),
-                    quiet: self.code_quiet(),
-                    signed: self.code_signed(),
-                };
-                plan.apply(&mut self.views.review_mut().doc);
-            }
-            self.views.review_mut().index = self.body.rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
-            let mut under: HashMap<(u32, u32, u32), Vec<Row>> = HashMap::new();
-            let inserts = self.inserts();
-            // A card hangs under its line; under a line that is not a row (the removed half of a whitespace-only pair) it hangs under the line it is drawn with.
-            let at = |f: u32, h: u32, after: Option<u32>| {
-                let i = after.unwrap_or(0);
-                let i = if self.line_hidden(f as usize, h as usize, i as usize) { self.quiet_partner(f as usize, h as usize, i as usize).unwrap_or(i) } else { i };
-                (f, h, i)
-            };
-            for t in &inserts.threads {
-                under.entry(at(t.f, t.h, Some(t.after))).or_default().push(Row::Thread { f: t.f, h: t.h, t: t.t });
-            }
-            for p in &inserts.notes {
-                if inserts.compose.is_some_and(|c| c.editing == Some(p.n)) {
-                    continue;
-                }
-                under.entry(at(p.f, p.h, p.after)).or_default().push(Row::Saved { f: p.f, h: p.h, n: p.n });
-            }
-            if let Some(c) = inserts.compose {
-                under.entry(at(c.f, c.h, c.after)).or_default().push(Row::Compose { f: c.f, h: c.h });
-            }
-            self.views.review_mut().under = under;
-            changed = true;
-        }
-        if self.views.review_mut().cover_seen != self.reading.cover.generation() || files_changed {
-            self.views.review_mut().cover_seen = self.reading.cover.generation();
-            let mut seen: HashSet<(usize, Side, u32)> = HashSet::new();
-            for (f, file) in self.body.diff.files().iter().enumerate() {
-                for (h, hunk) in file.hunks.iter().enumerate() {
-                    for (i, line) in hunk.lines.iter().enumerate() {
-                        if line.kind == LineKind::Context || !self.line_seen(f, h, i) {
-                            continue;
-                        }
-                        match (line.kind, line.old, line.new) {
-                            (LineKind::Removed, Some(n), _) => seen.insert((f, Side::Old, n)),
-                            (_, _, Some(n)) => seen.insert((f, Side::New, n)),
-                            _ => false,
-                        };
-                    }
-                }
-            }
-            changed |= if kit { crate::kit::set_seen(self, seen) } else { self.views.review_mut().doc.set_seen(seen) };
-        }
-        if kit {
-            changed |= crate::kit::sync(self, files_changed);
-        } else {
-            let mark = self.row(self.nav.cursor).and_then(loc_of);
-            changed |= self.views.review_mut().doc.set_mark(mark);
-            changed |= self.sync_selection();
-        }
-        changed |= self.sync_buffer();
-        changed
+        sync_with(self, crate::kit::on())
     }
 
     /// The selection of lines the model holds, as the code view's selection (a range of one side's numbers).
@@ -328,6 +231,108 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
             Side::Old => self.views.review().by_old.get(&(f, n)).copied(),
         }
     }
+}
+
+/// [`CodeviewExt::code_sync`] with the kit's switch given: a test says what it means, whatever the run's environment says.
+pub(crate) fn sync_with<V: ReviewViews>(v: &mut Change<V>, kit_on: bool) -> bool {
+    let mut changed = false;
+    let kit = crate::kit::ensure_if(v, kit_on);
+    let fp = fingerprint(v.body.diff.files());
+    let files_changed = fp != v.views.review_mut().files_fp;
+    // A change of files and what follows from it (the folds and the rest) build the doc's rows once, in the plan.
+    let mut new_files = None;
+    if files_changed {
+        new_files = (!kit).then(|| v.body.diff.files().to_vec());
+        v.views.review_mut().files_fp = fp;
+        let (mut by_new, mut by_old) = (HashMap::new(), HashMap::new());
+        for (f, file) in v.body.diff.files().iter().enumerate() {
+            for (h, hunk) in file.hunks.iter().enumerate() {
+                for (i, line) in hunk.lines.iter().enumerate() {
+                    let at = (h as u32, i as u32);
+                    if let Some(n) = line.new {
+                        by_new.insert((f, n), at);
+                    }
+                    if let Some(n) = line.old {
+                        by_old.insert((f, n), at);
+                    }
+                }
+            }
+        }
+        v.views.review_mut().by_new = Rc::new(by_new);
+        v.views.review_mut().by_old = Rc::new(by_old);
+        v.views.review_mut().rows_seen = u64::MAX;
+        v.views.review_mut().cover_seen = u64::MAX;
+        changed = true;
+    }
+    if v.views.review_mut().rows_seen != v.body.rows_rev {
+        v.views.review_mut().rows_seen = v.body.rows_rev;
+        if !kit {
+            let mode = if v.drawn_split() { DiffMode::Split } else { DiffMode::Unified };
+            let files = v.body.diff.files();
+            let plan = DocPlan {
+                files: new_files.take(),
+                mode,
+                wrap: v.body.wrap,
+                collapsed: (0..files.len()).map(|f| v.body.diff.collapsed(f)).collect(),
+                shown: files.iter().enumerate().map(|(f, file)| (0..=file.hunks.len()).map(|gap| v.body.reveals.get(f, gap)).collect()).collect(),
+                hidden: v.hidden_files().into_iter().map(|f| f as usize).collect(),
+                quiet: v.code_quiet(),
+                signed: v.code_signed(),
+            };
+            plan.apply(&mut v.views.review_mut().doc);
+        }
+        v.views.review_mut().index = v.body.rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
+        let mut under: HashMap<(u32, u32, u32), Vec<Row>> = HashMap::new();
+        let inserts = v.inserts();
+        // A card hangs under its line; under a line that is not a row (the removed half of a whitespace-only pair) it hangs under the line it is drawn with.
+        let at = |f: u32, h: u32, after: Option<u32>| {
+            let i = after.unwrap_or(0);
+            let i = if v.line_hidden(f as usize, h as usize, i as usize) { v.quiet_partner(f as usize, h as usize, i as usize).unwrap_or(i) } else { i };
+            (f, h, i)
+        };
+        for t in &inserts.threads {
+            under.entry(at(t.f, t.h, Some(t.after))).or_default().push(Row::Thread { f: t.f, h: t.h, t: t.t });
+        }
+        for p in &inserts.notes {
+            if inserts.compose.is_some_and(|c| c.editing == Some(p.n)) {
+                continue;
+            }
+            under.entry(at(p.f, p.h, p.after)).or_default().push(Row::Saved { f: p.f, h: p.h, n: p.n });
+        }
+        if let Some(c) = inserts.compose {
+            under.entry(at(c.f, c.h, c.after)).or_default().push(Row::Compose { f: c.f, h: c.h });
+        }
+        v.views.review_mut().under = under;
+        changed = true;
+    }
+    if v.views.review_mut().cover_seen != v.reading.cover.generation() || files_changed {
+        v.views.review_mut().cover_seen = v.reading.cover.generation();
+        let mut seen: HashSet<(usize, Side, u32)> = HashSet::new();
+        for (f, file) in v.body.diff.files().iter().enumerate() {
+            for (h, hunk) in file.hunks.iter().enumerate() {
+                for (i, line) in hunk.lines.iter().enumerate() {
+                    if line.kind == LineKind::Context || !v.line_seen(f, h, i) {
+                        continue;
+                    }
+                    match (line.kind, line.old, line.new) {
+                        (LineKind::Removed, Some(n), _) => seen.insert((f, Side::Old, n)),
+                        (_, _, Some(n)) => seen.insert((f, Side::New, n)),
+                        _ => false,
+                    };
+                }
+            }
+        }
+        changed |= if kit { crate::kit::set_seen(v, seen) } else { v.views.review_mut().doc.set_seen(seen) };
+    }
+    if kit {
+        changed |= crate::kit::sync(v, files_changed);
+    } else {
+        let mark = v.row(v.nav.cursor).and_then(loc_of);
+        changed |= v.views.review_mut().doc.set_mark(mark);
+        changed |= v.sync_selection();
+    }
+    changed |= v.sync_buffer();
+    changed
 }
 
 /// The selection of lines the model holds, as the kit's range: the lines of the selection, each by the side it is drawn on.
