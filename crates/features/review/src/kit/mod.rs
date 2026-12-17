@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn a_view_made_with_the_switch_off_holds_no_kit_state() {
         let mut v = view("kit-off");
-        assert!(!ensure_if(&mut v, wanted(None)));
+        assert!(!ensure_if(&mut v, wanted(Some("old"))));
         crate::codeview::sync_with(&mut v, false);
         assert!(v.views.review().kit.is_none(), "no kit state");
         assert!(!v.views.review().doc.files().is_empty(), "the vendored document holds the files");

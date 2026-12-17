@@ -405,7 +405,9 @@ fn big_unified(patch: String, raw_z: &[u8]) {
     let built = rows(&rt);
     let visible = rt.state.changes["sp1"].nav.visible.len();
     // The cursor moves a long way: still a screenful.
-    rt.state.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, &mut Tx::default());
+    rt.update(|s, tx: &mut Tx| {
+        s.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, tx);
+    });
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
@@ -444,7 +446,9 @@ fn big_split(patch: String, raw_z: &[u8]) {
     println!("a split view over {rows} rows: patch parsed and both layouts' rows made in {laid_out:?}; rows in view: {visible}; rows built: {built}");
     assert!((10..80).contains(&visible), "{visible} rows in view");
     assert!((visible..=200).contains(&built), "{built} rows built for a window 1000 points tall");
-    rt.state.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, &mut Tx::default());
+    rt.update(|s, tx: &mut Tx| {
+        s.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, tx);
+    });
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
@@ -474,7 +478,9 @@ fn big_wrapped(patch: String, raw_z: &[u8]) {
     // The cursor goes to a line that wraps (the 400-character one of the first hunk, 59 rows down), and then a long way: still a screenful, and
     // the wrapped row is taller than a line of code.
     let at = rt.state.changes["sp1"].body.rows.iter().position(|r| *r == Row::Line { f: 0, h: 0, i: 3 + 47 + 5 }).unwrap();
-    rt.state.changes.get_mut("sp1").unwrap().move_to(at, &mut Tx::default());
+    rt.update(|s, tx: &mut Tx| {
+        s.changes.get_mut("sp1").unwrap().move_to(at, tx);
+    });
     for _ in 0..8 {
         rt.frame(1.0 / 60.0);
     }
@@ -482,7 +488,9 @@ fn big_wrapped(patch: String, raw_z: &[u8]) {
     let long = rt.elements().into_iter().find(|e| e.path.ends_with(&format!("/df0.n{number}"))).expect("the long row is built once the cursor is there");
     assert!(long.rect[3] >= 3.0 * opencode_code_view::LINE_H, "a 400-character line in a column of about 100 takes four lines: {:?}", long.rect);
     assert!((10..=150).contains(&rows(&rt)), "{} rows built", rows(&rt));
-    rt.state.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, &mut Tx::default());
+    rt.update(|s, tx: &mut Tx| {
+        s.run_as("change.move", serde_json::json!({ "to": "bottom" }), false, tx);
+    });
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }

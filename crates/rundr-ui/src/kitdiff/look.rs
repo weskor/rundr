@@ -14,7 +14,9 @@ use rune_kit::diff::DiffLook;
 pub fn diff_look(p: &Pal, k: &Kit) -> DiffLook {
     let d = &p.diff;
     // The kit's own `border` setter, named as a function: not an element's border (`tokens` would read `.border(` as one).
-    let look = DiffLook::border(DiffLook::from_kit(k).bg(p.code_bg).text(p.syntax.parameter).muted(p.muted).faint(p.faint), p.border);
+    // The kit draws a separator's "N unchanged lines" in `faint` (the vendored viewer, in `muted`): `faint` is the palette's where it reads, and no fainter than 4.5:1 on the separator where it is the words.
+    let faint = crate::tokens::ensure(p.faint, d.separator, 4.5, p.text);
+    let look = DiffLook::border(DiffLook::from_kit(k).bg(p.code_bg).text(p.syntax.parameter).muted(p.muted).faint(faint), p.border);
     look.header(p.bg_base)
         .hover(d.hover)
         .added(d.add_row, d.add_row, d.add_word)

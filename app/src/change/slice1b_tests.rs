@@ -48,7 +48,8 @@ fn a_binary_file_a_file_that_was_moved_and_a_file_too_large_to_read_say_so_in_th
     let note = |rt: &Runtime<Rundr>, f: usize| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("df{f}.note"))).map(|e| (e.rect, e.label.unwrap_or_default()));
     for (f, words) in [(logo, "Binary file"), (moved, "File moved without changes"), (large, "Too large to show (over 2 MB)")] {
         let (r, label) = note(&rt, f).unwrap_or_else(|| panic!("{f} has a row"));
-        assert_eq!(r[3], opencode_code_view::NOTE_H, "{f}: a row of the code view's note height");
+        // The vendored viewer's note row is `NOTE_H`; the kit's is its own 40 (private upstream, as its gap row's 32).
+        assert_eq!(r[3], if rundr_ui::kitdiff::on() { 40.0 } else { opencode_code_view::NOTE_H }, "{f}: a row of the code view's note height");
         assert!(label.contains(words), "{f}: {label:?}");
     }
     // Each is a row of the model too, so the cursor can stand on it.

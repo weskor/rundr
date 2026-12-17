@@ -49,11 +49,12 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     dv = super::find::marks(dv, v, space);
     dv = dv.file_header({
         let sp = sp.clone();
-        move |s: &H, f: usize, _collapsed: bool| {
+        move |s: &H, f: usize, collapsed: bool| {
             let sp = sp.clone();
             let f = quiet::model_of(s, &sp, f);
             // The chevron, the model's fold and the kit's `collapsed` are one fact (`body.diff`); the press folds through the model, which moves its cursor to the header and flips it.
-            crate::diff::file_header(s, &sp.clone(), p, f, false).on_press(move |s: &mut H, tx: &mut Tx| {
+            // The kit names the header's list entry (a heading with the path and counts); this is the control inside it, named as the vendored viewer's is (`expand`, `collapse`).
+            crate::diff::file_header(s, &sp.clone(), p, f, false).role("button").label(if collapsed { "Expand file" } else { "Collapse file" }).expanded(!collapsed).on_press(move |s: &mut H, tx: &mut Tx| {
                 if s.views_map().contains_key(&sp) {
                     s.change_fold(f, tx);
                 }

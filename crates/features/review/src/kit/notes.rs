@@ -273,7 +273,8 @@ fn gap_row<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, meta: DiffRowMet
         Some(sig) => {
             let count = super::model(v).hidden(meta.file, gap).map_or(3, |n| n.max(1).ilog10() as usize + 1) + " unchanged lines".len();
             let at = gutter + 12.0 + count as f32 * 6.2 + 12.0;
-            row_el.child(row().key("signature").absolute(at, 0.0).h_full().w_full().items_center().inert().a11y_hidden().child(text(sig).font(ty::SMALL).color(p.faint).single_line().truncate_fade()))
+            // Laid over the whole row and padded in by `at`, so it ends at the row's edge: placed `at` in with the row's width it stood `at` past it (a layout overflow).
+            row_el.child(row().key("signature").absolute(0.0, 0.0).pl(at).w_full().h_full().items_center().inert().a11y_hidden().child(text(sig).font(ty::SMALL).color(p.muted).single_line().shrink().min_w(0.0).truncate_fade()))
         }
         None => row_el,
     };
