@@ -9,12 +9,14 @@
 //! - [`gaps`]: the ranges of unchanged lines, which the kit opens by itself and the model reads back;
 //! - [`highlight`]: syntax colour from a worker, and how its arrival asks for the one redraw;
 //! - [`look`]: the colours; [`view`]: the `DiffView` and rundr's own file header, cursor and seen bars on it;
+//! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
 //!
 //! Not in this slice, and what each does with the switch on: notes, threads and the composer are drawn under their line (`set_annotations`) but the plus in the gutter is the kit's own and does
-//! nothing; selection and copy: the kit's, not wired to the model's; find: the bar opens and its keys move the cursor, no match is marked; hunks folded to one row, hidden files and whitespace-only
+//! nothing; selection and copy: the kit's, not wired to the model's; hunks folded to one row, hidden files and whitespace-only
 //! pairs (`set_quiet`, `set_hidden_files`): drawn as ordinary lines and files, the model's rows for them are not in the kit; the walkthrough's excerpts keep the vendored viewer.
 
+pub mod find;
 mod follow;
 mod gaps;
 mod highlight;
@@ -64,11 +66,13 @@ pub struct KitDoc {
     /// The kit's `rev` the ranges of unchanged lines were last read at, and how much of each was hidden then.
     gaps_rev: u64,
     hidden: Vec<Vec<Option<u32>>>,
+    /// The find's matches in the lines the kit shows, while the bar is open.
+    find: find::KitFind,
 }
 
 impl KitDoc {
     fn new() -> KitDoc {
-        KitDoc { hl: Rc::default(), provided: false, cards: Vec::new(), cards_seen: u64::MAX, ctx: HashMap::new(), ctx_seen: u64::MAX, seen: HashSet::new(), gaps_rev: u64::MAX, hidden: Vec::new() }
+        KitDoc { hl: Rc::default(), provided: false, cards: Vec::new(), cards_seen: u64::MAX, ctx: HashMap::new(), ctx_seen: u64::MAX, seen: HashSet::new(), gaps_rev: u64::MAX, hidden: Vec::new(), find: find::KitFind::default() }
     }
 }
 

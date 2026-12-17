@@ -39,6 +39,7 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
         changed = true;
     }
     changed |= super::gaps::read_back(v, &mut kit, files_changed);
+    changed |= super::find::sync(v, &mut kit, files_changed);
     // The cards under lines: an annotation's id is an index into `cards`.
     let made = v.views.review().rows_seen;
     if kit.cards_seen != made {

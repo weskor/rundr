@@ -3500,6 +3500,7 @@ name = "rundr-feature-review"
 version = "0.0.0"
 dependencies = [
  "opencode-code-view",
+ "opencode-search",
  "opencode-ui",
  "rundr-automations",
  "rundr-change",

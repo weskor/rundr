@@ -20,6 +20,7 @@ rune-kit = { workspace = true, features = ["markdown"] }
 rune-theme-opencode.workspace = true
 opencode-ui.workspace = true
 opencode-code-view.workspace = true
+opencode-search.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

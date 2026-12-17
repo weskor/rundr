@@ -47,6 +47,7 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
             _ => None,
         })
         .scroll_bar_styled(opencode_code_view::scroll_bar(p));
+    dv = super::find::marks(dv, v, space);
     dv = dv.file_header({
         let sp = sp.clone();
         move |s: &H, f: usize, _collapsed: bool| {
