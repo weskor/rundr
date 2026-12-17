@@ -11,6 +11,6 @@ publish.workspace = true
 rundr-core = { workspace = true, features = ["fake"] }
 # `frame-profile`: the phase clocks (view, commit, layout, text, paint, apply) and the per-thread allocation count a measuring run reads. Only a developer build links this crate.
 rune = { workspace = true, features = ["frame-profile"] }
-procwatch = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
 serde_json.workspace = true
 anyhow.workspace = true

@@ -21,7 +21,7 @@ fancy-regex = "0.19"
 
 [dev-dependencies]
 # IBM Plex Mono, the face rundr ships, so the glyph tests need no font installed.
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "bb9f0a338ff0071c2d2c503ef0e891eed9572a71" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
 base64 = "0.22"
 portable-pty = "0.9"
 tempfile.workspace = true

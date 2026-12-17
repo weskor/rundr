@@ -233,7 +233,7 @@ fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, ac
 }
 
 /// What an empty section says under its head, so a head with nothing under it does not look like a load that failed: one `faint` line ("No agents running"), where a head's label starts.
-pub fn empty_line(k: &Kit, key: impl Into<String>, words: &str) -> El {
+pub fn empty_line(k: &Kit, key: impl rune::IntoMemoKey, words: &str) -> El {
     row().key(key).w_full().h(space::H_CONTROL).pl(space::S6).center_y().child(text(words.to_owned()).font(ty::UI_SMALL).color(tokens::colors(k.dark).faint).single_line())
 }
 

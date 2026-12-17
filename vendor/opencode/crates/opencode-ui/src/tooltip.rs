@@ -52,5 +52,5 @@ pub fn tooltip_text(p: &Pal, variant: TooltipTextVariant, label: impl Into<Strin
         .lh(COMPACT_LINE_HEIGHT)
         .tracking(0.05)
         .features("'tnum' 1");
-    text(label).font(style).color(variant.color(p))
+    text(label.into()).font(style).color(variant.color(p))
 }

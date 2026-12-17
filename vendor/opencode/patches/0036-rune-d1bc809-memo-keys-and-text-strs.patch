@@ -1,0 +1,51 @@
+--- a/crates/opencode-ui/src/popover/mod.rs
++++ b/crates/opencode-ui/src/popover/mod.rs
+@@ -89,6 +89,7 @@ pub fn lit(p: &Pal, on: bool) -> Color {
+ /// The surface: fill, Desktop's floating elevation (`menu-v2`'s `box-shadow`) and corners. It takes presses on its own
+ /// empty space, so they don't reach the dismiss layer under it.
+ pub fn surface<S: 'static>(p: &Pal, look: Look, key: impl Into<String>, label: impl Into<String>) -> El {
++    let key: String = key.into();
+     col()
+         .key(key)
+         .role("menu")
+@@ -115,6 +116,7 @@ pub fn place(k: &Knobs, surface: El, anchor: &str, side: Side, align: Align, gap
+ /// (`close`), in the same frame unless the popover has an exit to play.
+ pub fn scrim<S: 'static>(k: &Knobs, key: impl Into<String>, close: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+     let closes = motion::closes(k);
++    let key: String = key.into();
+     el().key(key)
+         .absolute(0.0, 0.0)
+         .w_full()
+@@ -136,6 +138,7 @@ pub fn scrim_with<S: 'static>(
+     knobs: impl Fn(&S) -> &Knobs + 'static,
+     close: impl Fn(&mut S, &mut Tx) + 'static,
+ ) -> El {
++    let key: String = key.into();
+     el().key(key)
+         .absolute(0.0, 0.0)
+         .w_full()
+@@ -343,6 +346,7 @@ pub const HEADER_H: f32 = 20.0;
+ 
+ /// A group's title, faint, on the row labels' edge, `top` below what's above it.
+ pub fn group_header(p: &Pal, look: Look, key: impl Into<String>, label: &str, top: f32) -> El {
++    let key: String = key.into();
+     row().key(key).transition(Transition::none()).h(top + HEADER_H).w_full().pl(look.label_x()).pr(look.pad_r).pt(top).pb(2.0)
+         .child(text(label.to_owned()).font(HEADER).color(p.faint).shrink().truncate_fade())
+ }
+@@ -392,6 +396,7 @@ impl List {
+     /// sticky band, opacity fade, and gradient shade as [`List::header`].
+     pub fn custom_header(&mut self, _p: &Pal, key: impl Into<String>, content: El, content_h: f32) {
+         let top = if self.rows.is_empty() { (self.look.head - self.top).max(0.0) } else { self.look.head };
++        let key: String = key.into();
+         let e = match &self.stuck {
+             // Across the list's inset so rows scroll under an opaque band, its words where the
+             // model names start (34 in, 6 from the end); the label fades out as the next one
+--- a/crates/opencode-ui/src/tooltip.rs
++++ b/crates/opencode-ui/src/tooltip.rs
+@@ -52,5 +52,5 @@ pub fn tooltip_text(p: &Pal, variant: TooltipTextVariant, label: impl Into<Strin
+         .lh(COMPACT_LINE_HEIGHT)
+         .tracking(0.05)
+         .features("'tnum' 1");
+-    text(label).font(style).color(variant.color(p))
++    text(label.into()).font(style).color(variant.color(p))
+ }

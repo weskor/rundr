@@ -261,7 +261,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL).help_when_truncated(false).overflow_chevrons(false) // rundr's own hover card and "All tabs" button do those
         .busy_indicator(|_| el().size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()))
-        .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed" })
+        .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed", saved: "Saved" })
         .trailing_action(plus)
         .on_select(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.select", json!({ "id": id }), tx))
         .on_hover(|s: &mut Rundr, id: &str, inside: bool, tx: &mut Tx| s.preview_hover(id, inside, tx))

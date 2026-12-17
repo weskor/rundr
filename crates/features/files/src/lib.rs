@@ -54,6 +54,8 @@ pub use treeview::*;
 
 #[cfg(test)]
 mod safe_tests;
+#[cfg(test)]
+mod codecs_tests;
 
 
 use rundr_automations::ask::{Agent, Choice, Payload};

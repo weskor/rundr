@@ -12,30 +12,30 @@ agent-panel/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is 
 agent-panel/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
 agent-panel/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 agent-panel/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-agent-panel/pose-text-runs:dark | 556 | text runs of the poses measured: a floor, it may not fall without --update
-agent-panel/pose-text-runs:light | 556 | text runs of the poses measured: a floor, it may not fall without --update
+agent-panel/pose-text-runs:dark | 653 | text runs of the poses measured: a floor, it may not fall without --update
+agent-panel/pose-text-runs:light | 653 | text runs of the poses measured: a floor, it may not fall without --update
 agent-panel/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 agent-panel/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 agent-panel/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
 agent-panel/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
-agent-panel/pose-trees | 36 | trees of the poses (dark and light): a floor, it may not fall without --update
+agent-panel/pose-trees | 42 | trees of the poses (dark and light): a floor, it may not fall without --update
 agent-panel/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 agent-panel/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-agent-panel/pose-warnings | 0 | framework warnings of the poses
+agent-panel/pose-warnings | 82 | framework warnings of the poses
 agent-panel/small-hit-boxes | 5 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 agent-panel/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-agent-panel/text-runs:dark | 406 | text runs measured: a floor, it may not fall without --update
-agent-panel/text-runs:light | 406 | text runs measured: a floor, it may not fall without --update
+agent-panel/text-runs:dark | 456 | text runs measured: a floor, it may not fall without --update
+agent-panel/text-runs:light | 456 | text runs measured: a floor, it may not fall without --update
 agent-panel/text-under-3:dark | 0 | text runs under 3:1
 agent-panel/text-under-3:light | 0 | text runs under 3:1
 agent-panel/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
 agent-panel/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
-agent-panel/trees | 26 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
-agent-panel/type-styles | 9 | distinct type styles of the scenes' text
+agent-panel/trees | 30 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+agent-panel/type-styles | 12 | distinct type styles of the scenes' text
 agent-panel/type-weights | 2 | distinct weights of the scenes' text
 agent-panel/unnamed-controls | 0 | pressable or editable controls with no accessible name
 agent-panel/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-agent-panel/warnings | 0 | framework warnings
+agent-panel/warnings | 58 | framework warnings
 automations/covered-by-floating | 12 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 automations/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 automations/disabled-text:dark | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -56,7 +56,7 @@ automations/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and 
 automations/pose-trees | 24 | trees of the poses (dark and light): a floor, it may not fall without --update
 automations/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 automations/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-automations/pose-warnings | 0 | framework warnings of the poses
+automations/pose-warnings | 48 | framework warnings of the poses
 automations/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 automations/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 automations/text-runs:dark | 2583 | text runs measured: a floor, it may not fall without --update
@@ -70,7 +70,7 @@ automations/type-styles | 13 | distinct type styles of the scenes' text
 automations/type-weights | 2 | distinct weights of the scenes' text
 automations/unnamed-controls | 0 | pressable or editable controls with no accessible name
 automations/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-automations/warnings | 0 | framework warnings
+automations/warnings | 208 | framework warnings
 board/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 board/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 board/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -91,7 +91,7 @@ board/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the in
 board/pose-trees | 14 | trees of the poses (dark and light): a floor, it may not fall without --update
 board/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 board/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-board/pose-warnings | 0 | framework warnings of the poses
+board/pose-warnings | 28 | framework warnings of the poses
 board/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 board/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 board/text-runs:dark | 654 | text runs measured: a floor, it may not fall without --update
@@ -105,7 +105,7 @@ board/type-styles | 10 | distinct type styles of the scenes' text
 board/type-weights | 2 | distinct weights of the scenes' text
 board/unnamed-controls | 0 | pressable or editable controls with no accessible name
 board/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-board/warnings | 0 | framework warnings
+board/warnings | 38 | framework warnings
 changes/covered-by-floating | 4 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 changes/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -126,7 +126,7 @@ changes/pose-text-under-4.5:light | 4 | text runs of the POSES (a scene and the 
 changes/pose-trees | 60 | trees of the poses (dark and light): a floor, it may not fall without --update
 changes/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 changes/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-changes/pose-warnings | 0 | framework warnings of the poses
+changes/pose-warnings | 99 | framework warnings of the poses
 changes/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 changes/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 changes/text-runs:dark | 4541 | text runs measured: a floor, it may not fall without --update
@@ -140,7 +140,7 @@ changes/type-styles | 17 | distinct type styles of the scenes' text
 changes/type-weights | 3 | distinct weights of the scenes' text
 changes/unnamed-controls | 0 | pressable or editable controls with no accessible name
 changes/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-changes/warnings | 0 | framework warnings
+changes/warnings | 248 | framework warnings
 diagrams/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 diagrams/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 diagrams/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -161,7 +161,7 @@ diagrams/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the
 diagrams/pose-trees | 8 | trees of the poses (dark and light): a floor, it may not fall without --update
 diagrams/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 diagrams/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-diagrams/pose-warnings | 0 | framework warnings of the poses
+diagrams/pose-warnings | 12 | framework warnings of the poses
 diagrams/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 diagrams/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 diagrams/text-runs:dark | 327 | text runs measured: a floor, it may not fall without --update
@@ -175,7 +175,7 @@ diagrams/type-styles | 13 | distinct type styles of the scenes' text
 diagrams/type-weights | 3 | distinct weights of the scenes' text
 diagrams/unnamed-controls | 0 | pressable or editable controls with no accessible name
 diagrams/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-diagrams/warnings | 0 | framework warnings
+diagrams/warnings | 25 | framework warnings
 dialogs/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 dialogs/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 dialogs/disabled-text:dark | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -196,7 +196,7 @@ dialogs/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the 
 dialogs/pose-trees | 16 | trees of the poses (dark and light): a floor, it may not fall without --update
 dialogs/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 dialogs/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-dialogs/pose-warnings | 0 | framework warnings of the poses
+dialogs/pose-warnings | 21 | framework warnings of the poses
 dialogs/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 dialogs/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 dialogs/text-runs:dark | 916 | text runs measured: a floor, it may not fall without --update
@@ -210,7 +210,7 @@ dialogs/type-styles | 15 | distinct type styles of the scenes' text
 dialogs/type-weights | 2 | distinct weights of the scenes' text
 dialogs/unnamed-controls | 0 | pressable or editable controls with no accessible name
 dialogs/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-dialogs/warnings | 0 | framework warnings
+dialogs/warnings | 72 | framework warnings
 dictation/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 dictation/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 dictation/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -231,7 +231,7 @@ dictation/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and th
 dictation/pose-trees | 2 | trees of the poses (dark and light): a floor, it may not fall without --update
 dictation/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 dictation/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-dictation/pose-warnings | 0 | framework warnings of the poses
+dictation/pose-warnings | 3 | framework warnings of the poses
 dictation/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 dictation/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 dictation/text-runs:dark | 75 | text runs measured: a floor, it may not fall without --update
@@ -245,7 +245,7 @@ dictation/type-styles | 6 | distinct type styles of the scenes' text
 dictation/type-weights | 2 | distinct weights of the scenes' text
 dictation/unnamed-controls | 0 | pressable or editable controls with no accessible name
 dictation/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-dictation/warnings | 0 | framework warnings
+dictation/warnings | 12 | framework warnings
 files/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 files/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 files/disabled-text:dark | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -266,7 +266,7 @@ files/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the in
 files/pose-trees | 20 | trees of the poses (dark and light): a floor, it may not fall without --update
 files/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 files/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-files/pose-warnings | 0 | framework warnings of the poses
+files/pose-warnings | 14 | framework warnings of the poses
 files/small-hit-boxes | 6 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 files/small-hit-kinds | 6 | kinds of pressable thing under 24 pt on a side
 files/text-runs:dark | 1728 | text runs measured: a floor, it may not fall without --update
@@ -280,7 +280,7 @@ files/type-styles | 16 | distinct type styles of the scenes' text
 files/type-weights | 2 | distinct weights of the scenes' text
 files/unnamed-controls | 1 | pressable or editable controls with no accessible name
 files/unnamed-kinds | 1 | kinds of pressable or editable thing with no accessible name
-files/warnings | 0 | framework warnings
+files/warnings | 74 | framework warnings
 find-files/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 find-files/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 find-files/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -301,7 +301,7 @@ find-files/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and t
 find-files/pose-trees | 6 | trees of the poses (dark and light): a floor, it may not fall without --update
 find-files/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 find-files/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-find-files/pose-warnings | 0 | framework warnings of the poses
+find-files/pose-warnings | 6 | framework warnings of the poses
 find-files/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 find-files/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 find-files/text-runs:dark | 146 | text runs measured: a floor, it may not fall without --update
@@ -315,7 +315,7 @@ find-files/type-styles | 4 | distinct type styles of the scenes' text
 find-files/type-weights | 2 | distinct weights of the scenes' text
 find-files/unnamed-controls | 0 | pressable or editable controls with no accessible name
 find-files/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-find-files/warnings | 0 | framework warnings
+find-files/warnings | 16 | framework warnings
 overview/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 overview/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 overview/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -336,7 +336,7 @@ overview/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the
 overview/pose-trees | 12 | trees of the poses (dark and light): a floor, it may not fall without --update
 overview/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 overview/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-overview/pose-warnings | 0 | framework warnings of the poses
+overview/pose-warnings | 2 | framework warnings of the poses
 overview/small-hit-boxes | 3 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 overview/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
 overview/text-runs:dark | 661 | text runs measured: a floor, it may not fall without --update
@@ -350,7 +350,7 @@ overview/type-styles | 15 | distinct type styles of the scenes' text
 overview/type-weights | 5 | distinct weights of the scenes' text
 overview/unnamed-controls | 0 | pressable or editable controls with no accessible name
 overview/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-overview/warnings | 0 | framework warnings
+overview/warnings | 1 | framework warnings
 ports/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 ports/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 ports/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -371,7 +371,7 @@ ports/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the in
 ports/pose-trees | 4 | trees of the poses (dark and light): a floor, it may not fall without --update
 ports/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 ports/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-ports/pose-warnings | 0 | framework warnings of the poses
+ports/pose-warnings | 6 | framework warnings of the poses
 ports/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 ports/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 ports/text-runs:dark | 59 | text runs measured: a floor, it may not fall without --update
@@ -385,7 +385,7 @@ ports/type-styles | 6 | distinct type styles of the scenes' text
 ports/type-weights | 2 | distinct weights of the scenes' text
 ports/unnamed-controls | 0 | pressable or editable controls with no accessible name
 ports/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-ports/warnings | 0 | framework warnings
+ports/warnings | 9 | framework warnings
 rewind/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 rewind/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 rewind/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -406,7 +406,7 @@ rewind/pose-text-under-4.5:light | 12 | text runs of the POSES (a scene and the 
 rewind/pose-trees | 2 | trees of the poses (dark and light): a floor, it may not fall without --update
 rewind/pose-unnamed-controls | 2 | pressable or editable controls of the poses with no accessible name
 rewind/pose-unnamed-kinds | 2 | kinds of pressable or editable thing of the poses with no accessible name
-rewind/pose-warnings | 0 | framework warnings of the poses
+rewind/pose-warnings | 3 | framework warnings of the poses
 rewind/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 rewind/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 rewind/text-runs:dark | 37 | text runs measured: a floor, it may not fall without --update
@@ -420,7 +420,7 @@ rewind/type-styles | 8 | distinct type styles of the scenes' text
 rewind/type-weights | 3 | distinct weights of the scenes' text
 rewind/unnamed-controls | 4 | pressable or editable controls with no accessible name
 rewind/unnamed-kinds | 2 | kinds of pressable or editable thing with no accessible name
-rewind/warnings | 0 | framework warnings
+rewind/warnings | 3 | framework warnings
 settings/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 settings/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 settings/disabled-text:dark | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -441,7 +441,7 @@ settings/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the
 settings/pose-trees | 32 | trees of the poses (dark and light): a floor, it may not fall without --update
 settings/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 settings/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-settings/pose-warnings | 0 | framework warnings of the poses
+settings/pose-warnings | 49 | framework warnings of the poses
 settings/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 settings/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 settings/text-runs:dark | 540 | text runs measured: a floor, it may not fall without --update
@@ -455,7 +455,7 @@ settings/type-styles | 13 | distinct type styles of the scenes' text
 settings/type-weights | 2 | distinct weights of the scenes' text
 settings/unnamed-controls | 0 | pressable or editable controls with no accessible name
 settings/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-settings/warnings | 0 | framework warnings
+settings/warnings | 41 | framework warnings
 shell/covered-by-floating | 22 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 shell/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -476,7 +476,7 @@ shell/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the in
 shell/pose-trees | 108 | trees of the poses (dark and light): a floor, it may not fall without --update
 shell/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-shell/pose-warnings | 0 | framework warnings of the poses
+shell/pose-warnings | 180 | framework warnings of the poses
 shell/small-hit-boxes | 6 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 shell/text-runs:dark | 2415 | text runs measured: a floor, it may not fall without --update
@@ -490,7 +490,7 @@ shell/type-styles | 18 | distinct type styles of the scenes' text
 shell/type-weights | 3 | distinct weights of the scenes' text
 shell/unnamed-controls | 2 | pressable or editable controls with no accessible name
 shell/unnamed-kinds | 2 | kinds of pressable or editable thing with no accessible name
-shell/warnings | 0 | framework warnings
+shell/warnings | 252 | framework warnings
 terminal/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 terminal/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 terminal/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -511,7 +511,7 @@ terminal/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the
 terminal/pose-trees | 10 | trees of the poses (dark and light): a floor, it may not fall without --update
 terminal/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 terminal/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-terminal/pose-warnings | 0 | framework warnings of the poses
+terminal/pose-warnings | 10 | framework warnings of the poses
 terminal/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 terminal/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 terminal/text-runs:dark | 348 | text runs measured: a floor, it may not fall without --update
@@ -525,7 +525,7 @@ terminal/type-styles | 14 | distinct type styles of the scenes' text
 terminal/type-weights | 2 | distinct weights of the scenes' text
 terminal/unnamed-controls | 3 | pressable or editable controls with no accessible name
 terminal/unnamed-kinds | 1 | kinds of pressable or editable thing with no accessible name
-terminal/warnings | 0 | framework warnings
+terminal/warnings | 52 | framework warnings
 tips/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 tips/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 tips/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -546,7 +546,7 @@ tips/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the inp
 tips/pose-trees | 6 | trees of the poses (dark and light): a floor, it may not fall without --update
 tips/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 tips/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-tips/pose-warnings | 0 | framework warnings of the poses
+tips/pose-warnings | 12 | framework warnings of the poses
 tips/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 tips/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 tips/text-runs:dark | 83 | text runs measured: a floor, it may not fall without --update
@@ -560,7 +560,7 @@ tips/type-styles | 8 | distinct type styles of the scenes' text
 tips/type-weights | 2 | distinct weights of the scenes' text
 tips/unnamed-controls | 0 | pressable or editable controls with no accessible name
 tips/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-tips/warnings | 0 | framework warnings
+tips/warnings | 14 | framework warnings
 walkthrough/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 walkthrough/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 walkthrough/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -581,7 +581,7 @@ walkthrough/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and 
 walkthrough/pose-trees | 18 | trees of the poses (dark and light): a floor, it may not fall without --update
 walkthrough/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 walkthrough/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-walkthrough/pose-warnings | 0 | framework warnings of the poses
+walkthrough/pose-warnings | 45 | framework warnings of the poses
 walkthrough/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 walkthrough/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 walkthrough/text-runs:dark | 1607 | text runs measured: a floor, it may not fall without --update
@@ -595,7 +595,7 @@ walkthrough/type-styles | 21 | distinct type styles of the scenes' text
 walkthrough/type-weights | 5 | distinct weights of the scenes' text
 walkthrough/unnamed-controls | 0 | pressable or editable controls with no accessible name
 walkthrough/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-walkthrough/warnings | 0 | framework warnings
+walkthrough/warnings | 84 | framework warnings
 worktree/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 worktree/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 worktree/disabled-text:dark | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
@@ -616,7 +616,7 @@ worktree/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the
 worktree/pose-trees | 8 | trees of the poses (dark and light): a floor, it may not fall without --update
 worktree/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 worktree/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
-worktree/pose-warnings | 0 | framework warnings of the poses
+worktree/pose-warnings | 12 | framework warnings of the poses
 worktree/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 worktree/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
 worktree/text-runs:dark | 179 | text runs measured: a floor, it may not fall without --update
@@ -630,4 +630,4 @@ worktree/type-styles | 12 | distinct type styles of the scenes' text
 worktree/type-weights | 2 | distinct weights of the scenes' text
 worktree/unnamed-controls | 0 | pressable or editable controls with no accessible name
 worktree/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
-worktree/warnings | 0 | framework warnings
+worktree/warnings | 35 | framework warnings
