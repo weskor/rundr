@@ -29,7 +29,7 @@ mod quiet;
 mod sync;
 mod view;
 
-pub use follow::{rows_in_view, scroll_to};
+pub use follow::{header_key, rows_in_view, scroll_to};
 pub use gaps::texts_arrived;
 pub use sync::{set_seen, sync};
 pub use view::column;

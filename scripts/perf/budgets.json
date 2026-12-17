@@ -22,8 +22,8 @@
     },
     "perf-review-unified-kit": {
       "p95": 13.353,
-      "max": 38.073,
-      "reason": "the review drawn by the kit's diff view behind RUNDR_DIFF=kit (off by default): the half-page jumps of the scroll build 7 to 8 ms of commit; to be settled before the switch is turned on for everyone"
+      "max": 31.849,
+      "reason": "the review drawn by the kit's diff view behind RUNDR_DIFF=kit (off by default): a jump by key of more than a screen is committed at the old window and again at the new one (8.8 ms at frame 190 of the scroll), the kit builds the view again at each file the scroll crosses (its sticky header) and reveals a file's header down the page through the end of the list; to be settled before the switch is turned on for everyone"
     }
   }
 }

@@ -1188,6 +1188,32 @@ mod composer {
         assert_ne!(rt.state.changes["sp1"].nav.cursor, cursor, "and the diff's keys work again");
     }
 
+    /// A jump up to a file's header reveals its row by a key the kit does not tell: the front of its first line's. A key that names no row would make the jump do nothing, and say nothing: the key of the
+    /// first file is a row the kit builds, and each file that has one has a key of its own.
+    #[test]
+    fn the_key_a_jump_to_a_file_s_header_reveals_names_the_row_the_kit_builds_for_it() {
+        let mut s = scene("header-key-kit", "change-review");
+        rundr_feature_review::kit::enter(&mut s, "sp1");
+        let mut rt = runtime(s, (1000.0, 640.0));
+        frames(&mut rt, 6);
+        let files = rt.state.changes["sp1"].body.diff.files().len();
+        assert!(files > 1, "the scene has files");
+        let mut keys = Vec::new();
+        for f in 0..files {
+            let mut key = None;
+            rt.update(|s, _| key = rundr_feature_review::kit::header_key(s.changes.get_mut("sp1").unwrap(), f));
+            // A file with no line shown (folded) has none: the jump then takes the kit's way.
+            keys.extend(key);
+        }
+        assert!(keys.len() > 1, "more than one file has a header key: {keys:?}");
+        let first = &keys[0];
+        assert!(rt.elements().iter().any(|e| e.path.ends_with(&format!("/{first}"))), "no row of the kit's list is keyed {first}");
+        let mut distinct = keys.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), keys.len(), "a key of its own for each file: {keys:?}");
+    }
+
     #[test]
     fn c_on_a_focused_line_of_the_read_page_writes_a_note_in_the_same_store_with_the_right_path_and_line() {
         let mut s = scene("composer-read", "change-read");

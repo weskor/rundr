@@ -1,5 +1,6 @@
 //! What follows the scroll, and what scrolls. The kit reports the rows in view (`on_visible_rows`): they are told to the model as its own rows (what the dwell, the tree and the sticky header read, and so
-//! what counts a line as seen). The model's cursor and jumps scroll the kit's list: by the key of the line's row, which the kit tells (`cursor_key`), never one built by hand.
+//! what counts a line as seen). The model's cursor and jumps scroll the kit's list: by the key of the line's row, which the kit tells (`cursor_key`), never one built by hand; a file's header row has no
+//! such key told, so its key is the front of its first line's ([`header_key`]).
 
 use super::map::{Model, cursor_line, model_span};
 use crate::codeview::CodeviewExt;
@@ -7,6 +8,7 @@ use crate::prelude::*;
 use rundr_change::codeview::DIFF_KEY;
 use rundr_change::rows::Row;
 use rune::Tx;
+use rune_kit::diff::{DiffLine, DiffState};
 use std::ops::Range;
 
 /// The model's rows the kit has in view, and the cards under the last (they are in view with it): the rows the kit drew, as one run (`map::model_span`). Empty when none of the kit's rows in view is one of
@@ -32,6 +34,15 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
     let line = match row {
         Row::File(f) | Row::Note(f) => {
             let Some(k) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_file(kit, f as usize)) else { return };
+            // A header above the rows in view goes to the top by one reveal of its row: that is where a reveal from above puts a row. The kit's `scroll_to_file` does it from anywhere, by revealing the last
+            // row of the list first (so the reveal comes from above) and the header after: a list of ten thousand rows builds its window at the end and then the one at the file, and a jump up the
+            // page costs twice what it needs. A header at or below the first row in view still takes the kit's way (a reveal from below would put it at the bottom).
+            if matches!(row, Row::File(_))
+                && at < v.nav.visible.start
+                && let Some(key) = header_key(v, f as usize)
+            {
+                return tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
+            }
             return super::drawn_mut(v).scroll_to_file(k, tx);
         }
         Row::Bar { f, gap } => {
@@ -47,13 +58,26 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
     if top {
         return super::drawn_mut(v).scroll_to_line(line.file, line.at, tx);
     }
-    // The kit tells the key of its cursor's row: the cursor is put on the line for a moment, and back.
-    let diff = super::drawn_mut(v);
+    if let Some(key) = line_key(super::drawn_mut(v), line) {
+        tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
+    }
+}
+
+/// The key of the row of `line`, as the kit tells it of its cursor's row: the cursor is put on the line for a moment, and back. `None` where the line has no row (its file is folded).
+fn line_key(diff: &mut DiffState, line: DiffLine) -> Option<String> {
     let kept = diff.cursor();
     diff.set_cursor(Some(line));
     let key = diff.cursor_key();
     diff.set_cursor(kept);
-    if let Some(key) = key {
-        tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
-    }
+    key
+}
+
+/// The key of the row of the header of the model's file `f`. The kit tells the key of a line's row and none of a header's; the rows of one file are keyed by what comes first in the header's key and then
+/// what the row is (`df3` for the header, `df3.n14` for a line), so the header's is the front of the key of the file's first line. `None` where that line has no row: the file is folded, hidden or
+/// has no hunk.
+pub fn header_key<V: ReviewViews>(v: &mut Change<V>, f: usize) -> Option<String> {
+    let first = cursor_line(Row::Line { f: f as u32, h: 0, i: 0 }, super::model(v).files())?;
+    let line = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_line(kit, first))?;
+    let key = line_key(super::drawn_mut(v), line)?;
+    key.split_once('.').map(|(front, _)| front.to_owned())
 }
