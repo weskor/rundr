@@ -27,7 +27,7 @@ pub fn diff_look(p: &Pal, k: &Kit) -> DiffLook {
         .removed_count(p.danger)
         .separator(d.separator)
         .empty(d.empty)
-        .selected(over(p.code_bg, p.text, 0.06), over(p.code_bg, p.text, 0.1))
+        .selected(over(p.code_bg, p.text, 0.08), over(p.code_bg, p.text, 0.12))
         .selection(p.timeline_selection)
         .accent(p.interactive, p.icon_contrast)
 }

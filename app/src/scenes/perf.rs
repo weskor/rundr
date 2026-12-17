@@ -18,6 +18,8 @@ pub const SCENES: &[super::Scene] = &[
     ("perf-review-split", review_split),
     ("perf-review-unified-kit", |s| kit(s, review_unified)),
     ("perf-review-split-kit", |s| kit(s, review_split)),
+    ("perf-review-threads", review_threads),
+    ("perf-review-threads-kit", |s| kit(s, review_threads)),
     ("perf-tree-filter", tree_filter),
     ("perf-walk-read", walk_read),
     ("perf-overview-threads", overview_threads),
@@ -39,7 +41,7 @@ pub fn register(r: &mut crate::hosts::Registry) {
 /// The workload of the stress scene `name`.
 pub fn workload(name: &str) -> Option<Workload> {
     Some(match name {
-        "perf-review-unified" | "perf-review-split" | "perf-overview-threads" | "perf-review-unified-kit" | "perf-review-split-kit" => Workload { frames: 300, script: scroll_script, size: None },
+        "perf-review-unified" | "perf-review-split" | "perf-overview-threads" | "perf-review-unified-kit" | "perf-review-split-kit" | "perf-review-threads" | "perf-review-threads-kit" => Workload { frames: 300, script: scroll_script, size: None },
         "perf-tree-filter" => Workload { frames: 240, script: |n| typing_script(n, "src/d04/m042", 3, Some("change-tree-filter")), size: None },
         "perf-walk-read" => Workload { frames: 240, script: read_script, size: None },
         "perf-sidebar" | "perf-grid" => Workload { frames: 240, script: |_| "[]".to_owned(), size: (name == "perf-grid").then_some("1886x1280") },
@@ -112,21 +114,21 @@ pub fn walk_read(s: &mut Rundr) {
 
 /// The Overview of a request with 400 threads of discussion.
 pub fn overview_threads(s: &mut Rundr) {
-    use rundr_change::{discuss::Talk, fixture_overview, fixture_stress};
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    discussed(s, 200, 400);
+    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(rundr_change::fixture_overview::details(rundr_core::model::now_ms()))));
+    in_overview(s);
+}
+
+/// Review of two files of 50 added lines with 50 threads on them, scrolled by a script (not a budget: what many cards under lines cost).
+pub fn review_threads(s: &mut Rundr) { discussed(s, 2, 50); }
+
+fn discussed(s: &mut Rundr, files: usize, threads: usize) {
     change_space(s, 3);
-    let now = rundr_core::model::now_ms();
-    let loaded = fixture_stress::lines(200, 50);
-    let index = loaded.index.clone();
-    let (discussions, placements) = fixture_stress::threads(now, &index, 400);
-    let range = (index.base.clone(), index.head.clone());
-    found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::ChangesRequested, "main"));
-    s.requests.talks.insert("sp1".into(), Talk::new(discussions, placements, Some(range)));
+    let (loaded, discussions, placements, range) = rundr_change::fixture_stress::discussed(files, threads, rundr_core::model::now_ms());
+    found(s, "sp1", request(rundr_explain::model::Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", rundr_explain::forge::Checks::Running, rundr_explain::forge::Review::ChangesRequested, "main"));
+    s.requests.talks.insert("sp1".into(), rundr_change::discuss::Talk::new(discussions, placements, Some(range)));
     put_view(s, 1, loaded);
     s.sync_talks();
-    s.requests.details.insert("sp1".into(), crate::requests::Detail::new(rundr_change::request::Fetch::Ready, Some(fixture_overview::details(now))));
-    in_overview(s);
 }
 
 // ---- the window --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -1148,6 +1148,37 @@ mod composer {
         assert_eq!(notes[0]["body"], "Name the field after the section.\nA second line.");
     }
 
+    /// With the diff drawn by the kit (its own key handling is off: rundr's keys and cursor stay), the composer is a field in a row the kit builds: it has the keyboard when it opens, every letter of
+    /// the diff's keys is text there and reaches no key of the diff (the cursor stays), and Escape closes it and gives the keys back to the view.
+    #[test]
+    fn with_the_kit_s_diff_the_composer_takes_the_typing_and_the_diff_gets_none_of_it() {
+        let mut s = scene("composer-kit", "change-review");
+        rundr_feature_review::kit::enter(&mut s, "sp1");
+        let mut rt = runtime(s, (1000.0, 640.0));
+        rt.on_key = Some(crate::on_key);
+        frames(&mut rt, 6);
+        rt.update(|s, _| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            v.nav.cursor = at(v, Row::Line { f: 0, h: 0, i: 8 });
+        });
+        frames(&mut rt, 4);
+        let cursor = rt.state.changes["sp1"].nav.cursor;
+        key(&mut rt, Key::Text("c".into()), Mods::default());
+        assert!(rt.state.changes["sp1"].writing.compose.is_some(), "c opens the composer");
+        assert!(focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "the field has the keyboard: {:?}", focused_path(&rt));
+        assert!(rt.elements().iter().any(|e| e.path.contains("/a.f0.h0.compose/")), "the composer is the kit's annotation row of its card");
+        // The diff's own keys, as text.
+        type_text(&mut rt, "jkcnGq a d");
+        assert_eq!(rt.state.changes["sp1"].nav.cursor, cursor, "no key of the diff moved the cursor");
+        assert!(rt.state.changes["sp1"].writing.compose.is_some(), "no key of the diff closed the composer");
+        assert_eq!(rt.state.changes.review.note_edit.text, "jkcnGq a d", "the field has every one of them");
+        key(&mut rt, Key::Escape, Mods::default());
+        assert!(rt.state.changes["sp1"].writing.compose.is_none(), "Escape closes the composer");
+        assert!(!focused_path(&rt).is_some_and(|p| p.contains("/change-note-input/")), "the field gave the keyboard back");
+        key(&mut rt, Key::Text("j".into()), Mods::default());
+        assert_ne!(rt.state.changes["sp1"].nav.cursor, cursor, "and the diff's keys work again");
+    }
+
     #[test]
     fn c_on_a_focused_line_of_the_read_page_writes_a_note_in_the_same_store_with_the_right_path_and_line() {
         let mut s = scene("composer-read", "change-read");

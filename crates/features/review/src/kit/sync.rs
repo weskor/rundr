@@ -1,10 +1,10 @@
 //! The model's changes told to the kit, at each poll (`ChangeView::code_sync`): the syntax provider after the files changed, the layout and wrapping, the cards under lines, which unchanged ranges
 //! are open (read back, see [`super::gaps`]), the lines seen and the cursor. True when something the kit draws changed.
 
-use super::map::{cursor_line, drawn};
+use super::map::cursor_line;
 use super::{Highlights, Key};
 use crate::prelude::*;
-use rune_kit::diff::{Annotation, DiffMode, LineRef};
+use rune_kit::diff::DiffMode;
 use rundr_change::rows::Row;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -40,25 +40,22 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
     }
     changed |= super::gaps::read_back(v, &mut kit, files_changed);
     changed |= super::find::sync(v, &mut kit, files_changed);
-    // The cards under lines: an annotation's id is an index into `cards`.
+    // The cards under lines: an annotation's id is its card's own key.
     let made = v.views.review().rows_seen;
     if kit.cards_seen != made {
         kit.cards_seen = made;
-        let files = v.body.diff.files();
-        let mut keys: Vec<(u32, u32, u32)> = v.views.review().under.keys().copied().collect();
-        keys.sort_unstable();
-        kit.cards.clear();
-        let mut annotations = Vec::new();
-        for key @ (f, h, i) in keys {
-            let Some(l) = files.get(f as usize).and_then(|file| file.hunks.get(h as usize)).and_then(|hunk| hunk.lines.get(i as usize)) else { continue };
-            let Some((side, n)) = drawn(l.kind, l.old, l.new) else { continue };
-            for &r in &v.views.review().under[&key] {
-                annotations.push(Annotation::new(f as usize, LineRef::new(side, n), kit.cards.len().to_string()));
-                kit.cards.push((f as usize, r));
-            }
-        }
-        v.body.diff.set_annotations(annotations);
+        kit.cards = super::notes::cards_of(v.body.diff.files(), &v.views.review().under);
+        v.body.diff.set_annotations(kit.cards.annotations.clone());
         changed = true;
+    }
+    // A selection the model made (the keys): the kit shows it. One the kit made is already there.
+    if v.writing.selection != kit.sel_seen {
+        kit.sel_seen = v.writing.selection;
+        let want = crate::codeview::model_selection(v);
+        if v.body.diff.selection() != want {
+            v.body.diff.set_selection(want);
+            changed = true;
+        }
     }
     // The model's open unchanged lines: the rows in view are mapped through them.
     if kit.ctx_seen != v.body.rows_rev {

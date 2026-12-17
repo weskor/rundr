@@ -24,6 +24,7 @@ use rune::Tx;
 use rune_kit::diff::{DiffMode, FileDiff, LineKind, Side};
 use rundr_explain::whitespace::Ws;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 
 /// Where the code view's own state is kept: the diff it draws, and what it needs to know about the model's rows.
@@ -40,8 +41,8 @@ pub struct State {
     pub(crate) rows_seen: u64,
     cover_seen: u64,
     /// Lines of the files by (file, number) on each side: the hunk and the line index of the model.
-    by_new: HashMap<(usize, u32), (u32, u32)>,
-    by_old: HashMap<(usize, u32), (u32, u32)>,
+    pub(crate) by_new: Rc<HashMap<(usize, u32), (u32, u32)>>,
+    pub(crate) by_old: Rc<HashMap<(usize, u32), (u32, u32)>>,
     /// The rows under each line of each hunk (notes, threads, the composer), by (file, hunk, line index).
     pub under: HashMap<(u32, u32, u32), Vec<Row>>,
     /// The model's rows by what they are: the row to put the cursor on for something the code view reported.
@@ -233,8 +234,8 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
                     }
                 }
             }
-            self.views.review_mut().by_new = by_new;
-            self.views.review_mut().by_old = by_old;
+            self.views.review_mut().by_new = Rc::new(by_new);
+            self.views.review_mut().by_old = Rc::new(by_old);
             self.views.review_mut().rows_seen = u64::MAX;
             self.views.review_mut().cover_seen = u64::MAX;
             changed = true;
@@ -312,19 +313,7 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
 
     /// The selection of lines the model holds, as the code view's selection (a range of one side's numbers).
     fn sync_selection(&mut self) -> bool {
-        let want = self.writing.selection.and_then(|s| {
-            let lines = &self.body.diff.files().get(s.f as usize)?.hunks.get(s.h as usize)?.lines;
-            let (a, b) = s.range();
-            let at = |i: u32| {
-                let l = lines.get(i as usize)?;
-                match (l.kind, l.old, l.new) {
-                    (LineKind::Removed, Some(n), _) => Some(rune_kit::diff::LineRef::new(Side::Old, n)),
-                    (_, _, Some(n)) => Some(rune_kit::diff::LineRef::new(Side::New, n)),
-                    _ => None,
-                }
-            };
-            Some(rune_kit::diff::LineRange { file: s.f as usize, start: at(a)?, end: at(b)? })
-        });
+        let want = model_selection(self);
         if self.views.review_mut().doc.selection() == want {
             return false;
         }
@@ -339,6 +328,23 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
             Side::Old => self.views.review().by_old.get(&(f, n)).copied(),
         }
     }
+}
+
+/// The selection of lines the model holds, as the kit's range: the lines of the selection, each by the side it is drawn on.
+pub(crate) fn model_selection<V: ReviewViews>(v: &Change<V>) -> Option<rune_kit::diff::LineRange> {
+    v.writing.selection.and_then(|s| {
+        let lines = &v.body.diff.files().get(s.f as usize)?.hunks.get(s.h as usize)?.lines;
+        let (a, b) = s.range();
+        let at = |i: u32| {
+            let l = lines.get(i as usize)?;
+            match (l.kind, l.old, l.new) {
+                (LineKind::Removed, Some(n), _) => Some(rune_kit::diff::LineRef::new(Side::Old, n)),
+                (_, _, Some(n)) => Some(rune_kit::diff::LineRef::new(Side::New, n)),
+                _ => None,
+            }
+        };
+        Some(rune_kit::diff::LineRange { file: s.f as usize, start: at(a)?, end: at(b)? })
+    })
 }
 
 /// The vendored viewer's row the model's row `at` is drawn on, for scrolling to it: a note, a thread or the composer is drawn under its line.

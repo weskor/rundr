@@ -54,10 +54,9 @@ impl Highlights {
                     let built = HighlightChunk::lines_worker(opencode_code_view::lang_for_path(file.path()), first, first + CHUNK_LINES - 1, |m| file.line_text(LineRef::new(side, m)).unwrap_or(""));
                     done.lock().expect("the highlight map").insert((f, side, chunk), built);
                 }
+                // The post is the redraw: a row whose chunk arrived asks again by its own `line_version`, so the kit's revision is not bumped (that rebuilds every row in view, whatever it holds).
                 post(Box::new(move |s: &mut H, _| {
-                    if let Some(v) = s.view_mut(&space) {
-                        v.body.diff.invalidate_highlights();
-                    }
+                    let _ = s.view_mut(&space);
                 }));
             }),
         );

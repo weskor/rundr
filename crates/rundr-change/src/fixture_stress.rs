@@ -72,6 +72,14 @@ pub fn walk(n: usize) -> Walkthrough {
     Walkthrough { steps, ..rich }
 }
 
+/// A change of `files` files of 50 added lines with `n` threads of a request's discussion on them: the change, the threads, where each sits, and the range they were made against.
+pub fn discussed(files: usize, n: usize, now_ms: u64) -> (Loaded, Discussions, Vec<Placement>, (String, String)) {
+    let loaded = lines(files, 50);
+    let (discussions, placed) = threads(now_ms, &loaded.index, n);
+    let range = (loaded.index.base.clone(), loaded.index.head.clone());
+    (loaded, discussions, placed, range)
+}
+
 /// `n` threads of a GitLab merge request on the files of `index`, one to three notes each, a quarter of them resolved, with where each sits against the diff.
 pub fn threads(now_ms: u64, index: &DiffIndex, n: usize) -> (Discussions, Vec<Placement>) {
     let now = (now_ms / 1000) as i64;

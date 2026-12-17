@@ -12,9 +12,10 @@
 //! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
 //!
-//! Not in this slice, and what each does with the switch on: notes, threads and the composer are drawn under their line (`set_annotations`) but the plus in the gutter is the kit's own and does
-//! nothing; selection and copy: the kit's, not wired to the model's; hunks folded to one row, hidden files and whitespace-only
-//! pairs (`set_quiet`, `set_hidden_files`): drawn as ordinary lines and files, the model's rows for them are not in the kit; the walkthrough's excerpts keep the vendored viewer.
+//! - [`notes`]: the cards under lines (the kit's annotation rows), the gutter's plus, the drag on the numbers told to the model, and the marks of a line (a note's wash, the cursor's bar).
+//!
+//! Not yet, and what each does with the switch on: hunks folded to one row, hidden files and whitespace-only pairs
+//! (`set_quiet`, `set_hidden_files`): drawn as ordinary lines and files, the model's rows for them are not in the kit; the walkthrough's excerpts keep the vendored viewer.
 
 pub mod find;
 mod follow;
@@ -22,6 +23,7 @@ mod gaps;
 mod highlight;
 mod look;
 mod map;
+mod notes;
 mod sync;
 mod view;
 
@@ -29,9 +31,9 @@ pub use follow::{rows_in_view, scroll_to};
 pub use sync::{set_seen, sync};
 pub use view::column;
 
+
 use crate::prelude::*;
 use highlight::Highlights;
-use rundr_change::rows::Row;
 use rune_kit::diff::Side;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -55,9 +57,11 @@ pub struct KitDoc {
     /// The syntax colours the kit asks for, and whether the kit was given them (again after the files changed).
     hl: Rc<Highlights>,
     provided: bool,
-    /// The cards that hang under a line (a note, a thread, the composer), by the id of the kit's annotation, with the file they are in, and the model's `rows_seen` they were made from.
-    cards: Vec<(usize, Row)>,
+    /// The cards that hang under a line (a note, a thread, the composer): the kit's annotations, what each id is, and the model's `rows_seen` they were made from.
+    cards: notes::Cards,
     cards_seen: u64,
+    /// The selection of the model the kit was last given or gave: a selection the model makes by itself (the keys) is handed to the kit when it is not this one.
+    sel_seen: Option<rundr_change::select::Selection>,
     /// The model's open unchanged lines by (file, old, new): the row of each, for the rows in view; and the `rows_rev` that was made from.
     ctx: HashMap<(u32, u32, u32), usize>,
     ctx_seen: u64,
@@ -72,7 +76,7 @@ pub struct KitDoc {
 
 impl KitDoc {
     fn new() -> KitDoc {
-        KitDoc { hl: Rc::default(), provided: false, cards: Vec::new(), cards_seen: u64::MAX, ctx: HashMap::new(), ctx_seen: u64::MAX, seen: HashSet::new(), gaps_rev: u64::MAX, hidden: Vec::new(), find: find::KitFind::default() }
+        KitDoc { hl: Rc::default(), provided: false, cards: notes::Cards::default(), cards_seen: u64::MAX, sel_seen: None, ctx: HashMap::new(), ctx_seen: u64::MAX, seen: HashSet::new(), gaps_rev: u64::MAX, hidden: Vec::new(), find: find::KitFind::default() }
     }
 }
 
@@ -98,11 +102,14 @@ pub fn enter<H: ReviewHost>(s: &mut H, space: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rundr_change::rows::Row;
     use crate::test_views::{ChangeView, home};
     use crate::traits::*;
     use rundr_change::fixture_split::{self, PAIR};
     use rundr_change::{Open, Want};
     use rune_kit::diff::Expand;
+    use rune_kit::diff::Side;
+    use std::collections::{HashMap, HashSet};
 
     fn view(name: &str) -> ChangeView {
         let root = home(name).join("explain");
@@ -197,4 +204,107 @@ mod tests {
         assert_eq!(ctx(&v), after_model + moved as usize, "the kit's lines are rows of the model's");
         assert_eq!(hidden(&v, kit_gap) > 0, v.body.rows.contains(&Row::Bar { f: 0, gap: kit_gap as u32 }), "a bar where the kit has lines still hidden, and none where it has not");
     }
+
+    /// The note the model would write after a plus or a drag of the kit: where it hangs, as (hunk, first line, last line) of the file.
+    fn note_lines(v: &ChangeView) -> (u32, u32, u32) {
+        match v.note_target(false).expect("a note can be written").0 {
+            rundr_change::note::Target::Lines { f: 0, h, start, end } => (h, start, end),
+            other => panic!("not lines of file 0: {other:?}"),
+        }
+    }
+
+    /// A note made through the plus lands on the line the plus was on, by the side it was on: a removed line, an added one and an unchanged line of a hunk, in the unified layout and in the split one, and
+    /// below an opened range of unchanged lines (what opened above it moves its row and no line).
+    #[test]
+    fn a_note_made_through_the_plus_lands_on_its_line_and_side() {
+        for split in [false, true] {
+            for opened in [false, true] {
+                let mut v = kit_view(&format!("kit-plus-{split}-{opened}"));
+                v.body.split = split;
+                if opened {
+                    with_texts(&mut v);
+                    assert!(v.fold_every());
+                    v.code_sync();
+                    assert!(v.expand(0, 0, Expand::Up));
+                    v.rebuild_rows();
+                }
+                v.code_sync();
+                let mut checked = (0, 0, 0);
+                for (h, hunk) in v.body.diff.files()[0].hunks.clone().iter().enumerate() {
+                    for (i, l) in hunk.lines.iter().enumerate() {
+                        // The line, by the side it is drawn on and the number it has there; an unchanged line is also reachable by its old number.
+                        let mut ats = vec![map::drawn(l.kind, l.old, l.new).expect("a line has a number")];
+                        if let (rune_kit::diff::LineKind::Context, Some(old)) = (l.kind, l.old) {
+                            ats.push((Side::Old, old));
+                        }
+                        for (side, n) in ats {
+                            v.writing.selection = None;
+                            notes::pick(&mut v, 0, side, n);
+                            assert_eq!(note_lines(&v), (h as u32, i as u32, i as u32), "split {split}, opened {opened}: line {n} of {side:?}");
+                        }
+                        match l.kind {
+                            rune_kit::diff::LineKind::Removed => checked.0 += 1,
+                            rune_kit::diff::LineKind::Added => checked.1 += 1,
+                            rune_kit::diff::LineKind::Context => checked.2 += 1,
+                        }
+                    }
+                }
+                assert!(checked.0 > 0 && checked.1 > 0 && checked.2 > 0, "removed, added and unchanged lines were all met: {checked:?}");
+            }
+        }
+    }
+
+    /// A drag of the kit over a range lands on the same lines in the model, from a removed line (its old number) to an added one (its new number): the lines of the hunk between, whichever side each end is on.
+    #[test]
+    fn a_range_the_kit_selects_is_the_model_s_selection() {
+        use rune_kit::diff::{LineRange as KitRange, LineRef};
+        let mut v = kit_view("kit-range");
+        let hunk = v.body.diff.files()[0].hunks[0].clone();
+        let at = |kind: rune_kit::diff::LineKind| hunk.lines.iter().position(|l| l.kind == kind).expect("a line of the kind");
+        let (removed, added) = (at(rune_kit::diff::LineKind::Removed), hunk.lines.iter().rposition(|l| l.kind == rune_kit::diff::LineKind::Added).expect("an added line"));
+        assert!(removed < added);
+        let (a, b) = (&hunk.lines[removed], &hunk.lines[added]);
+        let range = KitRange { file: 0, start: LineRef::new(Side::Old, a.old.unwrap()), end: LineRef::new(Side::New, b.new.unwrap()) };
+        notes::take(&mut v, Some(range));
+        let sel = v.writing.selection.expect("the kit's range is selected");
+        assert_eq!((sel.f, sel.h, sel.range()), (0, 0, (removed as u32, added as u32)));
+        // A press on the one selected line that lets go clears it.
+        notes::take(&mut v, None);
+        assert!(v.writing.selection.is_none());
+        // And the model's own selection (the keys) is what the kit shows after a poll.
+        v.writing.selection = Some(rundr_change::select::Selection { f: 0, h: 0, anchor: removed as u32, head: added as u32 });
+        v.code_sync();
+        let shown = v.body.diff.selection().expect("the kit shows the model's selection");
+        assert_eq!((shown.start.line, shown.end.line), (a.old.unwrap(), b.new.unwrap()));
+    }
+
+    /// An annotation's id is the card it hangs: the same id maps back to the same note, thread or composer after cards come and go around it, and a card is under the line it was made for (a removed
+    /// line by its old number, any other by its new one).
+    #[test]
+    fn an_annotation_s_id_maps_back_to_its_card_after_the_cards_change() {
+        let v = kit_view("kit-ids");
+        let files = v.body.diff.files().to_vec();
+        let hunk = &files[0].hunks[0];
+        let removed = hunk.lines.iter().position(|l| l.kind == rune_kit::diff::LineKind::Removed).unwrap() as u32;
+        let added = hunk.lines.iter().position(|l| l.kind == rune_kit::diff::LineKind::Added).unwrap() as u32;
+        let (note, thread, compose) = (Row::Saved { f: 0, h: 0, n: 3 }, Row::Thread { f: 0, h: 0, t: 1 }, Row::Compose { f: 0, h: 0 });
+        let mut under = HashMap::new();
+        under.insert((0, 0, added), vec![thread, note]);
+        let before = notes::cards_of(&files, &under);
+        let id = |c: &notes::Cards, row: Row| c.annotations.iter().find(|a| a.id == notes::card_id(row)).map(|a| (a.file, a.at, c.by_id[&a.id]));
+        // A card is added under an earlier line (a removed one): everything after it moves by one place in the list.
+        under.insert((0, 0, removed), vec![compose]);
+        let after = notes::cards_of(&files, &under);
+        assert_eq!(after.annotations.len(), before.annotations.len() + 1);
+        assert_eq!(id(&before, note), id(&after, note), "the note is the same card");
+        assert_eq!(id(&before, thread), id(&after, thread), "the thread is the same card");
+        let (file, at, (f, row)) = id(&after, compose).expect("the composer has an annotation");
+        let l = &hunk.lines[removed as usize];
+        assert_eq!((file, at.side, at.line, f, row), (0, Side::Old, l.old.unwrap(), 0, compose), "under a removed line by its old number");
+        let (_, at, _) = id(&after, note).unwrap();
+        assert_eq!((at.side, at.line), (Side::New, hunk.lines[added as usize].new.unwrap()), "under an added line by its new number");
+        let ids: HashSet<&str> = after.annotations.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids.len(), after.annotations.len(), "an id is one card");
+    }
 }
+

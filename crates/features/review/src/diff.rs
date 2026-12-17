@@ -312,7 +312,7 @@ impl<H: ReviewHost> LineNotes<H> for Notes {
 }
 
 /// Whether the selection is in file `f` and holds line `n` of `side`.
-fn selection_holds<V: ReviewViews>(v: &Change<V>, f: usize, side: Side, n: u32) -> bool {
+pub(crate) fn selection_holds<V: ReviewViews>(v: &Change<V>, f: usize, side: Side, n: u32) -> bool {
     let Some(sel) = v.writing.selection.filter(|s| s.f as usize == f) else { return false };
     v.code_line_at(f, side, n).is_some_and(|(h, i)| h == sel.h && (sel.range().0..=sel.range().1).contains(&i))
 }

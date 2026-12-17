@@ -14,7 +14,7 @@ pub const POSES: &[Pose] = &[
     Pose::new("change-tree", "tree-focus-arrows", &[Tap("change-tree-filter-field"), Key("Tab"), Key("Tab"), Key("Down"), Expect("change-tree")]),
     Pose::new("change-tree", "funnel-focus", &[Tap("change-tree-filter-field"), Key("Tab"), Expect("change-tree-funnel")]),
     Pose::new("change-review", "diff-line-hover", &[Hover("df0.c11")]),
-    Pose::new("change-review", "diff-range-drag", &[Drag("nn-11", "nn-13")]),
+    Pose::new("change-review", "diff-range-drag", &[Drag("df0.c14/gutter", "df0.c16/gutter")]),
     // The bar: the switch, the toolbar after it (the source, the arrows, the counts), the fold pair, the layout pair and the viewed toggle are groups of their own.
     Pose::new("change-review", "view-switch-focus", &[Tap("change-tree-filter-field"), Key("shift+Tab"), Key("shift+Tab"), Key("shift+Tab"), Expect("tab-review")]),
     Pose::new("change-review", "toolbar-focus", &[Tap("change-tree-filter-field"), Key("shift+Tab"), Key("shift+Tab"), Expect("change-tree-toggle")]),
