@@ -156,7 +156,7 @@ pub trait ModExt {
     /// Puts the cursor on row `to` and keeps it in view with the margin.
     fn move_to(&mut self, to: usize, tx: &mut Tx);
     /// Scrolls so the cursor has [`rows::SCROLL_MARGIN`] rows to spare in the direction it moved from `from`.
-    fn show(&self, from: usize, tx: &mut Tx);
+    fn show(&mut self, from: usize, tx: &mut Tx);
     /// `z a`, and `Enter` on a file's header: fold the cursor's file, or unfold it. The cursor stays on the file's
     /// header when it folds.
     fn toggle_file(&mut self, tx: &mut Tx);
@@ -247,7 +247,7 @@ impl<V: ReviewViews> ModExt for Change<V> {
     }
 
     /// Scrolls so the cursor has [`rows::SCROLL_MARGIN`] rows to spare in the direction it moved from `from`.
-    fn show(&self, from: usize, tx: &mut Tx) {
+    fn show(&mut self, from: usize, tx: &mut Tx) {
         if self.body.rows.is_empty() {
             return;
         }
@@ -256,9 +256,7 @@ impl<V: ReviewViews> ModExt for Change<V> {
         let at = if self.body.wrap && viewport > 0.0 { rows::margin_row_tall(n, from, self.nav.cursor, viewport, |i| self.row_height(i)) } else { rows::margin_row(n, from, self.nav.cursor) };
         // The scroll that follows is this view's own, not the wheel's (see `gate`).
         self.own_scroll(tx.clock());
-        if let Some(key) = self.code_key_of(at) {
-            tx.scroll_into_view(key);
-        }
+        self.scroll_to_row(at, false, tx);
     }
 
     /// `z a`, and `Enter` on a file's header: fold the cursor's file, or unfold it. The cursor stays on the file's

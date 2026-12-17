@@ -25,7 +25,7 @@ pub struct State {
     pub commits_pick: commitpick::Pick,
     /// The Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
     pub code_none: DiffDocState,
-    /// The same for the kit's diff (the spike, `kitdiff`).
+    /// The same for the kit's diff (a space with no view, see [`crate::kit`]).
     pub kit_none: rune_kit::diff::DiffState,
     /// What the Changes view's "Since…" sources know outside a view: which snapshots are being taken for which space (see [`crate::since`]).
     pub since: rundr_change::since::Hub,

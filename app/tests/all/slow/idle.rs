@@ -58,6 +58,8 @@ const SELECT_SPACE: &str = r#"[{"t": 0.3, "type": "tap", "key": "space-sp1"}]"#;
 /// A wheel over the Settings page, then the pointer away from it so only the scroll holds the scroller's pill up.
 const SCROLL_SETTINGS_AND_LEAVE: &str = r#"[{"t": 0.5, "type": "wheel", "key": "settings-body-detail-scroll", "dy": -200}, {"t": 0.6, "type": "move", "x": 100, "y": 500}]"#;
 /// "Settings: Walkthrough layout" from the palette: the page scrolls to the row and a wash is behind it for two seconds.
+/// The first separator of the review, pressed by its words (the kit opens twenty lines at each end).
+const OPEN_GAP: &str = r#"[{"t": 0.8, "type": "tap", "key": "words"}]"#;
 const REVEAL_ROW: &str = r#"[{"t": 0.3, "type": "type", "text": "walkthrough layout"}, {"t": 1.5, "type": "key", "name": "Enter"}]"#;
 
 impl Case {
@@ -148,6 +150,8 @@ idle! {
     a_tab_card_that_is_up_draws_nothing_more: Case::new("drag", TAB_CARD, (3.0, 4.0), Settles).sized("1280x800");
     selecting_a_space_settles: Case::new("sidebar", SELECT_SPACE, (3.0, 4.0), Settles).sized("1280x800");
     the_scrollers_pill_holding_and_going_costs_no_frames: Case::new("settings", SCROLL_SETTINGS_AND_LEAVE, (3.0, 4.0), Settles);
+    the_review_drawn_by_the_kit_settles_once_its_syntax_colour_has_arrived: Case::new("change-review", NOTHING, (3.0, 4.0), Settles).env(&[("RUNDR_DIFF", "kit")]);
+    the_review_drawn_by_the_kit_settles_when_a_gap_is_opened: Case::new("change-review", OPEN_GAP, (3.0, 4.0), Settles).env(&[("RUNDR_DIFF", "kit")]);
     a_row_revealed_by_the_palette_and_its_wash_fading_away_costs_no_frames: Case::new("palette", REVEAL_ROW, (6.0, 7.0), Settles);
 }
 

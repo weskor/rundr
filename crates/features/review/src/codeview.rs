@@ -37,7 +37,7 @@ pub struct State {
     /// What the files the code view holds were when they were handed over.
     files_fp: u64,
     /// The model's `rows_rev` and the coverage's generation the code view is brought up to date with.
-    rows_seen: u64,
+    pub(crate) rows_seen: u64,
     cover_seen: u64,
     /// Lines of the files by (file, number) on each side: the hunk and the line index of the model.
     by_new: HashMap<(usize, u32), (u32, u32)>,
@@ -46,8 +46,8 @@ pub struct State {
     pub under: HashMap<(u32, u32, u32), Vec<Row>>,
     /// The model's rows by what they are: the row to put the cursor on for something the code view reported.
     index: HashMap<Row, usize>,
-    /// The kit's diff, when the view is drawn by it (the spike's scenes, `kitdiff`).
-    pub kit: Option<Box<crate::kitdiff::KitDoc>>,
+    /// The kit's diff, when the view is drawn by it (`RUNDR_DIFF=kit`, or a scene that asks: see [`crate::kit`]); `None` for a view drawn by the vendored viewer, which holds no kit state and starts no thread.
+    pub kit: Option<Box<crate::kit::KitDoc>>,
 }
 
 impl State {
@@ -122,8 +122,8 @@ pub trait CodeviewExt {
 
     /// The index of the model's row that is `row`, ignoring which range a context line was opened from.
     fn row_at_loc(&self, loc: RowLoc) -> Option<usize>;
-    /// The code view's row the model's row `at` is drawn on, for scrolling to it: a note, a thread or the composer is drawn under its line.
-    fn code_key_of(&self, at: usize) -> Option<String>;
+    /// Scrolls the code view to the model's row `at`, whichever viewer draws it (a note, a thread or the composer is drawn under its line): as little as it takes, or, with `top`, so that the row is held at the top of the view (a jump to a file).
+    fn scroll_to_row(&mut self, at: usize, top: bool, tx: &mut Tx);
     /// The model's rows between the first and the last the code view has in view, as `visible` holds them.
     fn rows_in_view(&mut self, rows: std::ops::Range<usize>) -> std::ops::Range<usize>;
     /// Brings the code view's state up to date with the model. True when something it draws changed.
@@ -178,24 +178,22 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
         }
     }
 
-    /// The code view's row the model's row `at` is drawn on, for scrolling to it: a note, a thread or the composer is drawn under its line.
-    fn code_key_of(&self, at: usize) -> Option<String> {
+    fn scroll_to_row(&mut self, at: usize, top: bool, tx: &mut Tx) {
         if self.views.review().kit.is_some() {
-            return crate::kitdiff::key_of(self, at);
+            return crate::kit::scroll_to(self, at, top, tx);
         }
-        let mut at = at;
-        loop {
-            let row = *self.body.rows.get(at)?;
-            match row {
-                Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. } if at > 0 => at -= 1,
-                Row::Saved { f, h, .. } | Row::Thread { f, h, .. } | Row::Compose { f, h } => return self.views.review().doc.row_at(RowLoc::Line { file: f as usize, hunk: h as usize, line: 0 }).and_then(|r| self.views.review().doc.row_key(r)).map(str::to_owned),
-                row => return loc_of(row).and_then(|loc| self.views.review().doc.row_at(loc)).and_then(|r| self.views.review().doc.row_key(r)).map(str::to_owned),
-            }
+        let Some(key) = code_key_of(self, at) else { return };
+        tx.scroll_into_view(key.clone());
+        if top {
+            tx.scroll_key_to(key, 0.0);
         }
     }
 
     /// The model's rows between the first and the last the code view has in view, as `visible` holds them.
     fn rows_in_view(&mut self, rows: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        if self.views.review().kit.is_some() {
+            return crate::kit::rows_in_view(self, rows);
+        }
         let (mut first, mut last) = (None, None);
         for r in rows {
             let Some(loc) = self.views.review_mut().doc.row_loc(r) else { continue };
@@ -213,12 +211,13 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
     /// Brings the code view's state up to date with the model. True when something it draws changed.
     fn code_sync(&mut self) -> bool {
         let mut changed = false;
+        let kit = crate::kit::ensure(self);
         let fp = fingerprint(self.body.diff.files());
         let files_changed = fp != self.views.review_mut().files_fp;
         // A change of files and what follows from it (the folds and the rest) build the doc's rows once, in the plan.
         let mut new_files = None;
         if files_changed {
-            new_files = Some(self.body.diff.files().to_vec());
+            new_files = (!kit).then(|| self.body.diff.files().to_vec());
             self.views.review_mut().files_fp = fp;
             let (mut by_new, mut by_old) = (HashMap::new(), HashMap::new());
             for (f, file) in self.body.diff.files().iter().enumerate() {
@@ -242,20 +241,22 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
         }
         if self.views.review_mut().rows_seen != self.body.rows_rev {
             self.views.review_mut().rows_seen = self.body.rows_rev;
-            let mode = if self.drawn_split() { DiffMode::Split } else { DiffMode::Unified };
-            let files = self.body.diff.files();
-            let plan = DocPlan {
-                files: new_files.take(),
-                mode,
-                wrap: self.body.wrap,
-                collapsed: (0..files.len()).map(|f| self.body.diff.collapsed(f)).collect(),
-                shown: files.iter().enumerate().map(|(f, file)| (0..=file.hunks.len()).map(|gap| self.body.reveals.get(f, gap)).collect()).collect(),
-                hidden: self.hidden_files().into_iter().map(|f| f as usize).collect(),
-                quiet: self.code_quiet(),
-                signed: self.code_signed(),
-            };
+            if !kit {
+                let mode = if self.drawn_split() { DiffMode::Split } else { DiffMode::Unified };
+                let files = self.body.diff.files();
+                let plan = DocPlan {
+                    files: new_files.take(),
+                    mode,
+                    wrap: self.body.wrap,
+                    collapsed: (0..files.len()).map(|f| self.body.diff.collapsed(f)).collect(),
+                    shown: files.iter().enumerate().map(|(f, file)| (0..=file.hunks.len()).map(|gap| self.body.reveals.get(f, gap)).collect()).collect(),
+                    hidden: self.hidden_files().into_iter().map(|f| f as usize).collect(),
+                    quiet: self.code_quiet(),
+                    signed: self.code_signed(),
+                };
+                plan.apply(&mut self.views.review_mut().doc);
+            }
             self.views.review_mut().index = self.body.rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
-            plan.apply(&mut self.views.review_mut().doc);
             let mut under: HashMap<(u32, u32, u32), Vec<Row>> = HashMap::new();
             let inserts = self.inserts();
             // A card hangs under its line; under a line that is not a row (the removed half of a whitespace-only pair) it hangs under the line it is drawn with.
@@ -296,12 +297,15 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
                     }
                 }
             }
-            changed |= self.views.review_mut().doc.set_seen(seen);
+            changed |= if kit { crate::kit::set_seen(self, seen) } else { self.views.review_mut().doc.set_seen(seen) };
         }
-        changed |= crate::kitdiff::sync(self);
-        let mark = self.row(self.nav.cursor).and_then(loc_of);
-        changed |= self.views.review_mut().doc.set_mark(mark);
-        changed |= self.sync_selection();
+        if kit {
+            changed |= crate::kit::sync(self, files_changed);
+        } else {
+            let mark = self.row(self.nav.cursor).and_then(loc_of);
+            changed |= self.views.review_mut().doc.set_mark(mark);
+            changed |= self.sync_selection();
+        }
         changed |= self.sync_buffer();
         changed
     }
@@ -333,6 +337,20 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
         match side {
             Side::New => self.views.review().by_new.get(&(f, n)).copied(),
             Side::Old => self.views.review().by_old.get(&(f, n)).copied(),
+        }
+    }
+}
+
+/// The vendored viewer's row the model's row `at` is drawn on, for scrolling to it: a note, a thread or the composer is drawn under its line.
+fn code_key_of<V: ReviewViews>(v: &Change<V>, at: usize) -> Option<String> {
+    let doc = &v.views.review().doc;
+    let mut at = at;
+    loop {
+        let row = *v.body.rows.get(at)?;
+        match row {
+            Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. } if at > 0 => at -= 1,
+            Row::Saved { f, h, .. } | Row::Thread { f, h, .. } | Row::Compose { f, h } => return doc.row_at(RowLoc::Line { file: f as usize, hunk: h as usize, line: 0 }).and_then(|r| doc.row_key(r)).map(str::to_owned),
+            row => return loc_of(row).and_then(|loc| doc.row_at(loc)).and_then(|r| doc.row_key(r)).map(str::to_owned),
         }
     }
 }

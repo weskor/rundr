@@ -48,8 +48,9 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     if v.browse.buffer.is_some() {
         return crate::buffer::column(s, v, space, p);
     }
+    measure::<H>(v);
     if v.views.review().kit.is_some() {
-        return crate::kitdiff::column(s, space, p);
+        return crate::kit::column(s, v, space, p);
     }
     let sp = space.to_owned();
     let viewer = DiffViewer::<H>::new(
@@ -93,8 +94,15 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
         let sp = sp.clone();
         move |s: &mut H, rows: std::ops::Range<usize>| s.rows_visible(&sp, rows)
     });
-    // Where the scroll margin is measured (see `Change::show`): the code view's scroll area, as the last frame laid it out. Only its size and the width of its rows are read, so the view runs again when
-    // those change and not at every step of a scroll (the rows' box moves up the page with the offset).
+    let content = viewer.build(s, p);
+    let find = crate::find::bar(s, v, space, p);
+    // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
+    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Pointer, [press.x, press.y], tx))
+}
+
+/// Where the scroll margin is measured (see `Change::show`): the code view's scroll area, as the last frame laid it out (the kit's view has the same keys). Only its size and the width of its rows are read, so the view runs again when
+/// those change and not at every step of a scroll (the rows' box moves up the page with the offset).
+fn measure<H: ReviewHost>(v: &CV<H>) {
     let area = format!("{DIFF_KEY}/scroll-scroll-area/scroll");
     if let Some([width, height]) = rune::memo::layout_size(&area) {
         v.nav.scroll_box.set([width, height]);
@@ -103,10 +111,6 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
             v.nav.scrolled_x.set([at, (rows_width - width).max(0.0)]);
         }
     }
-    let content = viewer.build(s, p);
-    let find = crate::find::bar(s, v, space, p);
-    // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
-    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Pointer, [press.x, press.y], tx))
 }
 pub trait DiffActs: ReviewHost {
     /// A press on a separator's button or words: what opens is the model's (`reveals`, which the code view is then told: see `code_sync`), as it is for a bar.
@@ -132,13 +136,6 @@ pub trait DiffActs: ReviewHost {
         self.change_visible(space, mapped)
     }
 
-    /// The kit's rows in view (the spike): what `rows_visible` is for the vendored viewer's.
-    fn kit_rows_visible(&mut self, space: &str, rows: std::ops::Range<usize>) -> bool {
-        let Some(v) = self.view_mut(space) else { return false };
-        v.nav.scroll_y.set(rows.start as f32);
-        let mapped = crate::kitdiff::rows_in_view(v, rows);
-        self.change_visible(space, mapped)
-    }
 }
 impl<H: ReviewHost> DiffActs for H {}
 

@@ -42,7 +42,7 @@ pub trait OptionsActs: ReviewHost {
         self.write_settings();
         self.change_apply_options();
         // The rows may be fewer or another height: the cursor's stays in sight.
-        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.view(&id)) {
+        if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.view_mut(&id)) {
             v.show_cursor(tx);
         }
         Ok(())
@@ -79,14 +79,12 @@ impl<H: ReviewHost> OptionsActs for H {}
 /// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
 pub trait OptionsExt {
     /// Scrolls to the cursor's row (the rows moved under it).
-    fn show_cursor(&self, tx: &mut Tx);
+    fn show_cursor(&mut self, tx: &mut Tx);
 }
 
 impl<V: ReviewViews> OptionsExt for Change<V> {
     /// Scrolls to the cursor's row (the rows moved under it).
-    fn show_cursor(&self, tx: &mut Tx) {
-        if let Some(key) = self.code_key_of(self.nav.cursor) {
-            tx.scroll_into_view(key);
-        }
+    fn show_cursor(&mut self, tx: &mut Tx) {
+        self.scroll_to_row(self.nav.cursor, false, tx);
     }
 }

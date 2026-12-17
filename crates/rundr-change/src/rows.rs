@@ -10,7 +10,7 @@
 use super::split::Mates;
 use rundr_explain::model::Marker;
 use rundr_explain::whitespace::{self, Ws};
-use rune_kit::diff::{DiffState, Expand, FileDiff, FileStatus, Hunk, Line, LineKind};
+use rune_kit::diff::{DiffState, Expand, FileDiff, FileStatus, Hunk, Line, LineKind, Side};
 use std::collections::HashSet;
 use std::borrow::Cow;
 
@@ -90,6 +90,24 @@ impl Reveals {
         true
     }
 
+    /// Records what the kit shows of the range before hunk `gap` of file `f` when it opened lines by itself (a press on its own separator): the model's rows are laid out from this.
+    pub fn set(&mut self, f: usize, gap: usize, shown: (u32, u32)) {
+        if let Some(slot) = self.files.get_mut(f).and_then(|g| g.get_mut(gap)) {
+            *slot = shown;
+        }
+    }
+}
+
+/// The lines the range before hunk `gap` of `file` covers, on the side the file is drawn on (the old one for a deleted file): its first line, and the first line of the hunk below it (`None`
+/// after the last hunk, where the range runs to the end of the file).
+pub fn gap_range(file: &FileDiff, gap: usize) -> (Side, u32, Option<u32>) {
+    let side = if file.status == FileStatus::Deleted { Side::Old } else { Side::New };
+    let pick = |h: &Hunk| {
+        let (old, new) = spans(h);
+        if side == Side::Old { old } else { new }
+    };
+    let first = gap.checked_sub(1).and_then(|g| file.hunks.get(g)).map_or(1, |h| pick(h).1);
+    (side, first, file.hunks.get(gap).map(|h| pick(h).0))
 }
 
 /// The first line number a hunk covers on one side (the line after its start when it covers none), and one past its last.

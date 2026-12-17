@@ -30,7 +30,7 @@ impl Rundr {
         // The layout the choice and the width come to (the file tree opened, the window resized, the rail appeared): the rows are made again.
         if self.change_fit_layouts() {
             changed = true;
-            if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get(&id)) {
+            if let Some(v) = self.change_front().map(str::to_owned).and_then(|id| self.changes.get_mut(&id)) {
                 v.show_cursor(tx);
             }
         }

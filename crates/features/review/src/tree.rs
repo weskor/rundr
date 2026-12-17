@@ -263,10 +263,7 @@ impl<V: ReviewViews> TreeExt for Change<V> {
         self.lesson.rail.focus = false;
         self.nav.cursor = at;
         // Reveal first (the row may not be built), then hold it at the top of the view.
-        if let Some(key) = self.code_key_of(at) {
-            tx.scroll_into_view(key.clone());
-            tx.scroll_key_to(key, 0.0);
-        }
+        self.scroll_to_row(at, true, tx);
         true
     }
 }

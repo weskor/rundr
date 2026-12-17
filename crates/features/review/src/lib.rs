@@ -22,7 +22,7 @@ pub mod cursor;
 pub mod diff;
 pub mod discuss;
 pub mod filejump;
-pub mod kitdiff;
+pub mod kit;
 pub mod files;
 pub mod find;
 pub mod gate;

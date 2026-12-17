@@ -3,7 +3,6 @@
 //! A scene that is not a stress scene has no workload: it is still, and `drive` does nothing.
 
 use super::*;
-use rundr_feature_review::kitdiff::Road;
 use rundr_perf::scripts::{read_script, scroll_script, typing_script, wheel_script};
 use std::cell::RefCell;
 
@@ -17,9 +16,8 @@ pub const SCENES: &[super::Scene] = &[
     ("motion-results", motion_results),
     ("perf-review-unified", review_unified),
     ("perf-review-split", review_split),
-    ("perf-review-unified-kit", |s| kit(s, Road::Annotations)),
-    ("perf-review-unified-kit-decorate", |s| kit(s, Road::Decorate)),
-    ("perf-review-unified-kit-bare", |s| kit(s, Road::Bare)),
+    ("perf-review-unified-kit", |s| kit(s, review_unified)),
+    ("perf-review-split-kit", |s| kit(s, review_split)),
     ("perf-tree-filter", tree_filter),
     ("perf-walk-read", walk_read),
     ("perf-overview-threads", overview_threads),
@@ -41,7 +39,7 @@ pub fn register(r: &mut crate::hosts::Registry) {
 /// The workload of the stress scene `name`.
 pub fn workload(name: &str) -> Option<Workload> {
     Some(match name {
-        "perf-review-unified" | "perf-review-split" | "perf-overview-threads" | "perf-review-unified-kit" | "perf-review-unified-kit-decorate" | "perf-review-unified-kit-bare" => Workload { frames: 300, script: scroll_script, size: None },
+        "perf-review-unified" | "perf-review-split" | "perf-overview-threads" | "perf-review-unified-kit" | "perf-review-split-kit" => Workload { frames: 300, script: scroll_script, size: None },
         "perf-tree-filter" => Workload { frames: 240, script: |n| typing_script(n, "src/d04/m042", 3, Some("change-tree-filter")), size: None },
         "perf-walk-read" => Workload { frames: 240, script: read_script, size: None },
         "perf-sidebar" | "perf-grid" => Workload { frames: 240, script: |_| "[]".to_owned(), size: (name == "perf-grid").then_some("1886x1280") },
@@ -81,10 +79,10 @@ pub fn review_unified(s: &mut Rundr) {
     put_view(s, 1, rundr_change::fixture_stress::lines(200, 50));
 }
 
-/// The spike's scenes (`s27-diffview-spike`): the same change, its diff drawn by the kit's `DiffView` (`rundr_feature_review::kitdiff`), the cards under lines by `road`.
-fn kit(s: &mut Rundr, road: Road) {
-    review_unified(s);
-    rundr_feature_review::kitdiff::enter(s, road);
+/// The scenes the perf comparison of the kit's view names: the same change as `scene`, its diff drawn by the kit's `DiffView` (`rundr_feature_review::kit`) whatever `RUNDR_DIFF` says.
+fn kit(s: &mut Rundr, scene: fn(&mut Rundr)) {
+    scene(s);
+    rundr_feature_review::kit::enter(s, "sp1");
 }
 
 /// The same change in the split layout.

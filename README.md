@@ -789,6 +789,10 @@ drag, answer menus (`menu-pick`) and type.
 `RUNDR_TRAFFIC_LIGHTS=1 target/debug/rundr --scene sidebar --chrome --snap out.png --size 1280x800 --scale 2 --at 2`.
 It changes nothing in a window that really has the lights, and rune's headless window on macOS always has them.
 
+`RUNDR_DIFF=kit` draws the Changes view's review with the kit's own diff view (`rune_kit::diff::DiffView`) instead of the vendored viewer, in the window and in every scene, pose and perf scene (read once at start; no setting, no
+command): `RUNDR_DIFF=kit scripts/look.sh changes`, `RUNDR_DIFF=kit target/debug/rundr --scene change-review --snap kit.png`. It is for looking while the move off the vendored viewer is made, and goes when that viewer
+does (`crates/features/review/src/kit/mod.rs` says what it does not draw yet). The perf scenes `perf-review-unified-kit` and `perf-review-split-kit` are the same changes drawn by it whatever the variable says.
+
 `RUNDR_TERM_SMOOTHING=auto|on|off` sets the terminals' text smoothing in a scene (a scene ignores `settings.json`; see above):
 `RUNDR_TERM_SMOOTHING=off target/debug/rundr --scene pane --snap plain.png --size 1280x800 --scale 1 --at 2`.
 
