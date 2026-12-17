@@ -24,6 +24,7 @@ impl AgentPanelHost for Rundr {
             Ask::Waits => self.alert(terminal, Alert::Blocked, false, Posted::Ask),
             Ask::InView if self.window_active => self.looked_at(&[], Some(terminal)),
             Ask::InView => {}
+            Ask::Over => self.ask_over(terminal),
         }
     }
     fn withdraw(&mut self, tx: &mut Tx) -> bool { self.side_state().has(Panel::Agent) && self.side_event(Event::Withdrawn { panel: Panel::Agent }, tx) }

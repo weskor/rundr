@@ -79,6 +79,8 @@ pub enum Ask {
     Waits,
     /// The panel is in front and shows the terminal's content, in the window the person is at: the notification of its ask, if the window posted one, has done its work.
     InView,
+    /// What the ask said is over: its showing was answered, cleared, replaced or ended. Its notification, if the window posted one, goes.
+    Over,
 }
 
 /// What changed in an entry, as far as "unread" is concerned.
@@ -243,12 +245,15 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
     let now = s.now_ms();
     let loud = !s.seams_allowed();
     let Some(snap) = s.engine().map(|c| c.show().clone()) else { return };
-    let mut say = Vec::new();
+    let (mut say, mut over) = (Vec::new(), Vec::new());
     let in_front = s.panel_front(Panel::Agent).is_some();
     let page = s.agent_mut();
     page.revision = revision;
     page.plans.refresh(revision, &snap.panels);
+    // The terminals whose ask was said, and whose showing no longer asks (or is not there) after this snapshot: their notification has nothing left to say.
+    let said: BTreeSet<String> = page.told.iter().map(|(terminal, _)| terminal.clone()).collect();
     page.forget(&snap.panels);
+    let mut open = BTreeSet::new();
     for entry in &snap.panels {
         let (spec, answered) = match page.plans.get(&entry.terminal, entry.seq) {
             Some(Plan::Show { spec, answered, .. }) => (Some(spec), answered.is_some()),
@@ -260,9 +265,21 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
             machine::step(&mut form.state, machine::Event::Snapshot { answered, ended: entry.ended });
         }
         let fresh = now.saturating_sub(entry.at as Ms) < NEW_MS;
-        if asks && fresh && !entry.ended && entry.answer.is_none() && page.told.insert((entry.terminal.clone(), entry.seq)) && loud && !in_front {
-            say.push(entry.terminal.clone());
+        let waits = asks && !entry.ended && entry.answer.is_none();
+        if waits {
+            open.insert(entry.terminal.clone());
         }
+        if waits && fresh && page.told.insert((entry.terminal.clone(), entry.seq)) {
+            // A replaced question's notice is over whether the new one is said or not (not, under the panel in front).
+            over.push(entry.terminal.clone());
+            if loud && !in_front {
+                say.push(entry.terminal.clone());
+            }
+        }
+    }
+    over.extend(said.into_iter().filter(|terminal| !open.contains(terminal)));
+    for terminal in over {
+        s.ask(&terminal, Ask::Over);
     }
     for terminal in say {
         s.ask(&terminal, Ask::Waits);

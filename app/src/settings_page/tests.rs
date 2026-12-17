@@ -537,3 +537,86 @@ fn looking_takes_back_that_terminals_notification_and_attention_is_asked_for_a_w
         assert!(take_sent().is_empty(), "no one looks while the window is behind");
     });
 }
+
+/// What the core lists in the `tabs_many` scene's window when `states` say what t1..t12 report (every other terminal is a shell).
+fn listed_with(states: &[(usize, &str)]) -> serde_json::Value {
+    let one = |n: usize| match states.iter().find(|(i, _)| *i == n) {
+        Some((_, state)) => serde_json::json!({ "address": format!("t{n}"), "argv": ["claude"], "title": "x", "state": "live", "status": { "state": state, "app": "claude-code" } }),
+        None => serde_json::json!({ "address": format!("t{n}"), "argv": ["/bin/zsh"], "title": "x", "state": "live", "status": "idle" }),
+    };
+    serde_json::json!({ "terminals": (1..=12).filter(|n| !states.contains(&(*n, "gone"))).map(one).collect::<Vec<_>>() })
+}
+
+/// A notification that says an agent needs the person goes when that stops being true: the agent goes on by itself (that terminal's only), or the terminal ends; one that finished is replaced by
+/// the finished notice and not left to say "needs you"; closing the window takes every one that is left.
+#[test]
+fn a_needs_you_notification_goes_with_the_block_the_terminal_and_the_window() {
+    use crate::alerts::{Sent, take_sent};
+    use rundr_core::model::{Alert, Posted};
+    let (mut rt, _home) = window("needs-you-goes", Section::Notifications);
+    rt.update(|s, tx| {
+        crate::scenes::shell::tabs_many(s);
+        s.listed_once = true;
+        s.terminals_listed(listed_with(&[(5, "blocked"), (6, "blocked"), (7, "blocked")]), tx);
+        let _ = take_sent();
+        for t in ["t5", "t6", "t7"] {
+            s.alert(t, Alert::Blocked, false, Posted::Status);
+        }
+        let _ = take_sent();
+        // t5 goes on by itself: its notice goes, t6's and t7's do not.
+        s.terminals_listed(listed_with(&[(5, "working"), (6, "blocked"), (7, "blocked")]), tx);
+        assert_eq!(take_sent(), [Sent::Removed("agent-t5".into())]);
+        // t6 finishes while nobody looks: the notice goes, and the finished one is posted after it, not replaced by it first.
+        s.terminals_listed(listed_with(&[(5, "working"), (6, "idle"), (7, "blocked")]), tx);
+        let sent = take_sent();
+        assert!(matches!(sent.as_slice(), [Sent::Removed(id), .., Sent::Notification { urgent: false, .. }] if id == "agent-t6"), "{sent:?}");
+        // t7's terminal ends (the core no longer lists it): its notice goes, once.
+        s.terminals_listed(listed_with(&[(5, "working"), (6, "idle"), (7, "gone")]), tx);
+        assert_eq!(take_sent(), [Sent::Removed("agent-t7".into())]);
+        s.terminals_listed(listed_with(&[(5, "working"), (6, "idle"), (7, "gone")]), tx);
+        assert!(take_sent().is_empty(), "taken once");
+        // The window closes with a status notice and an ask's still up: both go (the finished notices left to the desktop are recorded too, and go with them).
+        s.notices_close();
+        s.alert("t5", Alert::Blocked, false, Posted::Status);
+        s.alert("t8", Alert::Blocked, false, Posted::Ask);
+        let _ = take_sent();
+        s.notices_close();
+        assert_eq!(take_sent(), [Sent::Removed("agent-t5".into()), Sent::Removed("ask-t8".into())]);
+        s.notices_close();
+        assert!(take_sent().is_empty());
+    });
+}
+
+/// An ask's notification is the Agent panel's: looking at its terminal's tab leaves it, the panel in view with its content takes it, an ended showing takes it, and a finished notice of the same terminal is another
+/// notification (it does not replace the urgent one that still waits).
+#[test]
+fn an_asks_notification_goes_by_the_panel_and_not_by_the_terminal_and_a_finished_notice_is_another_one() {
+    use crate::alerts::{Sent, take_sent};
+    use rundr_core::model::{Alert, Posted};
+    use rundr_feature_agent_panel::{AgentPanelHost, Ask};
+    let (mut rt, _home) = window("ask-goes", Section::Notifications);
+    rt.update(|s, tx| {
+        crate::scenes::shell::tabs_many(s);
+        let _ = take_sent();
+        // t4 is the tab shown in the window that is in front: nobody has read the question.
+        s.alert("t4", Alert::Blocked, false, Posted::Ask);
+        s.sync(tx);
+        let sent = take_sent();
+        assert!(!sent.iter().any(|x| matches!(x, Sent::Removed(_))), "looking at the tab is not reading the question: {sent:?}");
+        s.ask("t4", Ask::InView);
+        assert_eq!(take_sent(), [Sent::Removed("ask-t4".into())]);
+        s.ask("t4", Ask::InView);
+        assert!(take_sent().is_empty(), "taken once");
+        // Its showing ended (answered, cleared, replaced) before it was read.
+        s.alert("t4", Alert::Blocked, false, Posted::Ask);
+        let _ = take_sent();
+        s.ask("t4", Ask::Over);
+        assert_eq!(take_sent(), [Sent::Removed("ask-t4".into())]);
+        // A terminal that waits for an answer and then finishes: two notifications, two ids, and the ask's stays.
+        s.alert("t5", Alert::Blocked, false, Posted::Ask);
+        s.alert("t5", Alert::Done, false, Posted::Status);
+        let ids: Vec<String> = take_sent().into_iter().filter_map(|x| if let Sent::Notification { id, .. } = x { Some(id) } else { None }).collect();
+        assert_eq!(ids, ["ask-t5", "agent-t5"]);
+        assert_eq!(s.model.take_ask("t5").as_deref(), Some("ask-t5"), "still up");
+    });
+}

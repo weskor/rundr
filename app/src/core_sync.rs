@@ -461,6 +461,7 @@ impl Rundr {
         crate::dev::mark("terminals_listed");
         self.live = listing::shape_listing(&v);
         *self.live_addresses.borrow_mut() = self.live.keys().cloned().collect();
+        self.notices_gone();
         self.tend_terminals(true, tx);
     }
 
@@ -482,6 +483,7 @@ impl Rundr {
         let mut changed = self.reconcile(tx);
         let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
         let mut alerts = Vec::new();
+        let mut unblocked = Vec::new();
         for (addr, rec) in &self.live {
             let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
             let app = rec.get("report").and_then(|r| r.get("app")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
@@ -491,8 +493,12 @@ impl Rundr {
             if let Some(alert) = self.model.alert_for(addr, child, prev.as_deref(), word.as_deref(), looking) {
                 alerts.push((addr.clone(), alert, looking));
             }
+            if Model::unblocked(prev.as_deref(), word.as_deref()) {
+                unblocked.push(addr.clone());
+            }
             changed |= self.model.set_word(addr, word, app, looking);
         }
+        unblocked.iter().for_each(|addr| self.status_over(addr));
         // Changes already made before rundr started aren't news.
         if self.listed_once {
             for (addr, alert, looking) in alerts {

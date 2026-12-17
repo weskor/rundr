@@ -178,3 +178,28 @@ fn the_tab_of_content_that_went_stays_while_the_keyboard_is_in_the_panel_and_goe
     poll(&mut rt);
     assert!(!side(&rt).has(Panel::Agent), "the keyboard went to the terminals: the tab leaves");
 }
+
+/// What the engine holds of an ask is what its notification says: a replaced showing takes the old question's notification, and an answer takes it, with no help from the panel being in front (the window is behind).
+#[test]
+fn an_asks_notification_goes_when_its_showing_is_replaced_or_answered() {
+    use crate::alerts::{Sent, take_sent};
+    let (mut rt, _home) = window("agent-live");
+    let arrived = rt.state.activity_clock.now();
+    rt.state.activity_clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
+    rt.state.window_active = false;
+    let _ = take_sent();
+    rt.state.model.note_posted("t1", rundr_core::model::Posted::Ask);
+    poll(&mut rt);
+    assert!(!take_sent().iter().any(|x| matches!(x, Sent::Removed(_))), "the same showing: still asking");
+    let second = reshow(&mut rt);
+    let sent = take_sent();
+    assert!(sent.contains(&Sent::Removed("ask-t1".into())), "replaced: {sent:?}");
+    rt.state.model.note_posted("t1", rundr_core::model::Posted::Ask);
+    let arrived = rt.state.activity_clock.now();
+    rt.state.activity_clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
+    rt.update(|s, _| rundr_feature_agent_panel::send(s, "t1", second, "go"));
+    poll(&mut rt);
+    assert_eq!(answered_seq(&mut rt), Some(second), "the press was the answer");
+    let sent = take_sent();
+    assert!(sent.contains(&Sent::Removed("ask-t1".into())), "answered: {sent:?}");
+}

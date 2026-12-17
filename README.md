@@ -109,8 +109,8 @@ and a `change` key of several words, `"space f"`, is a sequence); "Reset all" se
 switch for notifications and one for sound for each kind of alert (an agent needs you, an agent finished, a request's checks failed or passed, a comment, a
 review, conflicts, merged or closed) and a **Test** button for each that sends that notification (and plays its sound) through the path a real one takes;
 `RUNDR_NO_NOTIFY=1` and `RUNDR_NO_SOUND=1` still silence everything, a test included. A scene appends a line to the file `RUNDR_NOTIFY_LOG` names for each
-notification it would have sent, take back or ask for. A notification of an agent is taken off the system's list when you look at that terminal (or, for an agent's ask, at
-its Agent panel) and not before; notifications of a space share its group (not on Linux, where the desktop would replace one with the next); one that waits for you (an agent blocked
+notification it would have sent, take back or ask for. A notification of an agent is taken off the system's list when you look at that terminal, or when it stops being true (the agent goes on by itself, its terminal ends, rundr quits); an agent's ask
+has a notification of its own, which goes when you look at its Agent panel or its showing is answered, cleared, replaced or ended, and not when you look at the terminal; a "finished" notice is left to the desktop; notifications of a space share its group (not on Linux, where the desktop would replace one with the next); one that waits for you (an agent blocked
 or asking) is time-sensitive, and while rundr is not the window in front it also asks the window manager for attention, once and only if that kind's notification is on.
 
 **The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the

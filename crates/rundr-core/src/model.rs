@@ -85,6 +85,16 @@ pub enum Posted {
     Ask,
 }
 
+impl Posted {
+    /// The id the system's list knows it by: one for each kind, so a finished agent's notice does not replace the urgent one of a question that still waits.
+    pub fn id(self, addr: &str) -> String {
+        match self {
+            Posted::Status => format!("agent-{addr}"),
+            Posted::Ask => format!("ask-{addr}"),
+        }
+    }
+}
+
 /// What core and the user's attention say about one terminal.
 #[derive(Clone, Debug, Default)]
 pub struct Agent {
@@ -98,8 +108,10 @@ pub struct Agent {
     pub seq: u64,
     /// When the state last changed, ms since the epoch (0: not since the app started).
     pub since: u64,
-    /// What of this terminal the system's notification list holds, until the person looks (`take_looked_at`).
-    pub posted: Option<Posted>,
+    /// Whether the system's notification list holds this terminal's status notice, until the person looks or it stops being true (`take_looked_at`, `take_ended`, `take_gone`, `take_all`).
+    pub status_posted: bool,
+    /// The same for the notice of its ask.
+    pub ask_posted: bool,
 }
 
 #[derive(Default)]
@@ -572,23 +584,65 @@ impl Model {
         changed
     }
 
-    /// Records that the system's notification list holds one for `addr` (posted with the id the window makes of its address).
+    /// Records that the system's notification list holds one of kind `what` for `addr` (posted with `what.id(addr)`).
     pub fn note_posted(&mut self, addr: &str, what: Posted) {
-        self.agents.entry(addr.to_owned()).or_insert_with(|| Agent { seen: true, ..Default::default() }).posted = Some(what);
+        let a = self.agents.entry(addr.to_owned()).or_insert_with(|| Agent { seen: true, ..Default::default() });
+        match what {
+            Posted::Status => a.status_posted = true,
+            Posted::Ask => a.ask_posted = true,
+        }
     }
 
-    /// The terminals whose posted notification the person has come to, forgotten here (the caller takes them off the list): every one among `looking`, and an ask whose answer is the Agent
-    /// panel's content in view (`in_panel`).
+    /// The ids of the notices the person has come to, forgotten here (the caller takes them off the list): a status notice for every terminal among `looking`, and an ask's for the one whose Agent panel
+    /// content is in view (`in_panel`): looking at a terminal is not reading its question.
     pub fn take_looked_at(&mut self, looking: &[String], in_panel: Option<&str>) -> Vec<String> {
         let mut taken = Vec::new();
         for (addr, a) in &mut self.agents {
-            if a.posted.is_some_and(|p| looking.contains(addr) || (p == Posted::Ask && in_panel == Some(addr.as_str()))) {
-                a.posted = None;
-                taken.push(addr.clone());
+            if a.status_posted && looking.contains(addr) {
+                a.status_posted = false;
+                taken.push(Posted::Status.id(addr));
+            }
+            if a.ask_posted && in_panel == Some(addr.as_str()) {
+                a.ask_posted = false;
+                taken.push(Posted::Ask.id(addr));
             }
         }
         taken.sort();
         taken
+    }
+
+    /// Whether a change of word from `prev` to `new` is an agent that needed the person going on by itself (or ending).
+    pub fn unblocked(prev: Option<&str>, new: Option<&str>) -> bool {
+        let blocked = |w: Option<&str>| matches!(w, Some("blocked" | "error"));
+        blocked(prev) && !blocked(new)
+    }
+
+    /// The id of `addr`'s status notice, forgotten here, if the list holds one: what it said (needs you) is not true any more.
+    pub fn take_ended(&mut self, addr: &str) -> Option<String> {
+        let a = self.agents.get_mut(addr).filter(|a| a.status_posted)?;
+        a.status_posted = false;
+        Some(Posted::Status.id(addr))
+    }
+
+    /// The id of `addr`'s ask notice, forgotten here, if the list holds one: its showing was answered, cleared, replaced or ended.
+    pub fn take_ask(&mut self, addr: &str) -> Option<String> {
+        let a = self.agents.get_mut(addr).filter(|a| a.ask_posted)?;
+        a.ask_posted = false;
+        Some(Posted::Ask.id(addr))
+    }
+
+    /// The ids of every notice of a terminal that `live` does not hold any more, forgotten here. The entry itself stays: the saved window and a pane whose end is still being checked read it,
+    /// and a listing that misses a terminal for one turn must not make it new (it would ring again).
+    pub fn take_gone(&mut self, live: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut gone: Vec<&str> = self.agents.iter().filter(|(addr, a)| (a.status_posted || a.ask_posted) && !live(addr)).map(|(addr, _)| addr.as_str()).collect();
+        gone.sort_unstable();
+        let gone: Vec<String> = gone.into_iter().map(str::to_owned).collect();
+        gone.iter().flat_map(|addr| [self.take_ended(addr), self.take_ask(addr)]).flatten().collect()
+    }
+
+    /// The ids of every notice the list holds, forgotten here: the window is closing.
+    pub fn take_all(&mut self) -> Vec<String> {
+        self.take_gone(|_| false)
     }
 
     /// What the UI shows: working, blocked, done (finished, unseen), idle, or None (not an agent).
@@ -692,19 +746,43 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// A notification leaves the system's list when the person comes to what it was about, and only that one: another terminal's stays, and a status is not an answer to the Agent panel.
+    /// A notification leaves the system's list when what it says stops being true or the person comes to what it was about, and only that one: another terminal's stays, looking at a terminal is not
+    /// reading its question (only the Agent panel's content in view is), and a status and an ask of one terminal are two notices.
     #[test]
-    fn looking_takes_back_the_notification_of_what_is_looked_at_and_no_other() {
+    fn a_notification_goes_when_it_is_answered_or_not_true_any_more_and_no_other_does() {
         let mut m = model_with_one();
         for t in ["t1", "t2"] {
             m.note_posted(t, Posted::Status);
         }
         m.note_posted("t3", Posted::Ask);
-        assert_eq!(m.take_looked_at(&["t1".into()], None), ["t1"]);
+        m.note_posted("t2", Posted::Ask);
+        assert_ne!(Posted::Status.id("t2"), Posted::Ask.id("t2"));
+        assert_eq!(m.take_looked_at(&["t1".into()], None), ["agent-t1"]);
         assert!(m.take_looked_at(&["t1".into()], None).is_empty(), "taken once");
-        assert!(m.take_looked_at(&[], Some("t2")).is_empty());
-        assert_eq!(m.take_looked_at(&[], Some("t3")), ["t3"]);
-        assert_eq!(m.take_looked_at(&["t2".into(), "t3".into()], None), ["t2"]);
+        assert!(m.take_looked_at(&["t2".into(), "t3".into()], None) == ["agent-t2"], "looking at a terminal leaves its ask");
+        assert!(m.take_looked_at(&[], Some("t1")).is_empty(), "a status is not an answer to the panel");
+        assert_eq!(m.take_looked_at(&[], Some("t3")), ["ask-t3"]);
+        assert_eq!(m.take_looked_at(&[], Some("t2")), ["ask-t2"]);
+    }
+
+    /// An agent that goes on by itself takes its own status notice with it and no other's; a terminal that ends takes both kinds; closing takes all that are left.
+    #[test]
+    fn a_status_notice_ends_with_the_block_and_every_notice_with_its_terminal_or_the_window() {
+        assert!(Model::unblocked(Some("blocked"), Some("working")) && Model::unblocked(Some("error"), Some("idle")) && Model::unblocked(Some("blocked"), None));
+        assert!(!Model::unblocked(Some("blocked"), Some("error")) && !Model::unblocked(Some("working"), Some("idle")) && !Model::unblocked(None, Some("working")));
+        let mut m = model_with_one();
+        for t in ["t1", "t2", "t3"] {
+            m.note_posted(t, Posted::Status);
+        }
+        m.note_posted("t3", Posted::Ask);
+        assert_eq!(m.take_ended("t1").as_deref(), Some("agent-t1"));
+        assert_eq!(m.take_ended("t1"), None, "taken once");
+        assert_eq!(m.take_ask("t2"), None, "t2 posted no ask");
+        assert_eq!(m.take_gone(|a| a != "t3"), ["agent-t3", "ask-t3"]);
+        assert!(m.take_gone(|a| a != "t3").is_empty());
+        m.note_posted("t3", Posted::Ask);
+        assert_eq!(m.take_all(), ["agent-t2", "ask-t3"]);
+        assert!(m.take_all().is_empty());
     }
 
     /// A name a person gave is stored whole: a long folder's name is not cut with an ellipsis (the shared document and the recent list would hold the cut one), and the recent entry of it is removed.

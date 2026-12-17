@@ -16,7 +16,7 @@ const GOES_BY: Duration = Duration::from_secs(60 * 60);
 /// What went out, as a test or a scene sees it (`RUNDR_NOTIFY_LOG`): nothing real is posted, removed, played or asked for then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sent {
-    Notification { title: String, body: String, group: String, urgent: bool },
+    Notification { id: String, title: String, body: String, group: String, urgent: bool },
     Sound(&'static str),
     /// A notification taken off the system's list: the id it was posted with.
     Removed(String),
@@ -80,7 +80,7 @@ pub fn play(alert: Alert) {
 /// A system notification: the OS's own where the app can post (a bundled app on macOS, a registered one on Windows), else a plain `osascript` banner on macOS. One that is `urgent` waits for
 /// the person (time-sensitive: it breaks through Focus on a Mac; on Linux the server's critical, which has no timeout) and every other one goes by itself after an hour where the system would keep it.
 pub fn notify(id: &str, title: &str, body: &str, agent: &str, group: &str, urgent: bool) {
-    if seam(Sent::Notification { title: title.to_owned(), body: body.to_owned(), group: group.to_owned(), urgent }) || quiet() {
+    if seam(Sent::Notification { id: id.to_owned(), title: title.to_owned(), body: body.to_owned(), group: group.to_owned(), urgent }) || quiet() {
         return;
     }
     if rune_notify::available() {
@@ -104,12 +104,18 @@ fn remove(id: &str) {
     rune_notify::remove(&[id]);
 }
 
-/// The window the person is in, to ask for its attention from any thread (`window_is`).
+/// The window the person is in, to ask for its attention from any thread (`window_is`). One handle is enough: rundr has one native window (every space, tab and float lives inside it), and Rune calls `on_window`
+/// again for the same window after a Wayland close or a GPU release, `window_gone` before each teardown.
 static WINDOW: Mutex<Option<rune::WindowHandle>> = Mutex::new(None);
 
 /// The native window exists (again): where the attention requests go.
 pub fn window_is(window: &rune::WindowHandle) {
     *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(window.clone());
+}
+
+/// The native window is about to be destroyed or released: no request goes to a handle that is dead.
+pub fn window_gone(_: &rune::WindowHandle) {
+    *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Asks the platform to mark the window: once, the platform clears it when the window is focused (the Dock icon bounces once on a Mac; Hyprland marks the window urgent). Never in a scene.
@@ -151,7 +157,7 @@ impl Rundr {
         let (title, _) = words(alert, &name);
         let (body, notification, space) = place.unwrap_or_default();
         if self.settings.notifications && choice.notify {
-            notify(&format!("agent-{addr}"), &title, &notification, addr, &listing::space_group(&space), alert == Alert::Blocked);
+            notify(&posted.id(addr), &title, &notification, addr, &listing::space_group(&space), alert == Alert::Blocked);
             self.model.note_posted(addr, posted);
             if alert == Alert::Blocked && !self.window_active {
                 attention();
@@ -163,10 +169,36 @@ impl Rundr {
     /// The person has come to the terminals `looking` (the ones on screen in the window they are at) and, for an ask, to the Agent panel's content `in_panel`: what the system's list holds
     /// for them goes, and nothing for another terminal or that this window did not post.
     pub fn looked_at(&mut self, looking: &[String], in_panel: Option<&str>) {
-        for addr in self.model.take_looked_at(looking, in_panel) {
-            remove(&format!("agent-{addr}"));
-        }
+        let ids = self.model.take_looked_at(looking, in_panel);
+        remove_all(&ids);
     }
+
+    /// The ask of `terminal` was answered, cleared, replaced or ended: its notice goes.
+    pub fn ask_over(&mut self, terminal: &str) {
+        remove_all(&self.model.take_ask(terminal).into_iter().collect::<Vec<_>>());
+    }
+
+    /// An agent that needed the person went on by itself: its status notice goes (before the alert of the same change, which may replace it).
+    pub fn status_over(&mut self, addr: &str) {
+        remove_all(&self.model.take_ended(addr).into_iter().collect::<Vec<_>>());
+    }
+
+    /// The core no longer lists some terminals: their notices go.
+    pub fn notices_gone(&mut self) {
+        let live = &self.live;
+        let ids = self.model.take_gone(|a| live.contains_key(a));
+        remove_all(&ids);
+    }
+
+    /// The window is closing: every notice it posted and that is still on the list goes (a send to the crate's worker, or the system's call; nothing waits).
+    pub fn notices_close(&mut self) {
+        let ids = self.model.take_all();
+        remove_all(&ids);
+    }
+}
+
+fn remove_all(ids: &[String]) {
+    ids.iter().for_each(|id| remove(id));
 }
 
 impl Rundr {

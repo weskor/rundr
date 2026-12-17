@@ -149,6 +149,7 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.change_generate_stop_all();
     s.change_flush(true);
     toolbox::quit(s);
+    s.notices_close();
     s.save_ui();
     // Everything that must last is written. What is left (the last layout write to the core, the stop of an engine this window started) runs after the window has closed, for at most a second.
     rundr_core::goodbye::hold(bye.start());
@@ -244,6 +245,7 @@ fn main() {
         .on_focus(on_focus)
         .on_visibility(on_visibility)
         .on_window(alerts::window_is)
+        .on_window_released(alerts::window_gone)
         // Tab visits every control, buttons included, whatever macOS's keyboard navigation setting says: the note composer's Tab
         // goes field, Add note, Cancel (Windows and Linux always do).
         .tab_visits_controls(true)
