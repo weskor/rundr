@@ -14,4 +14,5 @@ mod options_tests;
 mod since_tests;
 mod tellnotes_tests;
 mod ticks_tests;
+mod tree_follow_tests;
 mod uncommitted_tests;

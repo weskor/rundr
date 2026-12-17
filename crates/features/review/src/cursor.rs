@@ -122,16 +122,19 @@ pub trait CursorActs: ReviewHost {
         self.find_bar_close(&id, tx);
     }
     /// The scroll viewport's rows, as the list reports them. True when the view must run again: what it draws of them is the file the toolbar and the tree follow (`followed`, the bar's
-    /// "3/200"); the dwell (`Change::watch`) and the tree's follow read the range in the poll, which runs at every frame, and the sticky file header is the code view's own.
+    /// "3/200"); the dwell (`Change::watch`) reads the range in the poll, which runs at every frame, and the sticky file header is the code view's own. The tree follows in the same call (state: its
+    /// highlight and its folders; `TreeActs::change_tree_follow`), so the commit this asks for draws all of it and no poll has to find it a frame later.
     fn change_visible(&mut self, space: &str, rows: Range<usize>) -> bool {
-        match self.view_mut(space) {
-            Some(v) if v.nav.visible != rows => {
-                let moves = follow_moves(&v.body.rows, v.nav.cursor, &v.nav.visible, &rows);
-                v.nav.visible = rows;
-                moves
-            }
-            _ => false,
+        let Some(v) = self.view_mut(space) else { return false };
+        if v.nav.visible == rows {
+            return false;
         }
+        let moves = follow_moves(&v.body.rows, v.nav.cursor, &v.nav.visible, &rows);
+        v.nav.visible = rows;
+        if moves {
+            self.change_tree_follow(space);
+        }
+        moves
     }
 }
 impl<H: ReviewHost> CursorActs for H {}

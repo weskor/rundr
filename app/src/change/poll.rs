@@ -80,7 +80,7 @@ impl Rundr {
                 changed |= v.walk_tick(read, watching, now, tx);
             }
             changed |= self.pan_poll(&id, now, tx);
-            changed |= self.change_tree_follow(&id, tx);
+            changed |= self.change_tree_follow(&id);
         }
         // What was read or noted in a commit counts in All changes and the other way round: the credits are made again when either moved.
         for v in self.changes.values_mut() {
@@ -108,7 +108,7 @@ impl Rundr {
     /// Writes the cursor and mode of the front view into `ui.change`, to be saved a moment later.
     pub(crate) fn change_remember(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
-        self.change_tree_follow(&id, tx);
+        self.change_tree_follow(&id);
         let Some(v) = self.changes.get_mut(&id) else { return };
         // Lines opened above the cursor (a bar's down button) push its row down, maybe out of the window.
         if let Some(from) = v.nav.reveal.take() {

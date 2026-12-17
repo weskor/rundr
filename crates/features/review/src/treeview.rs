@@ -59,7 +59,18 @@ struct Decor {
 pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, width: f32) -> El {
     let nk = kit(p);
     let top = row().key("change-tree-top").w_full().items_center().child(filter(s, p).grow(1.0).min_w(0.0)).child(funnel(s, v, p));
-    line_end(col().key("chg-tree").w(width).h_full().fill(p.bg_base), p.border).child(top).child(rows(s, v, p, nk))
+    line_end(col().key("chg-tree").w(width).h_full().fill(p.bg_base), p.border).child(top).child(rows(s, v, p, nk)).children(follow_mark::<H>(v))
+}
+
+/// What scrolls the tree to the file the diff is at. The follow itself (`TreeActs::change_tree_follow`) is state and takes no `Tx`, which the code view's report of the rows in view does not give; a scroll
+/// is a request on a `Tx`. This is an element that stands for it: keyed by how many times the tree followed, so each follow mounts it again, and asking when it mounts, in the commit that follow made. It has
+/// no size and nothing in it; the tree's own scroll (the person's wheel in it) is never asked for again by it, as the follow is only again when the diff goes to another file.
+fn follow_mark<H: ReviewHost>(v: &CV<H>) -> Option<El> {
+    let path = v.browse.tree.followed.clone().filter(|_| v.browse.tree.model.visible_len() > 0)?;
+    Some(el().key(format!("change-tree-follow-{}", v.browse.tree.follows)).size(0.0, 0.0).on_mount(move |_: &mut H, tx: &mut Tx| {
+        tx.live_only();
+        tx.scroll_into_view_in(rundr_change::tree::KEY.to_owned(), path.clone());
+    }))
 }
 
 /// The funnel, 24 x 24 at the filter's end (STUDY 4.4): it opens the menu of what the tree lists, the scope and the kinds. Lit while the tree is narrowed.

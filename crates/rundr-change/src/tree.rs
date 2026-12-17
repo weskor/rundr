@@ -211,13 +211,15 @@ pub struct Pane {
     /// The file the tree last followed: it follows again when the file being read is another one, never while it is the same (so a row
     /// the person moved to in the tree stays where it is until the diff goes to another file).
     pub followed: Option<String>,
+    /// How many times the tree followed: the view mounts a mark keyed by it, which asks for the tree's scroll to `followed` (a follow of the same file again, after the tree was rebuilt, scrolls again).
+    pub follows: u32,
     /// The Change view's width as it was last laid out; 0 until it has been.
     pub card_w: f32,
 }
 
 impl Default for Pane {
     fn default() -> Pane {
-        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), kind: None, followed: None, card_w: 0.0 }
+        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), kind: None, followed: None, follows: 0, card_w: 0.0 }
     }
 }
 
