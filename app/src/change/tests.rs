@@ -1214,6 +1214,59 @@ mod composer {
         assert_eq!(distinct.len(), keys.len(), "a key of its own for each file: {keys:?}");
     }
 
+    /// A jump to a file's header puts the header at the top of the list. `kit::scroll_to` reveals a header above the rows in view by one reveal of its row, and decides by the rows the kit reported for the frame
+    /// before: a jump asked after another in the same frame, or right after the wheel, reads a report older than the list's place. Every such jump must still land on the header at the top: the list is
+    /// far down, and in one frame the jumps go up past a header and then back down to it, or the wheel moves the list and a jump follows at once.
+    #[test]
+    fn a_jump_to_a_header_lands_it_at_the_top_whatever_the_last_report_of_the_rows_in_view_said() {
+        let (patch, raw_z) = big();
+        let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+        let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
+        let mut s = scene("jumps-kit", "change-review");
+        s.changes.insert("sp1".into(), v);
+        rundr_feature_review::kit::enter(&mut s, "sp1");
+        let mut rt = runtime(s, (1280.0, 800.0));
+        frames(&mut rt, 8);
+        // Where header `f` is from the top of the list, once the jumps have settled; `None` where the list has not built it.
+        let from_top = |rt: &Runtime<Rundr>, f: u32| {
+            let els = rt.elements();
+            let list = els.iter().find(|e| e.path.ends_with("/chg-diff/scroll-scroll-area"))?;
+            let head = els.iter().find(|e| e.path.ends_with(&format!("/rows/df{f}")))?;
+            Some(head.rect[1] - list.rect[1])
+        };
+        let jump = |rt: &mut Runtime<Rundr>, files: &[u32]| {
+            rt.update(|s, tx| {
+                for &f in files {
+                    let v = s.changes.get_mut("sp1").unwrap();
+                    let at = v.body.rows.iter().position(|r| *r == Row::File(f)).unwrap();
+                    rundr_feature_review::kit::scroll_to(v, at, false, tx);
+                }
+            });
+            frames(rt, 120);
+        };
+        let mut said = Vec::new();
+        for (name, steps) in [("down", vec![vec![15]]), ("up past, then down to it, in one frame", vec![vec![15], vec![3, 8]]), ("up", vec![vec![15], vec![8]]), ("down past, then up to it, in one frame", vec![vec![3], vec![15, 10]])] {
+            for files in &steps {
+                jump(&mut rt, files);
+            }
+            let last = *steps.last().unwrap().last().unwrap();
+            said.push((name, last, from_top(&rt, last)));
+        }
+        // After the wheel: the list is moved up by it, and the jump comes with no frame between.
+        jump(&mut rt, &[15]);
+        rt.wheel(640.0, 400.0, -4000.0);
+        rt.update(|s, tx| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            let at = v.body.rows.iter().position(|r| *r == Row::File(9)).unwrap();
+            rundr_feature_review::kit::scroll_to(v, at, false, tx);
+        });
+        frames(&mut rt, 120);
+        said.push(("after the wheel", 9, from_top(&rt, 9)));
+        for (name, f, at) in said {
+            assert!(at.is_some_and(|y| (-1.0..=2.0).contains(&y)), "{name}: header {f} is {at:?} from the top of the list");
+        }
+    }
+
     #[test]
     fn c_on_a_focused_line_of_the_read_page_writes_a_note_in_the_same_store_with_the_right_path_and_line() {
         let mut s = scene("composer-read", "change-read");

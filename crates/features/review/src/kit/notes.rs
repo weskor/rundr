@@ -15,7 +15,7 @@ use opencode_ui::palette::Pal;
 use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
 use rundr_explain::whitespace::Ws;
-use rundr_ui::kitdiff::marks::{LineMarks, Part, mark_line, plus_at_part};
+use rundr_ui::kitdiff::marks::{LineMarks, Part, code_col, hold, drawn_h, mark_line, plus_at_part};
 use rundr_ui::tokens::ty;
 use rune::memo::memo;
 use rune::{El, Tx, el, row, text};
@@ -195,6 +195,17 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
     let sides = halves(&meta, split, |side, n| takes_note(&w.by_new, &w.by_old, f, side, n));
     let both = [(Side::Old, meta.old_line), (Side::New, meta.new_line)];
     let carded = both.iter().any(|&(side, n)| n.is_some_and(|n| doc.cards.lines.contains(&(f, side, n))));
+    // A card under the line makes the row taller than the line, so what the row carries is the line's own height: as many lines as it wraps to in its column (a split row's halves share the taller one).
+    let under_card = carded.then(|| {
+        let col = |row_w: f32| code_col(row_w, w.gutters.get(f).copied().unwrap_or(0.0));
+        let (old_w, new_w) = if split == Some(None) { ((w.width / 2.0).floor(), w.width - (w.width / 2.0).floor() - 1.0) } else { (w.width, w.width) };
+        [(Side::Old, meta.old_line, old_w), (Side::New, meta.new_line, new_w)]
+            .into_iter()
+            .filter_map(|(side, n, row_w)| Some(drawn_h(st.line_text(kit_file, LineRef::new(side, n?))?, st.wrap(), col(row_w))))
+            .fold(opencode_code_view::LINE_H, f32::max)
+    });
+    // Where the code scrolls sideways (the unified layout with wrapping off) the kit's gutter holds to the viewport's left edge, and what stands in it holds there too.
+    let sticky = !st.wrap() && st.mode() == DiffMode::Unified;
     // What a line is as the kit draws it: its model's kind, but a line that "hide whitespace changes" draws as an unchanged one is one.
     let kind_at = |side: Side, n: u32| {
         v.code_line_at(f, side, n).map_or(LineKind::Context, |(h, i)| {
@@ -220,7 +231,8 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
             picked: picked_on(pick),
             lit: false,
             cursor: lines.iter().any(|&(side, n)| on_cursor(side, n)),
-            carded,
+            under_card,
+            held: sticky,
         };
         Some((part, marks))
     };
@@ -261,10 +273,11 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
         };
         let (lo, hi) = held.map_or((0, 0), |(r, _)| (r.start.line.min(r.end.line), r.start.line.max(r.end.line)));
         let id = format!("{name}.{f}.{}{n}", if side == Side::Old { 'o' } else { 'n' });
-        out = out.child(memo(&id, (&w.space, p as *const Pal as usize, at.to_bits(), rest as u8, lo, hi), || {
+        out = out.child(memo(&id, (&w.space, p as *const Pal as usize, at.to_bits(), rest as u8, lo, hi, sticky), || {
             let tip = if held.is_some() { format!("Note on lines {lo}\u{2013}{hi}") } else { "Add a note".to_owned() };
             let space = w.space.clone();
-            plus_button(p, at, "Add a note", &tip, rest, move |s: &mut H, tx: &mut Tx| plus(s, &space, f, side, n, tx)).key(id.clone())
+            let plus = plus_button(p, at, "Add a note", &tip, rest, move |s: &mut H, tx: &mut Tx| plus(s, &space, f, side, n, tx)).key(id.clone());
+            if sticky { hold(plus, at + 24.0) } else { plus }
         }));
     }
     out
@@ -273,14 +286,22 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
 fn gap_row<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, meta: DiffRowMeta, gap: usize, row_el: El) -> El {
     // The signature git found above the hunk below, after the count of unchanged lines (the kit's separator row has no place for it).
     let gutter = w.gutters.get(meta.file).copied().unwrap_or(0.0);
+    // Where the code scrolls sideways the kit's separator holds to the viewport's left edge, and what stands on it holds there too.
+    let unwrapped = !super::drawn(v).wrap();
     let row_el = match v.fold_section(meta.file, gap) {
         Some(sig) => {
             let count = super::model(v).hidden(meta.file, gap).map_or(3, |n| n.max(1).ilog10() as usize + 1) + " unchanged lines".len();
             let at = gutter + 12.0 + count as f32 * 6.2 + 12.0;
             // Laid over the whole row and padded in by `at`, so it ends at the row's edge: placed `at` in with the row's width it stood `at` past it (a layout overflow).
-            row_el.child(row().key("signature").absolute(0.0, 0.0).pl(at).w_full().h_full().items_center().inert().a11y_hidden().child(text(sig).font(ty::SMALL).color(p.muted).single_line().shrink().min_w(0.0).truncate_fade()))
+            let sig = row().key("signature").absolute(0.0, 0.0).pl(at).w_full().h_full().items_center().inert().a11y_hidden().child(text(sig).font(ty::SMALL).color(p.muted).single_line().shrink().min_w(0.0).truncate_fade());
+            row_el.child(if unwrapped { sig.w(w.width).sticky_left(0.0) } else { sig })
         }
         None => row_el,
     };
-    if v.row(v.nav.cursor) == Some(Row::Bar { f: meta.file as u32, gap: gap as u32 }) { row_el.child(el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden()) } else { row_el }
+    if v.row(v.nav.cursor) == Some(Row::Bar { f: meta.file as u32, gap: gap as u32 }) {
+        let bar = el().key("cursor").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent).a11y_hidden();
+        row_el.child(if unwrapped { bar.sticky_left(0.0) } else { bar })
+    } else {
+        row_el
+    }
 }

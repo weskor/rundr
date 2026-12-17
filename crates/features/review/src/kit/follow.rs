@@ -31,13 +31,20 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
         at -= 1;
     }
     let Some(&row) = v.body.rows.get(at) else { return };
+    // What the kit reported of the rows in view is the last frames': a jump asked since then has not moved the list yet (it does at the end of its frame), so the report is not where the list is. The jump
+    // that follows one before the report catches up takes the kit's own way, which does not read it.
+    let moving = v.views.review().kit.as_deref().is_some_and(|k| k.jumps_unreported.replace(2) > 0);
     let line = match row {
         Row::File(f) | Row::Note(f) => {
             let Some(k) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_file(kit, f as usize)) else { return };
             // A header above the rows in view goes to the top by one reveal of its row: that is where a reveal from above puts a row. The kit's `scroll_to_file` does it from anywhere, by revealing the last
             // row of the list first (so the reveal comes from above) and the header after: a list of ten thousand rows builds its window at the end and then the one at the file, and a jump up the
-            // page costs twice what it needs. A header at or below the first row in view still takes the kit's way (a reveal from below would put it at the bottom).
+            // page costs twice what it needs. A header at or below the first row in view still takes the kit's way (a reveal from below would put it at the bottom), and so does one asked while the list is
+            // yet to move (`moving`: the rows in view are older than the list's place, and a header the list is about to leave below its view would be revealed from below).
+            // The one reveal leaves the kit's `visible` and `nav` (what `scroll_to_file` also sets) as they were: `visible` is the first row in view's file, which the next report sets again, and `nav` is
+            // read by the kit's own keys only (`position`: next hunk or file, paging), which rundr does not give the diff.
             if matches!(row, Row::File(_))
+                && !moving
                 && at < v.nav.visible.start
                 && let Some(key) = header_key(v, f as usize)
             {
@@ -64,6 +71,8 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
 }
 
 /// The key of the row of `line`, as the kit tells it of its cursor's row: the cursor is put on the line for a moment, and back. `None` where the line has no row (its file is folded).
+/// `set_cursor` sets the cursor's side too, so a cursor that was there takes its own side back with it (the kit keeps the two in step); with none there is no side to give back: the kit has no reader of
+/// its cursor's side but the keys that move a cursor it has, and rundr moves the cursor itself.
 fn line_key(diff: &mut DiffState, line: DiffLine) -> Option<String> {
     let kept = diff.cursor();
     diff.set_cursor(Some(line));

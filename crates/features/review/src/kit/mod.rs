@@ -37,6 +37,7 @@ pub use view::column;
 use crate::prelude::*;
 use rundr_ui::kitdiff::Highlights;
 use rune_kit::diff::{DiffState, Side};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -70,6 +71,9 @@ pub struct KitDoc {
     recipe_rev: u64,
     /// The ranges (model file, gap) a person pressed that had no texts to open: they open when the texts arrive ([`gaps::texts_arrived`]).
     pressed: Vec<(usize, usize)>,
+    /// How many reports of the rows in view the kit still owes of the jumps asked since the last ones: a jump scrolls the list at the end of its frame and the rows are reported when it is laid out, so what was
+    /// last reported is older than the list's place until two more reports have come ([`follow::scroll_to`] does not trust it before).
+    jumps_unreported: Cell<u8>,
 }
 
 impl KitDoc {
@@ -86,6 +90,7 @@ impl KitDoc {
             gaps_rev: u64::MAX,
             hidden: Vec::new(),
             find: find::KitFind::default(),
+            jumps_unreported: Cell::new(0),
             quiet: None,
             recipe: None,
             recipe_rev: u64::MAX,
@@ -121,6 +126,13 @@ pub(super) fn drawn_mut<V: ReviewViews>(v: &mut Change<V>) -> &mut DiffState {
         return &mut v.views.review_mut().kit.as_deref_mut().and_then(|k| k.quiet.as_deref_mut()).expect("a shadow: checked above").state;
     }
     &mut v.body.diff
+}
+
+/// The kit reported the rows in view (`DiffActs::rows_visible`): a jump asked before is told by it.
+pub fn reported<V: ReviewViews>(v: &Change<V>) {
+    if let Some(k) = v.views.review().kit.as_deref() {
+        k.jumps_unreported.set(k.jumps_unreported.get().saturating_sub(1));
+    }
 }
 
 /// Whether `v` is drawn by the kit; a view that is not yet is made one when `on` (the switch, `on()`) says so.

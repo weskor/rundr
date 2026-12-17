@@ -17,7 +17,7 @@ use opencode_ui::palette::{Pal, kit};
 use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
 use rundr_explain::model::ExcerptNote;
-use rundr_ui::kitdiff::marks::{LineMarks, Part, mark_line, plus_at, without_outline};
+use rundr_ui::kitdiff::marks::{LineMarks, Part, code_col, drawn_h, mark_line, plus_at, without_outline};
 use rundr_ui::kitdiff::{Highlights, diff_look};
 use rundr_ui::tokens::ty;
 use rune::{El, Tx, el};
@@ -176,8 +176,8 @@ fn selected<H: WalkHost>(s: &mut H, space: &str, i: usize, ev: DiffSelectEvent) 
     }
 }
 
-/// The code of excerpt `i`: the kit's view, with the cards under lines and what a line carries.
-pub fn code<H: WalkHost>(s: &H, p: &'static Pal, space: &str, i: usize, kx: &KitEx) -> El {
+/// The code of excerpt `i`: the kit's view, with the cards under lines and what a line carries. `width` is the width the code is drawn at (the card's, less its border).
+pub fn code<H: WalkHost>(s: &H, p: &'static Pal, space: &str, i: usize, kx: &KitEx, width: f32) -> El {
     let quiet = without_outline(kit(p));
     let k = &*quiet;
     let (sg, sm) = (space.to_owned(), space.to_owned());
@@ -220,7 +220,7 @@ pub fn code<H: WalkHost>(s: &H, p: &'static Pal, space: &str, i: usize, kx: &Kit
     dv = dv.decorate_row(move |s: &H, meta: DiffRowMeta, row_el: El| {
         let Some((v, ex)) = (Notes { space: sp.clone(), i }).ex(s) else { return row_el };
         match (meta.kind, ex.kit.as_ref()) {
-            (DiffRowKind::Line, Some(kx)) => line::<H>(v, p, &sp, i, ex, kx, gutter, meta, row_el),
+            (DiffRowKind::Line, Some(kx)) => line::<H>(v, p, &sp, i, ex, kx, (gutter, width), meta, row_el),
             // The separator above a hunk that does not start at line 1: the excerpt is the lines it quotes, so there is none.
             (DiffRowKind::Gap(_), _) => el().a11y_hidden().inert(),
             _ => row_el,
@@ -234,13 +234,15 @@ pub fn code<H: WalkHost>(s: &H, p: &'static Pal, space: &str, i: usize, kx: &Kit
 
 /// What a line of the excerpt carries, drawn over its row.
 #[allow(clippy::too_many_arguments)]
-fn line<H: WalkHost>(v: &CV<H>, p: &'static Pal, space: &str, i: usize, ex: &Ex, kx: &KitEx, gutter: f32, meta: DiffRowMeta, row_el: El) -> El {
+fn line<H: WalkHost>(v: &CV<H>, p: &'static Pal, space: &str, i: usize, ex: &Ex, kx: &KitEx, (gutter, width): (f32, f32), meta: DiffRowMeta, row_el: El) -> El {
     // The line's side and number as the model has them: a removed line has an old number only, any other its new one.
     let at = meta.new_line.map(|n| (Side::New, n)).or(meta.old_line.map(|n| (Side::Old, n)));
     let Some((side, n)) = at else { return row_el };
     let k = ex.by_line.get(&(side, n)).copied();
     let noted = k.is_some_and(|k| ex.notes.iter().any(|note| note.line == k) || ex.place.is_some_and(|(f, h)| v.has_note(f as usize, h as usize, ex.first + k)));
     let carded = k.is_some_and(|k| ex.notes.iter().any(|note| note.line == k) || ex.has_cards_under(k));
+    // A card under the line makes the row taller than the line: a mark is the line's own height, as many lines as it wraps to.
+    let under_card = carded.then(|| kx.state.line_text(i, LineRef::new(side, n)).map_or(opencode_code_view::LINE_H, |t| drawn_h(t, true, code_col(width, gutter))));
     let st = &kx.state;
     // The lines the person is dragging over (the kit's selection) and the run the narration is on.
     let picked = st.selection().is_some_and(|r| match (st.row_of_line(i, r.start.side, r.start.line), st.row_of_line(i, r.end.side, r.end.line)) {
@@ -255,7 +257,7 @@ fn line<H: WalkHost>(v: &CV<H>, p: &'static Pal, space: &str, i: usize, ex: &Ex,
         (Some(_), None) => LineKind::Removed,
         _ => LineKind::Context,
     };
-    let marks = LineMarks { kind, noted, seen: kx.seen.contains(&(side, n)), picked, lit, cursor: on_cursor, carded };
+    let marks = LineMarks { kind, noted, seen: kx.seen.contains(&(side, n)), picked, lit, cursor: on_cursor, under_card, held: false };
     let Some(_) = k else { return mark_line(p, row_el, Part::Row, &marks) };
     // The plus: 24 pt to hit, in the gutter's last 11 and the code's padding after it, shown under the pointer and, quiet, on the cursor's line.
     let rest = if on_cursor { PlusRest::Quiet } else { PlusRest::Hidden };

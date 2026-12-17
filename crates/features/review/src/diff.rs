@@ -132,6 +132,7 @@ pub trait DiffActs: ReviewHost {
         let Some(v) = self.view_mut(space) else { return false };
         // The wheel is known by the first row in view moving (`Change::watch_scroll`).
         v.nav.scroll_y.set(rows.start as f32);
+        crate::kit::reported(v);
         let mapped = v.rows_in_view(rows);
         self.change_visible(space, mapped)
     }

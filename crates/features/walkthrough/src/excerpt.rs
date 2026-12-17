@@ -181,9 +181,9 @@ fn identity<V: WalkViews>(v: &Change<V>) -> u64 {
     v.lesson.walk.step.hash(&mut h);
     rundr_change::codeview::fingerprint(v.body.diff.files()).hash(&mut h);
     if let Some(step) = v.steps().get(v.lesson.walk.step) {
-        for e in step.excerpts() {
+        for (i, e) in step.excerpts().enumerate() {
             (e.hunk_id, e.line_start, e.line_end, e.stale, e.path, e.excerpt.len()).hash(&mut h);
-            v.lesson.stale_open.contains(&(v.lesson.walk.step, 0)).hash(&mut h);
+            v.lesson.stale_open.contains(&(v.lesson.walk.step, i)).hash(&mut h);
         }
     }
     h.finish()
@@ -302,7 +302,7 @@ pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, at: &CardAt) -> El {
         body = body.child(stale_row::<H>(p, v, i));
     }
     if let Some(kx) = &ex.kit {
-        let code = crate::excerpt_kit::code(s, p, space, i, kx);
+        let code = crate::excerpt_kit::code(s, p, space, i, kx, width - 2.0);
         body = body.child(if ex.stale { code.opacity(0.55) } else { code });
     } else if !ex.is_empty() {
         let sp = space.to_owned();

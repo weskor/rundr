@@ -31,8 +31,10 @@ pub struct LineMarks {
     pub lit: bool,
     /// The cursor is on the line.
     pub cursor: bool,
-    /// A card hangs under the line: the row is taller than the line, so a mark is the line's own height.
-    pub carded: bool,
+    /// Where a card hangs under the line the row is taller than the line, so a mark is the line's own height ([`drawn_h`]): `Some(h)`. `None`: the row is the line.
+    pub under_card: Option<f32>,
+    /// The code scrolls sideways under a gutter that holds to the viewport's left edge (the kit's unified layout with wrapping off): the bars of a mark hold to it too.
+    pub held: bool,
 }
 
 /// The width of the bar of a changed line (the kit's `BAR`).
@@ -49,6 +51,20 @@ pub const PLUS_BACK: f32 = 11.0;
 /// The left edge of the plus's box from the row's, for a gutter `gutter` wide.
 pub fn plus_at(gutter: f32) -> f32 {
     gutter - PLUS_BACK
+}
+
+/// How tall the kit draws a line of code: as many lines of the code font as `text` takes in a text column `col_w` wide, shaped as the runtime lays the same text out (`rune::text::measure`); one line when the
+/// code does not wrap.
+pub fn drawn_h(text: &str, wrap: bool, col_w: f32) -> f32 {
+    if !wrap {
+        return LINE_H;
+    }
+    rune::text::measure(text, &[], crate::tokens::ty::CODE_ROW, Some(col_w.max(0.0))).1.max(LINE_H)
+}
+
+/// The width of the text column of a line drawn in a row `row_w` wide whose gutter is `gutter`: the code's box pads 12 before the text and 24 after it (the kit's `CODE_PAD`).
+pub fn code_col(row_w: f32, gutter: f32) -> f32 {
+    row_w - gutter - 36.0
 }
 
 /// The left edge of the plus's box of `part` of a row `width` wide: a split row's new half starts at half of it (and the 1 pt divider).
@@ -78,10 +94,13 @@ fn tint_of(p: &Pal, kind: LineKind) -> Option<Color> {
     Some(hue.alpha(if den > 0.0 { (num / den).clamp(0.0, 1.0) } else { 0.0 }))
 }
 
-/// A layer over `part` of a row: laid by the row's edge, as high as the line, taking no press.
-fn layer(part: Part, carded: bool, key: &str, e: El) -> El {
+/// A layer over `part` of a row: laid by the row's edge, as high as the line (`under_card`: the line's own height where a card hangs under it, else the row's), taking no press.
+fn layer(part: Part, under_card: Option<f32>, key: &str, e: El) -> El {
     let e = e.inert().a11y_hidden();
-    let e = if carded { e.h(LINE_H) } else { e.h_full() };
+    let e = match under_card {
+        Some(h) => e.h(h),
+        None => e.h_full(),
+    };
     match part {
         Part::Row => e.absolute(0.0, 0.0).w_full().key(key),
         Part::Half(Side::Old) => e.absolute(0.0, 0.0).w_frac(0.5).key(format!("{key}-old")),
@@ -89,9 +108,15 @@ fn layer(part: Part, carded: bool, key: &str, e: El) -> El {
     }
 }
 
-/// A bar `w` wide at `x` from the edge of `part`.
-fn bar(part: Part, carded: bool, key: &str, x: f32, w: f32, fill: Color) -> El {
-    layer(part, carded, key, el().child(el().absolute(x, 0.0).w(w).h_full().fill(fill).a11y_hidden()))
+/// A bar `w` wide at `x` from the edge of `part`; where the code scrolls sideways under a gutter that holds to the viewport's left edge (`held`), the bar holds to it as well.
+fn bar(part: Part, m: &LineMarks, key: &str, x: f32, w: f32, fill: Color) -> El {
+    let bar = layer(part, m.under_card, key, el().child(el().absolute(x, 0.0).w(w).h_full().fill(fill).a11y_hidden()));
+    if m.held && part == Part::Row { bar.w(x + w).sticky_left(0.0) } else { bar }
+}
+
+/// `e`, a mark that is laid at `x` from the row's left edge (the gutter's plus), held to the viewport's left edge as the gutter is, in a box `wide` wide from there to its own right edge.
+pub fn hold(e: El, wide: f32) -> El {
+    el().absolute(0.0, 0.0).w(wide).h(LINE_H).sticky_left(0.0).child(e)
 }
 
 /// A wash of the text ink at `lift` over `part`, over the row's own tint, which a changed line keeps: when the kit drew the row flat (a selected line), the tint is laid first.
@@ -99,8 +124,8 @@ fn wash(p: &Pal, part: Part, m: &LineMarks, key: &str, lift: f32, retint: bool) 
     let tint = if retint { tint_of(p, m.kind) } else { None };
     let lifted = el().absolute(0.0, 0.0).w_full().h_full().fill(p.text.alpha(lift)).inert().a11y_hidden();
     match tint {
-        Some(t) => layer(part, m.carded, key, el().fill(t).child(lifted)),
-        None => layer(part, m.carded, key, el().fill(p.text.alpha(lift))),
+        Some(t) => layer(part, m.under_card, key, el().fill(t).child(lifted)),
+        None => layer(part, m.under_card, key, el().fill(p.text.alpha(lift))),
     }
 }
 
@@ -118,14 +143,14 @@ pub fn mark_line(p: &Pal, row_el: El, part: Part, m: &LineMarks) -> El {
     }
     // A seen line's bar is the changed line's colour at 40 %.
     if m.seen {
-        out = out.child(bar(part, m.carded, "seen", 0.0, BAR, p.code_bg.alpha(0.6)));
+        out = out.child(bar(part, m, "seen", 0.0, BAR, p.code_bg.alpha(0.6)));
     }
     // The accent bar of a selected or lit line stands beside the diff's bar, not over it.
     if m.picked || m.lit {
-        out = out.child(bar(part, m.carded, "picked", BAR, ACCENT_BAR, p.accent));
+        out = out.child(bar(part, m, "picked", BAR, ACCENT_BAR, p.accent));
     }
     if m.cursor {
-        out = out.child(bar(part, m.carded, "cursor", 0.0, ACCENT_BAR, p.accent));
+        out = out.child(bar(part, m, "cursor", 0.0, ACCENT_BAR, p.accent));
     }
     out
 }
