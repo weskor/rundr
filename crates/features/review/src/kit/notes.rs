@@ -2,7 +2,8 @@
 //! (the kit's is 16 pt and has no tooltip, no rest state and no room of its own), drawn over a line from `decorate_row`; a drag on the numbers is the kit's, told to the model as the vendored viewer told it.
 //! All of it goes onto the builder in ONE function, [`wire`], which `view.rs` calls once before `build`.
 //!
-//! Which lines carry a note is shown as a wash over the row (`decorate_row`), never through the kit's `marked_line`, which would replace the red or green of a changed line with one neutral fill.
+//! Which lines carry a note, and which are selected, is shown as a wash over the row (`decorate_row`, drawn by `rundr_ui::kitdiff::marks`, which the walkthrough's excerpts use too), never through the kit's
+//! `marked_line` or its `selected` fill (clear, see `kitdiff::diff_look`): either would replace the red or green of a changed line with one neutral fill.
 
 use super::map::{cursor_line, drawn};
 use super::Key;
@@ -10,14 +11,15 @@ use crate::cards;
 use crate::diff::{DiffExt, selection_holds};
 use crate::prelude::*;
 use opencode_code_view::notes::{LineRange, PlusRest, comment_bg, diff_range, plus_button};
-use opencode_code_view::LINE_H;
 use opencode_ui::palette::Pal;
 use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
+use rundr_explain::whitespace::Ws;
+use rundr_ui::kitdiff::marks::{LineMarks, Part, mark_line, plus_at_part};
 use rundr_ui::tokens::ty;
 use rune::memo::memo;
 use rune::{El, Tx, el, row, text};
-use rune_kit::diff::{Annotation, DiffLine, DiffMode, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase, DiffState, DiffView, FileDiff, LineRange as KitRange, LineRef, Side};
+use rune_kit::diff::{Annotation, DiffLine, DiffMode, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase, DiffState, DiffView, FileDiff, LineKind, LineRange as KitRange, LineRef, Side};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -167,7 +169,7 @@ pub fn wire<H: ReviewHost>(mut dv: DiffView<H>, v: &CV<H>, space: &str, p: &'sta
         let sp = sp.clone();
         move |s: &mut H, ev: DiffSelectEvent, tx: &mut Tx| selected(s, &sp, ev, tx)
     });
-    // The rest of what a row carries that the kit has no place for: the seen bar, the signature, the wash of a line with a note, the cursor's bar and the plus. A line that stands for a hunk folded to one
+    // The rest of what a row carries that the kit has no place for: the seen bar, the signature, the wash of a line with a note or in the selection, the cursor's bar and the plus. A line that stands for a hunk folded to one
     // row gets that row and nothing else: no plus, no selection, no card and no seen bar.
     dv.decorate_row(move |s: &H, kit_meta: DiffRowMeta, row_el: El| {
         let Some(v) = s.view(&w.space) else { return row_el };
@@ -192,50 +194,45 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
     let split = (st.mode() == DiffMode::Split).then(|| st.single_column(kit_file));
     let sides = halves(&meta, split, |side, n| takes_note(&w.by_new, &w.by_old, f, side, n));
     let both = [(Side::Old, meta.old_line), (Side::New, meta.new_line)];
-    let seen_at = |side: Side, n: Option<u32>| n.is_some_and(|n| doc.seen.contains(&(f, side, n)));
     let carded = both.iter().any(|&(side, n)| n.is_some_and(|n| doc.cards.lines.contains(&(f, side, n))));
-    // A row with a card under its line is taller than the line: what marks the line is the line's own height.
-    let sized = |e: El| if carded { e.h(LINE_H) } else { e.h_full() };
-    let mut out = row_el;
-    // The wash of a line with a note: its own tint stays under it, lighter, as the vendored viewer's did (patch 0021).
-    let noted = both.iter().any(|&(side, n)| n.is_some_and(|n| v.code_line_at(f, side, n).is_some_and(|(h, i)| v.has_note(f, h as usize, i))));
-    if noted {
-        out = out.child(sized(el().key("noted").absolute(0.0, 0.0).w_full().fill(p.text.alpha(0.05)).inert().a11y_hidden()));
-    }
-    // The bar of a changed line is 3 pt wide (the kit's `BAR`); a seen line's is the same colour at 40 %, as the vendored viewer drew it. A split row's halves are two lines: each has its own.
-    let bar = |e: El| e.w(3.0).fill(p.code_bg.alpha(0.6)).a11y_hidden();
-    if split == Some(None) {
-        if seen_at(Side::Old, meta.old_line) {
-            out = out.child(sized(bar(el().key("seen-old").absolute(0.0, 0.0))));
-        }
-        if seen_at(Side::New, meta.new_line) {
-            out = out.child(sized(el().key("seen-new").pin(None, Some(0.0), Some(0.0), None).w_frac(0.5).inert().a11y_hidden().child(bar(el().absolute(0.0, 0.0).h_full()))));
-        }
-    } else if both.iter().any(|&(side, n)| seen_at(side, n)) {
-        out = out.child(sized(bar(el().key("seen").absolute(0.0, 0.0))));
-    }
-    // A selected line has a 2 pt accent bar beside the diff's (patch 0021): the kit lights the row, as one fill for changed and unchanged lines alike.
+    // What a line is as the kit draws it: its model's kind, but a line that "hide whitespace changes" draws as an unchanged one is one.
+    let kind_at = |side: Side, n: u32| {
+        v.code_line_at(f, side, n).map_or(LineKind::Context, |(h, i)| {
+            let (h, i) = (h as usize, i as usize);
+            if v.quiet_class(f, h, i) != Ws::No { LineKind::Context } else { super::model(v).files()[f].hunks[h].lines[i].kind }
+        })
+    };
+    // The selection the kit holds (the drag on the numbers, the note being written): its rows. A split row's half is in it when its side is one the selection runs on, as the kit lights it.
     let sel = st.selection().filter(|r| r.file == kit_file).and_then(|r| {
         let (a, b) = (st.row_of_line(kit_file, r.start.side, r.start.line)?, st.row_of_line(kit_file, r.end.side, r.end.line)?);
         Some((r, a.min(b), a.max(b)))
     });
-    if sel.is_some_and(|(_, lo, hi)| (lo..=hi).contains(&meta.index)) {
-        out = out.child(sized(el().key("picked").absolute(0.0, 0.0).w(2.0).fill(p.accent).inert().a11y_hidden()));
-    }
-    // The cursor: a 2 pt accent bar and the hover fill, on the half of a split row it is on.
-    if let Some(c) = w.cursor.filter(|c| c.file == f) {
-        let on = |side: Side, n: Option<u32>| n == Some(c.at.line) && c.at.side == side;
-        let halved = split == Some(None);
-        let half = halved.then(|| if on(Side::Old, meta.old_line) { Some(Side::Old) } else if on(Side::New, meta.new_line) { Some(Side::New) } else { None });
-        if half.map_or_else(|| on(Side::Old, meta.old_line) || on(Side::New, meta.new_line), |h| h.is_some()) {
-            let mark = el().key("cursor").inert().a11y_hidden().fill(p.hover).child(el().key("cursor-bar").absolute(0.0, 0.0).w(2.0).h_full().fill(p.accent));
-            let mark = match half.flatten() {
-                Some(Side::New) => mark.pin(None, Some(0.0), Some(0.0), None).w_frac(0.5),
-                Some(Side::Old) => mark.absolute(0.0, 0.0).w_frac(0.5),
-                None => mark.absolute(0.0, 0.0).w_full(),
-            };
-            out = out.child(sized(mark));
-        }
+    let picked_on = |side: Option<Side>| sel.is_some_and(|(r, lo, hi)| (lo..=hi).contains(&meta.index) && side.is_none_or(|s| s == r.start.side || s == r.end.side));
+    // What marks the row, drawn over it: a split row's halves are two lines with a part each; any other row is one part (on the one side of a file with a single column).
+    let on_cursor = |side: Side, n: u32| w.cursor.is_some_and(|c| c.file == f && c.at.side == side && c.at.line == n);
+    let part_marks = |part: Part, pick: Option<Side>, lines: &[(Side, Option<u32>)]| {
+        let lines: Vec<(Side, u32)> = lines.iter().filter_map(|&(side, n)| n.map(|n| (side, n))).collect();
+        let (side, n) = *lines.first()?;
+        let marks = LineMarks {
+            kind: kind_at(side, n),
+            noted: lines.iter().any(|&(side, n)| v.code_line_at(f, side, n).is_some_and(|(h, i)| v.has_note(f, h as usize, i))),
+            seen: lines.iter().any(|&(side, n)| doc.seen.contains(&(f, side, n))),
+            picked: picked_on(pick),
+            lit: false,
+            cursor: lines.iter().any(|&(side, n)| on_cursor(side, n)),
+            carded,
+        };
+        Some((part, marks))
+    };
+    let parts: Vec<(Part, LineMarks)> = match split {
+        Some(None) => [(Side::Old, meta.old_line), (Side::New, meta.new_line)].into_iter().filter_map(|(side, n)| part_marks(Part::Half(side), Some(side), &[(side, n)])).collect(),
+        Some(Some(side)) => part_marks(Part::Row, Some(side), &[(side, if side == Side::Old { meta.old_line } else { meta.new_line })]).into_iter().collect(),
+        // A line of a unified row is drawn on the new side, a removed one on the old.
+        None => part_marks(Part::Row, None, &[(Side::New, meta.new_line), (Side::Old, meta.old_line)]).into_iter().collect(),
+    };
+    let mut out = row_el;
+    for (part, marks) in &parts {
+        out = mark_line(p, out, *part, marks);
     }
     if sides.is_empty() {
         return out;
@@ -246,7 +243,7 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
     out = out.hover_group();
     let both_halves = sides.len() > 1;
     for (side, n) in sides {
-        let at = if side == Side::New && split == Some(None) { (w.width / 2.0).floor() + 1.0 + gutter - 11.0 } else { gutter - 11.0 };
+        let at = plus_at_part(gutter, w.width, if split == Some(None) { Part::Half(side) } else { Part::Row });
         let held = range.filter(|&(r, last)| last && (split.is_none() || side == r.end.side));
         let rest = if held.is_some() {
             PlusRest::Filled

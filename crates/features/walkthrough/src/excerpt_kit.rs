@@ -17,11 +17,11 @@ use opencode_ui::palette::{Pal, kit};
 use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
 use rundr_explain::model::ExcerptNote;
-use rundr_ui::kitdiff::marks::{CursorAt, LineMarks, mark_line, plus_at, without_outline};
+use rundr_ui::kitdiff::marks::{LineMarks, Part, mark_line, plus_at, without_outline};
 use rundr_ui::kitdiff::{Highlights, diff_look};
 use rundr_ui::tokens::ty;
 use rune::{El, Tx, el};
-use rune_kit::diff::{Annotation, DiffLabel, DiffLine, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase, DiffState, DiffView, FoldRow, LineRef, Side};
+use rune_kit::diff::{Annotation, DiffLabel, DiffLine, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase, DiffState, DiffView, FoldRow, LineKind, LineRef, Side};
 use rune_kit::syntax::SyntaxTheme;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -249,10 +249,16 @@ fn line<H: WalkHost>(v: &CV<H>, p: &'static Pal, space: &str, i: usize, ex: &Ex,
     });
     let lit = k.is_some_and(|k| kx.lit.is_some_and(|(from, to)| (from..=to).contains(&k)));
     let on_cursor = k.is_some() && kx.cursor == k;
-    let marks = LineMarks { noted, seen: kx.seen.contains(&(side, n)), picked, lit, cursor: on_cursor.then_some(CursorAt::Row), carded };
-    let Some(_) = k else { return mark_line(p, row_el, &marks) };
+    // An excerpt is one column: a row is a line, which is added, removed or unchanged by the numbers it has.
+    let kind = match (meta.old_line, meta.new_line) {
+        (None, Some(_)) => LineKind::Added,
+        (Some(_), None) => LineKind::Removed,
+        _ => LineKind::Context,
+    };
+    let marks = LineMarks { kind, noted, seen: kx.seen.contains(&(side, n)), picked, lit, cursor: on_cursor, carded };
+    let Some(_) = k else { return mark_line(p, row_el, Part::Row, &marks) };
     // The plus: 24 pt to hit, in the gutter's last 11 and the code's padding after it, shown under the pointer and, quiet, on the cursor's line.
     let rest = if on_cursor { PlusRest::Quiet } else { PlusRest::Hidden };
     let sp = space.to_owned();
-    mark_line(p, row_el, &marks).hover_group().child(plus_button(p, plus_at(gutter), "Add a note", "Add a note", rest, move |s: &mut H, tx: &mut Tx| plus(s, &sp, i, side, n, tx)).key("comment-plus"))
+    mark_line(p, row_el, Part::Row, &marks).hover_group().child(plus_button(p, plus_at(gutter), "Add a note", "Add a note", rest, move |s: &mut H, tx: &mut Tx| plus(s, &sp, i, side, n, tx)).key("comment-plus"))
 }

@@ -3,40 +3,46 @@
 
 use opencode_code_view::LINE_H;
 use opencode_ui::palette::Pal;
-use rune::{El, el};
+use rune::{Color, El, el};
 use rune_kit::Kit;
-use rune_kit::diff::Side;
+use rune_kit::diff::{LineKind, Side};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
-/// What a row's line carries.
-#[derive(Clone, Copy, Debug, Default)]
+/// The part of a row a mark is drawn on: the whole row (a unified row, a row of a split file with one column), or one half of a split row. A split row's halves are two lines, each with its own marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Row,
+    Half(Side),
+}
+
+/// What a line carries, on the [`Part`] of its row it is drawn on.
+#[derive(Clone, Copy, Debug)]
 pub struct LineMarks {
+    /// What the line is: a changed line keeps its red or green under every wash.
+    pub kind: LineKind,
     /// The line has a note, a thread or a remark.
     pub noted: bool,
     /// The person has seen the line (a dimmer bar).
     pub seen: bool,
-    /// The line is in the selection the kit shows: its 2 pt accent bar (the kit lights the row itself).
+    /// The line is in the selection the kit holds: its wash and its 2 pt accent bar (the kit's own `selected` fill is clear, see `diff_look`).
     pub picked: bool,
-    /// The line is in a run the host lights (the narration's): the accent bar and a wash over the row's own tint, which stays red or green under it.
+    /// The line is in a run the host lights (the narration's): the accent bar and a wash over the row's own tint.
     pub lit: bool,
-    /// The cursor is on the line, and the half of a split row it is on (none: the whole row).
-    pub cursor: Option<CursorAt>,
+    /// The cursor is on the line.
+    pub cursor: bool,
     /// A card hangs under the line: the row is taller than the line, so a mark is the line's own height.
     pub carded: bool,
-}
-
-/// Where on a row the cursor is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CursorAt {
-    Row,
-    Half(Side),
 }
 
 /// The width of the bar of a changed line (the kit's `BAR`).
 const BAR: f32 = 3.0;
 /// The bar of the cursor and of a selected line.
 const ACCENT_BAR: f32 = 2.0;
+/// How much of the text ink is laid over a row: a line with a note, a line in the narration's run, a line in the selection (the vendored viewer's 4, 7 and 8 %).
+const LIFT_NOTED: f32 = 0.04;
+const LIFT_LIT: f32 = 0.07;
+const LIFT_PICKED: f32 = 0.08;
 /// How far the plus's 24 pt box starts before the gutter's end: the gutter's last 11 pt and the 13 of the code's padding after it, so no character of code is covered.
 pub const PLUS_BACK: f32 = 11.0;
 
@@ -45,32 +51,81 @@ pub fn plus_at(gutter: f32) -> f32 {
     gutter - PLUS_BACK
 }
 
-/// `row_el` with the marks of a line over it.
-pub fn mark_line(p: &Pal, row_el: El, m: &LineMarks) -> El {
-    let sized = |e: El| if m.carded { e.h(LINE_H) } else { e.h_full() };
+/// The left edge of the plus's box of `part` of a row `width` wide: a split row's new half starts at half of it (and the 1 pt divider).
+pub fn plus_at_part(gutter: f32, width: f32, part: Part) -> f32 {
+    match part {
+        Part::Half(Side::New) => (width / 2.0).floor() + 1.0 + plus_at(gutter),
+        _ => plus_at(gutter),
+    }
+}
+
+/// A row's own red or green as a translucent colour, for a layer over a row that the kit drew flat: the hue of the changed line's bar at the share that lays the row's tint over the code's ground.
+/// `None` for an unchanged line (its row is the ground).
+fn tint_of(p: &Pal, kind: LineKind) -> Option<Color> {
+    let (row, hue) = match kind {
+        LineKind::Added => (p.diff.add_row, p.diff.add_bar),
+        LineKind::Removed => (p.diff.del_row, p.diff.del_bar),
+        LineKind::Context => return None,
+    };
+    // A layer's alpha is laid in the space the window blends in (sRGB by default), so the share is found there.
+    let enc = |c: Color| if rune::theme::blends_srgb() { [rune::theme::srgb_encode(c.r), rune::theme::srgb_encode(c.g), rune::theme::srgb_encode(c.b)] } else { [c.r, c.g, c.b] };
+    let (g, d, h) = (enc(p.code_bg), enc(row), enc(hue));
+    let (mut num, mut den) = (0.0, 0.0);
+    for i in 0..3 {
+        num += (d[i] - g[i]) * (h[i] - g[i]);
+        den += (h[i] - g[i]) * (h[i] - g[i]);
+    }
+    Some(hue.alpha(if den > 0.0 { (num / den).clamp(0.0, 1.0) } else { 0.0 }))
+}
+
+/// A layer over `part` of a row: laid by the row's edge, as high as the line, taking no press.
+fn layer(part: Part, carded: bool, key: &str, e: El) -> El {
+    let e = e.inert().a11y_hidden();
+    let e = if carded { e.h(LINE_H) } else { e.h_full() };
+    match part {
+        Part::Row => e.absolute(0.0, 0.0).w_full().key(key),
+        Part::Half(Side::Old) => e.absolute(0.0, 0.0).w_frac(0.5).key(format!("{key}-old")),
+        Part::Half(Side::New) => e.pin(None, Some(0.0), Some(0.0), None).w_frac(0.5).key(format!("{key}-new")),
+    }
+}
+
+/// A bar `w` wide at `x` from the edge of `part`.
+fn bar(part: Part, carded: bool, key: &str, x: f32, w: f32, fill: Color) -> El {
+    layer(part, carded, key, el().child(el().absolute(x, 0.0).w(w).h_full().fill(fill).a11y_hidden()))
+}
+
+/// A wash of the text ink at `lift` over `part`, over the row's own tint, which a changed line keeps: when the kit drew the row flat (a selected line), the tint is laid first.
+fn wash(p: &Pal, part: Part, m: &LineMarks, key: &str, lift: f32, retint: bool) -> El {
+    let tint = if retint { tint_of(p, m.kind) } else { None };
+    let lifted = el().absolute(0.0, 0.0).w_full().h_full().fill(p.text.alpha(lift)).inert().a11y_hidden();
+    match tint {
+        Some(t) => layer(part, m.carded, key, el().fill(t).child(lifted)),
+        None => layer(part, m.carded, key, el().fill(p.text.alpha(lift))),
+    }
+}
+
+/// `row_el` with the marks of a line over `part` of it. The kit's own `marked_line` is never used, and its `selected` fill is clear: either would replace the red or green of a changed line with one neutral
+/// fill, so what a line carries is laid over the row, which keeps its tint.
+pub fn mark_line(p: &Pal, row_el: El, part: Part, m: &LineMarks) -> El {
     let mut out = row_el;
-    // The wash of a line with a note: its own tint stays under it, lighter (patch 0021 of the vendored viewer).
-    if m.noted {
-        out = out.child(sized(el().key("noted").absolute(0.0, 0.0).w_full().fill(p.text.alpha(0.05)).inert().a11y_hidden()));
+    // The wash of a line with a note, of a lit one and of a selected one: the row's own tint under it, lighter or darker. A selected row is flat from the kit, so its tint is laid again.
+    if m.picked {
+        out = out.child(wash(p, part, m, "picked-wash", LIFT_PICKED, true));
+    } else if m.lit {
+        out = out.child(wash(p, part, m, "lit", LIFT_LIT, false));
+    } else if m.noted {
+        out = out.child(wash(p, part, m, "noted", LIFT_NOTED, false));
     }
     // A seen line's bar is the changed line's colour at 40 %.
     if m.seen {
-        out = out.child(sized(el().key("seen").absolute(0.0, 0.0).w(BAR).fill(p.code_bg.alpha(0.6)).a11y_hidden()));
+        out = out.child(bar(part, m.carded, "seen", 0.0, BAR, p.code_bg.alpha(0.6)));
     }
-    if m.lit {
-        out = out.child(sized(el().key("lit").absolute(0.0, 0.0).w_full().fill(p.text.alpha(0.07)).inert().a11y_hidden()));
-    }
+    // The accent bar of a selected or lit line stands beside the diff's bar, not over it.
     if m.picked || m.lit {
-        out = out.child(sized(el().key("picked").absolute(0.0, 0.0).w(ACCENT_BAR).fill(p.accent).inert().a11y_hidden()));
+        out = out.child(bar(part, m.carded, "picked", BAR, ACCENT_BAR, p.accent));
     }
-    if let Some(at) = m.cursor {
-        let mark = el().key("cursor").inert().a11y_hidden().fill(p.hover).child(el().key("cursor-bar").absolute(0.0, 0.0).w(ACCENT_BAR).h_full().fill(p.accent));
-        let mark = match at {
-            CursorAt::Half(Side::New) => mark.pin(None, Some(0.0), Some(0.0), None).w_frac(0.5),
-            CursorAt::Half(Side::Old) => mark.absolute(0.0, 0.0).w_frac(0.5),
-            CursorAt::Row => mark.absolute(0.0, 0.0).w_full(),
-        };
-        out = out.child(sized(mark));
+    if m.cursor {
+        out = out.child(bar(part, m.carded, "cursor", 0.0, ACCENT_BAR, p.accent));
     }
     out
 }
