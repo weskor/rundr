@@ -58,7 +58,8 @@ ghostty-sys = { git = "https://github.com/herdrdev/herdr-app", rev = "a547b16ccb
 # `pdf-preview` (a macOS PDF page rasteriser the Files pane does not use), `audio-decode` (no clip playback), `wayland-csd-title` (a title in that frame), `jspi`, `web-video` and
 # `webgl` (web builds only), `speech`, `woff2`, `avif`, `jxl`, `exr`, `heif`. `rune-render/default` and the other sub-crate defaults the list names are those same features again.
 # Two that rundr does not name are on anyway: `rune-parts` is a git dependency of OpenCode's workspace, which asks `rune` for `hunspell` (spell check of text fields through the
-# MPL-2.0 `spellbook`) and `media` (`rune-media`: players and the native video surface), and cargo unifies features: taking `rune-parts` takes both. `tooling` links
+# MPL-2.0 `spellbook`, in THIRD_PARTY_NOTICES.md) and `media` (`rune-media`: players and the native video surface), and cargo unifies features: taking `rune-parts` with its `view`
+# feature, as the app and `rundr-ui` do, takes both (`rundr-explain` takes it without and links no `rune` through it). `tooling` links
 # `--scene`, `--snap`, `--tree` and `--script` into release builds too (debug builds always have them). The phase clocks that `rundr --scene NAME --measure`
 # reads (`frame-profile`) are `rundr-perf`'s own feature of rune, so a release build does not have them.
 rune = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232", default-features = false, features = [

@@ -5,7 +5,7 @@
 #   - distinct type styles and distinct weights in the scenes (stories and fallback families left out)
 #   - kinds of pressable thing whose box is under 24 pt on a side
 #   - kinds of pressable or editable thing the accessibility tree gives no name
-#   - the framework's warnings
+#   - the framework's warnings, and apart from them the places where its layout says content is wider than its box (`layout-overflows`)
 # The POSES of an area (`rundr --list-area` prints them as `pose scene@label`: a scene plus input by element key, `crates/rundr-kernel/src/poses.rs`) are rendered the same way (`rundr --pose NAME`) and measured apart,
 # in `pose-` lines of their own (so the scenes' numbers do not move): the same text, small-target, cover and name counts of their trees, and `pose-focus-unseen`: a pose in which the keyboard's visible focus
 # is on an element with no indicator a person can see (the pose is drawn again with the window not in front, and without the steps that move the keyboard, and the pixels within 4 pt of the element

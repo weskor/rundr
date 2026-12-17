@@ -72,7 +72,8 @@ To use another binary, set `RUNDR_ZIG` (used by the wrapper) or `ZIG` (replaces 
 The UI framework, [rune](https://github.com/anomalyco/rune), is pinned by `rev` in `Cargo.toml` as well (`rune`, `rune-kit`, and `rune-theme-opencode`, `rune-notify` in the crates' own manifests: one revision for all), with
 the `[patch.crates-io]` block that revision's own workspace carries (its vendored `wgpu-hal`, `winit`, `naga` and the rest: a dependency's patches do not reach the workspace that depends on it, so a bump
 of `rune` bumps those `rev`s too). `rune`'s features are listed in the workspace `Cargo.toml`: they include `tooling`, so a release build keeps `--list-scenes`, `--scene`, `--snap`, `--tree` and
-`--script` (debug builds always have them), and leave out `hunspell` and `wayland-csd-title`, which rune enables by default.
+`--script` (debug builds always have them), and leave out `wayland-csd-title` and others that rune enables by default. `hunspell` and `media` are on although rundr does not name them: OpenCode's
+workspace asks for them, and `rune-parts` comes from that workspace (the comment above the list says why; `THIRD_PARTY_NOTICES.md` has `spellbook`, which `hunspell` links).
 
 OpenCode (Rune)'s `opencode-ui` and `opencode-code-view` (MIT) draw the Changes view; they are vendored in `vendor/opencode/` at one revision (`vendor/opencode/REV`) with rundr's patches, with a
 two-file cut of `opencode-kit`, and `opencode-i18n` and `opencode-search` are git dependencies at the same revision. They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,

@@ -166,7 +166,11 @@ function analyse(file) {
   const unnamed = collect(t.accessibility, (n, acc) => {
     if (NAMED.has(n.role) && !(n.name ?? "").trim() && !(n.states ?? []).includes("hidden")) acc.push({ kind: `${n.role}:${fold(n.key)}` });
   });
-  return { kind, name, theme, covers, floating, runs, occluded, hiddenBy, unmatched, styles, small, unnamed, warnings: (t.warnings ?? []).map((w) => w.split(" under ")[0].slice(0, 70)) };
+  // Rune reports a horizontal layout overflow in the tree's warnings since its revision of 13 Dec (`overflow: …`). They are counted apart (`layout-overflows`), so that `warnings` stays what it was:
+  // the framework's other warnings (duplicate keys, a virtual list's fallback), which are 0 and must stay 0 whatever the overflows do.
+  const said = t.warnings ?? [];
+  const isOverflow = (w) => w.startsWith("overflow: ");
+  return { kind, name, theme, covers, floating, runs, occluded, hiddenBy, unmatched, styles, small, unnamed, warnings: said.filter((w) => !isOverflow(w)).map((w) => w.split(" under ")[0].slice(0, 70)), overflows: said.filter(isOverflow).map((w) => w.slice(0, 110)) };
 }
 
 // ---- scopes -------------------------------------------------------------------------------------------------------------------------------
@@ -224,6 +228,7 @@ function measurePoses(scope, all) {
   m["pose-covered-controls"] = all.reduce((n, t) => n + t.covers.length, 0);
   m["pose-covered-by-floating"] = all.reduce((n, t) => n + t.floating.length, 0);
   m["pose-warnings"] = dark.reduce((n, t) => n + t.warnings.length, 0);
+  m["pose-layout-overflows"] = dark.reduce((n, t) => n + t.overflows.length, 0);
   if (!unseenPoses) { console.error("census: poses were measured but scripts/census.sh left no focus.json: focus-unseen would read 0 for a run that did not look"); process.exit(2); }
   const unseen = (unseenPoses ?? []).filter((u) => scope === "all" || areaOf.get(scope)?.has(`pose@${u.name}`));
   m["pose-focus-unseen"] = unseen.length;
@@ -260,6 +265,7 @@ function measure(scope) {
   m["covered-controls"] = all.reduce((n, t) => n + t.covers.length, 0);
   m["covered-by-floating"] = all.reduce((n, t) => n + t.floating.length, 0);
   m["warnings"] = dark.reduce((n, t) => n + t.warnings.length, 0);
+  m["layout-overflows"] = dark.reduce((n, t) => n + t.overflows.length, 0);
   // What was measured: these may not fall.
   const floor = { trees: ts.length, "text-runs:dark": runs.filter((r) => r.theme === "dark").length, "text-runs:light": runs.filter((r) => r.theme === "light").length };
   return { pose: posed.length ? measurePoses(scope, posed) : null, ts, all, runs, live, dark, m, floor, disabled: runs.filter((r) => r.disabled), occluded: ts.reduce((n, t) => n + t.occluded, 0), unmatched: ts.reduce((n, t) => n + t.unmatched, 0) };
@@ -327,6 +333,10 @@ function report(scope, s) {
   dk.forEach((t) => t.warnings.forEach((x) => w.set(x, (w.get(x) ?? 0) + 1)));
   p(`\n### Framework warnings: ${s.m.warnings}`);
   [...w].sort((a, b) => b[1] - a[1]).slice(0, verbose ? 1e9 : 5).forEach(([k, n]) => p(`- ${n}\u00d7 ${k}`));
+  const o = new Map();
+  dk.forEach((t) => t.overflows.forEach((x) => o.set(x, (o.get(x) ?? 0) + 1)));
+  p(`\n### Layout overflows: ${s.m["layout-overflows"]}`);
+  [...o].sort((a, b) => b[1] - a[1]).slice(0, verbose ? 1e9 : 5).forEach(([k, n]) => p(`- ${n}\u00d7 ${k}`));
   return out.join("\n");
 }
 
@@ -344,7 +354,8 @@ const NOTES = {
   "type-weights": "distinct weights of the scenes' text",
   "small-hit-kinds": "kinds of pressable thing under 24 pt on a side",
   "unnamed-kinds": "kinds of pressable or editable thing with no accessible name",
-  warnings: "framework warnings",
+  warnings: "framework warnings (not layout overflows)",
+  "layout-overflows": "places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)",
   "covered-controls": "pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)",
   "pose-text-under-4.5": "text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them",
   "pose-text-under-3": "text runs of the poses under 3:1",
@@ -352,7 +363,8 @@ const NOTES = {
   "pose-small-hit-kinds": "kinds of pressable thing of the poses under 24 pt on a side",
   "pose-unnamed-controls": "pressable or editable controls of the poses with no accessible name",
   "pose-unnamed-kinds": "kinds of pressable or editable thing of the poses with no accessible name",
-  "pose-warnings": "framework warnings of the poses",
+  "pose-warnings": "framework warnings of the poses (not layout overflows)",
+  "pose-layout-overflows": "places in the poses' trees where Rune's layout says content is wider than its box",
   "pose-covered-controls": "pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)",
   "pose-covered-by-floating": "pressable or editable controls of the poses under a toast or the float",
   "pose-focus-clipped": "poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)",

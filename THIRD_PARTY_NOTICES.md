@@ -174,6 +174,12 @@ SOFTWARE.
 
 The condition scripts run in QuickJS through the `rquickjs` crate (MIT; QuickJS by Fabrice Bellard and Charlie Gordon, MIT). Both are compiled into rundr from crates.io.
 
+## spellbook (through Rune's spell check)
+
+rundr links `spellbook` 0.4.2 (`https://github.com/helix-editor/spellbook`, Mozilla Public License 2.0), a spell checker that reads Hunspell dictionaries. rundr does not ask for it: `rune-parts` is a
+git dependency of OpenCode (Rune)'s workspace, which turns on Rune's `hunspell` feature, and cargo gives one build of `rune` every feature anyone asked for (the root `Cargo.toml` says so above its
+feature list). It is compiled from crates.io unchanged; its source, under the MPL 2.0 (`https://www.mozilla.org/MPL/2.0/`), is at the address above and in crates.io's archive of that version.
+
 ## Fonts: OpenMono and its Nerd Fonts icons
 
 `app/assets/fonts/` holds OpenMono (Regular, Bold, Italic) and `OpenMono-Icons.ttf` from anomalyco/opencode-rune@be828df (`apps/desktop/assets/fonts/`), embedded in the app and offered as an option for the terminal and the code (Settings: Font, Code font). Source of every file there, and each set's licence:
