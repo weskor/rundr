@@ -56,8 +56,3 @@ pub const fn kit() -> Type {
         mono: MONO,
     }
 }
-
-/// The type the kit's tab sets its title in: the kit's compact UI type in its medium weight with no tracking (`rune:crates/rune-kit/src/shell/tab_strip/tab.rs`, `title`), which `tab_width` measures.
-pub fn tab_title(k: &rune_kit::Kit) -> TextStyle {
-    TextStyle { weight: k.ty.ui_medium.weight, tracking: 0.0, ..k.ty.ui_compact }
-}

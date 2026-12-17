@@ -4,7 +4,7 @@
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 //!
 //! Tabs are the kit's (OpenCode's title-bar tab: 28 pt, the avatar and the title that fades at its cut, the status mark that gives its place to the close button on hover, 1.5 pt
-//! separators); they share one width, the longest title's (`rundr_ui::tab_width`) up to 224 pt, and when the strip is full they shrink to [`TAB_READ`] at the least ([`TAB_MIN`] where every title is short) and then the strip scrolls, 24 pt fades at both edges.
+//! separators); each is as wide as its title needs (`TabStrip::intrinsic_widths`) between [`TAB_MIN`] and 224 pt, and when the strip is full they shrink together towards [`TAB_MIN`] and then the strip scrolls, 24 pt fades at both edges.
 //! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. At 1100 pt and over the Changes and Files buttons say their words. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
@@ -22,26 +22,14 @@ use rundr_ui::tokens::{self, radius, space};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// The kit the tab strip is built with: `k`, but with what a tab is filled with while it is the selected one (`pressed`, a translucent white over the
-/// strip's ground in the kit) as OpenCode's panel tab has it: `layer_02`, opaque (`features/panels/src/view/strip.rs`, the tab at `side-tab-<id>`: h 28, r 6,
-/// `layer2` when active and clear otherwise, its close button on hover). The rest of the tab (the 28 pt pill, its 6 pt radius, the avatar and title, the 20 pt
-/// close slot that shows on hover, the middle-click close) is the kit's, which draws OpenCode's own title-bar tab; the pill's 6 pt inset and gap are the kit's
-/// and cannot be set from outside it.
-fn tab_kit(k: &Kit) -> Kit {
-    let mut tk = k.clone();
-    tk.c.pressed = k.c.layer_02;
-    tk
-}
-
 /// The titlebar's height at zoom 1, points.
 pub const HEIGHT: f32 = 44.0;
 
 /// The gap the strip leaves between tabs (the kit's), and between the controls at the titlebar's end.
 const TAB_GAP: f32 = 6.0;
-/// The narrowest a tab of short titles gets: icon, a three-letter title whole and the status slot (the kit gives every tab one width); `TAB_MAX` is for a long title, else it is as wide as the longest needs.
-/// Tabs with longer titles shrink only to `TAB_READ` (about ten letters stay) before the strip scrolls: a title cut to "Fix t" tells nothing.
-const TAB_MIN: f32 = 88.0;
-const TAB_READ: f32 = 152.0;
+/// The least a tab is and the width every tab shrinks to before the strip scrolls (the kit's `min_width`: it holds each tab to at least it and shrinks the others towards it, so one number says both): "cargo test" whole,
+/// "Fix the fail" of a longer title. Narrower, a title is cut to "Fix t", which tells nothing; a title short enough to need less (a "main" is 89) is as wide as this. `TAB_MAX` is the most: a longer title is cut there.
+const TAB_MIN: f32 = 128.0;
 const TAB_MAX: f32 = 224.0;
 /// The window width from which the Changes and Files buttons say their words (OpenCode's titlebar does).
 const WORDS_FROM: f32 = 1100.0;
@@ -83,18 +71,6 @@ pub fn lights(cx: &Cx<Rundr>, zoom: f32) -> f32 {
 pub fn band(cx: &Cx<Rundr>, zoom: f32) -> f32 {
     let height = cx.chrome_insets().height;
     if height > 0.0 { height / zoom.max(0.01) } else { HEIGHT }
-}
-
-/// How far the tab strip starts from its left edge to stay clear of the traffic lights: what the sidebar's own
-/// width does not already cover. Nothing in the usual cases (the sidebar, even as a rail, is as wide as the lights
-/// need); the lights' whole width when the sidebar is not there.
-pub fn tabs_room(lights: f32, sidebar_width: f32) -> f32 {
-    (lights - sidebar_width).max(0.0)
-}
-
-/// Whether `count` tabs at the strip's narrowest (`floor`) do not fit `room` points (the strip's width less its new-tab button): the strip then scrolls.
-pub fn overflows(count: usize, room: f32, floor: f32) -> bool {
-    count > 1 && count as f32 * floor + (count as f32 - 1.0) * TAB_GAP > room
 }
 
 /// What a tab says at its end: a live microphone in one of its panes (`danger`, as the pane's header says it), else the state of its terminals, which is `agent_mark` at dot size as everywhere. The kit's own dots
@@ -252,12 +228,12 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let words = crate::agents::family_words(&s.agent_rows(), &s.kids(), &s.tracker);
     let active = infos.iter().find(|t| t.active).map(|t| t.id.as_str());
     let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
-    let widest = rundr_ui::tab_width::widest(k, infos.iter().map(TabInfo::shown), TAB_MIN, TAB_MAX);
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().enumerate().map(|(n, i)| item_of(s, i, [n.checked_sub(1).and_then(|p| infos.get(p)), infos.get(n + 1)], &words, k)))
         .active(active)
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
-        .overflow(TabOverflow::ShrinkThenScroll { min_width: widest.min(TAB_READ), max_width: widest, pinned_width: 36.0, fade_width: 24.0 })
+        .intrinsic_widths(true)
+        .overflow(TabOverflow::ShrinkThenScroll { min_width: TAB_MIN, max_width: TAB_MAX, pinned_width: 36.0, fade_width: 24.0 })
         .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
         .close_icon(&ic::XMARK_SMALL).help_when_truncated(false).overflow_chevrons(false) // rundr's own hover card and "All tabs" button do those
         .busy_indicator(|_| el().size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()))
@@ -268,7 +244,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .on_close(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx))
         .on_double_click(|s: &mut Rundr, id: &str, tx: &mut Tx| s.run("tab.rename", json!({ "id": id }), tx))
         // A real tab is dragged by the machine of `drag` (its tabs carry its handler), which says what a drop does; the strip's own reorder is not used.
-        .build_layered(&tab_kit(k), layer);
+        .build_layered(&rundr_ui::tab_width::tab_kit(k), layer);
     // The tabs and the new-tab button are one Tab stop: the selected tab, with ← and → between them.
     let strip = rundr_ui::roving::around(strip);
     // The lights are the sidebar's to keep clear of; the strip's own leading edge starts at the sidebar's right edge. The window zooms its own
@@ -279,7 +255,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     insets.trailing /= zoom;
     insets.height /= zoom;
     // 8 points at the trailing edge as at the leading one: the controls sit on the cards' own inset.
-    let mut bar = WindowTitlebar::from_insets(insets).leading_padding(tabs_room(lights, s.sidebar_taken()) + space::INSET).trailing_padding(space::INSET).tabs(strip);
+    let mut bar = WindowTitlebar::from_insets(insets).leading_padding(rundr_ui::tab_width::tabs_room(lights, s.sidebar_taken()) + space::INSET).trailing_padding(space::INSET).tabs(strip);
     // A narrow window's sidebar is a drawer over the panes: its toggle is the titlebar's first control (`narrow`).
     if crate::narrow::is(s) {
         bar = bar.leading(super::sidebar::toggle(s, k).key("titlebar-sidebar-toggle"));
@@ -287,7 +263,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     // The strip's width as it would be without the menu button, which takes room from it once it is there (measured, so nothing here guesses the titlebar's padding).
     let count = infos.len();
     let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
-    let scrolls = room.is_some_and(|room| overflows(count, room, widest.min(TAB_READ)));
+    let scrolls = room.is_some_and(|room| rundr_ui::tab_width::overflows(count, room, TAB_MIN, TAB_GAP));
     // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
     // shows that view's tab again, as it does while the view is open behind another tab.
     let all = scrolls.then(|| rundr_ui::widgets::tip(end_button_open(k, "tabs-all", &ic::MENU, "All tabs", false, s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));
