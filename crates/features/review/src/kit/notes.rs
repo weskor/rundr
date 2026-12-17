@@ -15,6 +15,7 @@ use opencode_ui::palette::Pal;
 use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
 use rundr_ui::tokens::ty;
+use rune::memo::memo;
 use rune::{El, Tx, el, row, text};
 use rune_kit::diff::{Annotation, DiffLine, DiffMode, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase, DiffState, DiffView, FileDiff, LineRange as KitRange, LineRef, Side};
 use std::collections::{HashMap, HashSet};
@@ -254,13 +255,19 @@ fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, me
         } else {
             PlusRest::Hidden
         };
-        let tip = held.map_or_else(|| "Add a note".to_owned(), |(r, _)| format!("Note on lines {}\u{2013}{}", r.start.line.min(r.end.line), r.start.line.max(r.end.line)));
-        let space = w.space.clone();
-        // A split row has one for each half: each its own key.
-        out = out.child(plus_button(p, at, "Add a note", &tip, rest, move |s: &mut H, tx: &mut Tx| plus(s, &space, f, side, n, tx)).key(match (both_halves, side) {
+        // The plus is made once for a line and kept while its row is mounted: it reads only what is in its version (and its handler only what is in its id). Made again at every commit, it was most of what
+        // this decoration cost a frame that builds many rows. A split row has one for each half, each its own key (a memo's id is its key).
+        let name = match (both_halves, side) {
             (false, _) => "comment-plus",
             (true, Side::Old) => "comment-plus-old",
             (true, Side::New) => "comment-plus-new",
+        };
+        let (lo, hi) = held.map_or((0, 0), |(r, _)| (r.start.line.min(r.end.line), r.start.line.max(r.end.line)));
+        let id = format!("{name}.{f}.{}{n}", if side == Side::Old { 'o' } else { 'n' });
+        out = out.child(memo(&id, (&w.space, p as *const Pal as usize, at.to_bits(), rest as u8, lo, hi), || {
+            let tip = if held.is_some() { format!("Note on lines {lo}\u{2013}{hi}") } else { "Add a note".to_owned() };
+            let space = w.space.clone();
+            plus_button(p, at, "Add a note", &tip, rest, move |s: &mut H, tx: &mut Tx| plus(s, &space, f, side, n, tx)).key(id.clone())
         }));
     }
     out
