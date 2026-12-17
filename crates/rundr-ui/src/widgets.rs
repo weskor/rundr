@@ -261,3 +261,9 @@ pub fn slot_button(k: &Kit, glyph: &'static rune::Icon) -> El {
     let c = tokens::colors(k.dark);
     hit_box(icon(glyph, space::ICON).color(c.icon_muted).a11y_hidden(), Some(space::H_SLOT), space::H_SLOT, c.hover, c.pressed, radius::SMALL).role("button")
 }
+
+/// The 20 pt cell a [`slot_button`] stands in at the end of a row that has no padding of its own to take the 2 pt its hit box adds on each side: 24 wide with a margin of those 2 pt, so the row lays out as it would with
+/// the 20 pt drawing and no box is wider than its parent. (A row with padding at that end, or a [`crate::rows::Row`]'s slot, already holds it.)
+pub fn slot_cell(button: El) -> El {
+    rune::el().size(space::HIT, space::H_SLOT).mx((space::H_SLOT - space::HIT) / 2.0).center().child(button)
+}

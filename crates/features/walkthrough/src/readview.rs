@@ -29,6 +29,11 @@ use serde_json::json;
 const SIDE: f32 = layout::SIDE;
 /// The space between two blocks of the page.
 const GAP: f32 = 24.0;
+/// How far the quiet "Previous" button's box hangs left of the page's text, so that its label lines up with it (its padding), and so how far the page's box reaches past its text: the page has that much padding, and
+/// the pager (the one that holds the button) a margin and the padding of it. A box that hangs past its parent's edge is a layout overflow.
+const HANG: f32 = 11.0;
+/// The same for the "Ask about this step" button.
+const ASK_HANG: f32 = 10.0;
 /// The tallest the Map's stage is on the page.
 const MAP_MAX_H: f32 = 220.0;
 
@@ -77,7 +82,7 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
     let step = &v.steps()[n];
     let plan = layout::plan(v.browse.tree.card_w, v.views.walk().main_w);
     let cursor = v.read_cursor();
-    let mut page = col().key("read-page").w_full().max_w(plan.page).pt(SIDE).pb(40.0).gap(GAP);
+    let mut page = col().key("read-page").w_full().max_w(plan.page + 2.0 * HANG).px(HANG).pt(SIDE).pb(40.0).gap(GAP);
     page = page.child(head(s, v, p, &Lead { space, n, step, plan: &plan, cursor }));
     if let Some(m) = map(s, v, p, n, &plan) {
         page = page.child(m);
@@ -92,7 +97,7 @@ fn step_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El 
         page = page.child(q);
     }
     page = page.child(footer::<H>(v, p, false));
-    row().key("read-center").w_full().justify_center().px(SIDE).child(page)
+    row().key("read-center").w_full().justify_center().px(SIDE - HANG).child(page)
 }
 
 /// The files the step quotes, a chip each: a press goes to that excerpt on the page.
@@ -352,7 +357,7 @@ fn also<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> O
 /// "Questions to consider" as quiet rows, and "Ask about this step" as a ghost button. A press asks the agent (typed into its terminal where the space has
 /// one and tells it, else copied). Nothing here makes a walkthrough.
 fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>) -> Option<El> {
-    let mut section = col().key("read-questions").w_full().gap(8.0).items_start();
+    let mut section = col().key("read-questions").ml(-ASK_HANG).pl(ASK_HANG).gap(8.0).items_start();
     if !step.questions.is_empty() {
         section = section.child(heading(p, "read-questions-head", "Questions to consider"));
         let mut chips = col().key("read-question-list").w_full().gap(8.0).role("list").label("Questions");
@@ -389,11 +394,11 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
         row()
             .key("read-ask")
             .h(28.0)
-            .px(10.0)
+            .px(ASK_HANG)
             .gap(6.0)
             .center_y()
             .self_start()
-            .ml(-10.0)
+            .ml(-ASK_HANG)
             .radius(rundr_ui::tokens::radius::CONTROL)
             .hover(p.layer1)
             .hover_motion(INSTANT, INSTANT)
@@ -429,16 +434,16 @@ fn footer<H: WalkHost>(v: &CV<H>, p: &Pal, rest: bool) -> El {
         }
     });
     let next = if to == "finish" { rundr_ui::widgets::tip(next, "Opens Review with the summary") } else { rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(next, "The next page"), ["l"]) };
-    let mut bar = row().key("read-footer").w_full().gap(12.0).center_y();
+    let mut bar = row().key("read-footer").ml(-HANG).pl(HANG).gap(12.0).center_y();
     if rest || v.lesson.walk.step > 0 {
-        let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").ml(-11.0).on_press(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
+        let previous = rundr_ui::buttons::ghost_button(p, "read-previous", "Previous").ml(-HANG).on_press(|s: &mut H, tx: &mut Tx| s.run("change.walk", json!({ "to": "previous" }), tx));
         bar = bar.child(rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(previous, "The previous page"), ["h"]));
     }
     bar = bar.child(el().key("space").grow(1.0).a11y_hidden());
     if let Some(title) = next_title {
         bar = bar.child(text(title).font(UI).color(p.muted).truncate().min_w(0.0).shrink().key("read-next-title"));
     }
-    col().key("read-pager").w_full().gap(16.0).child(rundr_ui::tokens::border::line_h(p.border_muted).key("read-pager-rule")).child(bar.child(next))
+    col().key("read-pager").ml(-HANG).pl(HANG).gap(16.0).child(rundr_ui::tokens::border::line_h(p.border_muted).key("read-pager-rule")).child(bar.child(next))
 }
 
 // ---- the rest --------------------------------------------------------------------------------------------------------------------------
@@ -451,7 +456,7 @@ pub fn rest_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal) -> El {
     let groups = v.rest();
     let files: usize = groups.iter().map(|g| g.files.len()).sum();
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    let mut page = col().key("read-page").w_full().max_w(plan.page).pt(SIDE).pb(40.0).gap(GAP);
+    let mut page = col().key("read-page").w_full().max_w(plan.page + 2.0 * HANG).px(HANG).pt(SIDE).pb(40.0).gap(GAP);
     page = page.child(
         col()
             .key("read-head")
@@ -503,5 +508,5 @@ pub fn rest_page<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal) -> El {
         page = page.child(col().key(format!("rest-card-group-{g}")).w_full().gap(4.0).child(head).child(text(group.note.clone()).font(UI).color(p.muted).wrap().w_full().key("note")).child(list));
     }
     page = page.child(footer::<H>(v, p, true));
-    row().key("read-center").w_full().justify_center().px(SIDE).child(page)
+    row().key("read-center").w_full().justify_center().px(SIDE - HANG).child(page)
 }

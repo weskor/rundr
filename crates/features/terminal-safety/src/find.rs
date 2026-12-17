@@ -158,7 +158,9 @@ pub fn term_find_bar<H: SafetyHost + 'static>(s: &H, key: &str) -> Option<El> {
         .on_submit(|s: &mut H, tx: &mut Tx| term_find_step(s, true, tx));
 
     // "n of m" with its numbers as odometers, or why there is nothing to count: in a slot of its own width, so the bar keeps its size.
-    let count = row().key("term-find-count").w(84.0).justify_end().gap(4.0).center_y();
+    // The last digit's slot reaches `overhang` past the figures: the slot has that much more padding and margin at its end.
+    let hang = opencode_ui::odometer::overhang(COUNT);
+    let count = row().key("term-find-count").w(84.0 + hang).pr(hang).mr(-hang).justify_end().gap(4.0).center_y();
     let count = if !searching {
         count
     } else if any {

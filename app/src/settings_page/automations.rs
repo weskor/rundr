@@ -242,7 +242,7 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
                     a.allowlist.remove(i);
                 }
             }));
-        chips = chips.child(row().key(format!("allowlist-{i}")).h(24.0).pl(8.0).gap(2.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(login.clone()).font(k.ty.ui).color(k.c.text_base)).child(rundr_ui::widgets::tip(remove, &format!("Remove {login}"))));
+        chips = chips.child(row().key(format!("allowlist-{i}")).h(24.0).pl(8.0).pr(2.0).gap(2.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).fill(k.c.layer_02).child(text(login.clone()).font(k.ty.ui).color(k.c.text_base)).child(rundr_ui::widgets::tip(remove, &format!("Remove {login}"))));
     }
     let add = |s: &mut Rundr| {
         let login = s.autos.login.text.trim().trim_start_matches('@').to_owned();

@@ -113,7 +113,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let row_words = full.then(|| a.space_name.clone());
     let said_words = [Some(a.space_name.as_str()), program_name.filter(|p| !p.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let since = s.tracker.since(&a.address);
-    let age = (since > 0).then(|| rundr_ui::when::duration(rundr_core::model::now_ms().saturating_sub(since)));
+    let age = (since > 0).then(|| rundr_core::model::now_ms().saturating_sub(since));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
         "working" | "blocked" | "done" => Mark::State(AgentState::from_word(status).unwrap_or(AgentState::Idle)),
@@ -128,8 +128,8 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     if let Some(words) = &row_words {
         r = r.detail(words.clone());
     }
-    if let Some(age) = &age {
-        r = r.action_time(text(age.clone()).key("age").font(ty::UI_SMALL_TNUM).color(c.muted_on(Surface::Hover, Ground::Deep)).single_line());
+    if let Some(ms) = age {
+        r = r.action_time(text(rundr_ui::when::short(ms)).key("age").font(ty::UI_SMALL_TNUM).color(c.muted_on(Surface::Hover, Ground::Deep)).single_line());
     }
     let mut card = None;
     if let Some(u) = unfold {
@@ -140,7 +140,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let machine = a.address.split_once('/').map(|(m, _)| m.to_owned());
 
     let said = format!("{}{}", status, if status == "blocked" { ": needs you" } else { "" });
-    let tip = [Some(name.clone()), Some(said_words), Some(said), age.map(|t| format!("{t} in this state")), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let tip = [Some(name.clone()), Some(said_words), Some(said), age.map(|ms| format!("{} in this state", rundr_ui::when::duration(ms))), machine.map(|m| format!("on {m}")), rundr_feature_ports::tip_line(s, &a.address), marked].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let e = r.build(k).label(format!("{name} {status}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("pane.focus", json!({ "pane": pane }), tx));
     // → opens the row's activity and ← closes it (the chevron is the pointer's way: it is not a Tab stop).
     let e = if unfolds {

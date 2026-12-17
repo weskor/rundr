@@ -93,6 +93,9 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
     section::<H>(p, "overview-needs", "overview-needs-head", "Needs you", None, None, vec![Part::Group(rows)])
 }
 
+/// How far the number link's box hangs left of the words it stands with (its padding), so that its figures line up with them. The line it is in (and what holds that line) reaches that far too, with that much padding.
+pub(crate) const OPEN_HANG: f32 = 4.0;
+
 // ---- the request ------------------------------------------------------------------------------------------------------------------------------
 
 /// The request's facts: the number (a link where the address may be opened) and a row of each other fact (`key`, its label, its words, its ink). In the rail they are the rows of the "Request"
@@ -125,7 +128,7 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
     let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
     let number = if openable {
         let space = space.to_owned();
-        let link = rundr_ui::widgets::hit_box(row().h(20.0).px(4.0).center().child(number), None, 20.0, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").ml(-4.0).role("link").label(format!("Open {reference} in the browser")).on_press(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
+        let link = rundr_ui::widgets::hit_box(row().h(20.0).px(OPEN_HANG).center().child(number), None, 20.0, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").ml(-OPEN_HANG).role("link").label(format!("Open {reference} in the browser")).on_press(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
         rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::leaves_keys(link), "Open request in browser", Some("change.walk:open"))
     } else {
         row().key("overview-open").h(20.0).center().child(number)
@@ -178,7 +181,7 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
 /// The facts as one wrapped line of the narrow column: the number, then each fact after a dot.
 pub fn facts_line(p: &Pal, f: Facts) -> El {
     let mut first = f.number.is_none();
-    let mut line = row().key("overview-state").w_full().gap(6.0).center_y().flex_wrap().gaps(2.0, 6.0).children(f.number);
+    let mut line = row().key("overview-state").ml(-OPEN_HANG).pl(OPEN_HANG).gap(6.0).center_y().flex_wrap().gaps(2.0, 6.0).children(f.number);
     for (key, label, words, ink) in f.parts {
         if !first {
             line = line.child(dot(p));

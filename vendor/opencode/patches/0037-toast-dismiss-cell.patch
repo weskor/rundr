@@ -1,0 +1,46 @@
+--- a/crates/opencode-ui/src/toast/view.rs	2026-12-17 16:00:47.870776691 +0100
++++ b/crates/opencode-ui/src/toast/view.rs	2026-12-17 16:06:15.768293252 +0100
+@@ -189,7 +189,9 @@
+     // rundr's patch: behind the front toast of a collapsed stack the contents are hidden (opacity 0) and the card is drawn at 95 % or 90 %: its controls are not there to press, so they are
+     // not controls (no role, no press) until the card is in front.
+     let park = |e: El| if content_shows { e } else { e.role("none").inert() };
+-    let close = park(close);
++    // rundr's patch: the close is the card's last child and its 24 pt box is 2 pt wider than the 20 pt it takes on each side: it stands in a cell of that 24 pt with the same margin, and the head has 2 pt of padding at its end (the card's
++    // padding is 2 pt less there) to hold the cell, so the row lays out as it did and no box is wider than its parent.
++    let close = el().key("toast-dismiss-cell").size(24.0, 20.0).mx(-2.0).center().child(park(close));
+     let action_btn = entry.action.as_ref().map(|action| park(action_button(s, p, id, action)));
+     let lead = match (&entry.lead, entry.icon) {
+         (Some(mark), _) => Some(el().key("toast-icon").w(16.0).h(20.0).center().child(mark.0.clone())),
+@@ -205,6 +207,7 @@
+         let body = row()
+             .key("toast-head")
+             .w_full()
++            .pr(2.0)
+             .center_y()
+             .gap(8.0)
+             .opacity(if content_shows { 1.0 } else { 0.0 })
+@@ -213,7 +216,7 @@
+             .child(title)
+             .children(action_btn)
+             .child(close);
+-        return frame::<S>(p, entry, body).py(8.0).pl(14.0).pr(8.0);
++        return frame::<S>(p, entry, body).py(8.0).pl(14.0).pr(6.0);
+     }
+ 
+     let mut content = col()
+@@ -246,13 +249,14 @@
+     let body = row()
+         .key("toast-head")
+         .w_full()
++        .pr(2.0)
+         .gap(12.0)
+         .opacity(if content_shows { 1.0 } else { 0.0 })
+         .opacity_motion(CONTENT_FADE)
+         .children(lead)
+         .child(content)
+         .child(close);
+-    frame::<S>(p, entry, body).padding(12.0)
++    frame::<S>(p, entry, body).py(12.0).pl(12.0).pr(10.0)
+ }
+ 
+ /// The card's surface around `body`; each layout sets its own padding.

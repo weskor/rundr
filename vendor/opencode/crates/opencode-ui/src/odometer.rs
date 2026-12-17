@@ -26,11 +26,21 @@ pub fn odometer_staggered(key: impl Into<String>, text: impl Into<String>, value
     odometer(key, text, value, font, color)
 }
 
+/// How far the first and the last digit of an odometer reach past its digits' advance: `RollingText` pads each digit's slot by 0.15 em on both sides (and pulls it back with a negative margin) so an italic's
+/// overhang is not cut. rundr's patch: the odometer has that much padding and the same negative margin, so its box holds its digits' slots (no box is wider than its parent) and it lays out as the digits alone do.
+/// Its own parent must hold it in turn: the room is the padding of a button, or of the row that holds it ([`overhang`]).
+pub fn overhang(font: TextStyle) -> f32 {
+    font.size * 0.15
+}
+
 fn build(label: RollingText, value: f64, font: TextStyle, color: Color) -> El {
+    let side = overhang(font);
     label
         .value(value)
         .font(font.features("\"tnum\""))
         .color(color)
         .spring(SPRING)
         .build(crate::palette::kit(crate::palette::pal(true)))
+        .px(side)
+        .mx(-side)
 }

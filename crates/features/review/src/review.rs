@@ -115,9 +115,13 @@ fn totals<V: ReviewViews>(v: &Change<V>, p: &Pal) -> El {
     let (adds, dels) = v.body.diff.files().iter().fold((0, 0), |(a, d), f| (a + f.additions(), d + f.deletions()));
     let c = rundr_ui::tokens::colors(p.dark);
     let font = ty::SMALL;
+    // The first and the last digit's slot reach `overhang` past the figures; the row has that much padding and margin, so it lays out as the figures do and no box is wider than its parent.
+    let hang = opencode_ui::odometer::overhang(font);
     row()
         .key("chg-totals")
         .gap(8.0)
+        .px(hang)
+        .mx(-hang)
         .center_y()
         .children((adds > 0).then(|| opencode_ui::odometer::odometer("adds", format!("+{adds}"), adds as f64, font, c.success_text)))
         .children((dels > 0).then(|| opencode_ui::odometer::odometer("dels", format!("\u{2212}{dels}"), dels as f64, font, c.danger_text)))
@@ -372,7 +376,7 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     let mut lead = vec![toggle];
     if v.has_picker() {
         let icon_only = plan.level(Id::Source) == 1;
-        let source = row().key("chg-source").min_w(0.0).child(crate::commitpick::build_with(s, v, k, layer, icon_only));
+        let source = row().key("chg-source").ml(-crate::commitpick::LEAD).min_w(0.0).child(crate::commitpick::build_with(s, v, k, layer, icon_only));
         lead.push(if icon_only { source } else { source.shrink() });
     }
     if plan.shown(Id::Totals) {

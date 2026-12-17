@@ -234,6 +234,7 @@ fn gap_row_expandable(look: &CodeLook, st: &DiffDocState, fill: Color, count: St
         .key("inner")
         .h(GAP_H)
         .min_w(0.0)
+        .shrink()
         .child(col().key("expand").w(w + SEPARATOR_GAP).h(GAP_H).gap(SEPARATOR_GAP).fill(look.bg).children(buttons))
         // Hovering anywhere over the count underlines it; only the words open the range.
         .child(
@@ -241,6 +242,8 @@ fn gap_row_expandable(look: &CodeLook, st: &DiffDocState, fill: Color, count: St
                 .key("content")
                 .h(GAP_H)
                 .px(look.adv)
+                .shrink()
+                .min_w(0.0)
                 .gap(12.0)
                 .center_y()
                 .hover_group()
@@ -254,11 +257,13 @@ fn gap_row_expandable(look: &CodeLook, st: &DiffDocState, fill: Color, count: St
 fn gap_row_static(p: &Pal, st: &DiffDocState, fill: Color, count: String, hint: Option<El>, cursor: Option<Color>) -> El {
     // With no way to open the range, the count starts 1ch into the gutter.
     let ch = rune::text::measure("0", &[], SEPARATOR_TEXT, None).0;
-    let inner = row().key("inner").h(GAP_H).min_w(0.0).child(
+    let inner = row().key("inner").h(GAP_H).min_w(0.0).shrink().child(
         row()
             .key("content")
             .h(GAP_H)
             .px(ch)
+            .shrink()
+            .min_w(0.0)
             .gap(12.0)
             .center_y()
             .child(text(count.clone()).key("count").font(SEPARATOR_TEXT).color(p.muted))

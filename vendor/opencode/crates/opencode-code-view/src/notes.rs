@@ -227,7 +227,8 @@ fn plus_button_shell(p: &Pal, at: f32, label: &str, tip: &str, rest: PlusRest) -
     match rest {
         PlusRest::Filled => plus.child(filled),
         PlusRest::Hidden => plus.group_opacity(0.0, 1.0).child(filled),
-        PlusRest::Quiet => plus.child(filled.group_opacity(0.0, 1.0)).child(el().key("comment-plus-quiet").size(20.0, 20.0).center().child(icon(&PLUS, 12.0).color(p.icon)).group_opacity(1.0, 0.0).inert().a11y_hidden()),
+        // rundr's patch: the two are one over the other in the box's middle (they cross-fade); in a row they stood side by side, each 8 pt past the box.
+        PlusRest::Quiet => plus.child(filled.group_opacity(0.0, 1.0).absolute(2.0, 2.0)).child(el().key("comment-plus-quiet").size(20.0, 20.0).center().child(icon(&PLUS, 12.0).color(p.icon)).group_opacity(1.0, 0.0).inert().a11y_hidden().absolute(2.0, 2.0)),
     }
 }
 

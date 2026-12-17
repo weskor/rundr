@@ -214,14 +214,21 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
     }
 }
 
-/// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover.
+/// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover. The action's 24 pt hit box ([`crate::widgets::hit_box`]) is 2 pt wider on each side than the 20 pt it takes in
+/// the row, so a slot with an action is 24 wide with a margin of those 2 pt (the row has the padding for it): the row lays out as before and no box is wider than its parent.
 fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>, wide: bool) -> El {
     let shown = mark_el(k, &format!("{key}-mark"), mark, dim).map(|e| match mark_key {
         Some(key) => e.key(key),
         None => e,
     });
-    let mut slot = row().key("mark").min_w(if wide { TIME_W } else { space::H_SLOT }).h(space::H_SLOT).center_y().a11y_hidden();
-    slot = if wide { slot.justify_end() } else { slot.center() };
+    let mut slot = row().key("mark").h(space::H_SLOT).center_y().a11y_hidden();
+    slot = if wide {
+        slot.min_w(TIME_W).justify_end()
+    } else if action.is_some() {
+        slot.min_w(space::HIT).mx((space::H_SLOT - space::HIT) / 2.0).center()
+    } else {
+        slot.min_w(space::H_SLOT).center()
+    };
     if let Some(mark) = shown {
         slot = slot.child(if action.is_some() { motion::conceal(mark) } else { mark });
     }
@@ -340,7 +347,7 @@ impl Head {
             r = r.child(agent_mark(k, &key, state, MarkSize::Dot).a11y_hidden());
         }
         if let Some(action) = self.action {
-            r = r.child(el().size(space::H_SLOT, space::H_SLOT).center().child(motion::reveal(action)));
+            r = r.child(crate::widgets::slot_cell(motion::reveal(action)));
         }
         r
     }

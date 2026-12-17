@@ -5,13 +5,13 @@ agent-panel/covered-by-floating | 0 | pressable or editable controls that an ele
 agent-panel/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 agent-panel/disabled-text:dark | 14 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 agent-panel/disabled-text:light | 14 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-agent-panel/layout-overflows | 58 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+agent-panel/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 agent-panel/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 agent-panel/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 agent-panel/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 agent-panel/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 agent-panel/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-agent-panel/pose-layout-overflows | 82 | places in the poses' trees where Rune's layout says content is wider than its box
+agent-panel/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 agent-panel/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 agent-panel/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 agent-panel/pose-text-runs:dark | 653 | text runs of the poses measured: a floor, it may not fall without --update
@@ -42,13 +42,13 @@ automations/covered-by-floating | 12 | pressable or editable controls that an el
 automations/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 automations/disabled-text:dark | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 automations/disabled-text:light | 4 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-automations/layout-overflows | 208 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+automations/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 automations/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 automations/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 automations/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 automations/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 automations/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-automations/pose-layout-overflows | 48 | places in the poses' trees where Rune's layout says content is wider than its box
+automations/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 automations/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 automations/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 automations/pose-text-runs:dark | 706 | text runs of the poses measured: a floor, it may not fall without --update
@@ -79,13 +79,13 @@ board/covered-by-floating | 0 | pressable or editable controls that an element o
 board/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 board/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 board/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-board/layout-overflows | 38 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+board/layout-overflows | 2 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 board/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 board/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 board/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 board/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 board/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-board/pose-layout-overflows | 28 | places in the poses' trees where Rune's layout says content is wider than its box
+board/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 board/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 board/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 board/pose-text-runs:dark | 650 | text runs of the poses measured: a floor, it may not fall without --update
@@ -116,13 +116,13 @@ changes/covered-by-floating | 4 | pressable or editable controls that an element
 changes/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 changes/disabled-text:dark | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 changes/disabled-text:light | 6 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-changes/layout-overflows | 248 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+changes/layout-overflows | 2 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 changes/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 changes/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 changes/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 changes/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 changes/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-changes/pose-layout-overflows | 99 | places in the poses' trees where Rune's layout says content is wider than its box
+changes/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 changes/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 changes/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 changes/pose-text-runs:dark | 2271 | text runs of the poses measured: a floor, it may not fall without --update
@@ -153,13 +153,13 @@ diagrams/covered-by-floating | 0 | pressable or editable controls that an elemen
 diagrams/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 diagrams/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 diagrams/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-diagrams/layout-overflows | 25 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+diagrams/layout-overflows | 11 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 diagrams/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 diagrams/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 diagrams/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 diagrams/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 diagrams/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-diagrams/pose-layout-overflows | 12 | places in the poses' trees where Rune's layout says content is wider than its box
+diagrams/pose-layout-overflows | 4 | places in the poses' trees where Rune's layout says content is wider than its box
 diagrams/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 diagrams/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 diagrams/pose-text-runs:dark | 256 | text runs of the poses measured: a floor, it may not fall without --update
@@ -190,13 +190,13 @@ dialogs/covered-by-floating | 0 | pressable or editable controls that an element
 dialogs/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 dialogs/disabled-text:dark | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dialogs/disabled-text:light | 2 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-dialogs/layout-overflows | 72 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+dialogs/layout-overflows | 2 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 dialogs/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 dialogs/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 dialogs/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 dialogs/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 dialogs/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-dialogs/pose-layout-overflows | 21 | places in the poses' trees where Rune's layout says content is wider than its box
+dialogs/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 dialogs/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 dialogs/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 dialogs/pose-text-runs:dark | 186 | text runs of the poses measured: a floor, it may not fall without --update
@@ -227,13 +227,13 @@ dictation/covered-by-floating | 0 | pressable or editable controls that an eleme
 dictation/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 dictation/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 dictation/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-dictation/layout-overflows | 12 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+dictation/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 dictation/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 dictation/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 dictation/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 dictation/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 dictation/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-dictation/pose-layout-overflows | 3 | places in the poses' trees where Rune's layout says content is wider than its box
+dictation/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 dictation/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 dictation/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 dictation/pose-text-runs:dark | 16 | text runs of the poses measured: a floor, it may not fall without --update
@@ -264,13 +264,13 @@ files/covered-by-floating | 0 | pressable or editable controls that an element o
 files/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 files/disabled-text:dark | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 files/disabled-text:light | 17 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-files/layout-overflows | 74 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+files/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 files/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 files/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 files/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 files/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 files/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-files/pose-layout-overflows | 14 | places in the poses' trees where Rune's layout says content is wider than its box
+files/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 files/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 files/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 files/pose-text-runs:dark | 503 | text runs of the poses measured: a floor, it may not fall without --update
@@ -301,13 +301,13 @@ find-files/covered-by-floating | 0 | pressable or editable controls that an elem
 find-files/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 find-files/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 find-files/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-find-files/layout-overflows | 16 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+find-files/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 find-files/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 find-files/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 find-files/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 find-files/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 find-files/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-find-files/pose-layout-overflows | 6 | places in the poses' trees where Rune's layout says content is wider than its box
+find-files/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 find-files/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 find-files/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 find-files/pose-text-runs:dark | 90 | text runs of the poses measured: a floor, it may not fall without --update
@@ -338,13 +338,13 @@ overview/covered-by-floating | 0 | pressable or editable controls that an elemen
 overview/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 overview/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 overview/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-overview/layout-overflows | 1 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+overview/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 overview/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 overview/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 overview/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 overview/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 overview/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-overview/pose-layout-overflows | 2 | places in the poses' trees where Rune's layout says content is wider than its box
+overview/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 overview/pose-small-hit-boxes | 3 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 overview/pose-small-hit-kinds | 3 | kinds of pressable thing of the poses under 24 pt on a side
 overview/pose-text-runs:dark | 438 | text runs of the poses measured: a floor, it may not fall without --update
@@ -375,13 +375,13 @@ ports/covered-by-floating | 0 | pressable or editable controls that an element o
 ports/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 ports/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 ports/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-ports/layout-overflows | 9 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+ports/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 ports/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 ports/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 ports/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 ports/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 ports/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-ports/pose-layout-overflows | 6 | places in the poses' trees where Rune's layout says content is wider than its box
+ports/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 ports/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 ports/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 ports/pose-text-runs:dark | 38 | text runs of the poses measured: a floor, it may not fall without --update
@@ -412,13 +412,13 @@ rewind/covered-by-floating | 0 | pressable or editable controls that an element 
 rewind/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 rewind/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 rewind/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-rewind/layout-overflows | 3 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+rewind/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 rewind/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 rewind/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 rewind/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 rewind/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 rewind/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-rewind/pose-layout-overflows | 3 | places in the poses' trees where Rune's layout says content is wider than its box
+rewind/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 rewind/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 rewind/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 rewind/pose-text-runs:dark | 22 | text runs of the poses measured: a floor, it may not fall without --update
@@ -449,13 +449,13 @@ settings/covered-by-floating | 0 | pressable or editable controls that an elemen
 settings/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 settings/disabled-text:dark | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 settings/disabled-text:light | 1 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-settings/layout-overflows | 41 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+settings/layout-overflows | 4 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 settings/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 settings/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 settings/pose-far-stops | 1 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 settings/pose-focus-clipped | 2 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 settings/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-settings/pose-layout-overflows | 49 | places in the poses' trees where Rune's layout says content is wider than its box
+settings/pose-layout-overflows | 2 | places in the poses' trees where Rune's layout says content is wider than its box
 settings/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 settings/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 settings/pose-text-runs:dark | 738 | text runs of the poses measured: a floor, it may not fall without --update
@@ -486,17 +486,17 @@ shell/covered-by-floating | 22 | pressable or editable controls that an element 
 shell/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 shell/disabled-text:light | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-shell/layout-overflows | 252 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+shell/layout-overflows | 11 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 shell/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 shell/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 shell/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 shell/pose-focus-clipped | 2 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 shell/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-shell/pose-layout-overflows | 180 | places in the poses' trees where Rune's layout says content is wider than its box
+shell/pose-layout-overflows | 1 | places in the poses' trees where Rune's layout says content is wider than its box
 shell/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 shell/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-shell/pose-text-runs:dark | 1254 | text runs of the poses measured: a floor, it may not fall without --update
-shell/pose-text-runs:light | 1254 | text runs of the poses measured: a floor, it may not fall without --update
+shell/pose-text-runs:dark | 1259 | text runs of the poses measured: a floor, it may not fall without --update
+shell/pose-text-runs:light | 1259 | text runs of the poses measured: a floor, it may not fall without --update
 shell/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 shell/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 shell/pose-text-under-4.5:dark | 2 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
@@ -507,8 +507,8 @@ shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 shell/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 shell/small-hit-boxes | 6 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2415 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2415 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2419 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2419 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 22 | text runs under 4.5:1 on what is under them
@@ -523,13 +523,13 @@ terminal/covered-by-floating | 0 | pressable or editable controls that an elemen
 terminal/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 terminal/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 terminal/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-terminal/layout-overflows | 52 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+terminal/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 terminal/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 terminal/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 terminal/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 terminal/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 terminal/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-terminal/pose-layout-overflows | 10 | places in the poses' trees where Rune's layout says content is wider than its box
+terminal/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 terminal/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 terminal/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 terminal/pose-text-runs:dark | 34 | text runs of the poses measured: a floor, it may not fall without --update
@@ -560,13 +560,13 @@ tips/covered-by-floating | 0 | pressable or editable controls that an element of
 tips/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 tips/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 tips/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-tips/layout-overflows | 14 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+tips/layout-overflows | 1 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 tips/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 tips/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 tips/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 tips/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 tips/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-tips/pose-layout-overflows | 12 | places in the poses' trees where Rune's layout says content is wider than its box
+tips/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 tips/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 tips/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 tips/pose-text-runs:dark | 66 | text runs of the poses measured: a floor, it may not fall without --update
@@ -597,13 +597,13 @@ walkthrough/covered-by-floating | 0 | pressable or editable controls that an ele
 walkthrough/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 walkthrough/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 walkthrough/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-walkthrough/layout-overflows | 84 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+walkthrough/layout-overflows | 30 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 walkthrough/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 walkthrough/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 walkthrough/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 walkthrough/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 walkthrough/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-walkthrough/pose-layout-overflows | 45 | places in the poses' trees where Rune's layout says content is wider than its box
+walkthrough/pose-layout-overflows | 24 | places in the poses' trees where Rune's layout says content is wider than its box
 walkthrough/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 walkthrough/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 walkthrough/pose-text-runs:dark | 526 | text runs of the poses measured: a floor, it may not fall without --update
@@ -634,13 +634,13 @@ worktree/covered-by-floating | 0 | pressable or editable controls that an elemen
 worktree/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 worktree/disabled-text:dark | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 worktree/disabled-text:light | 12 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-worktree/layout-overflows | 35 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+worktree/layout-overflows | 1 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 worktree/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 worktree/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 worktree/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
 worktree/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
 worktree/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
-worktree/pose-layout-overflows | 12 | places in the poses' trees where Rune's layout says content is wider than its box
+worktree/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 worktree/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 worktree/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
 worktree/pose-text-runs:dark | 56 | text runs of the poses measured: a floor, it may not fall without --update

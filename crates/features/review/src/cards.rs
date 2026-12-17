@@ -127,7 +127,8 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El
     let record = v.sends.for_note(&note.id);
     let now = rundr_core::model::now_ms();
     let last = rundr_change::sends::note_head(record, note.told.as_ref().map(|t| t.agent.as_str()), now as i64);
-    let mut head = row().key("head").w_full().gap(8.0).center_y().min_h(24.0).child(text("You").font(UI_MED).color(p.text).single_line().key("author")).child(text(last.unwrap_or_else(|| "draft".to_owned())).font(SMALL).color(p.muted).single_line().key("sent"));
+    // The `⋯` at its end is 24 pt to hit in the 20 pt it takes: the head reaches 2 pt into the card's padding and has that much of its own, to hold the box.
+    let mut head = row().key("head").mr(-2.0).pr(2.0).gap(8.0).center_y().min_h(24.0).child(text("You").font(UI_MED).color(p.text).single_line().key("author")).child(text(last.unwrap_or_else(|| "draft".to_owned())).font(SMALL).color(p.muted).truncate().min_w(0.0).shrink().key("sent"));
     if let Some(place) = place {
         head = head.child(text(place).font(SMALL).color(p.muted).truncate_fade().min_w(0.0).shrink().key("place"));
     }
@@ -136,9 +137,9 @@ fn saved<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, n: usize, here: bool) -> El
     }
     // What the agent did with it: the answer changed the lines this note was on (the outdated treatment of every caveat), in words.
     if record.is_some_and(|r| r.note_touched(&note.id)) {
-        head = head.child(row().key("touched").gap(4.0).center_y().child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, "The code under this note changed")).child(text("Code changed since").font(SMALL).color(p.muted).single_line()));
+        head = head.child(row().key("touched").gap(4.0).center_y().min_w(0.0).shrink().child(rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_OUTDATED, "The code under this note changed")).child(text("Code changed since").font(SMALL).color(p.muted).truncate().min_w(0.0).shrink()));
     }
-    head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(more::<H>(p, at, n));
+    head = head.child(row().key("space").grow(1.0).min_w(0.0).a11y_hidden()).child(rundr_ui::widgets::slot_cell(more::<H>(p, at, n)));
     c = c.child(head).child(text(note.body.clone()).font(BODY).color(p.text).wrap().key("body"));
     // "Sent to Claude Code 2h ago" says only that it went; with a record the line says what became of it. A note sent before records existed keeps the old words.
     if let Some(r) = record {

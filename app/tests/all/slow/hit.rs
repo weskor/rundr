@@ -149,7 +149,7 @@ fn the_activity_chevron_opens_the_activity_from_inside_its_box_and_a_press_outsi
 #[test]
 fn a_toast_s_dismiss_and_its_action_press_from_inside_their_boxes_and_not_from_outside() {
     let els = tree("toasts", &[]);
-    let (dismiss, copy) = (rect(&els, "toast-dismiss", "status-toast-3/toast-head/toast-dismiss"), rect(&els, "toast-copy-details", "toast-copy-details"));
+    let (dismiss, copy) = (rect(&els, "toast-dismiss", "status-toast-3/toast-head/toast-dismiss-cell/toast-dismiss"), rect(&els, "toast-copy-details", "toast-copy-details"));
     let gone = |after: &[Value]| !has(after, "status-toast-3");
     assert!(!gone(&els));
     let front = rect(&els, "status-toast-3", "status-toast-3");

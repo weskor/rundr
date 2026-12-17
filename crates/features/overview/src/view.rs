@@ -67,7 +67,9 @@ fn mark(p: &Pal, status: CheckStatus) -> El {
 
 /// The title, and under it what the page has to say of the request's state in the narrow column (the wide one has them in the rail): the line of facts, the labels and the reviewers.
 fn head<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, found: Option<&RequestInfo>, details: Option<&RequestDetails>, lay: &Layout) -> El {
-    let mut head = col().key("overview-head").w_full().gap(8.0);
+    // In the narrow column the line of facts reaches `OPEN_HANG` into the page's padding (see `rail::facts_line`), so the head does too.
+    let mut head = col().key("overview-head").gap(8.0);
+    head = if lay.wide() { head.w_full() } else { head.ml(-rail::OPEN_HANG).pl(rail::OPEN_HANG) };
     let title = match found {
         Some(info) => details.map_or(info.title.as_str(), |d| d.title.as_str()),
         // No request: the change is named by its first commit, and the page says so quietly.

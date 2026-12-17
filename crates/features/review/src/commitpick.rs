@@ -147,7 +147,7 @@ pub(super) fn build_with<H: ReviewHost>(s: &H, v: &CV<H>, k: &Kit, layer: &mut V
         _ => "Choose what to read: All changes, the uncommitted changes or one commit".to_owned(),
     };
     let button = rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(rundr_ui::buttons::member(button, rundr_ui::theme::pal(k.dark)), &tip), ["space", "c"]);
-    let anchor = row().key("change-commits-trigger").ml(-LEAD).child(button);
+    let anchor = row().key("change-commits-trigger").child(button);
     let anchor = if icon_only { anchor } else { anchor.shrink().min_w(MIN_W) };
     if open {
         popover_under(s, v, k, layer, "change-commits-trigger");
