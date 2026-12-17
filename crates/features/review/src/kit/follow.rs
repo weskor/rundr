@@ -23,6 +23,36 @@ pub fn rows_in_view<V: ReviewViews>(v: &Change<V>, rows: Range<usize>) -> Range<
     model_span(rows, |r| super::drawn(v).row_meta(r).map(|meta| super::quiet::model_meta(kit, meta)), &model).unwrap_or(0..0)
 }
 
+/// What the kit owes of the last jump it was asked for. A jump scrolls the list at the end of the kit's frame and the rows in view are reported when it is laid out, so until the report that shows where the
+/// jump was to land, the last report is older than the list's place ([`scroll_to`] does not trust it then). The rows the kit reports come from the list: `rows_visible` is called when the range of rows
+/// in view changes, so a jump that moves nothing makes no report; and a wheel's report is a report too, which does not tell the jump landed unless it shows its row where the jump puts it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Jump {
+    /// No jump is out: the last report is where the list is.
+    #[default]
+    Reported,
+    /// A jump to the model's row `at` was asked and no report has shown it landed: a header's lands when it is the first row in view, any other row when it is among them.
+    Asked { at: usize, header: bool },
+}
+
+impl Jump {
+    /// A jump to row `at` is asked while the last report put `seen` in view (with an earlier jump out, `seen` is older than the list's place). A jump that is certain to move nothing (a header
+    /// already the first row in view; a line already inside the rows, not at their edges where a row is partly cut, and not held at the top) leaves nothing owed: no report would come to clear it.
+    fn ask(&mut self, at: usize, header: bool, top: bool, seen: &Range<usize>) {
+        let moves_nothing = *self == Jump::Reported && if header { seen.start == at } else { !top && seen.start < at && at + 1 < seen.end };
+        *self = if moves_nothing { Jump::Reported } else { Jump::Asked { at, header } };
+    }
+
+    /// The rows in view (the model's) were reported.
+    pub(super) fn report(&mut self, rows: &Range<usize>) {
+        if let Jump::Asked { at, header } = *self
+            && (if header { rows.start == at } else { rows.contains(&at) })
+        {
+            *self = Jump::Reported;
+        }
+    }
+}
+
 /// Scrolls the kit's list to the model's row `at`, as little as it takes (a file's header goes to the top: it is the one row the kit scrolls to by itself). A card is scrolled to by the line it hangs
 /// under; a bar by the line next to it. `top`: hold the row at the top of the view.
 pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &mut Tx) {
@@ -31,12 +61,28 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
         at -= 1;
     }
     let Some(&row) = v.body.rows.get(at) else { return };
-    // What the kit reported of the rows in view is the last frames': a jump asked since then has not moved the list yet (it does at the end of its frame), so the report is not where the list is. The jump
-    // that follows one before the report catches up takes the kit's own way, which does not read it.
-    let moving = v.views.review().kit.as_deref().is_some_and(|k| k.jumps_unreported.replace(2) > 0);
+    // The row the jump is to bring in view: a file's header for a header or a note (`scroll_to_file`), else the row itself.
+    let (target, header) = match row {
+        Row::File(_) => (at, true),
+        Row::Note(f) => (v.body.rows[..at].iter().rposition(|r| *r == Row::File(f)).unwrap_or(at), true),
+        _ => (at, false),
+    };
+    let moving = v.views.review().kit.as_deref().is_some_and(|k| k.jump != Jump::Reported);
+    if !jump(v, at, row, top, moving, tx) {
+        return;
+    }
+    let seen = v.nav.visible.clone();
+    if let Some(k) = v.views.review_mut().kit.as_deref_mut() {
+        k.jump.ask(target, header, top, &seen);
+    }
+}
+
+/// The jump itself, asked of the kit; whether it asked one. `moving`: an earlier jump is out (what the kit reported of the rows in view is the last frames': a jump asked since then has not moved the list
+/// yet), so the one that follows it before the report catches up takes the kit's own way, which does not read the report.
+fn jump<V: ReviewViews>(v: &mut Change<V>, at: usize, row: Row, top: bool, moving: bool, tx: &mut Tx) -> bool {
     let line = match row {
         Row::File(f) | Row::Note(f) => {
-            let Some(k) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_file(kit, f as usize)) else { return };
+            let Some(k) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_file(kit, f as usize)) else { return false };
             // A header above the rows in view goes to the top by one reveal of its row: that is where a reveal from above puts a row. The kit's `scroll_to_file` does it from anywhere, by revealing the last
             // row of the list first (so the reveal comes from above) and the header after: a list of ten thousand rows builds its window at the end and then the one at the file, and a jump up the
             // page costs twice what it needs. A header at or below the first row in view still takes the kit's way (a reveal from below would put it at the bottom), and so does one asked while the list is
@@ -48,9 +94,11 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
                 && at < v.nav.visible.start
                 && let Some(key) = header_key(v, f as usize)
             {
-                return tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
+                tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
+                return true;
             }
-            return super::drawn_mut(v).scroll_to_file(k, tx);
+            super::drawn_mut(v).scroll_to_file(k, tx);
+            return true;
         }
         Row::Bar { f, gap } => {
             let files = super::model(v).files();
@@ -61,13 +109,14 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
         }
         row => cursor_line(row, super::model(v).files()),
     };
-    let Some(line) = line.and_then(|line| v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_line(kit, line))) else { return };
+    let Some(line) = line.and_then(|line| v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_line(kit, line))) else { return false };
     if top {
-        return super::drawn_mut(v).scroll_to_line(line.file, line.at, tx);
+        super::drawn_mut(v).scroll_to_line(line.file, line.at, tx);
+        return true;
     }
-    if let Some(key) = line_key(super::drawn_mut(v), line) {
-        tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
-    }
+    let Some(key) = line_key(super::drawn_mut(v), line) else { return false };
+    tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
+    true
 }
 
 /// The key of the row of `line`, as the kit tells it of its cursor's row: the cursor is put on the line for a moment, and back. `None` where the line has no row (its file is folded).
@@ -89,4 +138,47 @@ pub fn header_key<V: ReviewViews>(v: &mut Change<V>, f: usize) -> Option<String>
     let line = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_line(kit, first))?;
     let key = line_key(super::drawn_mut(v), line)?;
     key.split_once('.').map(|(front, _)| front.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Jump;
+
+    #[test]
+    fn a_header_already_first_in_view_is_no_jump_to_wait_for() {
+        let mut j = Jump::default();
+        j.ask(40, true, false, &(40..60));
+        assert_eq!(j, Jump::Reported, "nothing moves, so no report will come to clear it");
+        j.ask(70, true, false, &(40..60));
+        assert_eq!(j, Jump::Asked { at: 70, header: true }, "the next jump asks the kit as it would have");
+    }
+
+    #[test]
+    fn a_report_that_does_not_show_the_jump_landed_does_not_end_it() {
+        let mut j = Jump::default();
+        j.ask(100, true, false, &(0..20));
+        // The wheel moved the list: its report puts rows in view that are not the header at the top.
+        j.report(&(30..50));
+        assert_eq!(j, Jump::Asked { at: 100, header: true }, "a wheel's report between two jumps is not the first jump's");
+        // The kit's first step (the end of the list): the header is in view but not first.
+        j.report(&(95..115));
+        assert_eq!(j, Jump::Asked { at: 100, header: true });
+        j.ask(10, true, false, &(95..115));
+        assert_eq!(j, Jump::Asked { at: 10, header: true }, "the second jump is asked while the first is out");
+        j.report(&(10..30));
+        assert_eq!(j, Jump::Reported, "the header is first in view");
+    }
+
+    #[test]
+    fn a_line_already_inside_the_rows_is_no_jump_unless_held_at_the_top_or_at_an_edge() {
+        let mut j = Jump::default();
+        j.ask(50, false, false, &(40..60));
+        assert_eq!(j, Jump::Reported);
+        j.ask(59, false, false, &(40..60));
+        assert_eq!(j, Jump::Asked { at: 59, header: false }, "the last row in view may be cut");
+        j.report(&(50..70));
+        assert_eq!(j, Jump::Reported);
+        j.ask(50, false, true, &(40..60));
+        assert_eq!(j, Jump::Asked { at: 50, header: false }, "held at the top: it moves");
+    }
 }

@@ -57,7 +57,7 @@ pub fn build<H: ReviewHost>(s: &H, _cx: &mut Cx<H>, _k: &Kit, v: &CV<H>, space: 
     let tree_w = tree_width(s, v, space);
     let mut body = row().key("chg-body").w_full().grow(1.0).min_h(0.0);
     if let Some(w) = tree_w {
-        body = body.child(crate::treeview::column(s, v, p, w));
+        body = body.child(crate::treeview::column(s, v, p, space, w));
     }
     body = body.child(crate::diff::column(s, v, space, p));
     if let Some(w) = tree_w {
@@ -91,7 +91,7 @@ fn tree_handle<H: ReviewHost>(space: &str, width: f32) -> El {
 fn sheet<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> Vec<El> {
     let w = TREE_W.min((v.browse.tree.card_w - 56.0).max(200.0));
     let scrim = el().key("chg-tree-scrim").absolute(0.0, 0.0).w_full().h_full().fill(p.scrim).a11y_hidden().on_press(|s: &mut H, tx: &mut Tx| s.close_sheet(tx));
-    let panel = col().key("chg-tree-sheet").role("dialog").label("Files").absolute(0.0, 0.0).h_full().fill(p.bg_base).elevate(p.overlay).on_press(|_: &mut H| {}).child(crate::treeview::column(s, v, p, w));
+    let panel = col().key("chg-tree-sheet").role("dialog").label("Files").absolute(0.0, 0.0).h_full().fill(p.bg_base).elevate(p.overlay).on_press(|_: &mut H| {}).child(crate::treeview::column(s, v, p, space, w));
     let _ = space;
     vec![scrim, panel]
 }

@@ -84,9 +84,10 @@ pub trait TreeActs: ReviewHost {
 
     /// What the tree follows, after the diff moved: the file being read becomes the highlighted row and its folders open. It acts when the file is another one than last time (and never while a filter
     /// narrows the tree). True when it did. The tree's scroll is not asked for here (that takes a `Tx`, which the code view's report of the rows in view does not give): the view mounts a mark that asks
-    /// for it (`treeview::follow_mark`, read from `follows`), in the commit this change makes, so the file crossing is one commit, and no frame has to follow it.
+    /// for it (`treeview::follow_mark`, read from `follows`, once per follow), in the commit this change makes, so the file crossing is one commit, and no frame has to follow it.
     fn change_tree_follow(&mut self, id: &str) -> bool {
-        let shown = self.view(id).is_some_and(|v| self.change_tree_width(v, id).is_some());
+        // The tree is drawn beside the diff, or as the sheet over it where the card is narrow.
+        let shown = self.view(id).is_some_and(|v| self.change_tree_width(v, id).is_some() || crate::review::sheet_open(self, v, id));
         let Some(v) = self.view_mut(id) else { return false };
         if !shown || v.browse.tree.model.is_filtering() {
             return false;

@@ -56,20 +56,24 @@ struct Decor {
 
 /// The column at `width`: the filter and, at its end, the funnel; then the tree. Its inner edge is OpenCode's 1 pt `border` (`ui.panelSidebar`: `session-review-v2-sidebar`), the full
 /// height of the column, which takes its room from the contents (so the tree ends inside it); the rows stand 14 pt from it and 8 from the column's start (`border_layout`).
-pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, width: f32) -> El {
+pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, width: f32) -> El {
     let nk = kit(p);
     let top = row().key("change-tree-top").w_full().items_center().child(filter(s, p).grow(1.0).min_w(0.0)).child(funnel(s, v, p));
-    line_end(col().key("chg-tree").w(width).h_full().fill(p.bg_base), p.border).child(top).child(rows(s, v, p, nk)).children(follow_mark::<H>(v))
+    line_end(col().key("chg-tree").w(width).h_full().fill(p.bg_base), p.border).child(top).child(rows(s, v, p, nk)).children(follow_mark::<H>(v, space))
 }
 
 /// What scrolls the tree to the file the diff is at. The follow itself (`TreeActs::change_tree_follow`) is state and takes no `Tx`, which the code view's report of the rows in view does not give; a scroll
-/// is a request on a `Tx`. This is an element that stands for it: keyed by how many times the tree followed, so each follow mounts it again, and asking when it mounts, in the commit that follow made. It has
-/// no size and nothing in it; the tree's own scroll (the person's wheel in it) is never asked for again by it, as the follow is only again when the diff goes to another file.
-fn follow_mark<H: ReviewHost>(v: &CV<H>) -> Option<El> {
+/// is a request on a `Tx`. This is an element that stands for it: keyed by how many times the tree followed, so each follow mounts it, and asking when it mounts, in the commit that follow made. It has
+/// no size and nothing in it. It mounts again with the tree's column (Walkthrough and back, a resize, the files landing) without a follow: `Pane::take_scroll` says the follow was asked for, and the person's
+/// wheel in the tree is not fought. The write is to `scrolled`, which no view reads, so the handler is `live_only` and costs no second build.
+fn follow_mark<H: ReviewHost>(v: &CV<H>, space: &str) -> Option<El> {
     let path = v.browse.tree.followed.clone().filter(|_| v.browse.tree.model.visible_len() > 0)?;
-    Some(el().key(format!("change-tree-follow-{}", v.browse.tree.follows)).size(0.0, 0.0).on_mount(move |_: &mut H, tx: &mut Tx| {
+    let (follow, space) = (v.browse.tree.follows, space.to_owned());
+    Some(el().key(format!("change-tree-follow-{follow}")).size(0.0, 0.0).on_mount(move |s: &mut H, tx: &mut Tx| {
         tx.live_only();
-        tx.scroll_into_view_in(rundr_change::tree::KEY.to_owned(), path.clone());
+        if s.view_mut(&space).is_some_and(|v| v.browse.tree.take_scroll(follow)) {
+            tx.scroll_into_view_in(rundr_change::tree::KEY.to_owned(), path.clone());
+        }
     }))
 }
 

@@ -213,13 +213,24 @@ pub struct Pane {
     pub followed: Option<String>,
     /// How many times the tree followed: the view mounts a mark keyed by it, which asks for the tree's scroll to `followed` (a follow of the same file again, after the tree was rebuilt, scrolls again).
     pub follows: u32,
+    /// The follow (a value of `follows`) whose scroll was last asked for. The mark mounts again whenever the tree's column does (the Walkthrough and back, another view and back, a resize past the
+    /// breakpoint, the files landing after a skeleton), and the person may have wheeled the tree elsewhere since: it asks only for a follow it has not asked for ([`Pane::take_scroll`]). Not a phase:
+    /// it is an identity compared with `follows` (equal: asked), has no states of its own and no order of events to get wrong; it is written in the mount handler, which says `live_only` because the view reads it nowhere.
+    pub scrolled: u32,
     /// The Change view's width as it was last laid out; 0 until it has been.
     pub card_w: f32,
 }
 
 impl Default for Pane {
     fn default() -> Pane {
-        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), kind: None, followed: None, follows: 0, card_w: 0.0 }
+        Pane { model: TreeModel::new().key(KEY), scope: Scope::Changed, query: String::new(), kind: None, followed: None, follows: 0, scrolled: 0, card_w: 0.0 }
+    }
+}
+
+impl Pane {
+    /// Whether the scroll to the file of follow `follow` is still to be asked, and from now on it is not: true once per follow however many times the mark of it mounts.
+    pub fn take_scroll(&mut self, follow: u32) -> bool {
+        std::mem::replace(&mut self.scrolled, follow) != follow
     }
 }
 
@@ -314,6 +325,18 @@ mod tests {
 
     /// The page draws the visible rows only as the file it follows (the bar's `3/200`, the tree's highlight), so it is built again when scrolling moves that and not before: a bar that is not
     /// built again would say the file that was in view a moment ago.
+    /// The tree's column goes away and comes back (Walkthrough and back, a resize under the breakpoint and back, the files landing): its mark mounts again for the same follow, and the person's wheel in the tree stays where it is.
+    #[test]
+    fn a_mark_that_mounts_again_for_the_same_follow_asks_no_scroll() {
+        let mut pane = Pane { follows: 1, ..Pane::default() };
+        assert!(pane.take_scroll(1), "the follow asks once");
+        assert!(!pane.take_scroll(1), "the column came back: the same follow is not asked again");
+        assert!(!pane.take_scroll(1));
+        pane.follows = 2;
+        assert!(pane.take_scroll(2), "the diff went to another file: asked");
+        assert!(!pane.take_scroll(2));
+    }
+
     #[test]
     fn scrolling_asks_for_the_view_only_when_the_file_that_is_followed_changes() {
         // Rows 0 to 3 are file 0 (its header and three lines), 4 to 7 file 1, 8 to 11 file 2.

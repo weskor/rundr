@@ -1245,7 +1245,7 @@ mod composer {
             frames(rt, 120);
         };
         let mut said = Vec::new();
-        for (name, steps) in [("down", vec![vec![15]]), ("up past, then down to it, in one frame", vec![vec![15], vec![3, 8]]), ("up", vec![vec![15], vec![8]]), ("down past, then up to it, in one frame", vec![vec![3], vec![15, 10]])] {
+        for (name, steps) in [("down", vec![vec![15]]), ("up past, then down to it, in one frame", vec![vec![15], vec![3, 8]]), ("up", vec![vec![15], vec![8]]), ("down past, then up to it, in one frame", vec![vec![3], vec![15, 10]]), ("a jump that moves nothing, then one up", vec![vec![15], vec![15], vec![8]])] {
             for files in &steps {
                 jump(&mut rt, files);
             }
@@ -1262,6 +1262,21 @@ mod composer {
         });
         frames(&mut rt, 120);
         said.push(("after the wheel", 9, from_top(&rt, 9)));
+        // A jump is out, the wheel's report comes between it and the next jump, and the next one is for a header above the rows the wheel left in view.
+        jump(&mut rt, &[15]);
+        rt.update(|s, tx| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            let at = v.body.rows.iter().position(|r| *r == Row::File(3)).unwrap();
+            rundr_feature_review::kit::scroll_to(v, at, false, tx);
+        });
+        rt.wheel(640.0, 400.0, 1500.0);
+        rt.update(|s, tx| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            let at = v.body.rows.iter().position(|r| *r == Row::File(5)).unwrap();
+            rundr_feature_review::kit::scroll_to(v, at, false, tx);
+        });
+        frames(&mut rt, 120);
+        said.push(("the wheel between two jumps", 5, from_top(&rt, 5)));
         for (name, f, at) in said {
             assert!(at.is_some_and(|y| (-1.0..=2.0).contains(&y)), "{name}: header {f} is {at:?} from the top of the list");
         }
