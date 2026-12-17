@@ -3,8 +3,8 @@
 
 use crate::state::Rundr;
 use rundr_automations::{client::Client, engine::Command, model::Ms};
-use rundr_core::model::Alert;
-use rundr_feature_agent_panel::{AgentLinks, AgentPanelHost, AgentPanelScenes, Arrange, Page, Snapshot};
+use rundr_core::model::{Alert, Posted};
+use rundr_feature_agent_panel::{AgentLinks, Ask, AgentPanelHost, AgentPanelScenes, Arrange, Page, Snapshot};
 use rundr_feature_side::{Focus, State, Tabs, machine::Event};
 use rundr_kernel::host::SceneHost as _;
 use rundr_ui::window::Panel;
@@ -19,7 +19,13 @@ impl AgentPanelHost for Rundr {
     fn terminal_space(&self, terminal: &str) -> Option<&str> { self.model.space_of(&self.model.pane_of(terminal)?).map(|space| space.id.as_str()) }
     fn agent_name(&self, terminal: &str) -> String { self.agent_display_name(terminal) }
     fn engine_send(&mut self, key: String, command: Command, request: String) { self.engine_ask_send(&key, 0, command, request) }
-    fn needs_you(&mut self, terminal: &str) { self.alert(terminal, Alert::Blocked, false) }
+    fn ask(&mut self, terminal: &str, ask: Ask) {
+        match ask {
+            Ask::Waits => self.alert(terminal, Alert::Blocked, false, Posted::Ask),
+            Ask::InView if self.window_active => self.looked_at(&[], Some(terminal)),
+            Ask::InView => {}
+        }
+    }
     fn withdraw(&mut self, tx: &mut Tx) -> bool { self.side_state().has(Panel::Agent) && self.side_event(Event::Withdrawn { panel: Panel::Agent }, tx) }
 }
 

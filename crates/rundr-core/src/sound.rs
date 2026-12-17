@@ -62,3 +62,38 @@ fn run(program: &str, args: &[&str], path: &std::path::Path) -> Result<(), Strin
         }
     }
 }
+
+const DONE: &[u8] = include_bytes!("../assets/sounds/done.mp3");
+const BLOCKED: &[u8] = include_bytes!("../assets/sounds/request.mp3");
+
+/// The bundled sound for an alert, written once to a temp file players can open.
+fn bundled(alert: crate::model::Alert) -> Result<std::path::PathBuf, String> {
+    let (name, bytes) = if alert == crate::model::Alert::Done { ("done", DONE) } else { ("blocked", BLOCKED) };
+    let path = std::env::temp_dir().join(format!("rundr-{}-{name}.mp3", std::process::id()));
+    if !path.exists() {
+        std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
+    Ok(path)
+}
+
+/// Plays the alert's bundled sound to its end ([`play_file`]'s rules).
+pub fn play_alert(alert: crate::model::Alert) -> Result<(), String> {
+    play_file(&bundled(alert)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Alert;
+
+    #[test]
+    fn the_bundled_sounds_are_mp3s_written_where_players_can_open_them() {
+        for alert in [Alert::Done, Alert::Blocked] {
+            let path = bundled(alert).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            // An ID3 tag or an MPEG frame sync.
+            assert!(bytes.starts_with(b"ID3") || (bytes[0] == 0xff && bytes[1] & 0xe0 == 0xe0), "{path:?}");
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # path | sites | seam: what the window's thread does there and why it is bounded. A new site fails; so does a file not listed here; the numbers only shrink.
 # The engine's commands are never here: they go through `autos_send` and come back as an event. Refresh with scripts/guardrails.sh no-blocking-ui --update.
-app/src/alerts.rs | 3 | seam: the alert's sound and the test log: both run on the `play` thread (`alerts::play`) or behind the `RUNDR_NOTIFY_LOG` test seam; not the window's
+app/src/alerts.rs | 1 | seam: the alert's sound and the test log: both run on the `play` thread (`alerts::play`) or behind the `RUNDR_NOTIFY_LOG` test seam; not the window's
 app/src/automations.rs | 1 | seam: an engine of this process (a scene's, `attach_local`) answers in memory without a socket or a lease; a window has none, its commands go through a worker (`engine_ask_send`)
 app/src/automations/reach.rs | 1 | seam: `core_send`: a person's own send, called only from the `rundr-send` worker; one call, the core's own timeout
 app/src/boot/mod.rs | 1 | seam: `boot_restore` reads the small `boot.json` once, at the start, before the first frame (docs/architecture.md, "The window is there at once")

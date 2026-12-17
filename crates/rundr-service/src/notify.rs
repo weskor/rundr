@@ -44,6 +44,12 @@ pub enum Posted {
     No,
 }
 
+/// A banner through `osascript` (a Mac app that cannot post a notification of its own), started and not waited for.
+pub fn osascript(title: &str, body: &str) -> std::io::Result<std::process::Child> {
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    Command::new("osascript").args(["-e", &format!("display notification {} with title {}", quote(body), quote(title))]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+}
+
 /// Posts a notification as this platform can without a window. Never waits for the system.
 pub fn post_desktop(_id: &str, title: &str, body: &str) -> Posted {
     if let Some(path) = std::env::var_os("RUNDR_NOTIFY_LOG") {
@@ -57,8 +63,7 @@ pub fn post_desktop(_id: &str, title: &str, body: &str) -> Posted {
         return Posted::Off;
     }
     let started = if cfg!(target_os = "macos") {
-        let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-        Command::new("osascript").args(["-e", &format!("display notification {} with title {}", quote(body), quote(title))]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        osascript(title, body)
     } else if cfg!(unix) {
         Command::new("notify-send").args(["--app-name=rundr", "--", title, body]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
     } else {

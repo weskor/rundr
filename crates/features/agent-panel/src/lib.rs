@@ -8,7 +8,7 @@
 //! - [`machine`]: the phases of that form for the terminal in view: filling in, sent, refused, answered, ended.
 //! - [`view`]: the head (who said it, when, the switch between agents, the close button) and the body (the spec's tree).
 //!
-//! **It never opens the region, never brings its tab in front and never takes the keyboard**: what arrives makes a dot ([`unread`]) and, for a spec that asks, one notification ([`AgentPanelHost::needs_you`]).
+//! **It never opens the region, never brings its tab in front and never takes the keyboard**: what arrives makes a dot ([`unread`]) and, for a spec that asks, one notification ([`AgentPanelHost::ask`]).
 //! The tab is there while a terminal of the space shows something ([`available`]). The window implements [`AgentPanelHost`] and calls [`register`] once; nothing here names its state.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,8 +59,8 @@ pub trait AgentPanelHost: Panels + Commands + AgentLinks + rundr_kernel::host::S
     fn agent_name(&self, terminal: &str) -> String;
     /// Sends `command` to the engine **off the UI thread** as the control `key`: the answer comes back to [`answered`].
     fn engine_send(&mut self, key: String, command: Command, request: String);
-    /// The agent in `terminal` asked something and the panel is not in view: said once, as an agent that needs the person is (settings decide whether it sounds or shows).
-    fn needs_you(&mut self, terminal: &str);
+    /// What happens to the ask of the agent in `terminal` (see [`Ask`]).
+    fn ask(&mut self, terminal: &str, ask: Ask);
     /// The selected space's region lets go of the Agent panel's tab, if it holds it: what the side machine says it shows then. Whether the region changed.
     fn withdraw(&mut self, tx: &mut Tx) -> bool;
 }
@@ -70,6 +70,15 @@ pub trait AgentLinks {
     /// The person pressed a link that shows `shown` and goes to `target` (an `https://` address; `shown` is empty when the words are not known): the window opens it at once when `shown` is the
     /// address and asks first otherwise, as it does for a link in terminal text (`rundr_term::links::doubt`).
     fn ask_link(&mut self, shown: &str, target: &str);
+}
+
+/// What the window is told of an agent's ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The agent asked something and the panel is not in view: said once, as an agent that needs the person is (settings decide whether it sounds or shows).
+    Waits,
+    /// The panel is in front and shows the terminal's content, in the window the person is at: the notification of its ask, if the window posted one, has done its work.
+    InView,
 }
 
 /// What changed in an entry, as far as "unread" is concerned.
@@ -218,6 +227,9 @@ pub fn tick(s: &mut dyn AgentPanelHost, tx: &mut Tx) -> bool {
         for (terminal, mark) in &here {
             changed |= page.seen.insert(terminal.clone(), *mark) != Some(*mark);
         }
+        if let Some(terminal) = in_view(s, &space).map(|e| e.terminal.clone()) {
+            s.ask(&terminal, Ask::InView);
+        }
     }
     // Content that went never moves the keyboard: the region lets go of the tab only while the keyboard is in the terminals, and is asked again when it gets there.
     let letting_go = here.is_empty() && !s.panel_keys();
@@ -253,7 +265,7 @@ fn follow(s: &mut dyn AgentPanelHost, revision: u64) {
         }
     }
     for terminal in say {
-        s.needs_you(&terminal);
+        s.ask(&terminal, Ask::Waits);
     }
 }
 

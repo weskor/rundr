@@ -76,6 +76,15 @@ pub enum Alert {
     Done,
 }
 
+/// What a notification in the system's list was posted for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Posted {
+    /// The agent's status: it finished, or is blocked.
+    Status,
+    /// The agent asks for an answer in the Agent panel.
+    Ask,
+}
+
 /// What core and the user's attention say about one terminal.
 #[derive(Clone, Debug, Default)]
 pub struct Agent {
@@ -89,6 +98,8 @@ pub struct Agent {
     pub seq: u64,
     /// When the state last changed, ms since the epoch (0: not since the app started).
     pub since: u64,
+    /// What of this terminal the system's notification list holds, until the person looks (`take_looked_at`).
+    pub posted: Option<Posted>,
 }
 
 #[derive(Default)]
@@ -561,6 +572,25 @@ impl Model {
         changed
     }
 
+    /// Records that the system's notification list holds one for `addr` (posted with the id the window makes of its address).
+    pub fn note_posted(&mut self, addr: &str, what: Posted) {
+        self.agents.entry(addr.to_owned()).or_insert_with(|| Agent { seen: true, ..Default::default() }).posted = Some(what);
+    }
+
+    /// The terminals whose posted notification the person has come to, forgotten here (the caller takes them off the list): every one among `looking`, and an ask whose answer is the Agent
+    /// panel's content in view (`in_panel`).
+    pub fn take_looked_at(&mut self, looking: &[String], in_panel: Option<&str>) -> Vec<String> {
+        let mut taken = Vec::new();
+        for (addr, a) in &mut self.agents {
+            if a.posted.is_some_and(|p| looking.contains(addr) || (p == Posted::Ask && in_panel == Some(addr.as_str()))) {
+                a.posted = None;
+                taken.push(addr.clone());
+            }
+        }
+        taken.sort();
+        taken
+    }
+
     /// What the UI shows: working, blocked, done (finished, unseen), idle, or None (not an agent).
     pub fn status(&self, address: &str) -> Option<&'static str> {
         let a = self.agents.get(address)?;
@@ -661,6 +691,21 @@ pub struct FolderInfo {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A notification leaves the system's list when the person comes to what it was about, and only that one: another terminal's stays, and a status is not an answer to the Agent panel.
+    #[test]
+    fn looking_takes_back_the_notification_of_what_is_looked_at_and_no_other() {
+        let mut m = model_with_one();
+        for t in ["t1", "t2"] {
+            m.note_posted(t, Posted::Status);
+        }
+        m.note_posted("t3", Posted::Ask);
+        assert_eq!(m.take_looked_at(&["t1".into()], None), ["t1"]);
+        assert!(m.take_looked_at(&["t1".into()], None).is_empty(), "taken once");
+        assert!(m.take_looked_at(&[], Some("t2")).is_empty());
+        assert_eq!(m.take_looked_at(&[], Some("t3")), ["t3"]);
+        assert_eq!(m.take_looked_at(&["t2".into(), "t3".into()], None), ["t2"]);
+    }
 
     /// A name a person gave is stored whole: a long folder's name is not cut with an ellipsis (the shared document and the recent list would hold the cut one), and the recent entry of it is removed.
     #[test]

@@ -53,6 +53,47 @@ pub fn clean_record(record: &mut Value) {
     }
 }
 
+/// What the window calls the agent in terminal `addr`: its own name, else its program ("Claude Code"), else "An agent".
+pub fn agent_display_name(live: &HashMap<String, Value>, agents: &HashMap<String, crate::model::Agent>, addr: &str) -> String {
+    let app = agents.get(addr).and_then(|a| a.app.clone());
+    live.get(addr)
+        .and_then(|r| r.get("name").and_then(Value::as_str).map(|n| titles::safe(n, titles::ROW)).filter(|s| !s.is_empty()))
+        .or_else(|| app.as_deref().map(titles::agent_name))
+        .unwrap_or_else(|| "An agent".into())
+}
+
+/// The top of an agent's family: a sub-agent lives where its top agent does.
+pub fn root_agent(live: &HashMap<String, Value>, addr: &str) -> String {
+    let mut cur = addr.to_owned();
+    for _ in 0..32 {
+        let parent = live.get(&cur).and_then(|r| r.get("parent")).and_then(Value::as_str).filter(|p| !p.is_empty() && live.contains_key(*p));
+        match parent {
+            Some(p) => cur = p.to_owned(),
+            None => break,
+        }
+    }
+    cur
+}
+
+/// Where an agent works, as an alert says it: its row for a toast, its body for a notification (what it is doing, then the space) and the space's id. A sub-agent lives where its top agent does.
+pub fn alert_place(model: &crate::model::Model, live: &HashMap<String, Value>, home: &str, addr: &str) -> Option<(String, String, String)> {
+    let rec = live.get(addr);
+    let pane = model.pane_of(&root_agent(live, addr))?;
+    let (p, c) = (model.space_of(&pane)?, model.tab_of(&pane)?);
+    let program = rec.map(|r| &r["program"]);
+    let title = rec.and_then(|r| r["title"].as_str()).map(titles::shown_title).unwrap_or_default();
+    let what = |cap| titles::agent_label(&c.name(), &crate::model::Model::tab_name(p, c), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap);
+    // The space never breaks at its hyphen (a non-breaking one). A toast's row and a notification's body have their own lengths of a stranger's title.
+    let space = model.space_name(p, home).replace('-', "\u{2011}");
+    Some((format!("{} \u{b7} {space}", what(titles::ROW)), format!("{} \u{b7} {space}", what(titles::NOTIFICATION)), p.id.clone()))
+}
+
+/// The group of a space's notifications. Not on Linux: there the notification crate sends the group as the server's `x-canonical-private-synchronous` hint, which dunst and mako take for
+/// "replaces the one before": the second notice of a space would take the first one's place, and a blocked agent's would be lost.
+pub fn space_group(space: &str) -> String {
+    if cfg!(target_os = "linux") || space.is_empty() { String::new() } else { format!("space-{space}") }
+}
+
 /// A live record as the model sees it, shaped like herdr-app's `terminals_listed`.
 pub fn shape_listing(list: &Value) -> HashMap<String, Value> {
     let mut live = HashMap::new();

@@ -35,6 +35,7 @@ impl Rundr {
         if self.window_active {
             let visible = self.visible_addresses();
             self.model.mark_seen(&visible);
+            self.looked_at(&visible, None);
         }
         self.save();
         self.follow_focus(tx);

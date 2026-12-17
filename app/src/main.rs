@@ -243,6 +243,7 @@ fn main() {
         .on_ime(on_ime)
         .on_focus(on_focus)
         .on_visibility(on_visibility)
+        .on_window(alerts::window_is)
         // Tab visits every control, buttons included, whatever macOS's keyboard navigation setting says: the note composer's Tab
         // goes field, Add note, Cancel (Windows and Linux always do).
         .tab_visits_controls(true)

@@ -496,7 +496,7 @@ impl Rundr {
         // Changes already made before rundr started aren't news.
         if self.listed_once {
             for (addr, alert, looking) in alerts {
-                self.alert(&addr, alert, looking);
+                self.alert(&addr, alert, looking, rundr_core::model::Posted::Status);
             }
         }
         self.track_folders();

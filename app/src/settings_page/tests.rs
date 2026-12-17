@@ -425,19 +425,19 @@ fn a_kind_that_is_off_does_not_notify_and_an_old_file_has_every_kind_on() {
     let _ = take_sent();
     rt.update(|s, _| {
         s.settings.alert_kinds.insert("finished".into(), rundr_settings::AlertChoice { notify: false, sound: false });
-        s.alert("t1", rundr_core::model::Alert::Done, false);
+        s.alert("t1", rundr_core::model::Alert::Done, false, rundr_core::model::Posted::Status);
     });
     let sent = take_sent();
     assert!(sent.is_empty(), "neither the sound nor the notification of a kind that is off: {sent:?}");
     rt.update(|s, _| {
         s.settings.alert_kinds.clear();
-        s.alert("t1", rundr_core::model::Alert::Done, false);
+        s.alert("t1", rundr_core::model::Alert::Done, false, rundr_core::model::Posted::Status);
     });
     let sent = take_sent();
     assert!(sent.contains(&Sent::Sound("done")) && sent.iter().any(|s| matches!(s, Sent::Notification { .. })), "{sent:?}");
     rt.update(|s, _| {
         s.settings.notifications = false;
-        s.alert("t1", rundr_core::model::Alert::Done, false);
+        s.alert("t1", rundr_core::model::Alert::Done, false, rundr_core::model::Posted::Status);
     });
     let sent = take_sent();
     assert_eq!(sent, [Sent::Sound("done")], "the master switch for notifications");
@@ -502,4 +502,38 @@ fn loading_a_terminal_colour_scheme_leaves_settings_json_byte_for_byte_as_it_was
     std::fs::write(&file, hand).unwrap();
     rundr_feature_settings::colours::apply(&mut s, "Mocha", Err(rundr_settings::scheme::Problem("gone".into())));
     assert_eq!(std::fs::read_to_string(file).unwrap(), hand, "written when a scheme is picked, not when one is loaded");
+}
+
+/// A notification goes when the person looks at what it was about and not before, no other terminal's goes, and the window asks for attention only for an agent that waits, when it is not in front and
+/// the kind's notification is on.
+#[test]
+fn looking_takes_back_that_terminals_notification_and_attention_is_asked_for_a_waiting_agent_only() {
+    use crate::alerts::{Sent, take_sent};
+    use rundr_core::model::{Alert, Posted};
+    let (mut rt, _home) = window("looked-at", Section::Notifications);
+    rt.update(|s, tx| {
+        crate::scenes::shell::tabs_many(s);
+        let _ = take_sent();
+        // t4 is the tab shown, t5 is not: the window is in front, so no attention.
+        s.alert("t4", Alert::Blocked, false, Posted::Status);
+        s.alert("t5", Alert::Blocked, false, Posted::Status);
+        assert!(!take_sent().contains(&Sent::Attention), "the window is in front");
+        s.sync(tx);
+        assert_eq!(take_sent(), [Sent::Removed("agent-t4".into())], "t4 is looked at, t5 is not");
+        s.sync(tx);
+        assert!(take_sent().is_empty(), "taken back once");
+        // Not in front: a waiting agent asks, a finished one does not, and a kind that is off does not.
+        s.window_active = false;
+        s.alert("t5", Alert::Blocked, false, Posted::Status);
+        s.alert("t8", Alert::Done, false, Posted::Status);
+        let sent = take_sent();
+        assert_eq!(sent.iter().filter(|x| **x == Sent::Attention).count(), 1, "{sent:?}");
+        assert!(sent.iter().any(|x| matches!(x, Sent::Notification { urgent: true, .. })) && sent.iter().any(|x| matches!(x, Sent::Notification { urgent: false, .. })), "{sent:?}");
+        s.settings.alert_kinds.insert("needs_you".into(), rundr_settings::AlertChoice { notify: false, sound: true });
+        s.alert("t5", Alert::Blocked, false, Posted::Status);
+        assert!(!take_sent().contains(&Sent::Attention), "the kind's notification is off");
+        // Not looked at while the window is behind.
+        s.sync(tx);
+        assert!(take_sent().is_empty(), "no one looks while the window is behind");
+    });
 }
