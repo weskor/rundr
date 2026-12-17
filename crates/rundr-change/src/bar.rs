@@ -12,7 +12,7 @@
 //!
 //! | Mode | Order |
 //! |---|---|
-//! | Review | the words of expand/collapse all and of the unified/split pair (they become their icons); the viewed toggle's words; what fails in the request; the faint counts ("5 waiting", "2 notes"); the hidden-tests chip's words; the way back to a step; the index's position ("1/4  2 of 4 viewed" becomes "2 of 4 viewed", which never goes); the totals `+N −M`; expand/collapse all; the unified/split pair; the source's name (it is its icon); the viewed toggle; previous/next file |
+//! | Review | the words of expand/collapse all and of the unified/split pair (they become their icons); the viewed toggle's words; what fails in the request; the faint counts ("5 waiting", "2 notes"); the hidden-tests chip's words; the way back to a step; the index's position ("1/4  2 of 4 viewed" becomes "2 of 4 viewed"); the totals `+N −M`; expand/collapse all; the unified/split pair; the source's name (it is its icon); the viewed toggle; previous/next file; the word of the viewed count ("2 of 4 viewed" becomes "2 of 4") |
 //! | Walkthrough | the request's number; "Open in Review" becomes its icon; the speaker; "Step 2 of 4" becomes "2/4"; previous/next step; "Open in Review" goes; Read | Play becomes one button |
 //! | Overview | none: the bar says nothing of the request (the page's Request and Checks do) |
 //!
@@ -30,7 +30,7 @@ pub enum Id {
     Switch,
     /// Review: the faint counts that are buttons ("5 waiting", "2 notes"): 0 shown, 1 gone (items of the menu).
     Counts,
-    /// Review: where the cursor is among the files that count and how many are viewed, "1/4  2 of 4 viewed": 0 so, 1 the viewed count alone, "2 of 4 viewed" (the one figure the bar never gives up).
+    /// Review: where the cursor is among the files that count and how many are viewed, "1/4  2 of 4 viewed": 0 so, 1 the viewed count alone, "2 of 4 viewed", 2 its figure alone, "2 of 4" (the word is its tooltip: the figure is the one thing the bar never gives up).
     Index,
     /// Review: the change's totals, `+N −M`: 0 shown, 1 gone.
     Totals,
@@ -135,6 +135,7 @@ pub fn order(mode: crate::Mode) -> &'static [(Id, u8)] {
             (Id::Source, 1),
             (Id::Viewed, 2),
             (Id::Nav, 1),
+            (Id::Index, 2),
         ],
         crate::Mode::Walkthrough => &[(Id::Request, 1), (Id::Open, 1), (Id::Speak, 1), (Id::Steps, 1), (Id::Arrows, 1), (Id::Open, 2), (Id::Read, 1)],
         crate::Mode::Overview => &[(Id::Request, 1)],

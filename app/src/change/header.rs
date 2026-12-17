@@ -19,8 +19,8 @@ use rune::{El, col, el, row};
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
-/// The `⋯` menu's button and its gap, the spinner, and the least the notices take (their warning mark alone, in its chip, with its gap).
-const MENU_W: f32 = GAP + 28.0;
+/// The `⋯` menu's button and its gap, with the gap before the space that the row has between the controls' run and the tail (every part and the menu carry the gap before them; nothing carries that one), the spinner, and the least the notices take (their warning mark alone, in its chip, with its gap).
+const MENU_W: f32 = 2.0 * GAP + 28.0;
 const BUSY_W: f32 = GAP + CONTROL_H;
 const CHIPS_MIN: f32 = GAP + 30.0;
 

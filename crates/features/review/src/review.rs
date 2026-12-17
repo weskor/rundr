@@ -219,6 +219,8 @@ pub struct Bits {
     /// never gives way: its position goes first. Both are of [`rundr_change::count::FileCount`], the one count of files.
     position: Option<String>,
     viewed_words: String,
+    /// The figure of it alone (`2 of 4`): what the bar says where there is no room for the word.
+    figure: String,
     /// What the count leaves out (`2 not counted (Cargo.lock, legacy.rs)`), the index's tooltip.
     not_counted: Option<String>,
     /// What the figure leaves out, as the marks beside it say (see [`rundr_change::caveat::figure_marks`]): the whitespace-only lines left out of the totals while whitespace
@@ -249,7 +251,7 @@ impl Bits {
         });
         let sum = v.reading.cover.summary();
         let marks = rundr_change::caveat::figure_marks(&rundr_change::caveat::Figure { local_tree: v.is_local_tree(), whitespace: if v.body.hide_ws { sum.excluded } else { 0 }, carried: v.reading.cover.carried_in_figure() });
-        Bits { at, position, viewed_words: count.viewed_words(), not_counted: count.not_counted_words(), marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
+        Bits { at, position, viewed_words: count.viewed_words(), figure: count.figure(), not_counted: count.not_counted_words(), marks, unlisted: unlisted.len(), open: v.all_ref().discuss.unresolved(), notes }
     }
 
     /// The bar's viewed figure (`2 of 4 viewed`): the one count of files, written the same at every width.
@@ -319,8 +321,8 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     let mut parts = vec![
         Part::new(Id::Totals, &[GAP + totals_w(v), 0.0]),
         Part::new(Id::Nav, &[GAP + 36.0 + GAP + 36.0, 0.0]),
-        // The viewed count is the one figure that never gives way: its position goes first, the arrows after.
-        Part::new(Id::Index, &[GAP + bits.position.as_ref().map_or(0.0, |n| said_in(ty::COUNT, n) + INDEX_GAP) + said(&bits.viewed_words), GAP + said(&bits.viewed_words)]),
+        // The viewed count is the one figure that never gives way: its position goes first, the arrows after, its word last (its tooltip says it).
+        Part::new(Id::Index, &[GAP + bits.position.as_ref().map_or(0.0, |n| said_in(ty::COUNT, n) + INDEX_GAP) + said(&bits.viewed_words), GAP + said(&bits.viewed_words), GAP + said(&bits.figure)]),
         Part::new(Id::Fold, &[GAP + 4.0 + group_w(Some(("Expand all", "Collapse all"))), GAP + 4.0 + group_w(None), 0.0]),
         Part::new(Id::Layout, &[GAP + 4.0 + group_w(Some(("Unified", "Split"))), GAP + 4.0 + group_w(None), 0.0]),
     ];
@@ -389,9 +391,15 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         .gap(INDEX_GAP)
         .center_y()
         .children(bits.position.clone().filter(|_| plan.level(Id::Index) == 0).map(|n| text(n).font(ty::COUNT).color(p.muted).single_line().key("chg-position")))
-        .child(text(bits.viewed_words.clone()).font(FONT).color(p.muted).single_line().key("chg-viewed-count"));
+        .child(text(if plan.level(Id::Index) < 2 { bits.viewed_words.clone() } else { bits.figure.clone() }).font(FONT).color(p.muted).single_line().key("chg-viewed-count"));
     // The files that are in the tree and not in the count are said where a person would wonder.
-    if let Some(w) = bits.not_counted.clone() {
+    let help = match (bits.not_counted.clone(), plan.level(Id::Index) == 2) {
+        (Some(w), true) => Some(format!("{}. {w}", bits.viewed_words)),
+        (Some(w), false) => Some(w),
+        (None, true) => Some(bits.viewed_words.clone()),
+        (None, false) => None,
+    };
+    if let Some(w) = help {
         index = index.help(w);
     }
     // The arrows hug the index: one unit, `\u{2190} 1/4  2 of 4 viewed \u{2192}`.

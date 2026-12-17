@@ -217,7 +217,7 @@ fn main() {
         return;
     }
     let mut measuring = dev::plan(&argv);
-    let story_argv = match rundr_kernel::args::refusal(&argv, rune::tooling::flags().iter().map(|f| f.name)).map_or_else(|| stories::rewrite(&argv), Err) {
+    let story_argv = match rundr_kernel::args::refusal(&argv, rune::tooling::flags().iter().map(|f| f.name)).map_or_else(|| stories::rewrite(&argv).map(|r| rundr_kernel::args::settled(&argv, r)), Err) {
         Ok(argv) => argv,
         Err(why) => {
             eprintln!("{why}");

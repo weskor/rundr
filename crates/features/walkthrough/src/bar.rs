@@ -58,8 +58,8 @@ fn unseen<V: WalkViews>(v: &Change<V>) -> [Option<(&'static str, String)>; 2] {
     [rundr_change::caveat::omitted(&unseen.omitted).map(|what| (rundr_change::caveat::KEY_OMITTED, what)), rundr_change::caveat::cut(&unseen.cut).map(|what| (rundr_change::caveat::KEY_CUT, what))]
 }
 
-/// The width of the rule between "Open in Review" and the layout pair: 6 pt either side of a hairline.
-const SEPARATE: f32 = 12.5;
+/// What the rule between "Open in Review" and the layout pair takes after the button: its own gap in the row, 6 pt either side of a hairline.
+const SEPARATE: f32 = GAP + 2.0 * 6.0 + rundr_ui::tokens::border::HAIR;
 const OPEN_ICON: f32 = 16.0;
 
 /// "Open in Review": a ghost button with its arrow, so it is read as a way out of the player, not a third layout.
