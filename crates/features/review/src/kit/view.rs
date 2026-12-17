@@ -1,6 +1,7 @@
 //! The kit's `DiffView` over the model's own `DiffState`, with rundr's file header, the cursor on a bar, the seen line's bar and the cards under lines on it.
 
-use super::{drawn, drawn_mut, gaps, look::diff_look, quiet};
+use super::{drawn, drawn_mut, gaps, quiet};
+use rundr_ui::kitdiff::diff_look;
 use crate::cursor::CursorActs;
 use crate::diff::DiffActs;
 use crate::OpenSpot;
@@ -27,7 +28,7 @@ fn state_mut<'a, H: ReviewHost>(s: &'a mut H, space: &str) -> &'a mut DiffState 
 
 /// The diff of the view of `space`, as the column of the code: the kit's view and the find bar floating over it.
 pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> El {
-    let quiet = super::notes::without_outline(kit(p));
+    let quiet = rundr_ui::kitdiff::marks::without_outline(kit(p));
     let k = &*quiet;
     let sp = space.to_owned();
     let (sg, sm) = (sp.clone(), sp.clone());
@@ -73,7 +74,7 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     let content = dv.build(s, k);
     // The syntax colours the build asked for go to the worker, whose answer is the one redraw for them.
     if let Some(doc) = doc {
-        doc.hl.dispatch(s, space, state(s, space).files());
+        doc.hl.dispatch(s, state(s, space).files());
     }
     let find = crate::find::bar(s, v, space, p);
     // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).

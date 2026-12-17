@@ -7,8 +7,7 @@
 //! and the chevron, the model's fold and the kit's `set_collapsed` are one fact. What the adapter keeps beside it ([`KitDoc`]) is only what the kit has no place for:
 //! - [`map`]: the model's rows and the kit's, one for the other (pure, tested);
 //! - [`gaps`]: the ranges of unchanged lines, which the kit opens by itself and the model reads back;
-//! - [`highlight`]: syntax colour from a worker, and how its arrival asks for the one redraw;
-//! - [`look`]: the colours; [`view`]: the `DiffView` and rundr's own file header, cursor and seen bars on it;
+//! - [`view`]: the `DiffView` and rundr's own file header, cursor and seen bars on it; the switch, the colours and the syntax colour from a worker are `rundr_ui::kitdiff`'s, which the walkthrough's excerpts use too;
 //! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
 //!
@@ -17,15 +16,13 @@
 //!
 //! While the model hides something, the kit draws another `DiffState` than the model's ([`quiet::Rewritten`]), and its file numbers are not the model's (a hidden file is not in its list). Everything that
 //! names a file or a line to the kit, or takes one from it, goes through the map of [`quiet`] (`kit_file`, `model_file`, `kit_line`, `model_meta`), and what is told to the kit's state is told to
-//! [`drawn_mut`]'s, never to `Change::body.diff`, which is the model's own. The walkthrough's excerpts keep the vendored viewer.
+//! [`drawn_mut`]'s, never to `Change::body.diff`, which is the model's own. The walkthrough's excerpts are drawn by the kit too with the switch on (the walkthrough feature's `excerpt_kit.rs`).
 
 pub mod find;
 mod follow;
 mod gaps;
-mod highlight;
 #[cfg(test)]
 mod join_tests;
-mod look;
 mod map;
 mod notes;
 mod quiet;
@@ -37,23 +34,11 @@ pub use gaps::texts_arrived;
 pub use sync::{set_seen, sync};
 pub use view::column;
 
-
 use crate::prelude::*;
-use highlight::Highlights;
+use rundr_ui::kitdiff::Highlights;
 use rune_kit::diff::{DiffState, Side};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-
-/// Whether the switch is on for this run: `RUNDR_DIFF=kit`, read once.
-pub fn on() -> bool {
-    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| wanted(std::env::var("RUNDR_DIFF").ok().as_deref()));
-    *ON
-}
-
-/// What `RUNDR_DIFF` says: the kit's view for `kit`, the vendored one for anything else or nothing.
-pub fn wanted(var: Option<&str>) -> bool {
-    var == Some("kit")
-}
 
 /// A line of one side of one file, by the number it has there.
 type Key = (usize, Side, u32);
@@ -161,6 +146,7 @@ mod tests {
     use crate::traits::*;
     use rundr_change::fixture_split::{self, PAIR};
     use rundr_change::{Open, Want};
+    use rundr_ui::kitdiff::wanted;
     use rune_kit::diff::Expand;
     use rune_kit::diff::Side;
     use std::collections::{HashMap, HashSet};
@@ -186,15 +172,6 @@ mod tests {
         let (old, new) = fixture_split::blobs().texts(PAIR, PAIR).unwrap();
         v.texts_arrived(Want { file: 0, gap: 1, how: Open::Down }, Ok((old, new))).expect("the file's texts");
         v.code_sync();
-    }
-
-    #[test]
-    fn the_switch_is_the_word_kit_and_nothing_else() {
-        assert!(wanted(Some("kit")));
-        assert!(!wanted(None));
-        assert!(!wanted(Some("")));
-        assert!(!wanted(Some("old")));
-        assert!(!wanted(Some("KIT")));
     }
 
     /// With the switch off a view holds no kit state at all: nothing to start a thread with, and the vendored viewer's document is the one that is kept up to date. The switch is a parameter of the

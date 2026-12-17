@@ -2,7 +2,8 @@
 //! are open (read back, see [`super::gaps`]), the lines seen and the cursor. True when something the kit draws changed.
 
 use super::map::cursor_line;
-use super::{Highlights, Key};
+use super::Key;
+use rundr_ui::kitdiff::Highlights;
 use crate::prelude::*;
 use rune_kit::diff::DiffMode;
 use rundr_change::rows::Row;

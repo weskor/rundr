@@ -19,6 +19,8 @@ pub struct State {
     pub generate_env: Option<Vec<(String, String)>>,
     /// The excerpts' code view state for a space with no view, so a handler that outlives the view has something to read.
     pub doc_none: DiffDocState,
+    /// The same for the excerpts drawn by the kit's diff view.
+    pub kit_none: rune_kit::diff::DiffState,
     /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text (`instructions`).
     pub instructions: instructions::State,
 }

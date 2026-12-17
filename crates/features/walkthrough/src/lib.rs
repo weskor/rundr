@@ -13,6 +13,7 @@ mod poses;
 pub mod bar;
 pub mod diagram;
 pub mod excerpt;
+pub mod excerpt_kit;
 pub mod generate;
 pub mod host;
 pub mod instructions;

@@ -3,7 +3,7 @@
 //! own way back (`Effects::spawn`): the message is the redraw, so the colour arrives with one frame for what came and none after (an idle window draws no frames: the kit has no "highlights arrived"
 //! signal of its own, the post is it).
 
-use crate::prelude::*;
+use crate::window::Effects;
 use opencode_code_view::{CHUNK_LINES, HighlightChunk};
 use rune_kit::diff::{DiffHighlightProvider, FileDiff, LineRef, ProvidedHighlights, Side};
 use std::cell::RefCell;
@@ -32,8 +32,8 @@ impl Highlights {
         found
     }
 
-    /// Hands what the last build asked for to a worker, and tells the view of `space` when it is done. Nothing is spawned when nothing was asked for.
-    pub fn dispatch<H: ReviewHost>(&self, s: &H, space: &str, files: &[FileDiff]) {
+    /// Hands what the last build asked for to a worker; its answer is one message to the window's thread, which is the redraw. Nothing is spawned when nothing was asked for.
+    pub fn dispatch<H: Effects>(&self, s: &H, files: &[FileDiff]) {
         let want = std::mem::take(&mut *self.queue.borrow_mut());
         if want.is_empty() {
             return;
@@ -44,7 +44,7 @@ impl Highlights {
                 sources.entry(f).or_insert_with(|| file.clone());
             }
         }
-        let (done, space) = (self.done.clone(), space.to_owned());
+        let done = self.done.clone();
         s.spawn(
             "rundr-diff-highlight",
             Box::new(move |post| {
@@ -55,9 +55,7 @@ impl Highlights {
                     done.lock().expect("the highlight map").insert((f, side, chunk), built);
                 }
                 // The post is the redraw: a row whose chunk arrived asks again by its own `line_version`, so the kit's revision is not bumped (that rebuilds every row in view, whatever it holds).
-                post(Box::new(move |s: &mut H, _| {
-                    let _ = s.view_mut(&space);
-                }));
+                post(Box::new(|_: &mut H, _| {}));
             }),
         );
     }

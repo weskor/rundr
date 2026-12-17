@@ -16,12 +16,9 @@ use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
 use rundr_ui::tokens::ty;
 use rune::{El, Tx, el, row, text};
-use rune_kit::Kit;
 use rune_kit::diff::{Annotation, DiffLine, DiffMode, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase, DiffState, DiffView, FileDiff, LineRange as KitRange, LineRef, Side};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::{Arc, Mutex};
 
 /// The id of the kit's annotation a card is: the card's own key (`f0.h1.n2`, `f0.h1.t0`, `f0.h1.compose`), which names it however the list changes around it, so what the kit keeps under it (the
 /// composer's keyboard, a hover) stays with the same card.
@@ -58,24 +55,6 @@ pub fn cards_of(files: &[FileDiff], under: &HashMap<(u32, u32, u32), Vec<Row>>, 
         }
     }
     out
-}
-
-/// The kit with no focus colour: the kit draws a 1 pt outline round its cursor line in it, and rundr's cursor is a 2 pt accent bar (`decorate_row`). One copy per kit, kept.
-pub fn without_outline(k: &Kit) -> Arc<Kit> {
-    static KITS: Mutex<Vec<(u64, Arc<Kit>)>> = Mutex::new(Vec::new());
-    let mut h = DefaultHasher::new();
-    format!("{:?}", k.c).hash(&mut h);
-    k.dark.hash(&mut h);
-    let id = h.finish();
-    let mut kits = KITS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, k)) = kits.iter().find(|(a, _)| *a == id) {
-        return k.clone();
-    }
-    let mut quiet = k.clone();
-    quiet.c.border_focus = rune::Color::TRANSPARENT;
-    let quiet = Arc::new(quiet);
-    kits.push((id, quiet.clone()));
-    quiet
 }
 
 /// The model's side of a selection the kit made: the lines of `range` (a press, a drag, shift-press; its file is the kit's), or none (a press on the one selected line that lets go). False when the range

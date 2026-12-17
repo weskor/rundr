@@ -211,7 +211,7 @@ impl<V: ReviewViews> CodeviewExt for Change<V> {
 
     /// Brings the code view's state up to date with the model. True when something it draws changed.
     fn code_sync(&mut self) -> bool {
-        sync_with(self, crate::kit::on())
+        sync_with(self, rundr_ui::kitdiff::on())
     }
 
     /// The selection of lines the model holds, as the code view's selection (a range of one side's numbers).

@@ -21,6 +21,7 @@
 //! - [`stories`]: the playground's stories of the pieces above and of the small status marks.
 //! - [`empty`]: the composed card of an empty window or tab, its launcher rows, and the empty pane's note.
 //! - [`skeleton`]: the placeholder rows of a list that is loading.
+//! - [`kitdiff`]: what every view drawn by the kit's diff view shares: the switch (`RUNDR_DIFF=kit`), the look, the syntax colour from a worker and the marks on a line.
 //! - [`window`]: what a feature asks the window to start or keep (`Commands`, `Effects`).
 //! - [`post`]: the way back to the window's thread from a thread of a feature's own (`Post`, `Then`, `Work`).
 //! - [`story`]: what a feature needs to list one of the playground's stories (`Story`, `Ctx`) and the `Registry` that carries them.
@@ -45,6 +46,7 @@ pub mod fonts;
 pub mod frame_times;
 pub mod fuzzy;
 pub mod icons;
+pub mod kitdiff;
 pub mod layout;
 pub mod list;
 pub mod loading;

@@ -1074,6 +1074,7 @@ fn review_7_a_type_change_is_two_files_to_the_kit_and_one_file_outside_the_total
 
 mod composer {
     use super::*;
+    use rundr_feature_walkthrough::WalkViews as _;
     use rune::{Key, KeyEvent, Mods};
 
     fn frames(rt: &mut Runtime<Rundr>, n: usize) {
@@ -1199,5 +1200,57 @@ mod composer {
         let mut none = scene("composer-read-none", "change-read");
         none.read_note("sp1", &mut tx);
         assert!(none.changes["sp1"].writing.compose.is_none());
+    }
+
+    /// A scene of the Read layout whose excerpts are drawn by the kit's diff view, with their state built.
+    fn kit_read(name: &str) -> Rundr {
+        let mut s = scene(name, "change-read");
+        rundr_feature_walkthrough::excerpt_kit::enter(&mut s, "sp1");
+        s.changes.get_mut("sp1").unwrap().walk_sync(false);
+        s
+    }
+
+    /// The plus of the kit's excerpt names its line by the side and number the kit draws it with. The note it makes is on that line of that file of the change: a removed line by its old number, an
+    /// added one by its new number, an unchanged one by either, whichever of the excerpt's lines it is.
+    #[test]
+    fn with_the_kit_s_excerpts_a_note_made_on_a_line_lands_on_that_line_of_the_change() {
+        let probe = kit_read("kit-excerpt-probe");
+        let ex = &probe.changes["sp1"].views.walk().ex.list[0];
+        let (at, kinds, first, place) = (ex.at.clone(), ex.kinds.clone(), ex.first, ex.place.expect("the excerpt is in the change"));
+        assert!(kinds.contains(&rune_kit::diff::LineKind::Removed) && kinds.contains(&rune_kit::diff::LineKind::Added), "the excerpt has a removed and an added line: {kinds:?}");
+        let mut tx = Tx::default();
+        for (k, &(side, n)) in at.iter().enumerate() {
+            let mut s = kit_read(&format!("kit-excerpt-{k}"));
+            rundr_feature_walkthrough::excerpt_kit::plus(&mut s, "sp1", 0, side, n, &mut tx);
+            assert!(s.changes["sp1"].writing.compose.is_some(), "line {k}: the composer opens under it");
+            s.changes.review.note_edit = rune::TextEdit::new("here");
+            s.change_compose_add(&mut tx);
+            let v = &s.changes["sp1"];
+            v.writing.notes.flush().unwrap();
+            let stored = rundr_explain::store::load_notes(&session_dir(&s)).unwrap().notes;
+            assert_eq!(stored.len(), 1, "line {k}");
+            let file = &v.body.diff.files()[place.0 as usize];
+            assert_eq!((stored[0].path.as_str(), stored[0].line_idx), (file.path(), Some(first + k as u32)), "line {k}: the note is on the excerpt's line of the change's file");
+            let line = &file.hunks[place.1 as usize].lines[(first as usize) + k];
+            assert_eq!(line.kind, kinds[k], "line {k}");
+            let number = if side == rune_kit::diff::Side::Old { line.old } else { line.new };
+            assert_eq!(number, Some(n), "line {k}: the side and number the kit drew it with are the line's own");
+        }
+    }
+
+    /// The seen bar is on the changed lines of an excerpt the reading has counted, and on no other line: not before it was counted, not an unchanged line, not a line of another excerpt.
+    #[test]
+    fn with_the_kit_s_excerpts_only_the_lines_counted_as_seen_have_the_seen_bar() {
+        let mut s = kit_read("kit-excerpt-seen");
+        let step = s.changes["sp1"].lesson.walk.step;
+        assert!(s.changes["sp1"].views.walk().ex.list.iter().all(|ex| ex.kit.as_ref().unwrap().seen().is_empty()), "nothing is seen yet");
+        let v = s.changes.get_mut("sp1").unwrap();
+        assert!(v.mark_excerpt(step, 0, 10.0), "the first excerpt is counted");
+        assert!(v.walk_sync(false));
+        let list = &v.views.walk().ex.list;
+        let expect: std::collections::HashSet<_> = list[0].at.iter().zip(&list[0].kinds).filter(|(_, k)| **k != rune_kit::diff::LineKind::Context).map(|(a, _)| *a).collect();
+        assert!(!expect.is_empty());
+        assert_eq!(list[0].kit.as_ref().unwrap().seen(), &expect);
+        assert!(list[1..].iter().all(|ex| ex.kit.as_ref().unwrap().seen().is_empty()), "the other excerpts were not counted");
     }
 }

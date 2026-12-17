@@ -21,10 +21,10 @@ rundr-perf = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
-
-# The contrast guardrail's token dump (examples/theme_tokens.rs) reads the code view's own colours.
-[dev-dependencies]
+# The kit's diff view's syntax worker and the line height its marks are sized by (`kitdiff`): the code view's own.
 opencode-code-view.workspace = true
+
+[dev-dependencies]
 rundr-testkit.workspace = true
 
 [features]

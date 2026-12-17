@@ -12,6 +12,7 @@
 use crate::state::Rundr;
 use opencode_ui::popup::{self, Menu, Popup, PopupHost};
 use opencode_ui::toast::{self, ActionMeta, Entry, StatusToast, ToastAction, ToastButton, ToastHost};
+use rundr_ui::menu::{fitted, rows_under};
 use rune::{El, Key, KeyEvent, Tx};
 use rune_knobs::Knobs;
 use rune_theme_opencode::icons as ic;
@@ -304,19 +305,4 @@ impl Rundr {
             })
             .collect()
     }
-}
-
-/// The rows a menu may show before they scroll, from `top` (a trigger's lower edge, or a press) to 16 pt above the bottom of a window `window` high, both in layout points (what the zoom leaves of the
-/// window's): never fewer than the 11.5 it has by default.
-fn rows_under(top: f32, window: f32) -> f32 {
-    let look = opencode_ui::popover::MENU;
-    // Before the first frame (a scene opens its menu while it builds) nothing was measured: the scenes' own 800.
-    let window = if window > 0.0 { window } else { 800.0 };
-    ((window - top - 16.0 - 2.0 * look.inset) / look.row_h).floor().max(11.5)
-}
-
-/// `menu` that grows to the window's free height under `top` before its rows scroll (`Menu::rows_before_scroll`, [`rows_under`]).
-fn fitted(menu: Menu, top: f32, window: f32) -> Menu {
-    let rows = rows_under(top, window);
-    if rows > 11.5 { menu.rows_before_scroll(rows) } else { menu }
 }

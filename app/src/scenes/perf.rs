@@ -22,6 +22,7 @@ pub const SCENES: &[super::Scene] = &[
     ("perf-review-threads-kit", |s| kit(s, |s| discussed(s, 2, 50))),
     ("perf-tree-filter", tree_filter),
     ("perf-walk-read", walk_read),
+    ("perf-walk-read-kit", |s| kit(s, walk_read)),
     ("perf-overview-threads", overview_threads),
     ("perf-sidebar", sidebar),
     ("perf-grid", grid),
@@ -43,7 +44,7 @@ pub fn workload(name: &str) -> Option<Workload> {
     Some(match name {
         "perf-review-unified" | "perf-review-split" | "perf-overview-threads" | "perf-review-unified-kit" | "perf-review-split-kit" | "perf-review-threads" | "perf-review-threads-kit" => Workload { frames: 300, script: scroll_script, size: None },
         "perf-tree-filter" => Workload { frames: 240, script: |n| typing_script(n, "src/d04/m042", 3, Some("change-tree-filter")), size: None },
-        "perf-walk-read" => Workload { frames: 240, script: read_script, size: None },
+        "perf-walk-read" | "perf-walk-read-kit" => Workload { frames: 240, script: read_script, size: None },
         "perf-sidebar" | "perf-grid" => Workload { frames: 240, script: |_| "[]".to_owned(), size: (name == "perf-grid").then_some("1886x1280") },
         "perf-palette" => Workload { frames: 240, script: |n| typing_script(n, "go to space 9", 2, None), size: None },
         "perf-automations" | "perf-automations-history" => Workload { frames: 300, script: if name == "perf-automations" { |n| wheel_script(n, "auto-list-scroll") } else { |n| wheel_script(n, "autos-history-scroll") }, size: None },
@@ -81,10 +82,11 @@ pub fn review_unified(s: &mut Rundr) {
     put_view(s, 1, rundr_change::fixture_stress::lines(200, 50));
 }
 
-/// The scenes the perf comparison of the kit's view names: the same change as `scene`, its diff drawn by the kit's `DiffView` (`rundr_feature_review::kit`) whatever `RUNDR_DIFF` says.
+/// The scenes the perf comparison of the kit's view names: the same change as `scene`, its diff and its walkthrough's excerpts drawn by the kit's `DiffView` whatever `RUNDR_DIFF` says.
 fn kit(s: &mut Rundr, scene: fn(&mut Rundr)) {
     scene(s);
     rundr_feature_review::kit::enter(s, "sp1");
+    rundr_feature_walkthrough::excerpt_kit::enter(s, "sp1");
 }
 
 /// The same change in the split layout.
