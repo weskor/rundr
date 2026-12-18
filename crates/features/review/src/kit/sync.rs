@@ -45,6 +45,8 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
         diff.set_highlight_provider(hl.clone());
         kit.hl = Some(hl);
         kit.files_gen += 1;
+        // The hunk rail holds nothing of the files it showed.
+        kit.rail.clear();
         changed = true;
     }
     if diff.mode() != mode {

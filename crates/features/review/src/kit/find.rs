@@ -40,6 +40,8 @@ pub struct KitFind {
     hits: Vec<(Shown, Range<usize>)>,
     /// The matches of each line, as a range of `hits`.
     by_line: HashMap<LineId, Range<u32>>,
+    /// Counts every change of the matches or of the lit one, and goes on counting across a close: what keeps a summary made from them (the hunk rail's) must not take a later search for this one.
+    rev: u64,
 }
 
 /// Each line the kit's rows show, once, in row order. `same(file, old, new)`: whether a row's two numbers are one line (an unchanged one) and not a removed line and an added one.
@@ -62,6 +64,7 @@ fn shown_lines(diff: &DiffState, same: &dyn Fn(usize, u32, u32) -> bool) -> Vec<
 impl KitFind {
     /// Finds the query again over the rows as they are: the kit's, in the state it draws (`shadow`, else the model's own).
     fn refind<V: ReviewViews>(&mut self, v: &Change<V>, shadow: Option<&Rewritten>) {
+        self.rev += 1;
         self.hits.clear();
         self.by_line.clear();
         let query = self.state.query().to_owned();
@@ -142,12 +145,29 @@ pub fn query<V: ReviewViews>(v: &mut Change<V>, text: &str) -> bool {
 
 /// The lit match moves on (or back), wrapping. True when it moved.
 pub fn step<V: ReviewViews>(v: &mut Change<V>, forward: bool) -> bool {
-    work(v, |_, _, f| f.state.step(DocFindEvent::Step { forward, count: f.hits.len() }))
+    work(v, |_, _, f| {
+        let moved = f.state.step(DocFindEvent::Step { forward, count: f.hits.len() });
+        f.rev += usize::from(moved) as u64;
+        moved
+    })
 }
 
 /// The bar closes: nothing is marked, and what was folded is dropped.
 pub fn close<V: ReviewViews>(v: &mut Change<V>) {
-    work(v, |_, _, f| *f = KitFind::default());
+    work(v, |_, _, f| *f = KitFind { rev: f.rev + 1, ..KitFind::default() });
+}
+
+/// The lines the matches are on, in row order, and which is the lit one: what the hunk rail ticks. Files are the kit's numbers.
+pub(super) fn hits(find: &KitFind) -> Vec<super::rail::Hit> {
+    let lit = find.state.active();
+    find.hits.iter().enumerate().map(|(i, &(((f, side, line), _), _))| super::rail::Hit { file: f as usize, side, line, active: i == lit }).collect()
+}
+
+impl KitFind {
+    /// How many times the matches or the lit one changed ([`KitFind::rev`]).
+    pub(super) fn rev(&self) -> u64 {
+        self.rev
+    }
 }
 
 /// The match count and the lit one's index, for the bar.

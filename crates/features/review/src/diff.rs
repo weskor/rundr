@@ -49,9 +49,9 @@ pub trait DiffActs: ReviewHost {
         let Some(v) = self.view_mut(space) else { return false };
         // The wheel is known by the first row in view moving (`Change::watch_scroll`).
         v.nav.scroll_y.set(rows.start as f32);
-        let mapped = v.rows_in_view(rows);
-        crate::kit::reported(v, &mapped);
-        self.change_visible(space, mapped)
+        let mapped = v.rows_in_view(rows.clone());
+        let flipped = crate::kit::reported(v, &mapped, &rows);
+        self.change_visible(space, mapped) || flipped
     }
 
 }
@@ -60,6 +60,12 @@ impl<H: ReviewHost> DiffActs for H {}
 /// A file's header, OpenCode's: the status letter (only for a file added, deleted or renamed), the file's icon, its name in the medium weight and its folder
 /// in the muted ink, the counts at the right, and on hover the viewed toggle and the fold chevron. A viewed file's name is muted and its check stays.
 pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize) -> El {
+    file_header_beside(s, space, p, f, 0.0)
+}
+
+/// [`file_header`] for a header with something `beside` it, at its right end, of the pane's own width (the hunk rail's strip): the header ends that much earlier and keeps its controls where they were, on the
+/// toolbar's viewed toggle above.
+pub fn file_header_beside<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize, beside: f32) -> El {
     let Some(v) = s.view(space) else { return row() };
     let Some(file) = v.body.diff.files().get(f) else { return row() };
     let path = file.path().to_owned();
@@ -125,7 +131,7 @@ pub fn file_header<H: ReviewHost>(s: &H, space: &str, p: &Pal, f: usize) -> El {
             .w_full()
             // 16 at the left, and at the right the chevron's glyph is on the toolbar's viewed toggle's: its 36 pt button ends 12 from the pane's edge.
             .pl(16.0)
-            .pr(22.0)
+            .pr(22.0 - beside)
             .h(opencode_code_view::HEADER_H)
             .gap(8.0)
             .center_y()

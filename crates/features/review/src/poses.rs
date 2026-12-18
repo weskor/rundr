@@ -31,6 +31,9 @@ pub const POSES: &[Pose] = &[
     Pose::new("change-notes", "note-card-hover", &[Hover("f0.h0.n0")]),
     Pose::new("change-notes", "note-menu-open", &[Tap("note-menu-0-trigger")]),
     Pose::new("change-notes", "note-delete-confirm", &[Tap("note-menu-0-trigger"), Key("Down"), Key("Down"), Key("Enter")]),
+    // The hunk rail beside the diff: the pointer over it (the crosshair and the tooltip), a button down on it (the scrub's look: the crosshair and the tooltip while a drag holds the thumb).
+    Pose::new("change-notes", "rail-hover", &[Hover("chg-rail-track")]),
+    Pose::new("change-review", "rail-press", &[Press("chg-rail-track")]),
     Pose::new("change-compose", "add-button-focus", &[Focus("compose-add")]),
     Pose::new("change-commits", "source-picker-row-lit", &[Tap("change-commits-trigger"), Hover("change-commits-option-b2b2b2b")]),
     Pose::new("change-commits", "source-picker-keys", &[Tap("change-commits-trigger"), Key("Down"), Key("Down")]),

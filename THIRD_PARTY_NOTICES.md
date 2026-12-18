@@ -19,6 +19,8 @@ The scroller (`app/src/scrolls.rs`: the 8 pt gutter held while the content overf
 
 The drag machine (`app/src/drag/machine.rs`: its states, the 4 pt slop, the 220 ms dwell that arms a combine, the 2 pt line and the ring and wash indicators), the narrow layout's drawer and 768 pt breakpoint (`app/src/narrow.rs`) and the Settings page's narrow bar (`app/src/settings_page/narrow.rs`) are reimplemented to the shape and numbers of that revision's `features/tab-groups/src/drag/` (`anomalyco/opencode-rune@be828df features/tab-groups/src/drag/`), `features/narrow/src/machine.rs` and `features/settings` (`narrow_bar`), under the same licence; they work on rundr's own model and share none of OpenCode's tab-group types.
 
+The hunk rail along the right edge of Review's diff (`crates/features/review/src/kit/rail/`: the strip of bands, note and find ticks and the viewport thumb, its summary of the change cut in 128 buckets, the snapping of a click to a nearby marker, the pointer's machine and the thumb that follows the scroll through a live value) is adapted from that revision's Review overview rail (`anomalyco/opencode-rune@015fd91 crates/opencode-code-view/src/diff/overview/{mod,index,view}.rs`, and its wiring in `diff/view.rs`), under the same licence; it reads the kit's `DiffState` as rundr's adapter draws it and moves the model's cursor to jump, and shares none of OpenCode's `DiffDocState` or `LineNotes`.
+
 The licence of all of it, from the repository's `LICENSE` (also at `vendor/opencode/LICENSE`):
 
 ```

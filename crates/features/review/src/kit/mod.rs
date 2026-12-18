@@ -9,6 +9,7 @@
 //! - [`stamp`]: what the view reads, as one value: the view is built again only when it moves (a key typed in the tree's filter builds none of it);
 //! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
+//! - [`rail`]: the hunk rail, the strip beside the diff that shows the whole change and the part in view (a click jumps there, a drag scrubs);
 //!
 //! - [`notes`]: the cards under lines (the kit's annotation rows), the gutter's plus, the drag on the numbers told to the model, and the marks of a line (a note's wash, the cursor's bar);
 //! - [`quiet`]: what the model keeps out of its rows (whitespace-only pairs, a hunk folded to one row, hidden files), and a file's note.
@@ -25,6 +26,7 @@ mod join_tests;
 mod map;
 mod notes;
 mod quiet;
+mod rail;
 mod stamp;
 mod sync;
 mod view;
@@ -76,6 +78,8 @@ pub struct KitDoc {
     pressed: Vec<(usize, usize)>,
     /// What the kit owes of the last jump it was asked for ([`follow::Jump`]).
     jump: follow::Jump,
+    /// The hunk rail: the strip along the diff's right edge ([`rail`]).
+    rail: rail::Rail,
 }
 
 impl Default for KitDoc {
@@ -95,6 +99,7 @@ impl Default for KitDoc {
             hidden: Vec::new(),
             find: find::KitFind::default(),
             jump: follow::Jump::default(),
+            rail: rail::Rail::default(),
             quiet: None,
             recipe: None,
             recipe_rev: u64::MAX,
@@ -131,9 +136,11 @@ pub(super) fn drawn_mut<V: ReviewViews>(v: &mut Change<V>) -> &mut DiffState {
     }
 }
 
-/// The kit reported the rows in view (`DiffActs::rows_visible`), as the model's `rows`: a jump asked before is told by it when they show where it was to land.
-pub fn reported<V: ReviewViews>(v: &mut Change<V>, rows: &std::ops::Range<usize>) {
-    v.views.review_mut().kit.jump.report(rows);
+/// The kit reported the rows in view (`DiffActs::rows_visible`): `mapped` as the model's own rows (a jump asked before is told by it when they show where it was to land), `rows` as the kit's. True when
+/// the hunk rail must be built again: whether the diff is longer than the view flipped.
+pub fn reported<V: ReviewViews>(v: &mut Change<V>, mapped: &std::ops::Range<usize>, rows: &std::ops::Range<usize>) -> bool {
+    v.views.review_mut().kit.jump.report(mapped);
+    v.views.review().kit.rail.rows_in_view(rows, drawn(v).row_count())
 }
 
 #[cfg(test)]

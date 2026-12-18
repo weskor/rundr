@@ -9,6 +9,7 @@
 //!   counted at the one door its handlers go through (`view::state_mut`);
 //! - the model's own: the rows (`rows_rev`, and `rows_seen` that what is derived from them was made at: where a line can take a note, the cards), the cursor's row (the file header's mark, the separator's),
 //!   `ticks` (the viewed marks of the file headers: read from the figures, which a credit changes with no new generation of the coverage) and `seen_rev` (the dimmer bar, made from the coverage at a poll), the width the rows have (a card and the plus are placed by it);
+//! - the hunk rail's scroll handle, which the view holds (`viewport`: a column made for another view is not this one's), and the width the rail takes beside the column (`beside`: the file headers end that much earlier);
 //! - the colours: the palette (`pal`; the window's dark mode, scale and contrast are in every memo's version) and the kit's text scale;
 //! - colour that arrives late (`landed`): a row asks again by its own line's version, which the kit's revision does not move.
 //!
@@ -42,6 +43,8 @@ pub(super) struct Inputs {
     ticks: u64,
     seen_rev: u64,
     width: u32,
+    viewport: usize,
+    beside: u32,
 }
 
 /// The files ticked as viewed (or pushed to since), as one number.
@@ -55,8 +58,8 @@ fn ticks<V: ReviewViews>(v: &Change<V>) -> u64 {
     h.finish()
 }
 
-/// The inputs of the column of `v` drawn in `p`; `None` while it reads what they cannot name.
-pub(super) fn of<V: ReviewViews>(v: &Change<V>, p: &'static Pal) -> Option<Inputs> {
+/// The inputs of the column of `v` drawn in `p` with `beside` of its width taken by the hunk rail (the file headers end that much earlier); `None` while it reads what they cannot name.
+pub(super) fn of<V: ReviewViews>(v: &Change<V>, p: &'static Pal, beside: f32) -> Option<Inputs> {
     let doc = &v.views.review().kit;
     if !v.views.review().under.is_empty() || super::find::marked(v) {
         return None;
@@ -82,6 +85,8 @@ pub(super) fn of<V: ReviewViews>(v: &Change<V>, p: &'static Pal) -> Option<Input
         ticks: ticks(v),
         seen_rev: doc.seen_rev,
         width: v.nav.scroll_box.get()[0].to_bits(),
+        viewport: doc.rail.viewport_id(),
+        beside: beside.to_bits(),
     })
 }
 
@@ -139,23 +144,24 @@ mod tests {
         ];
         for (what, field, change) in &changes {
             let mut v = view("kit-stamp");
-            let before = of(&v, dark()).expect("a column with no card and no find");
+            let before = of(&v, dark(), 0.0).expect("a column with no card and no find");
             change(&mut v);
             v.code_sync();
-            let after = of(&v, dark()).expect("still no card and no find");
+            let after = of(&v, dark(), 0.0).expect("still no card and no find");
             assert_ne!(field(&before), field(&after), "{what} moves its input");
             assert_ne!(before, after, "{what} moves the inputs");
         }
         let v = view("kit-stamp-palette");
-        assert_ne!(of(&v, dark()), of(&v, rundr_ui::theme::pal(false)), "the palette");
+        assert_ne!(of(&v, dark(), 0.0), of(&v, dark(), 14.0), "the rail beside the column");
+        assert_ne!(of(&v, dark(), 0.0), of(&v, rundr_ui::theme::pal(false), 0.0), "the palette");
         // What the filter of the tree does: the query, the rows it keeps and where the tree follows.
         let mut v = view("kit-stamp-filter");
-        let before = of(&v, dark());
+        let before = of(&v, dark(), 0.0);
         v.browse.tree.query = "no-such-file".to_owned();
         v.tree_filter();
         v.browse.tree.followed = None;
         v.code_sync();
-        assert!(before.is_some() && before == of(&v, dark()), "the tree's filter is not an input");
+        assert!(before.is_some() && before == of(&v, dark(), 0.0), "the tree's filter is not an input");
     }
 
     /// What no revision here names is not kept: with a card under a line (a note, a thread, the composer reads its text) or the find's marks on, there are no inputs.
@@ -163,10 +169,10 @@ mod tests {
     fn a_column_with_cards_or_find_marks_has_no_inputs() {
         let mut v = view("kit-stamp-cards");
         v.views.review_mut().under.insert((0, 0, 0), vec![rundr_change::rows::Row::Compose { f: 0, h: 0 }]);
-        assert!(of(&v, dark()).is_none(), "a card");
+        assert!(of(&v, dark(), 0.0).is_none(), "a card");
         let mut v = view("kit-stamp-find");
-        assert!(of(&v, dark()).is_some());
+        assert!(of(&v, dark(), 0.0).is_some());
         crate::kit::find::open(&mut v, "a");
-        assert!(of(&v, dark()).is_none(), "the find's marks");
+        assert!(of(&v, dark(), 0.0).is_none(), "the find's marks");
     }
 }
