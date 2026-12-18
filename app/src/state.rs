@@ -200,7 +200,8 @@ pub struct Rundr {
     pub checking_closed: bool,
     pub quitting: bool,
     pub window_active: bool,
-    pub system_dark: bool,
+    /// The system's look as the last build was told it (`views::view` sets it first thing, so every view of a build reads the one `dark()`).
+    pub system_dark: Cell<bool>,
     /// `theme::version` the terminals were last coloured for (a preview or a new choice restyles them).
     pub theme_seen: Cell<u64>,
     /// The layout rect `[x, y, w, h]` of each node of the shown tab, from the last layout.
@@ -363,7 +364,7 @@ impl Rundr {
             checking_closed: false,
             quitting: false,
             window_active: true,
-            system_dark: true,
+            system_dark: Cell::new(true),
             theme_seen: Cell::new(rundr_ui::theme::version()),
             rects: HashMap::new(),
             settings_stamp: rundr_settings::mtime(&settings_path),
@@ -522,7 +523,7 @@ impl Rundr {
     }
 
     pub fn dark(&self) -> bool {
-        self.settings.theme.dark(self.system_dark)
+        self.settings.theme.dark(self.system_dark.get())
     }
 
     /// Makes `keymap` the one the window answers to: its sequences too, which the Change views' sequencers read (`change::keys::use_table`).

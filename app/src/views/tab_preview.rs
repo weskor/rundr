@@ -55,7 +55,7 @@ pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
     let info = rundr_core::view_data::tab_infos(&s.model, space, &s.live).into_iter().find(|t| t.id == id)?;
     let tab = space.tabs.iter().find(|t| t.id == id)?;
     let kids = s.kids();
-    let now = rundr_core::model::now_ms();
+    let now = s.activity_clock.drawn();
     let lines = tab
         .root
         .panes()

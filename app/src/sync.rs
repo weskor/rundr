@@ -161,7 +161,7 @@ impl Rundr {
         let starting = self.starts_poll(tx);
         // Last: the overlays that opened or closed since the last poll learn where the keyboard was, or give it back.
         let overlays = self.overlays_turn(tx);
-        watched || toasts || reveal || held || card || narrow || refocused || sends || starting || overlays
+        self.activity_clock.read_if(watched || toasts || reveal || held || card || narrow || refocused || sends || starting || overlays)
     }
 
     /// The once-a-second work: settings.json and keys.json (live reload) and the agents' ages.

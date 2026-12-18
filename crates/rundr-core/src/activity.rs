@@ -129,13 +129,21 @@ pub fn derive(live: &HashMap<String, Value>, kids: &[Kid], address: &str, now: u
 }
 
 /// The clock the activity rows count by: the real one, or a fixed one (a scene or a test pins it so the times read the same
-/// in every render).
-#[derive(Debug, Default)]
+/// in every render). A view counts by [`Clock::drawn`], which moves only when the window is about to draw (`read_if`): a build is a pure function of state, so two builds with no
+/// commit between them (Rune's live-only check) read the same words.
+#[derive(Debug)]
 pub struct Clock {
     pinned: Option<u64>,
+    read: u64,
     pub second: u64,
     /// The times the unfolded rows read at the last second that was looked at: a tick that finds the same words has nothing to draw.
     pub shown: Vec<String>,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Clock { pinned: None, read: crate::model::now_ms(), second: 0, shown: Vec::new() }
+    }
 }
 
 impl Clock {
@@ -143,8 +151,22 @@ impl Clock {
         self.pinned = Some(ms);
     }
 
+    /// The time as it is (a poll's, a deadline's): the wall's, or the pinned one. A view does not read this one: [`Clock::drawn`].
     pub fn now(&self) -> u64 {
         self.pinned.unwrap_or_else(crate::model::now_ms)
+    }
+
+    /// The time a view counts by: the pinned one, else the time of the last poll that told the window to draw.
+    pub fn drawn(&self) -> u64 {
+        self.pinned.unwrap_or(self.read)
+    }
+
+    /// The window's poll, at its end: when it says the view will be built again, the views' time moves on to now. Returns `changed`.
+    pub fn read_if(&mut self, changed: bool) -> bool {
+        if changed {
+            self.read = self.now();
+        }
+        changed
     }
 }
 
@@ -240,5 +262,20 @@ mod tests {
         let a = derive(&live, &kids, "t1", NOW, 0);
         assert_eq!(a.subs.iter().map(|s| (s.address.as_str(), s.depth)).collect::<Vec<_>>(), [("a", 0), ("b", 1), ("c", 0)]);
         assert_eq!(a, derive(&live, &kids, "t1", NOW, 0), "the same input gives the same rows");
+    }
+
+    #[test]
+    fn the_time_a_view_counts_by_moves_only_when_the_poll_says_the_view_is_built_again() {
+        let mut clock = Clock { read: 1, ..Clock::default() };
+        let seen = clock.drawn();
+        // Two builds with no poll that asked for a draw between them read the same time, whatever the wall's clock does.
+        assert_eq!(clock.drawn(), seen);
+        assert!(!clock.read_if(false));
+        assert_eq!(clock.drawn(), seen, "a poll with nothing to draw leaves it");
+        assert!(clock.read_if(true));
+        assert!(clock.drawn() > seen, "a poll that draws brings it to the wall's time");
+        clock.pin(NOW);
+        assert!(clock.read_if(true));
+        assert_eq!(clock.drawn(), NOW, "a pinned clock stays where it was put");
     }
 }

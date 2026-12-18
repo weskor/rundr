@@ -22,7 +22,7 @@ impl Rundr {
 
     /// What `address` unfolds to now.
     pub fn activity(&self, kids: &[Kid], address: &str) -> Activity {
-        derive(&self.live, kids, address, self.activity_clock.now(), self.tracker.since(address))
+        derive(&self.live, kids, address, self.activity_clock.drawn(), self.tracker.since(address))
     }
 
     /// Runs twice a second: true when a time an unfolded row shows reads differently from the last look, so the window draws it (the odometer rolls the digits
@@ -38,7 +38,7 @@ impl Rundr {
         }
         self.activity_clock.second = second;
         let kids = self.kids();
-        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| self.activity(&kids, a).times()).map(rundr_ui::when::short).collect();
+        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| derive(&self.live, &kids, a, self.activity_clock.now(), self.tracker.since(a)).times()).map(rundr_ui::when::short).collect();
         if shown == self.activity_clock.shown {
             return false;
         }

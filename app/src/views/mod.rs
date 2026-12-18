@@ -71,15 +71,11 @@ pub(crate) fn page_open(s: &Rundr) -> bool {
 pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // The pill lands on whole device pixels, as Chromium places a native thumb.
     opencode_ui::scroller::set_device_scale(cx.env().scale);
-    // The system's look is known here only: tell the state, which colours the terminals.
-    if s.system_dark != cx.system_dark() {
-        let now = cx.system_dark();
-        s.host.post(move |s, _| {
-            s.system_dark = now;
-            s.restyle_terminals();
-        });
+    // The system's look is known here only: the state takes it before anything is built (the views that read `dark()` agree with the chrome in this very build, as the first frame is), and the terminals are coloured by it.
+    if s.system_dark.replace(cx.system_dark()) != cx.system_dark() {
+        s.host.post(|s, _| s.restyle_terminals());
     }
-    let dark = s.settings.theme.dark(cx.system_dark());
+    let dark = s.dark();
     // A colour theme chosen or previewed since the terminals were coloured: they take its ground, ink and selection.
     if s.theme_seen.get() != rundr_ui::theme::version() {
         s.theme_seen.set(rundr_ui::theme::version());

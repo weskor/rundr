@@ -113,7 +113,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let row_words = full.then(|| a.space_name.clone());
     let said_words = [Some(a.space_name.as_str()), program_name.filter(|p| !p.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let since = s.tracker.since(&a.address);
-    let age = (since > 0).then(|| rundr_core::model::now_ms().saturating_sub(since));
+    let age = (since > 0).then(|| s.activity_clock.drawn().saturating_sub(since));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
         "working" | "blocked" | "done" => Mark::State(AgentState::from_word(status).unwrap_or(AgentState::Idle)),
