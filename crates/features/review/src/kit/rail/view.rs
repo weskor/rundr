@@ -54,67 +54,76 @@ pub(in crate::kit) fn build<H: ReviewHost>(v: &CV<H>, space: &str, p: &'static P
     let track = rail.viewport.track_h.get();
     let c = colors(p.dark);
 
-    let markers = memo(format!("{RAIL_KEY}-markers"), (p as *const Pal as usize, idx.key, track.round() as i32, scrubbing), || markers(p, idx, track, scrubbing));
-    let fill = match (p.dark, scrubbing) {
-        (true, true) => 0.14,
-        (true, false) => 0.09,
-        (false, true) => 0.11,
-        (false, false) => 0.07,
+    // The strip is one memo: a window build with nothing changed here is a key compare, not a tree of elements for the commit to flatten again. What it reads is in its version.
+    let (kind, frac) = match state {
+        State::Idle => (0u8, 0u32),
+        State::Hovering { frac, .. } => (1, frac.to_bits()),
+        State::Scrubbing { frac, .. } => (2, frac.to_bits()),
     };
-    let thumb = el().key("thumb").absolute(0.0, 0.0).live_rect(&rail.viewport.thumb).radius(radius::MARK).fill(p.text.alpha(fill)).edge(if scrubbing { c.border_strong } else { c.border }).a11y_hidden();
-    let crosshair = match state {
-        State::Hovering { frac, .. } | State::Scrubbing { frac, .. } if track > 1.0 => {
-            let y = (frac.clamp(0.0, 1.0) * (track - 1.0)).round();
-            Some(el().key("crosshair").pin(Some(1.0), Some(y), Some(1.0), None).h(1.0).fill(p.text.alpha(if scrubbing { 0.55 } else { 0.35 })).a11y_hidden())
-        }
-        _ => None,
-    };
+    let version = (p as *const Pal as usize, idx.key, track.round() as i32, kind, frac, rail.viewport_id());
+    let strip = memo(RAIL_KEY, version, || {
+        let markers = memo(format!("{RAIL_KEY}-markers"), (p as *const Pal as usize, idx.key, track.round() as i32, scrubbing), || markers(p, idx, track, scrubbing));
+        let fill = match (p.dark, scrubbing) {
+            (true, true) => 0.14,
+            (true, false) => 0.09,
+            (false, true) => 0.11,
+            (false, false) => 0.07,
+        };
+        let thumb = el().key("thumb").absolute(0.0, 0.0).live_rect(&rail.viewport.thumb).radius(radius::MARK).fill(p.text.alpha(fill)).edge(if scrubbing { c.border_strong } else { c.border }).a11y_hidden();
+        let crosshair = match state {
+            State::Hovering { frac, .. } | State::Scrubbing { frac, .. } if track > 1.0 => {
+                let y = (frac.clamp(0.0, 1.0) * (track - 1.0)).round();
+                Some(el().key("crosshair").pin(Some(1.0), Some(y), Some(1.0), None).h(1.0).fill(p.text.alpha(if scrubbing { 0.55 } else { 0.35 })).a11y_hidden())
+            }
+            _ => None,
+        };
 
-    let (on_layout, on_hover, on_move, on_drag) = (space.to_owned(), space.to_owned(), space.to_owned(), space.to_owned());
-    let scroll = format!("{DIFF_KEY}/scroll-scroll-area/scroll");
-    let viewport = rail.viewport();
-    let track_el = col()
-        .key(track_key)
-        .w(WIDTH)
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(p.code_bg)
-        .rule_start(c.border_muted)
-        .role("navigation")
-        .label("Where the changes are")
-        .wheel_scrolls(scroll)
-        .on_layout_tx(move |s: &mut H, r: [f32; 4], tx: &mut Tx| {
-            let moved = s.view(&on_layout).is_some_and(|v| viewport.on_track_height(r[3], drawn(v)));
-            if !moved {
-                tx.live_only();
-            }
-        })
-        .on_hover_change(move |s: &mut H, inside: bool, tx: &mut Tx| {
-            if inside {
-                return tx.live_only();
-            }
-            let Some(v) = s.view_mut(&on_hover) else { return };
-            let fx = v.views.review_mut().kit.rail.step(Event::Leave);
-            if !fx.redraw {
-                tx.live_only();
-            }
-        })
-        .on_pointer_move_local(move |s: &mut H, ev: PointerEvent, tx: &mut Tx| {
-            let Some(v) = s.view_mut(&on_move) else { return };
-            let frac = norm(ev.y, ev.h);
-            let rail = &mut v.views.review_mut().kit.rail;
-            let row = rail.click_row(frac);
-            if !rail.step(Event::Move { frac, row }).redraw {
-                tx.live_only();
-            }
-        })
-        .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| dragged(s, &on_drag, d, tx))
-        .child(markers)
-        .child(thumb)
-        .children(crosshair);
-    // The kit's sticky file header (on: `kit_view` does not turn it off) is as wide as the diff; the rail leaves the header's own height to a cap in the header's ground, so the header reads as one bar across.
-    let cap = line_bottom(el().key("header-cap").w(WIDTH).h(HEADER_H).fill(p.bg_base), c.border).a11y_hidden();
-    let strip = col().key(RAIL_KEY).w(WIDTH).h_full().child(cap).child(track_el);
+        let (on_layout, on_hover, on_move, on_drag) = (space.to_owned(), space.to_owned(), space.to_owned(), space.to_owned());
+        let scroll = format!("{DIFF_KEY}/scroll-scroll-area/scroll");
+        let viewport = rail.viewport();
+        let track_el = col()
+            .key(track_key)
+            .w(WIDTH)
+            .grow(1.0)
+            .min_h(0.0)
+            .fill(p.code_bg)
+            .rule_start(c.border_muted)
+            .role("navigation")
+            .label("Where the changes are")
+            .wheel_scrolls(scroll)
+            .on_layout_tx(move |s: &mut H, r: [f32; 4], tx: &mut Tx| {
+                let moved = s.view(&on_layout).is_some_and(|v| viewport.on_track_height(r[3], drawn(v)));
+                if !moved {
+                    tx.live_only();
+                }
+            })
+            .on_hover_change(move |s: &mut H, inside: bool, tx: &mut Tx| {
+                if inside {
+                    return tx.live_only();
+                }
+                let Some(v) = s.view_mut(&on_hover) else { return };
+                let fx = v.views.review_mut().kit.rail.step(Event::Leave);
+                if !fx.redraw {
+                    tx.live_only();
+                }
+            })
+            .on_pointer_move_local(move |s: &mut H, ev: PointerEvent, tx: &mut Tx| {
+                let Some(v) = s.view_mut(&on_move) else { return };
+                let frac = norm(ev.y, ev.h);
+                let rail = &mut v.views.review_mut().kit.rail;
+                let row = rail.click_row(frac);
+                if !rail.step(Event::Move { frac, row }).redraw {
+                    tx.live_only();
+                }
+            })
+            .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| dragged(s, &on_drag, d, tx))
+            .child(markers)
+            .child(thumb)
+            .children(crosshair);
+        // The kit's sticky file header (on: `kit_view` does not turn it off) is as wide as the diff; the rail leaves the header's own height to a cap in the header's ground, so the header reads as one bar across.
+        let cap = line_bottom(el().key("header-cap").w(WIDTH).h(HEADER_H).fill(p.bg_base), c.border).a11y_hidden();
+        col().w(WIDTH).h_full().child(cap).child(track_el)
+    });
     Some((strip, tooltip(p, st, idx, state, track, column_w.unwrap_or(0.0), HEADER_H)))
 }
 
