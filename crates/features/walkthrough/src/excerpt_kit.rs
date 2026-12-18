@@ -1,15 +1,15 @@
-//! The walkthrough's excerpts drawn by the kit's diff view (`rune_kit::diff::DiffView`), with `RUNDR_DIFF=kit` (`rundr_ui::kitdiff::on`); with it off none of this runs and the vendored viewer draws.
+//! The walkthrough's excerpts drawn by the kit's diff view (`rune_kit::diff::DiffView`).
 //!
 //! An excerpt is a file of one hunk (the lines the step quotes), and each excerpt has a `DiffState` of its own ([`KitEx`]), drawn `whole` (every row stacked, no scroll area of its own) with no file header (the
 //! card draws it: `header_height(0.0)`). The kit keys a row by its file's index (`df<i>.n12`), so excerpt `i`'s file is the `i`th of its state's files, after `i` empty ones, and `show_only` shows it alone: the
 //! keys of two excerpts on a page never meet, and the poses' `df0.n41` is the first excerpt's line as before.
 //!
-//! The kit's file has no whole text, so it draws a separator ("N unchanged lines") above the hunk where the hunk does not start at line 1: an excerpt is the lines quoted and nothing around them (what the
-//! vendored viewer's bare document did), so that row is drawn with no height. What a line carries beside the kit's own colours (the seen bar, the wash of a line with a note, the cursor's bar, the gutter's
+//! The kit's file has no whole text, so it draws a separator ("N unchanged lines") above the hunk where the hunk does not start at line 1: an excerpt is the lines quoted and nothing around them, so that
+//! row is drawn with no height. What a line carries beside the kit's own colours (the seen bar, the wash of a line with a note, the cursor's bar, the gutter's
 //! plus) is `rundr_ui::kitdiff::marks`, laid over the row from `decorate_row`, as Review's does; the cards under a line (the walkthrough's remarks, the person's notes, threads, the composer) are the kit's
 //! annotation rows.
 
-use crate::excerpt::{Ex, Notes, remark};
+use crate::excerpt::{Ex, ex_of, remark};
 use crate::prelude::*;
 use crate::read::Stop;
 use opencode_code_view::notes::{PlusRest, comment_bg, plus_button};
@@ -52,7 +52,7 @@ impl KitEx {
         let mut files: Vec<_> = (0..i).map(|_| blank.clone()).collect();
         files.push(file);
         let mut state = DiffState::new(files);
-        // The vendored viewer's excerpts wrapped, in the unified layout, whatever Review's layout is.
+        // An excerpt wraps, in the unified layout, whatever Review's layout is.
         state.set_wrap(true);
         state.show_only(Some(i));
         let hl = Rc::new(Highlights::default());
@@ -129,13 +129,6 @@ impl KitEx {
     }
 }
 
-/// The scene's entry (`perf-walk-read-kit`): the excerpts of the view of `space` are drawn by the kit whatever the switch says.
-pub fn enter<H: WalkHost>(s: &mut H, space: &str) {
-    if let Some(v) = s.view_mut(space) {
-        v.views.walk_mut().ex.kit = true;
-    }
-}
-
 /// The kit's state of excerpt `i` of the view of `space`; where there is none, an empty one.
 fn state<'a, H: WalkHost>(s: &'a H, space: &str, i: usize) -> &'a DiffState {
     s.view(space).and_then(|v| v.views.walk().ex.list.get(i)?.kit.as_ref()).map_or(&s.walk().kit_none, |k| &k.state)
@@ -150,7 +143,7 @@ fn state_mut<'a, H: WalkHost>(s: &'a mut H, space: &str, i: usize) -> &'a mut Di
 
 /// The line of excerpt `i` that `side` and `line` name, as the kit's plus and gutter name it: an unchanged line by either of its numbers.
 pub fn line_of<H: WalkHost>(s: &H, space: &str, i: usize, side: Side, line: u32) -> Option<u32> {
-    Notes { space: space.to_owned(), i }.ex(s)?.1.by_line.get(&(side, line)).copied()
+    ex_of(s, space, i)?.1.by_line.get(&(side, line)).copied()
 }
 
 /// The gutter's plus on a line of excerpt `i`: the cursor goes to the line and the composer opens under it.
@@ -200,7 +193,7 @@ pub fn code<H: WalkHost>(s: &H, p: &'static Pal, space: &str, i: usize, kx: &Kit
     dv = dv.annotation({
         let sp = sp.clone();
         move |s: &H, a: &Annotation| {
-            let Some((_, ex)) = (Notes { space: sp.clone(), i }).ex(s) else { return el() };
+            let Some((_, ex)) = ex_of(s, &sp, i) else { return el() };
             let Some(card) = ex.kit.as_ref().and_then(|k| k.cards.get(&a.id)).copied() else { return el() };
             let band = rune::col().key(format!("kit-card-{}", a.id)).w_full().pl(gutter + 12.0).pr(12.0).fill(comment_bg(p));
             match card {
@@ -218,7 +211,7 @@ pub fn code<H: WalkHost>(s: &H, p: &'static Pal, space: &str, i: usize, kx: &Kit
         move |s: &mut H, ev: DiffSelectEvent, _tx: &mut Tx| selected(s, &sp, i, ev)
     });
     dv = dv.decorate_row(move |s: &H, meta: DiffRowMeta, row_el: El| {
-        let Some((v, ex)) = (Notes { space: sp.clone(), i }).ex(s) else { return row_el };
+        let Some((v, ex)) = ex_of(s, &sp, i) else { return row_el };
         match (meta.kind, ex.kit.as_ref()) {
             (DiffRowKind::Line, Some(kx)) => line::<H>(v, p, &sp, i, ex, kx, (gutter, width), meta, row_el),
             // The separator above a hunk that does not start at line 1: the excerpt is the lines it quotes, so there is none.

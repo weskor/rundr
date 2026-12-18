@@ -9,26 +9,15 @@ use rune::Tx;
 use rundr_change::Mode;
 use std::ops::Range;
 
-/// What a code character is wide in the code view, and what its gutter (the line number's cell, the bar and the paddings, and the slot of the `+`, vendor patch 0032) takes beside the digits:
+/// What a code character is wide in the code view, and what its gutter (the line number's cell, the bar and the paddings, and the slot of the `+`, [`PLUS_ROOM`]) takes beside the digits:
 /// the estimate the scroll margin counts wrapped lines with (see `ChangeView::row_height`).
 pub const CODE_ADV: f32 = 7.8;
-pub const GUTTER: f32 = 56.0 + opencode_code_view::diff::view::PLUS_SLOT;
+/// The width the diff keeps between a line's number cell and its code for the gutter's `+`: no character of code is ever covered or moved by it.
+const PLUS_ROOM: f32 = 24.0;
+pub const GUTTER: f32 = 56.0 + PLUS_ROOM;
 
 
 pub trait CursorActs: ReviewHost {
-    /// A press on one of a bar's buttons: the cursor goes to the bar, and a chunk of its lines opens up or down, or all of them.
-    fn change_open_bar(&mut self, f: usize, gap: usize, how: Open, tx: &mut Tx) {
-        let Some(id) = self.change_front().map(str::to_owned) else { return };
-        let Some(v) = self.view_mut(&id) else { return };
-        let Some(i) = v.body.rows.iter().position(|r| *r == (Row::Bar { f: f as u32, gap: gap as u32 })) else { return };
-        // The button is under the pointer: the cursor goes to its bar without scrolling to it, since the rows are about to change.
-        v.nav.cursor = i;
-        v.lesson.rail.focus = false;
-        if let Err(w) = v.open(Want { file: f, gap, how }) {
-            self.fetch_texts(&id, w, tx);
-        }
-        self.change_remember(tx);
-    }
     /// A press on the bar of a hunk of whitespace-only changes (its button, or the row): the hunk opens, the cursor on its header.
     fn change_open_ws(&mut self, f: usize, h: usize, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };

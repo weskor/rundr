@@ -2,9 +2,9 @@
 
 use crate::change::tests::scene;
 use crate::state::{Overlay, Rundr};
-use opencode_code_view::notes::{LineNotes, LineRange};
+use opencode_code_view::notes::LineRange;
 use rundr_change::rows::Row;
-use rundr_feature_review::diff::{DiffExt, Notes};
+use rundr_feature_review::diff::DiffExt;
 use rune::Tx;
 use rundr_feature_review::codeview::CodeviewExt as _;
 use rune_kit::diff::Side;
@@ -30,7 +30,7 @@ fn the_plus_of_a_dragged_range_writes_the_note_on_the_range_and_one_outside_it_o
     assert!(b > a + 1, "a range of several lines");
     // Drag a to b: the "+" on the last line says "Note on lines a-b", and its press is the press on line b.
     s.changes.get_mut("sp1").unwrap().select_lines(0, LineRange { start: a, end: b, side: Some(Side::New), end_side: None });
-    Notes { space: "sp1".into() }.plus(&mut s, &path, Some(Side::New), b, &mut tx);
+    rundr_feature_review::kit::plus(&mut s, "sp1", 0, Side::New, b, &mut tx);
     let v = s.changes.get_mut("sp1").unwrap();
     let Some(rundr_change::note::Target::Lines { start, end, .. }) = v.writing.compose.map(|c| c.target) else { panic!("the composer opened on lines") };
     assert!(end > start, "the composer is on the range, not on one line");
@@ -39,7 +39,7 @@ fn the_plus_of_a_dragged_range_writes_the_note_on_the_range_and_one_outside_it_o
     // A "+" on a line outside the selection is that line.
     let v = s.changes.get_mut("sp1").unwrap();
     v.select_lines(0, LineRange { start: a, end: b, side: Some(Side::New), end_side: None });
-    Notes { space: "sp1".into() }.plus(&mut s, &path, Some(Side::New), lines[0], &mut tx);
+    rundr_feature_review::kit::plus(&mut s, "sp1", 0, Side::New, lines[0], &mut tx);
     let v = s.changes.get_mut("sp1").unwrap();
     assert_eq!(v.writing.selection.map(|x| x.range().0 == x.range().1), Some(true));
     v.compose_save("Just this one.", 2.0);

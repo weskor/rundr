@@ -1,13 +1,11 @@
-//! The review drawn by the kit's own diff view (`rune_kit::diff::DiffView`), behind a switch: slice 1 of the move off the vendored viewer (`vendor/opencode/crates/opencode-code-view/src/diff/`), whose
-//! plan is `s24-diffview/PLAN.md`. The switch is the environment variable `RUNDR_DIFF=kit`, read once at start and honoured by every review that is made (the window, every scene and pose, the perf
-//! scenes). There is no setting, no command and no row on the Settings page: it is for the owner and for the looks, and it goes with the old viewer. With it off a view holds no kit state and starts
-//! no thread.
+//! The review drawn by the kit's own diff view (`rune_kit::diff::DiffView`), over rundr's adapters. The vendored viewer this replaced is gone: `opencode-code-view` is kept for the Files pane and a few shared pieces
+//! (the find bar, the plus button, the line colours).
 //!
 //! The kit's `DiffState` is the model's own (`Change::body.diff`): the model already keeps the files, which of them are folded and which unchanged ranges are open there, so there is one copy of the files
 //! and the chevron, the model's fold and the kit's `set_collapsed` are one fact. What the adapter keeps beside it ([`KitDoc`]) is only what the kit has no place for:
 //! - [`map`]: the model's rows and the kit's, one for the other (pure, tested);
 //! - [`gaps`]: the ranges of unchanged lines, which the kit opens by itself and the model reads back;
-//! - [`view`]: the `DiffView` and rundr's own file header, cursor and seen bars on it; the switch, the colours and the syntax colour from a worker are `rundr_ui::kitdiff`'s, which the walkthrough's excerpts use too;
+//! - [`view`]: the `DiffView` and rundr's own file header, cursor and seen bars on it; the colours and the syntax colour from a worker are `rundr_ui::kitdiff`'s, which the walkthrough's excerpts use too;
 //! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
 //!
@@ -16,7 +14,7 @@
 //!
 //! While the model hides something, the kit draws another `DiffState` than the model's ([`quiet::Rewritten`]), and its file numbers are not the model's (a hidden file is not in its list). Everything that
 //! names a file or a line to the kit, or takes one from it, goes through the map of [`quiet`] (`kit_file`, `model_file`, `kit_line`, `model_meta`), and what is told to the kit's state is told to
-//! [`drawn_mut`]'s, never to `Change::body.diff`, which is the model's own. The walkthrough's excerpts are drawn by the kit too with the switch on (the walkthrough feature's `excerpt_kit.rs`).
+//! [`drawn_mut`]'s, never to `Change::body.diff`, which is the model's own. The walkthrough's excerpts are drawn by the kit too (the walkthrough feature's `excerpt_kit.rs`).
 
 pub mod find;
 mod follow;
@@ -31,6 +29,7 @@ mod view;
 
 pub use follow::{header_key, rows_in_view, scroll_to};
 pub use gaps::texts_arrived;
+pub use notes::plus;
 pub use sync::{set_seen, sync};
 pub use view::column;
 
@@ -43,11 +42,10 @@ use std::rc::Rc;
 /// A line of one side of one file, by the number it has there.
 type Key = (usize, Side, u32);
 
-/// What the adapter keeps of a view drawn by the kit.
+/// What the adapter keeps of a view: it is made with the view, holds nothing until the first poll and starts no thread (the syntax worker starts when the first build asks for colour).
 pub struct KitDoc {
-    /// The syntax colours the kit asks for, and whether the kit was given them (again after the files changed).
-    hl: Rc<Highlights>,
-    provided: bool,
+    /// The syntax colours the kit asks for; `None` until the kit is given them (again after the files changed).
+    hl: Option<Rc<Highlights>>,
     /// The cards that hang under a line (a note, a thread, the composer): the kit's annotations, what each id is, and the model's `rows_seen` they were made from.
     cards: notes::Cards,
     cards_seen: u64,
@@ -74,11 +72,10 @@ pub struct KitDoc {
     jump: follow::Jump,
 }
 
-impl KitDoc {
-    fn new() -> KitDoc {
+impl Default for KitDoc {
+    fn default() -> KitDoc {
         KitDoc {
-            hl: Rc::default(),
-            provided: false,
+            hl: None,
             cards: notes::Cards::default(),
             cards_seen: u64::MAX,
             sel_seen: None,
@@ -99,7 +96,7 @@ impl KitDoc {
 
 /// The state the kit draws for `v`: the model's own, or, while the model hides something from the files ([`quiet`]), the files rewritten without it.
 pub(super) fn drawn<V: ReviewViews>(v: &Change<V>) -> &DiffState {
-    match v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()) {
+    match v.views.review().kit.quiet.as_deref() {
         Some(q) => &q.state,
         None => model(v),
     }
@@ -118,34 +115,16 @@ pub(super) fn pick<'a>(shadow: &'a mut Option<Box<quiet::Rewritten>>, body: &'a 
         None => body,
     }
 }
-
 pub(super) fn drawn_mut<V: ReviewViews>(v: &mut Change<V>) -> &mut DiffState {
-    if v.views.review().kit.as_deref().is_some_and(|k| k.quiet.is_some()) {
-        return &mut v.views.review_mut().kit.as_deref_mut().and_then(|k| k.quiet.as_deref_mut()).expect("a shadow: checked above").state;
+    match v.views.review_mut().kit.quiet.as_deref_mut() {
+        Some(q) => &mut q.state,
+        None => &mut v.body.diff,
     }
-    &mut v.body.diff
 }
 
 /// The kit reported the rows in view (`DiffActs::rows_visible`), as the model's `rows`: a jump asked before is told by it when they show where it was to land.
 pub fn reported<V: ReviewViews>(v: &mut Change<V>, rows: &std::ops::Range<usize>) {
-    if let Some(k) = v.views.review_mut().kit.as_deref_mut() {
-        k.jump.report(rows);
-    }
-}
-
-/// Whether `v` is drawn by the kit; a view that is not yet is made one when `on` (the switch, `on()`) says so.
-pub(crate) fn ensure_if<V: ReviewViews>(v: &mut Change<V>, on: bool) -> bool {
-    if v.views.review().kit.is_none() && on {
-        v.views.review_mut().kit = Some(Box::new(KitDoc::new()));
-    }
-    v.views.review().kit.is_some()
-}
-
-/// The scene's entry (`perf-review-unified-kit`): the view of `space` is drawn by the kit whatever the switch says.
-pub fn enter<H: ReviewHost>(s: &mut H, space: &str) {
-    if let Some(v) = s.view_mut(space) {
-        v.views.review_mut().kit.get_or_insert_with(|| Box::new(KitDoc::new()));
-    }
+    v.views.review_mut().kit.jump.report(rows);
 }
 
 #[cfg(test)]
@@ -156,7 +135,6 @@ mod tests {
     use crate::traits::*;
     use rundr_change::fixture_split::{self, PAIR};
     use rundr_change::{Open, Want};
-    use rundr_ui::kitdiff::wanted;
     use rune_kit::diff::Expand;
     use rune_kit::diff::Side;
     use std::collections::{HashMap, HashSet};
@@ -169,7 +147,6 @@ mod tests {
 
     fn kit_view(name: &str) -> ChangeView {
         let mut v = view(name);
-        assert!(ensure_if(&mut v, true));
         v.code_sync();
         v
     }
@@ -182,19 +159,6 @@ mod tests {
         let (old, new) = fixture_split::blobs().texts(PAIR, PAIR).unwrap();
         v.texts_arrived(Want { file: 0, gap: 1, how: Open::Down }, Ok((old, new))).expect("the file's texts");
         v.code_sync();
-    }
-
-    /// With the switch off a view holds no kit state at all: nothing to start a thread with, and the vendored viewer's document is the one that is kept up to date. The switch is a parameter of the
-    /// poll, so what this says does not depend on the environment the tests run in.
-    #[test]
-    fn a_view_made_with_the_switch_off_holds_no_kit_state() {
-        let mut v = view("kit-off");
-        assert!(!ensure_if(&mut v, wanted(Some("old"))));
-        crate::codeview::sync_with(&mut v, false);
-        assert!(v.views.review().kit.is_none(), "no kit state");
-        assert!(!v.views.review().doc.files().is_empty(), "the vendored document holds the files");
-        crate::codeview::sync_with(&mut v, false);
-        assert!(v.views.review().kit.is_none(), "and still none after another poll");
     }
 
     /// The model's cursor line is the line the kit marks, after a poll, whichever row of the model the cursor is on; on a header, a bar or a note the kit marks no line.

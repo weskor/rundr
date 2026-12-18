@@ -1,7 +1,7 @@
 //! What the model keeps out of its rows (whitespace-only pairs, a hunk folded to one row, hidden files) and so out of the kit's: that the rows cross both ways, that a file is the file the kit's header says,
 //! and that the ranges of unchanged lines stay one fact between the model and the kit's shadow of its files.
 
-use super::super::{drawn, ensure_if, rows_in_view};
+use super::super::{drawn, rows_in_view};
 use super::*;
 use crate::codeview::CodeviewExt;
 use crate::test_views::{ChangeView, home};
@@ -22,7 +22,6 @@ fn fresh(name: &str, loaded: impl FnOnce(&std::path::Path) -> rundr_change::Load
 /// The whitespace fixture with "hide whitespace changes" on, drawn by the kit, in the layout asked for.
 fn quiet_view(name: &str, split: bool) -> ChangeView {
     let mut v = fresh(name, |root| fixture_ws::loaded(root, Reading::Nothing));
-    assert!(ensure_if(&mut v, true));
     v.set_hide_whitespace(true);
     if split {
         v.body.split = true;
@@ -45,7 +44,7 @@ fn assert_rows_cross(v: &mut ChangeView) {
         let at = span.start;
         assert!(seen.insert(at), "row {at} ({:?}) of the model is the kit's row {r} ({meta:?}) and no other ({:?})", v.body.rows[at], by[&at]);
         by.insert(at, meta);
-        let file = v.views.review().kit.as_deref().map_or(meta.file, |kit| model_file(kit, meta.file));
+        let file = model_file(&v.views.review().kit, meta.file);
         assert_eq!(v.body.rows[at].file(), file, "row {at} is in the file of the kit's row {r}");
         if meta.kind == DiffRowKind::FileHeader {
             assert_eq!(v.body.rows[at], Row::File(file as u32));
@@ -55,7 +54,7 @@ fn assert_rows_cross(v: &mut ChangeView) {
     assert_eq!(seen, drawn_rows, "the kit draws every row of the model that is a row of a diff");
     for (at, row) in v.body.rows.clone().into_iter().enumerate() {
         let Some(line) = super::super::map::cursor_line(row, v.body.diff.files()) else { continue };
-        let kit = v.views.review().kit.as_deref().expect("the kit's");
+        let kit = &v.views.review().kit;
         let line = kit_line(kit, line).unwrap_or_else(|| panic!("row {at} ({row:?}) is in a file the kit draws"));
         let r = drawn(v).row_of_line(line.file, line.at.side, line.at.line).unwrap_or_else(|| panic!("the kit has a row for {row:?} ({line:?})"));
         assert_eq!(rows_in_view(v, r..r + 1).start, at, "the kit's row of {row:?} is the model's row {at}");
@@ -69,7 +68,7 @@ fn rows_cross_with_whitespace_hidden_in_both_layouts() {
     for split in [false, true] {
         let mut v = quiet_view(if split { "quiet-split" } else { "quiet-unified" }, split);
         assert!(v.body.rows.iter().any(|r| matches!(r, Row::Ws { .. })), "a hunk is folded to one row");
-        let shadow = v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()).expect("the kit draws a shadow of the files");
+        let shadow = v.views.review().kit.quiet.as_deref().expect("the kit draws a shadow of the files");
         assert!(!shadow.folds.is_empty());
         let removed_halves = (0..v.body.diff.files().len()).flat_map(|f| (0..v.body.diff.files()[f].hunks.len()).map(move |h| (f, h))).flat_map(|(f, h)| (0..v.body.diff.files()[f].hunks[h].lines.len()).map(move |i| (f, h, i))).filter(|&(f, h, i)| v.line_hidden(f, h, i)).count();
         assert!(removed_halves > 0, "the fixture has a pair drawn as one row");
@@ -90,7 +89,7 @@ fn opening_a_folded_hunk_changes_both_sides_to_the_same_lines() {
     v.open_quiet(f, h);
     assert!(v.code_sync());
     assert!(lines_of(&v) > 0 && !v.body.rows.contains(&Row::Ws { f, h }), "the model's rows are the hunk's lines");
-    let shadow = v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()).expect("the shadow, still: pairs are hidden");
+    let shadow = v.views.review().kit.quiet.as_deref().expect("the shadow, still: pairs are hidden");
     assert!(!shadow.folds.values().any(|&(fh, _)| fh == h) || shadow.folds.keys().all(|&(ff, _)| ff != f as usize), "the kit has no row for the hunk now");
     assert_rows_cross(&mut v);
     // The kit draws the hunk's lines as the model has them as rows: a line of the hunk that has a row is a row of the kit.
@@ -103,12 +102,11 @@ fn opening_a_folded_hunk_changes_both_sides_to_the_same_lines() {
 #[test]
 fn hidden_files_are_not_in_the_kits_files_and_the_rest_keep_their_paths() {
     let mut v = fresh("quiet-hidden", fixture_commits::loaded_kinds);
-    assert!(ensure_if(&mut v, true));
     v.set_hide_tests(true);
     v.code_sync();
     let hidden = v.hidden_files();
     assert!(!hidden.is_empty(), "the fixture has test files");
-    let shadow = v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()).expect("the kit draws a shadow of the files");
+    let shadow = v.views.review().kit.quiet.as_deref().expect("the kit draws a shadow of the files");
     assert_eq!(shadow.state.files().len(), v.body.diff.files().len() - hidden.len());
     for (k, file) in shadow.state.files().iter().enumerate() {
         assert_eq!(file.path(), v.body.diff.files()[shadow.to_model[k]].path(), "the kit's file {k}");
@@ -127,17 +125,16 @@ fn hidden_files_are_not_in_the_kits_files_and_the_rest_keep_their_paths() {
 #[test]
 fn ranges_opened_in_the_shadow_and_in_the_model_are_the_same_ranges() {
     let mut v = fresh("quiet-gaps", fixture_split::loaded);
-    assert!(ensure_if(&mut v, true));
     v.set_hide_whitespace(true);
     v.code_sync();
-    assert!(v.views.review().kit.as_deref().is_some_and(|k| k.quiet.is_some()), "the split fixture has whitespace-only changes: the kit draws a shadow of the files");
+    assert!(v.views.review().kit.quiet.is_some(), "the split fixture has whitespace-only changes: the kit draws a shadow of the files");
     let (old, new) = fixture_split::blobs().texts(PAIR, PAIR).unwrap();
     v.texts_arrived(Want { file: 0, gap: 1, how: Open::Down }, Ok((old, new))).expect("the file's texts");
     v.code_sync();
     assert!(v.fold_every());
     v.code_sync();
     let same = |v: &ChangeView| {
-        let kit = v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()).expect("a shadow");
+        let kit = v.views.review().kit.quiet.as_deref().expect("a shadow");
         kit.to_model.iter().enumerate().all(|(k, &f)| (0..=v.body.diff.files()[f].hunks.len()).all(|gap| kit.state.hidden(k, gap) == v.body.diff.hidden(f, gap)))
     };
     assert!(same(&v), "after the texts and a fold of every range");
@@ -149,7 +146,7 @@ fn ranges_opened_in_the_shadow_and_in_the_model_are_the_same_ranges() {
     assert!(same(&v), "the shadow follows what the model opened");
     // The kit's own separator.
     let before = v.body.diff.hidden(0, kit_gap);
-    let k = kit_file(v.views.review().kit.as_deref().unwrap(), 0).unwrap();
+    let k = kit_file(&v.views.review().kit, 0).unwrap();
     drawn_mut_for_test(&mut v).expand(k, kit_gap, Expand::Down);
     assert!(v.code_sync());
     assert!(v.body.diff.hidden(0, kit_gap) < before, "what the kit opened is open in the model's own state");

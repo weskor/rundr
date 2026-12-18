@@ -4,7 +4,7 @@
 //! While "hide whitespace changes" is on (and something is quiet) or a file is hidden, the kit draws [`Rewritten`], a `DiffState` of the model's files rewritten the way the model's rows are:
 //! - the removed half of a pair of lines that differ in whitespace only is dropped, its added half is an unchanged line with the removed one's old number; an added or removed blank line is one too;
 //! - a hunk that is whitespace only, and not open, is one unchanged line, the first of its lines that has a number on the new side (`map::placeholder`), which `fold_row` draws as the row that says so
-//!   and opens the hunk on a press (`Change::open_quiet`, as the old viewer's);
+//!   and opens the hunk on a press (`Change::open_quiet`);
 //! - a hidden file is not in the list at all (the toolbar's chip says how many): the kit's file numbers are the model's less those, [`Rewritten::to_model`] says which.
 //!
 //! The line numbers are the model's own, so a line crosses by side and number as before; hunk and range numbers are the model's too (a hunk keeps its counts, so the ranges of unchanged lines are what
@@ -206,17 +206,17 @@ pub(super) fn kit_file(kit: &KitDoc, f: usize) -> Option<usize> {
 
 /// The kit's file that is the model's `f` of view `v`.
 pub(super) fn kit_file_of<V: ReviewViews>(v: &Change<V>, f: usize) -> Option<usize> {
-    v.views.review().kit.as_deref().map_or(Some(f), |kit| kit_file(kit, f))
+    kit_file(&v.views.review().kit, f)
 }
 
 /// The model's file that is the kit's `k` of view `v`.
 pub(super) fn model_file_of<V: ReviewViews>(v: &Change<V>, k: usize) -> usize {
-    v.views.review().kit.as_deref().map_or(k, |kit| model_file(kit, k))
+    model_file(&v.views.review().kit, k)
 }
 
 /// The model's file that is the kit's `k` of the view of `space`.
 pub(super) fn model_of<H: ReviewHost>(s: &H, space: &str, k: usize) -> usize {
-    s.view(space).and_then(|v| v.views.review().kit.as_deref()).map_or(k, |kit| model_file(kit, k))
+    s.view(space).map_or(k, |v| model_file(&v.views.review().kit, k))
 }
 
 /// The model's file that is the kit's `k`.
@@ -295,8 +295,7 @@ pub(super) fn note<H: ReviewHost>(dv: DiffView<H>, s: &H, space: &str, p: &'stat
     dv.file_note(move |s: &H, k: usize| {
         let (words, gutter) = match s.view(&sp) {
             Some(v) => {
-                let kit = v.views.review().kit.as_deref();
-                let f = kit.map_or(k, |kit| model_file(kit, k));
+                let f = model_file(&v.views.review().kit, k);
                 let file = super::model(v).files().get(f);
                 let said = file.and_then(|file| v.subject.notices.get(file.path()).cloned());
                 (said.unwrap_or_else(|| file.map_or("No changes", note_words).to_owned()), gutters.get(&k).copied().unwrap_or(0.0))

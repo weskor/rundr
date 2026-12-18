@@ -25,7 +25,7 @@ rundr-feature-overview::OverviewViews | 3
 rundr-feature-ports::PortsHost | 5
 rundr-feature-review::AskExt | 1
 rundr-feature-review::BufferExt | 1
-rundr-feature-review::CodeviewExt | 7
+rundr-feature-review::CodeviewExt | 4
 rundr-feature-review::DiffExt | 1
 rundr-feature-review::DiscussExt | 2
 rundr-feature-review::FilesExt | 1
@@ -58,7 +58,7 @@ rundr-feature-walkthrough::PlaybackExt | 5
 rundr-feature-walkthrough::RailExt | 1
 rundr-feature-walkthrough::ReadExt | 7
 rundr-feature-walkthrough::WalkDialogs | 4
-rundr-feature-walkthrough::WalkHost | 6
+rundr-feature-walkthrough::WalkHost | 5
 rundr-feature-walkthrough::WalkReview | 10
 rundr-feature-walkthrough::WalkScenes | 1
 rundr-feature-walkthrough::WalkSpeech | 2

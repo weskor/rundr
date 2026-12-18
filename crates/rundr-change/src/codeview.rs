@@ -1,10 +1,8 @@
-use crate::rows::{Reveals, Row};
-use opencode_code_view::diff::RowLoc;
+use crate::rows::Reveals;
 use rune_kit::diff::FileDiff;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use crate::{Open, Want};
-use rune_kit::diff::{LineKind, Side};
-use std::collections::HashSet;
+use rune_kit::diff::Side;
 use crate::{Change, Views};
 
 /// The key of the diff's element (the code view's root): its rows are `df<file>.…`, the scroll area `chg-diff/scroll-scroll-area/scroll`.
@@ -24,55 +22,7 @@ pub fn fingerprint(files: &[FileDiff]) -> u64 {
     h.finish()
 }
 
-/// The code view's row for the model's row `row`: what the cursor's mark is drawn on. A saved note, a thread and the composer hang from their
-/// line and are marked by their own card.
-pub fn loc_of(row: Row) -> Option<RowLoc> {
-    Some(match row {
-        Row::File(f) => RowLoc::File(f as usize),
-        Row::Note(f) => RowLoc::Note(f as usize),
-        Row::Bar { f, gap } => RowLoc::Gap { file: f as usize, gap: gap as usize },
-        Row::Ctx { f, old, new, .. } => RowLoc::Ctx { file: f as usize, old, new },
-        Row::Line { f, h, i } => RowLoc::Line { file: f as usize, hunk: h as usize, line: i as usize },
-        Row::Ws { f, h } => RowLoc::Fold { file: f as usize, hunk: h as usize },
-        Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. } | Row::Code { .. } => return None,
-    })
-}
-
-/// The model's row for what the code view calls `loc`. A label row (a hunk's signature where there is no separator above it) is no row of the model's.
-pub fn row_of(loc: RowLoc) -> Option<Row> {
-    Some(match loc {
-        RowLoc::File(f) => Row::File(f as u32),
-        RowLoc::Note(f) => Row::Note(f as u32),
-        RowLoc::Gap { file, gap } => Row::Bar { f: file as u32, gap: gap as u32 },
-        RowLoc::Ctx { file, old, new } => Row::Ctx { f: file as u32, gap: 0, old, new },
-        RowLoc::Line { file, hunk, line } => Row::Line { f: file as u32, h: hunk as u32, i: line as u32 },
-        RowLoc::Pair { file, hunk, add, .. } => Row::Line { f: file as u32, h: hunk as u32, i: add as u32 },
-        RowLoc::Fold { file, hunk } => Row::Ws { f: file as u32, h: hunk as u32 },
-        RowLoc::Label { .. } => return None,
-    })
-}
-
-
-
 impl<V: Views> Change<V> {
-    /// Whether line `i` of hunk `h` of file `f` is drawn with its annotations under the side `side`: a removed line under the old side, any other
-    /// under the new one (so a line that is on both sides, in the split layout, has its card once).
-    pub fn card_side(&self, f: u32, h: u32, i: u32) -> Side {
-        let removed = self.body.diff.files().get(f as usize).and_then(|file| file.hunks.get(h as usize)).and_then(|hunk| hunk.lines.get(i as usize)).is_some_and(|l| l.kind == LineKind::Removed);
-        if removed { Side::Old } else { Side::New }
-    }
-    /// The hunks that have a signature to show: where one has no separator of unchanged lines above it, the code view gives it a row of its own.
-    pub fn code_signed(&self) -> HashSet<(usize, usize)> {
-        let mut signed = HashSet::new();
-        for (f, file) in self.body.diff.files().iter().enumerate() {
-            for h in 0..file.hunks.len() {
-                if self.fold_section(f, h).is_some() {
-                    signed.insert((f, h));
-                }
-            }
-        }
-        signed
-    }
     /// Expand all: opens every range of unchanged lines of every file that is not folded, where the file has its texts. What has to be fetched first is
     /// returned (one per file: when the texts arrive, every range of that file opens).
     pub fn expand_every(&mut self) -> Vec<Want> {

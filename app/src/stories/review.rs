@@ -34,7 +34,7 @@ fn missing(key: &str, what: &str) -> ! {
 
 fn file_header(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let Some((space, _)) = front(ctx) else { missing("story-file-header", "a Changes view") };
-    let one = |f: usize| row().key(format!("story-file-header-{f}")).w_full().child(diff::file_header(ctx.s, space, ctx.p, f, false));
+    let one = |f: usize| row().key(format!("story-file-header-{f}")).w_full().child(diff::file_header(ctx.s, space, ctx.p, f));
     col().key("story-file-header").w(760.0).gap(8.0).child(one(0)).child(one(1))
 }
 

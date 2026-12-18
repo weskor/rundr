@@ -16,14 +16,9 @@
   },
   "ceilings": {
     "perf-review-unified": {
-      "p95": 16.833,
-      "max": 29.668,
-      "reason": "Rune b649516 -> bb9f0a3 costs this scene about a quarter more CPU per frame, measured p50 3.27 -> 4.12 ms on the owner's machine, reported upstream, accepted by the owner on 10 Dec"
-    },
-    "perf-review-unified-kit": {
       "p95": 13.353,
       "max": 31.849,
-      "reason": "the review drawn by the kit's diff view behind RUNDR_DIFF=kit (off by default): a jump by key of more than a screen is committed at the old window and again at the new one (8.8 ms at frame 190 of the scroll), the kit builds the view again at each file the scroll crosses (its sticky header) and reveals a file's header down the page through the end of the list; to be settled before the switch is turned on for everyone"
+      "reason": "the scene now measures the kit's diff view (rune_kit::diff::DiffView), not the vendored viewer it measured before (that viewer's ceiling was p95 16.833, max 29.668: Rune b649516 -> bb9f0a3 had cost it about a quarter more CPU per frame, accepted by the owner on 10 Dec). A jump by key of more than a screen is committed at the old window and again at the new one (8.8 ms at frame 190 of the scroll), the kit builds the view again at each file the scroll crosses (its sticky header) and reveals a file's header down the page through the end of the list"
     }
   }
 }

@@ -3288,7 +3288,6 @@ dependencies = [
 name = "rundr-change"
 version = "0.0.0"
 dependencies = [
- "opencode-code-view",
  "pulldown-cmark",
  "rundr-automations",
  "rundr-core",

@@ -1,5 +1,5 @@
-//! Find in the Changes view diff: the code view's own find (`DiffDocState::find_*`: the lines it shows, once each, searched as OpenCode's Review does, the
-//! matches lit in place) behind the floating bar it draws, top right inside the diff. The keys are the view's: `/` opens the bar, Enter in it and `n`
+//! Find in the Changes view diff: the kit's diff view marks matches and does not search, so the search is [`crate::kit::find`]'s (the lines it shows, once each, the matches lit in place) behind the floating bar
+//! the code view draws, top right inside the diff. The keys are the view's: `/` opens the bar, Enter in it and `n`
 //! go to the next match, Shift Enter and `N` to the one before, Escape closes it. The text typed is the window's `change_edit` and the bar being open is
 //! the model's `search.open`, so everything that waits for a search to be over (the keys, the dwell) already does.
 
@@ -35,10 +35,8 @@ pub fn bar<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &Pal) -> Option<El> 
     // The whole-file buffer is searched by the code view's own find over its document (the same bar, the same keys).
     let (count, index) = if v.browse.buffer.is_some() {
         (v.views.review().file.match_count(), v.views.review().file.active_match_index())
-    } else if v.views.review().kit.is_some() {
-        crate::kit::find::counts(v)
     } else {
-        (v.views.review().doc.find_count(), v.views.review().doc.find_index())
+        crate::kit::find::counts(v)
     };
     // OpenCode's own place for it (`plugin_host/native/diff.rs`: `top: HEADER_H - 4.0`): the bar's top is 4 up from the sticky file header's bottom edge, so it
     // floats over the code at the diff's top right, 8 in from the right (the bar's own pin), without covering the header's controls. Over the buffer, which has
@@ -66,12 +64,8 @@ pub trait FindActs: ReviewHost {
                 v.views.review_mut().file.set_find_open(true);
                 v.views.review_mut().file.find_input = edit;
                 v.views.review_mut().file.sync_find_query();
-            } else if v.views.review().kit.is_some() {
-                crate::kit::find::open(v, &edit.text);
             } else {
-                v.views.review_mut().doc.set_find_open(true);
-                v.views.review_mut().doc.find.input = edit;
-                v.views.review_mut().doc.sync_find_query();
+                crate::kit::find::open(v, &edit.text);
             }
         }
         tx.focus("find-input", false);
@@ -89,14 +83,7 @@ pub trait FindActs: ReviewHost {
             }
             return;
         }
-        if v.views.review().kit.is_some() {
-            if crate::kit::find::query(v, &text.text) {
-                v.find_follow(tx, true);
-            }
-            return;
-        }
-        v.views.review_mut().doc.find.input = text;
-        if v.views.review_mut().doc.sync_find_query() {
+        if crate::kit::find::query(v, &text.text) {
             v.find_follow(tx, true);
         }
     }
@@ -112,15 +99,8 @@ pub trait FindActs: ReviewHost {
             v.find_follow(tx, false);
             return;
         }
-        if v.views.review().kit.is_some() {
-            crate::kit::find::query(v, &text.text);
-            crate::kit::find::step(v, forward);
-            v.find_follow(tx, false);
-            return;
-        }
-        v.views.review_mut().doc.find.input = text;
-        v.views.review_mut().doc.sync_find_query();
-        v.views.review_mut().doc.step_find(forward, tx);
+        crate::kit::find::query(v, &text.text);
+        crate::kit::find::step(v, forward);
         v.find_follow(tx, false);
     }
 
@@ -130,7 +110,6 @@ pub trait FindActs: ReviewHost {
         if let Some(v) = self.view_mut(space) {
             v.nav.search.query = query;
             v.nav.search.open = false;
-            v.views.review_mut().doc.set_find_open(false);
             v.views.review_mut().file.set_find_open(false);
             crate::kit::find::close(v);
         }
@@ -144,7 +123,7 @@ pub trait FindActs: ReviewHost {
         match act {
             Act::SearchBegin => self.find_bar_open(tx),
             Act::SearchNext | Act::SearchPrev => {
-                if self.view(&id).is_some_and(|v| if v.browse.buffer.is_some() { v.views.review().file.find_open() && v.views.review().file.match_count() > 0 } else if v.views.review().kit.is_some() { crate::kit::find::has_match(v) } else { v.views.review().doc.find_open() && v.views.review().doc.find_count() > 0 }) {
+                if self.view(&id).is_some_and(|v| if v.browse.buffer.is_some() { v.views.review().file.find_open() && v.views.review().file.match_count() > 0 } else { crate::kit::find::has_match(v) }) {
                     self.find_bar_step(&id, act == Act::SearchNext, tx);
                 }
                 true
@@ -175,14 +154,9 @@ impl<V: ReviewViews> FindExt for Change<V> {
             }
             return;
         }
-        let kit = self.views.review().kit.is_some();
-        let Some((f, side, n)) = (if kit { crate::kit::find::active(self) } else { self.views.review_mut().doc.find_active() }) else { return };
-        // The kit's list is scrolled to the lit match here, whichever way it was lit; the vendored viewer's own stepping scrolled it already.
-        if kit {
-            crate::kit::find::reveal(self, tx);
-        } else if first && let Some(r) = self.views.review_mut().doc.row_of_line(f, side, n) {
-            self.views.review_mut().doc.reveal_row(r, tx);
-        }
+        let Some((f, side, n)) = crate::kit::find::active(self) else { return };
+        // The kit's list is scrolled to the lit match here, whichever way it was lit.
+        crate::kit::find::reveal(self, tx);
         if let Some((h, i)) = self.code_line_at(f, side, n)
             && let Some(at) = self.line_row(f as u32, h, i)
         {

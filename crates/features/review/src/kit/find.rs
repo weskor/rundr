@@ -1,6 +1,6 @@
 //! Find in the diff the kit draws. The kit paints marks (`DiffView::marks`) and does not search, so the search is this module's: the lines the kit's rows show, once each, folded and scanned
-//! as the vendored viewer's find does (`opencode_search::SlabFind`, `DocFind`'s own machine for the query, the lit match and the wrapping steps), on the UI thread as the vendored one does.
-//! What is searched is what is drawn: a file that is folded and lines a gap hides are not rows, so they are not matches (the vendored viewer's answer too); a context line drawn on both sides
+//! with `opencode_search::SlabFind` and `DocFind`'s own machine for the query, the lit match and the wrapping steps (the Files pane's find uses them too), on the UI thread.
+//! What is searched is what is drawn: a file that is folded and lines a gap hides are not rows, so they are not matches; a context line drawn on both sides
 //! of a split row is one match, lit on both sides. While the kit draws another state than the model's (`quiet`), it is the lines of that state that are searched: the added half of a whitespace pair is an
 //! unchanged line there, a hunk folded to one row is one line that never matches, a hidden file is not searched. Files are the kit's numbers inside the matches (the marks are asked for by them), and the
 //! model's in what this module says outward ([`active`]).
@@ -114,15 +114,12 @@ impl KitFind {
     }
 }
 
-/// Runs `f` on the view's find, out of the kit's state for the call (the find reads the model's rows, which the kit's state is a part of), with the files the kit draws as the find searches them. `None`
-/// for a view the kit does not draw.
-fn work<V: ReviewViews, R>(v: &mut Change<V>, f: impl FnOnce(&Change<V>, Option<&Rewritten>, &mut KitFind) -> R) -> Option<R> {
-    let mut find = std::mem::take(&mut v.views.review_mut().kit.as_deref_mut()?.find);
-    let r = f(v, v.views.review().kit.as_deref().and_then(|k| k.quiet.as_deref()), &mut find);
-    if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
-        kit.find = find;
-    }
-    Some(r)
+/// Runs `f` on the view's find, out of the kit's state for the call (the find reads the model's rows, which the kit's state is a part of), with the files the kit draws as the find searches them.
+fn work<V: ReviewViews, R>(v: &mut Change<V>, f: impl FnOnce(&Change<V>, Option<&Rewritten>, &mut KitFind) -> R) -> R {
+    let mut find = std::mem::take(&mut v.views.review_mut().kit.find);
+    let r = f(v, v.views.review().kit.quiet.as_deref(), &mut find);
+    v.views.review_mut().kit.find = find;
+    r
 }
 
 /// The bar opens: the last query is searched again.
@@ -140,12 +137,12 @@ pub fn open<V: ReviewViews>(v: &mut Change<V>, query: &str) {
 
 /// The field's text is the query: true when the matches changed.
 pub fn query<V: ReviewViews>(v: &mut Change<V>, text: &str) -> bool {
-    work(v, |v, q, f| f.state.step(DocFindEvent::Query(text)).then(|| f.refind(v, q)).is_some()).unwrap_or(false)
+    work(v, |v, q, f| f.state.step(DocFindEvent::Query(text)).then(|| f.refind(v, q)).is_some())
 }
 
 /// The lit match moves on (or back), wrapping. True when it moved.
 pub fn step<V: ReviewViews>(v: &mut Change<V>, forward: bool) -> bool {
-    work(v, |_, _, f| f.state.step(DocFindEvent::Step { forward, count: f.hits.len() })).unwrap_or(false)
+    work(v, |_, _, f| f.state.step(DocFindEvent::Step { forward, count: f.hits.len() }))
 }
 
 /// The bar closes: nothing is marked, and what was folded is dropped.
@@ -155,23 +152,25 @@ pub fn close<V: ReviewViews>(v: &mut Change<V>) {
 
 /// The match count and the lit one's index, for the bar.
 pub fn counts<V: ReviewViews>(v: &Change<V>) -> (usize, usize) {
-    v.views.review().kit.as_deref().map_or((0, 0), |k| (k.find.hits.len(), k.find.state.active()))
+    let find = &v.views.review().kit.find;
+    (find.hits.len(), find.state.active())
 }
 
 /// Whether the bar is open and has a match (what `n` and `N` need).
 pub fn has_match<V: ReviewViews>(v: &Change<V>) -> bool {
-    v.views.review().kit.as_deref().is_some_and(|k| k.find.state != DocFind::Closed && !k.find.hits.is_empty())
+    let find = &v.views.review().kit.find;
+    find.state != DocFind::Closed && !find.hits.is_empty()
 }
 
 /// The lit match's line, as (file, side, number): the model's file, for the model's cursor to go to.
 pub fn active<V: ReviewViews>(v: &Change<V>) -> Option<(usize, Side, u32)> {
-    let (f, side, n) = v.views.review().kit.as_deref()?.find.active()?;
+    let (f, side, n) = v.views.review().kit.find.active()?;
     Some((super::quiet::model_file_of(v, f), side, n))
 }
 
 /// The kit's list scrolls to the lit match's line, in the state it draws, at once.
 pub fn reveal<V: ReviewViews>(v: &mut Change<V>, tx: &mut Tx) {
-    if let Some((f, side, n)) = v.views.review().kit.as_deref().and_then(|k| k.find.active()) {
+    if let Some((f, side, n)) = v.views.review().kit.find.active() {
         tx.instant();
         super::drawn_mut(v).scroll_to_line(f, LineRef::new(side, n), tx);
     }
@@ -191,11 +190,11 @@ pub(super) fn sync<V: ReviewViews>(v: &Change<V>, kit: &mut KitDoc, files_change
 
 /// The marks of the find on the kit's view, while the bar is open: the matches of the lines in view, the lit one as the current.
 pub fn marks<H: ReviewHost>(dv: DiffView<H>, v: &CV<H>, space: &str) -> DiffView<H> {
-    if !v.views.review().kit.as_deref().is_some_and(|k| k.find.state != DocFind::Closed) {
+    if v.views.review().kit.find.state == DocFind::Closed {
         return dv;
     }
     let space = space.to_owned();
-    dv.marks(move |s: &H, f, at| s.view(&space).and_then(|v| v.views.review().kit.as_deref()).map_or_else(Vec::new, |k| k.find.marks(f, at)))
+    dv.marks(move |s: &H, f, at| s.view(&space).map_or_else(Vec::new, |v| v.views.review().kit.find.marks(f, at)))
 }
 
 #[cfg(test)]

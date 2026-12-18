@@ -1,7 +1,7 @@
-//! A walkthrough's excerpts in the Changes view, drawn by `opencode_code_view::diff::DiffViewer` as OpenCode draws an edit in its session timeline: an inline
+//! A walkthrough's excerpts in the Changes view, drawn by the kit's diff view ([`crate::excerpt_kit`]) as OpenCode draws an edit in its session timeline: an inline
 //! card with a 32 pt header (the grey type badge, the folder muted and the name medium, `+1 −1`, the chevron) over 24 pt rows, the caption above the card in
-//! muted 13. Each excerpt of the step on the page has a code view document of its own ([`Ex`]): the lines of its hunk it quotes, with no separators and no
-//! unchanged lines opened around them ([`DiffDocState::set_bare`]), the rows' keys counting files from the excerpt's number (`df<i>.n12`).
+//! muted 13. Each excerpt of the step on the page has a kit state of its own ([`Ex`]): the lines of its hunk it quotes, with no separators and no
+//! unchanged lines opened around them, the rows' keys counting files from the excerpt's number (`df<i>.n12`).
 //!
 //! Notes hang under their line as they do in Review (the code view's annotation row, a `layer1` card in it): the walkthrough's own remarks on a line
 //! of the excerpt ([`remark`]), the person's saved notes, the request's threads and the composer, which are the same cards ([`super::cards`]).
@@ -13,8 +13,6 @@ use crate::prelude::*;
 use rundr_ui::tokens::ty;
 use crate::read::Stop;
 use rundr_change::rows::Row;
-use opencode_code_view::diff::{DiffDocState, DiffViewer, RowLoc};
-use opencode_code_view::notes::{Handoff, LineNotes, LineRange};
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED};
 use rune::{El, Tx, col, el, icon, row, text};
@@ -24,7 +22,6 @@ use rune_theme_opencode::{icons as ic, tree_icons};
 use rundr_explain::model::{ExcerptNote, ExcerptRef};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::rc::Rc;
 pub use crate::excerpt_kit::KitEx;
 
 /// The most excerpts a step has.
@@ -103,7 +100,6 @@ fn fit_title(ex: &Ex, width: f32, words: bool) -> Fit {
 
 /// What a step's page holds of one excerpt.
 pub struct Ex {
-    pub doc: DiffDocState,
     pub path: String,
     pub signature: String,
     pub adds: usize,
@@ -121,7 +117,7 @@ pub struct Ex {
     pub notes: Vec<ExcerptNote>,
     pub caption: String,
     pub stale: bool,
-    /// What the kit's diff view keeps for the excerpt (with `RUNDR_DIFF=kit`; the vendored viewer's `doc` is then empty).
+    /// What the kit's diff view keeps for the excerpt; none for an excerpt with no lines to draw (a stale one whose old text is not open, or one that quotes nothing).
     pub kit: Option<KitEx>,
 }
 
@@ -142,12 +138,7 @@ impl Ex {
 
     /// The key of the row of line `k` of the excerpt.
     pub fn row_key(&self, k: u32) -> Option<String> {
-        if let Some(kit) = &self.kit {
-            return kit.row_key(k);
-        }
-        let (side, n) = *self.at.get(k as usize)?;
-        let r = self.doc.row_of_line(0, side, n)?;
-        self.doc.row_key(r).map(str::to_owned)
+        self.kit.as_ref()?.row_key(k)
     }
 }
 
@@ -171,8 +162,6 @@ pub struct Docs {
     /// The run the narration has reached, as the selection shows it, and whether the page is to scroll to it.
     pub lit: Option<Run>,
     pub follow: Option<String>,
-    /// Excerpts are drawn by the kit's diff view in this view whatever the switch says (a perf scene's entry, `kit::enter`).
-    pub kit: bool,
 }
 
 /// What a step's excerpts are, for knowing when to build them again.
@@ -261,16 +250,10 @@ fn text_file(path: &str, quoted: &str) -> Option<Built> {
 }
 // ---- drawing -------------------------------------------------------------------------------------------------------------------------
 
-/// The code view's state of excerpt `i` of the view of `space`; where there is none, an empty one.
-fn doc<'a, H: WalkHost>(s: &'a H, space: &str, i: usize) -> &'a DiffDocState {
-    s.view(space).and_then(|v| v.views.walk().ex.list.get(i)).map_or(&s.walk().doc_none, |ex| &ex.doc)
-}
-
-fn doc_mut<'a, H: WalkHost>(s: &'a mut H, space: &str, i: usize) -> &'a mut DiffDocState {
-    if s.view(space).and_then(|v| v.views.walk().ex.list.get(i)).is_none() {
-        return &mut s.walk_mut().doc_none;
-    }
-    &mut s.view_mut(space).and_then(|v| v.views.walk_mut().ex.list.get_mut(i)).expect("the excerpt is there: checked above").doc
+/// The view of `space` and its excerpt `i`.
+pub(crate) fn ex_of<'a, H: WalkHost>(s: &'a H, space: &str, i: usize) -> Option<(&'a CV<H>, &'a Ex)> {
+    let v = s.view(space)?;
+    Some((v, v.views.walk().ex.list.get(i)?))
 }
 
 /// The key of excerpt `i`'s code view.
@@ -303,24 +286,6 @@ pub fn card<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, at: &CardAt) -> El {
     }
     if let Some(kx) = &ex.kit {
         let code = crate::excerpt_kit::code(s, p, space, i, kx, width - 2.0);
-        body = body.child(if ex.stale { code.opacity(0.55) } else { code });
-    } else if !ex.is_empty() {
-        let sp = space.to_owned();
-        let viewer = DiffViewer::<H>::new(
-            code_key(i),
-            {
-                let sp = sp.clone();
-                move |s: &H| doc(s, &sp, i)
-            },
-            {
-                let sp = sp.clone();
-                move |s: &mut H| doc_mut(s, &sp, i)
-            },
-        )
-        .whole(true)
-        .sticky_headers(false)
-        .notes(Rc::new(Notes { space: sp, i }));
-        let code = viewer.build(s, p);
         body = body.child(if ex.stale { code.opacity(0.55) } else { code });
     }
     col().key(format!("read-block-{i}")).w_full().gap(8.0).children(caption).child(body)
@@ -444,83 +409,6 @@ pub(crate) fn remark(p: &Pal, i: usize, n: usize, note: &ExcerptNote, line: u32,
         .child(words.child(text(note.body.clone()).font(BODY).color(p.text).wrap().w_full().key("remark-body")))
 }
 
-/// The host of an excerpt's line notes: which lines carry one, what hangs under a line, and what a press on the numbers means.
-pub struct Notes {
-    pub space: String,
-    pub i: usize,
-}
-
-impl Notes {
-    pub(crate) fn ex<'a, H: WalkHost>(&self, s: &'a H) -> Option<(&'a CV<H>, &'a Ex)> {
-        let v = s.view(&self.space)?;
-        Some((v, v.views.walk().ex.list.get(self.i)?))
-    }
-}
-
-impl<H: WalkHost> LineNotes<H> for Notes {
-    fn text_selection(&self, _s: &mut H, _viewer: &str, _dragging: bool, _selected: Option<(&str, LineRange, bool)>, _tx: &mut Tx) {}
-
-    fn version(&self, s: &H, _path: &str) -> u64 {
-        let Some((v, ex)) = self.ex(s) else { return 0 };
-        let mut h = DefaultHasher::new();
-        (v.body.rows_rev, v.lesson.walk.step, ex.under.len(), ex.notes.len()).hash(&mut h);
-        if v.writing.compose.is_some() {
-            let edit = s.note_edit();
-            (&edit.text, edit.focused, edit.anchor, edit.focus).hash(&mut h);
-        }
-        for t in 0..v.discuss.list.len() {
-            (v.discuss.folded(t), v.discuss.replies_open(t), v.discuss.whole_open(t)).hash(&mut h);
-        }
-        h.finish()
-    }
-
-    fn commented(&self, s: &H, _path: &str, side: Side, line: u32) -> bool {
-        let Some((v, ex)) = self.ex(s) else { return false };
-        let Some(k) = ex.by_line.get(&(side, line)).copied() else { return false };
-        ex.notes.iter().any(|n| n.line == k) || ex.place.is_some_and(|(f, h)| v.has_note(f as usize, h as usize, ex.first + k))
-    }
-
-    fn annotations(&self, s: &H, p: &Pal, _path: &str, side: Side, line: u32) -> Vec<El> {
-        let Some((_, ex)) = self.ex(s) else { return Vec::new() };
-        let Some(k) = ex.by_line.get(&(side, line)).copied() else { return Vec::new() };
-        // Under the number cell and the slot of the `+` (vendor patch 0032), where the code starts, and its 12 pt padding.
-        let indent = opencode_code_view::CodeLook::new(p).number_w(ex.doc.digits(0)) + opencode_code_view::diff::view::PLUS_SLOT + 12.0;
-        let mut out: Vec<El> = ex.notes.iter().enumerate().filter(|(_, n)| n.line == k).map(|(n, note)| remark(p, self.i, n, note, line, indent)).collect();
-        if let Some(rows) = ex.under.get(&k) {
-            for r in rows {
-                let card = s.line_card(p, &self.space, *r);
-                out.push(if matches!(r, Row::Compose { .. }) { col().key(crate::read::READ_COMPOSE).w_full().child(card) } else { card });
-            }
-        }
-        out
-    }
-
-    fn handoff(&self, s: &mut H, _path: &str, h: Handoff, _tx: &mut Tx) {
-        let range = match h {
-            Handoff::Selected(Some(r)) | Handoff::Ended(Some(r)) => r,
-            _ => return,
-        };
-        let Some(k) = self.ex(s).and_then(|(_, ex)| ex.by_line.get(&(range.anchor_side(), range.anchor_line())).copied()) else { return };
-        s.read_cursor_to(Stop::Line(self.i, k));
-        // The doc's own selection is the gesture's; the cursor is the model's, and is what is drawn.
-        let space = self.space.clone();
-        if let Some(ex) = s.view_mut(&space).and_then(|v| v.views.walk_mut().ex.list.get_mut(self.i)) {
-            ex.doc.set_selection(None);
-        }
-    }
-
-    /// The gutter's `+`: the cursor goes to the line and the composer opens under it.
-    fn plus(&self, s: &mut H, _path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
-        crate::excerpt_kit::plus(s, &self.space, self.i, side.unwrap_or(Side::New), line, tx);
-    }
-
-    fn plus_quiet(&self, _s: &H) -> bool {
-        false
-    }
-
-    fn pointer_moved(&self, _s: &mut H, _tx: &mut Tx) {}
-}
-
 /// The methods of the view the window keeps (they scroll it or touch the state only it has); the model's are `rundr_change::Change`'s.
 pub trait ExcerptExt {
     /// The excerpts of the page, built again where the step, the files or the excerpts changed, and brought up to date with the notes, the coverage and
@@ -581,10 +469,9 @@ impl<V: WalkViews> ExcerptExt for Change<V> {
                 seen.push(set);
             }
             for (ex, set) in self.views.walk_mut().ex.list.iter_mut().zip(seen) {
-                changed |= match &mut ex.kit {
-                    Some(kit) => kit.set_seen(set.into_iter().map(|(_, side, n)| (side, n)).collect()),
-                    None => ex.doc.set_seen(set),
-                };
+                if let Some(kit) = &mut ex.kit {
+                    changed |= kit.set_seen(set.into_iter().map(|(_, side, n)| (side, n)).collect());
+                }
             }
         }
         // The cursor of the Read layout: a line of an excerpt, or an excerpt's header (which its card draws).
@@ -594,10 +481,9 @@ impl<V: WalkViews> ExcerptExt for Change<V> {
                 Some(Stop::Line(j, k)) if j == i => Some(k),
                 _ => None,
             };
-            changed |= match &mut ex.kit {
-                Some(kit) => kit.set_cursor(at),
-                None => ex.doc.set_mark(at.map(|line| RowLoc::Line { file: 0, hunk: 0, line: line as usize })),
-            };
+            if let Some(kit) = &mut ex.kit {
+                changed |= kit.set_cursor(at);
+            }
         }
         changed |= self.walk_light(play);
         changed
@@ -607,7 +493,6 @@ impl<V: WalkViews> ExcerptExt for Change<V> {
         let step = self.lesson.walk.step;
         let Some(s) = self.steps().get(step) else { return };
         let mut list: Vec<Ex> = Vec::new();
-        let kit = self.views.walk().ex.kit || rundr_ui::kitdiff::on();
         for (i, e) in s.excerpts().enumerate().take(MAX) {
             let place = self.excerpt_place(&e);
             let built = match place {
@@ -615,14 +500,9 @@ impl<V: WalkViews> ExcerptExt for Change<V> {
                 None if e.stale && !self.lesson.stale_open.contains(&(step, i)) => None,
                 None => text_file(e.path, e.excerpt),
             };
-            let (doc, kit_ex, at, kinds, adds, dels) = match built {
-                Some((file, at, kinds, adds, dels)) if kit => (DiffDocState::default(), Some(KitEx::new(i, file, &at)), at, kinds, adds, dels),
-                Some((file, at, kinds, adds, dels)) => {
-                    let mut doc = DiffDocState::inline(file);
-                    doc.set_bare(i);
-                    (doc, None, at, kinds, adds, dels)
-                }
-                None => (DiffDocState::default(), None, Vec::new(), Vec::new(), 0, 0),
+            let (kit_ex, at, kinds, adds, dels) = match built {
+                Some((file, at, kinds, adds, dels)) => (Some(KitEx::new(i, file, &at)), at, kinds, adds, dels),
+                None => (None, Vec::new(), Vec::new(), 0, 0),
             };
             let signature = place.map(|(f, h)| self.hunk_title(f as usize, h as usize)).unwrap_or_default();
             let mut by_line: HashMap<(Side, u32), u32> = at.iter().enumerate().map(|(k, a)| (*a, k as u32)).collect();
@@ -633,7 +513,7 @@ impl<V: WalkViews> ExcerptExt for Change<V> {
                 }
             }
             let first = place.and_then(|(f, h)| self.body.diff.files().get(f as usize)?.hunks.get(h as usize).map(|_| ())).map_or(0, |_| e.line_start);
-            list.push(Ex { doc, path: e.path.to_owned(), signature, adds, dels, place: if e.stale { None } else { place }, first, at, kinds, by_line, under: HashMap::new(), notes: e.notes.to_vec(), caption: e.caption.to_owned(), stale: e.stale, kit: kit_ex });
+            list.push(Ex { path: e.path.to_owned(), signature, adds, dels, place: if e.stale { None } else { place }, first, at, kinds, by_line, under: HashMap::new(), notes: e.notes.to_vec(), caption: e.caption.to_owned(), stale: e.stale, kit: kit_ex });
         }
         // The runs the narration moves over: the changed lines that follow each other, or an excerpt with none changed, whole.
         let mut runs = Vec::new();
@@ -716,21 +596,12 @@ impl<V: WalkViews> ExcerptExt for Change<V> {
         self.views.walk_mut().ex.lit = at;
         let mut follow = None;
         for (i, ex) in self.views.walk_mut().ex.list.iter_mut().enumerate() {
-            let want = at.filter(|r| r.ex == i).and_then(|r| {
-                let (a, b) = (*ex.at.get(r.from as usize)?, *ex.at.get(r.to as usize)?);
+            let want = at.filter(|r| r.ex == i && ex.at.len() > r.from.max(r.to) as usize);
+            if let Some(r) = want {
                 follow = ex.row_key(r.from);
-                Some((r, a, b))
-            });
-            match &mut ex.kit {
-                Some(kit) => {
-                    kit.set_lit(want.map(|(r, ..)| (r.from, r.to)));
-                }
-                None => {
-                    let want = want.map(|(_, a, b)| rune_kit::diff::LineRange { file: 0, start: rune_kit::diff::LineRef::new(a.0, a.1), end: rune_kit::diff::LineRef::new(b.0, b.1) });
-                    if ex.doc.selection() != want {
-                        ex.doc.set_selection(want);
-                    }
-                }
+            }
+            if let Some(kit) = &mut ex.kit {
+                kit.set_lit(want.map(|r| (r.from, r.to)));
             }
         }
         self.views.walk_mut().ex.follow = follow;

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 /// The lines the person has seen, as the dimmer bar is drawn on them: the model's own set (`code_sync` makes it from the coverage), handed to the kit's adapter. True when it changed.
 pub fn set_seen<V: ReviewViews>(v: &mut Change<V>, seen: HashSet<Key>) -> bool {
-    let Some(kit) = v.views.review_mut().kit.as_deref_mut() else { return false };
+    let kit = &mut v.views.review_mut().kit;
     if kit.seen == seen {
         return false;
     }
@@ -21,7 +21,7 @@ pub fn set_seen<V: ReviewViews>(v: &mut Change<V>, seen: HashSet<Key>) -> bool {
 }
 
 pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
-    let Some(mut kit) = v.views.review_mut().kit.take() else { return false };
+    let mut kit = std::mem::take(&mut v.views.review_mut().kit);
     // New files are other ranges: a press that waited for texts of the old ones opens nothing of theirs.
     if files_changed {
         kit.pressed.clear();
@@ -30,7 +30,7 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
     let mut changed = super::quiet::sync(v, &mut kit, files_changed);
     let files_changed = files_changed || changed;
     if changed {
-        kit.provided = false;
+        kit.hl = None;
         kit.cards_seen = u64::MAX;
         kit.sel_seen = None;
     }
@@ -38,11 +38,11 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
     let wrap = v.body.wrap;
     // What the kit draws: the shadow, or, with none, the model's own state (`v.body.diff`), told everything below.
     let diff = super::pick(&mut kit.quiet, &mut v.body.diff);
-    if files_changed || !kit.provided {
+    if files_changed || kit.hl.is_none() {
         // New files are new lines: what was lexed for the old ones is not theirs.
-        kit.hl = Rc::new(Highlights::default());
-        diff.set_highlight_provider(kit.hl.clone());
-        kit.provided = true;
+        let hl = Rc::new(Highlights::default());
+        diff.set_highlight_provider(hl.clone());
+        kit.hl = Some(hl);
         changed = true;
     }
     if diff.mode() != mode {
@@ -89,6 +89,6 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
         // A cursor the kit has no row for (a folded file's) stays unset: that is not a change to draw again at every poll.
         changed |= diff.cursor() != before;
     }
-    v.views.review_mut().kit = Some(kit);
+    v.views.review_mut().kit = kit;
     changed
 }

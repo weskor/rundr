@@ -1,5 +1,5 @@
-//! Slice 2 of the move onto the kit's diff view: what the person writes and selects. The cards under a line (a note, a thread, the composer) are the kit's annotation rows; the gutter's plus is rundr's own
-//! (the kit's is 16 pt and has no tooltip, no rest state and no room of its own), drawn over a line from `decorate_row`; a drag on the numbers is the kit's, told to the model as the vendored viewer told it.
+//! What the person writes and selects in the kit's diff view. The cards under a line (a note, a thread, the composer) are the kit's annotation rows; the gutter's plus is rundr's own
+//! (the kit's is 16 pt and has no tooltip, no rest state and no room of its own), drawn over a line from `decorate_row`; a drag on the numbers is the kit's, told to the model.
 //! All of it goes onto the builder in ONE function, [`wire`], which `view.rs` calls once before `build`.
 //!
 //! Which lines carry a note, and which are selected, is shown as a wash over the row (`decorate_row`, drawn by `rundr_ui::kitdiff::marks`, which the walkthrough's excerpts use too), never through the kit's
@@ -67,7 +67,7 @@ pub(super) fn take<V: ReviewViews>(v: &mut Change<V>, range: Option<KitRange>) -
         v.writing.selection = None;
         return true;
     };
-    let Some(r) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::model_range(kit, r)) else { return false };
+    let Some(r) = super::quiet::model_range(&v.views.review().kit, r) else { return false };
     let folded = |at: LineRef| v.code_line_at(r.file, at.side, at.line).is_some_and(|(h, _)| v.views.review().index_of(&Row::Ws { f: r.file as u32, h }).is_some());
     if folded(r.start) || folded(r.end) {
         return false;
@@ -83,7 +83,7 @@ pub(super) fn pick<V: ReviewViews>(v: &mut Change<V>, f: usize, side: Side, line
     }
 }
 
-/// What the kit's drag on the numbers did, told to the model as the vendored viewer told it (`Notes::handoff`): a selection that changes is the model's selection; a press on the one selected line that
+/// What the kit's drag on the numbers did, told to the model: a selection that changes is the model's selection; a press on the one selected line that
 /// lets go clears it; a drag over several lines ends where the note goes, the composer opening on them as `c` does.
 fn selected<H: ReviewHost>(s: &mut H, space: &str, ev: DiffSelectEvent, tx: &mut Tx) {
     let (range, ended) = match ev.phase {
@@ -95,16 +95,14 @@ fn selected<H: ReviewHost>(s: &mut H, space: &str, ev: DiffSelectEvent, tx: &mut
     let taken = take(v, range);
     // The kit already holds this selection: the poll does not hand it back. One the model did not take is handed back at the next poll.
     let held = v.writing.selection;
-    if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
-        kit.sel_seen = taken.then_some(held);
-    }
+    v.views.review_mut().kit.sel_seen = taken.then_some(held);
     if taken && ended && range.is_some_and(|r| r.start != r.end) {
         s.run("change.note", serde_json::json!({ "scope": "line" }), tx);
     }
 }
 
 /// The gutter's plus: the composer opens on the line, or on the range the line is the last of.
-fn plus<H: ReviewHost>(s: &mut H, space: &str, f: usize, side: Side, line: u32, tx: &mut Tx) {
+pub fn plus<H: ReviewHost>(s: &mut H, space: &str, f: usize, side: Side, line: u32, tx: &mut Tx) {
     let Some(v) = s.view_mut(space) else { return };
     pick(v, f, side, line);
     s.run("change.note", serde_json::json!({ "scope": "line" }), tx);
@@ -159,9 +157,9 @@ pub fn wire<H: ReviewHost>(mut dv: DiffView<H>, v: &CV<H>, space: &str, p: &'sta
         let w = w.clone();
         move |s: &H, a: &Annotation| {
             let Some(v) = s.view(&w.space) else { return el() };
-            let Some(&(f, at)) = v.views.review().kit.as_deref().and_then(|d| d.cards.by_id.get(&a.id)) else { return el() };
+            let Some(&(f, at)) = v.views.review().kit.cards.by_id.get(&a.id) else { return el() };
             let gutter = w.gutters.get(f).copied().unwrap_or(0.0);
-            // The band the vendored viewer laid under a line's cards (a neutral lift of the code's ground), across the number column too.
+            // The band under a line's cards (a neutral lift of the code's ground), across the number column too.
             row().key(format!("kit-card-{}", a.id)).w_full().pl(gutter + 12.0).pr(12.0).py(6.0).items_stretch().fill(comment_bg(p)).child(cards::card(s, v, p, at))
         }
     });
@@ -173,7 +171,7 @@ pub fn wire<H: ReviewHost>(mut dv: DiffView<H>, v: &CV<H>, space: &str, p: &'sta
     // row gets that row and nothing else: no plus, no selection, no card and no seen bar.
     dv.decorate_row(move |s: &H, kit_meta: DiffRowMeta, row_el: El| {
         let Some(v) = s.view(&w.space) else { return row_el };
-        let Some(doc) = v.views.review().kit.as_deref() else { return row_el };
+        let doc = &v.views.review().kit;
         let meta = super::quiet::model_meta(doc, kit_meta);
         match meta.kind {
             DiffRowKind::Line => match super::quiet::fold_of(doc, &meta) {
@@ -188,7 +186,7 @@ pub fn wire<H: ReviewHost>(mut dv: DiffView<H>, v: &CV<H>, space: &str, p: &'sta
 
 /// A line of a hunk: `meta` is the row with the model's file number in it, `kit_file` the kit's, which the kit's own state is asked with.
 fn line<H: ReviewHost>(v: &CV<H>, p: &'static Pal, w: &Wire, kit_file: usize, meta: DiffRowMeta, row_el: El) -> El {
-    let Some(doc) = v.views.review().kit.as_deref() else { return row_el };
+    let doc = &v.views.review().kit;
     let st: &DiffState = super::drawn(v);
     let f = meta.file;
     let split = (st.mode() == DiffMode::Split).then(|| st.single_column(kit_file));

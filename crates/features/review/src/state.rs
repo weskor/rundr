@@ -2,7 +2,6 @@
 //! the hub of the "Since…" snapshots, and what sends it.
 
 use crate::{commitpick, filejump};
-use opencode_code_view::diff::DiffDocState;
 
 pub struct State {
     /// The Change view's search input.
@@ -23,9 +22,7 @@ pub struct State {
     pub file_jump: filejump::FileJump,
     /// The source picker's popover (see [`commitpick`]): open or not, its filter and the row the keys are on.
     pub commits_pick: commitpick::Pick,
-    /// The Changes view's code view state for a space with no view, so a handler that outlives the view has something to read.
-    pub code_none: DiffDocState,
-    /// The same for the kit's diff (a space with no view, see [`crate::kit`]).
+    /// The kit's diff for a space with no view, so a handler that outlives the view has something to read (see [`crate::kit`]).
     pub kit_none: rune_kit::diff::DiffState,
     /// What the Changes view's "Since…" sources know outside a view: which snapshots are being taken for which space (see [`crate::since`]).
     pub since: rundr_change::since::Hub,
@@ -47,7 +44,6 @@ impl Default for State {
             picker: Default::default(),
             file_jump: Default::default(),
             commits_pick: Default::default(),
-            code_none: Default::default(),
             kit_none: Default::default(),
             since: Default::default(),
             reveal: None,

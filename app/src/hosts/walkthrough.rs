@@ -30,10 +30,6 @@ impl WalkHost for Rundr {
         self.ui.walk_split = share;
     }
 
-    fn note_edit(&self) -> &rune::TextEdit {
-        &self.changes.review.note_edit
-    }
-
     fn note_edit_mut(&mut self) -> &mut rune::TextEdit {
         &mut self.changes.review.note_edit
     }

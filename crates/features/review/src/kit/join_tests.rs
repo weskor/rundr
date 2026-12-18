@@ -2,7 +2,7 @@
 //! line crosses the map. A wrong file or line here is a note on the wrong code, a selection that goes elsewhere, a press that opens another range than it was made on.
 
 use super::quiet::{fold_of, kit_file, model_meta};
-use super::{drawn, drawn_mut, ensure_if, gaps, notes};
+use super::{drawn, drawn_mut, gaps, notes};
 use crate::codeview::CodeviewExt;
 use crate::test_views::{ChangeView, home};
 use crate::host::ReviewViews;
@@ -29,13 +29,12 @@ fn hidden_first(name: &str) -> ChangeView {
     let raw: Vec<u8> = [TESTS, fixture_ws::RENDER, fixture_ws::TABLE].iter().flat_map(|path| format!(":100644 100644 0000000 0000000 M\0{path}\0").into_bytes()).collect();
     loaded.index = rundr_explain::diff::parse(&loaded.patch, &raw, &fixture_ws::BASE.to_owned(), &fixture_ws::HEAD.to_owned());
     let mut v = ChangeView::ready(1, loaded, None);
-    assert!(ensure_if(&mut v, true));
     assert!(v.set_hide_whitespace(true));
     assert!(v.set_hide_tests(true));
     v.code_sync();
     assert_eq!(v.hidden_files().into_iter().collect::<Vec<_>>(), vec![0], "the test file is hidden");
     assert!(v.body.rows.iter().any(|r| matches!(r, Row::Ws { f: 1, h: 1 })), "the second hunk of render.rs is one row");
-    let kit = v.views.review().kit.as_deref().expect("the kit's");
+    let kit = &v.views.review().kit;
     assert_eq!((kit_file(kit, 0), kit_file(kit, 1), kit_file(kit, 2)), (None, Some(0), Some(1)), "the kit's file numbers are not the model's");
     v
 }
@@ -61,7 +60,7 @@ fn a_note_after_a_folded_hunk_hangs_on_its_line_of_its_kit_file() {
     v.code_sync();
     v.code_sync();
     let note = v.body.rows.iter().copied().find(|r| matches!(r, Row::Saved { .. })).expect("the note is a row");
-    let kit = v.views.review().kit.as_deref().expect("the kit's");
+    let kit = &v.views.review().kit;
     let a = kit.cards.annotations.iter().find(|a| kit.cards.by_id.get(&a.id) == Some(&(1, note))).expect("the note has an annotation");
     assert_eq!((a.file, a.at), (0, LineRef::new(Side::New, n)), "render.rs is the kit's file 0, and the line is its number there");
     assert_eq!(drawn(&v).annotations().iter().filter(|b| b.id == a.id).count(), 1, "the kit draws it");
@@ -79,7 +78,7 @@ fn a_note_made_through_the_plus_lands_on_the_models_file_line_and_side() {
     let mut met = 0;
     for r in 0..drawn(&v).row_count() {
         let kit_meta = drawn(&v).row_meta(r).expect("a row");
-        let kit = v.views.review().kit.as_deref().expect("the kit's");
+        let kit = &v.views.review().kit;
         let meta = model_meta(kit, kit_meta);
         if meta.kind != DiffRowKind::Line || fold_of(kit, &meta).is_some() {
             continue;
@@ -124,7 +123,7 @@ fn a_drag_in_the_kits_file_is_the_selection_in_the_models_file_and_back() {
     assert_eq!((shown.start.line, shown.end.line), (hunk.lines[1].new.unwrap(), hunk.lines[2].new.unwrap()));
     assert!(v.body.diff.selection().is_none(), "not in the model's own state");
     // The row of the folded hunk stands for lines the model has no rows of: the range is refused, the model's selection stays and the kit is told it again.
-    let kit = v.views.review().kit.as_deref().expect("the kit's");
+    let kit = &v.views.review().kit;
     let stand = kit.quiet.as_deref().expect("the shadow").folds.keys().copied().find(|&(f, _)| f == 1).map(|(_, n)| n).expect("a folded hunk of render.rs");
     let held = v.writing.selection;
     assert!(!notes::take(&mut v, Some(LineRange { file: 0, start: LineRef::new(Side::New, stand), end: LineRef::new(Side::New, last) })));
@@ -138,7 +137,6 @@ fn two_separators_pressed_before_the_texts_came_both_open() {
     let root = home("join-press").join("explain");
     let _ = std::fs::remove_dir_all(&root);
     let mut v = ChangeView::ready(1, fixture_split::loaded(&root), None);
-    assert!(ensure_if(&mut v, true));
     v.code_sync();
     assert!(drawn_mut(&mut v).request_expand(0, 1, Expand::Down), "the kit asks for the texts");
     assert!(drawn_mut(&mut v).request_expand_around(0, 2), "and again, for another range");
@@ -156,7 +154,6 @@ fn a_press_is_forgotten_when_the_files_change() {
     let root = home("join-press-reload").join("explain");
     let _ = std::fs::remove_dir_all(&root);
     let mut v = ChangeView::ready(1, fixture_split::loaded(&root), None);
-    assert!(ensure_if(&mut v, true));
     v.code_sync();
     assert!(drawn_mut(&mut v).request_expand(0, 1, Expand::Down), "the kit asks for the texts");
     let _ = gaps::press(&mut v, 0).expect("a press; its answer never comes: the files changed");
@@ -174,7 +171,6 @@ fn a_range_the_kit_opened_before_texts_arrived_is_not_lost_to_them() {
     let root = home("join-lost").join("explain");
     let _ = std::fs::remove_dir_all(&root);
     let mut v = ChangeView::ready(1, fixture_split::loaded(&root), None);
-    assert!(ensure_if(&mut v, true));
     v.code_sync();
     let texts = || fixture_split::blobs().texts(PAIR, PAIR).unwrap();
     gaps::texts_arrived(&mut v, Want { file: 0, gap: 0, how: Open::Down }, Ok(texts())).expect("the texts");

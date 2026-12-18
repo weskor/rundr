@@ -35,7 +35,6 @@ pub trait WalkHost: ChangeHost<Views: WalkViews> + Effects + WalkReview + WalkSp
     /// The Play divider is at `share` of the width (`None`: where it started), and `ui.json` keeps it.
     fn set_walk_split(&mut self, share: Option<f32>);
     /// The note composer's text field, which the excerpts' composer shares with Review's.
-    fn note_edit(&self) -> &rune::TextEdit;
     fn note_edit_mut(&mut self) -> &mut rune::TextEdit;
 }
 

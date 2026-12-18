@@ -1161,8 +1161,7 @@ mod composer {
     /// the diff's keys is text there and reaches no key of the diff (the cursor stays), and Escape closes it and gives the keys back to the view.
     #[test]
     fn with_the_kit_s_diff_the_composer_takes_the_typing_and_the_diff_gets_none_of_it() {
-        let mut s = scene("composer-kit", "change-review");
-        rundr_feature_review::kit::enter(&mut s, "sp1");
+        let s = scene("composer-kit", "change-review");
         let mut rt = runtime(s, (1000.0, 640.0));
         rt.on_key = Some(crate::on_key);
         frames(&mut rt, 6);
@@ -1192,8 +1191,7 @@ mod composer {
     /// first file is a row the kit builds, and each file that has one has a key of its own.
     #[test]
     fn the_key_a_jump_to_a_file_s_header_reveals_names_the_row_the_kit_builds_for_it() {
-        let mut s = scene("header-key-kit", "change-review");
-        rundr_feature_review::kit::enter(&mut s, "sp1");
+        let s = scene("header-key-kit", "change-review");
         let mut rt = runtime(s, (1000.0, 640.0));
         frames(&mut rt, 6);
         let files = rt.state.changes["sp1"].body.diff.files().len();
@@ -1224,7 +1222,6 @@ mod composer {
         let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
         let mut s = scene("jumps-kit", "change-review");
         s.changes.insert("sp1".into(), v);
-        rundr_feature_review::kit::enter(&mut s, "sp1");
         let mut rt = runtime(s, (1280.0, 800.0));
         frames(&mut rt, 8);
         // Where header `f` is from the top of the list, once the jumps have settled; `None` where the list has not built it.
@@ -1307,7 +1304,6 @@ mod composer {
     /// A scene of the Read layout whose excerpts are drawn by the kit's diff view, with their state built.
     fn kit_read(name: &str) -> Rundr {
         let mut s = scene(name, "change-read");
-        rundr_feature_walkthrough::excerpt_kit::enter(&mut s, "sp1");
         s.changes.get_mut("sp1").unwrap().walk_sync(false);
         s
     }

@@ -14,7 +14,7 @@ use std::ops::Range;
 /// The model's rows the kit has in view, and the cards under the last (they are in view with it): the rows the kit drew, as one run (`map::model_span`). Empty when none of the kit's rows in view is one of
 /// the model's.
 pub fn rows_in_view<V: ReviewViews>(v: &Change<V>, rows: Range<usize>) -> Range<usize> {
-    let Some(kit) = v.views.review().kit.as_deref() else { return 0..0 };
+    let kit = &v.views.review().kit;
     let hunk_line = |f: usize, side, n: u32| v.code_line_at(f, side, n);
     let index = |row: &Row| v.views.review().index_of(row).copied();
     let ctx = |f: u32, old: u32, new: u32| kit.ctx.get(&(f, old, new)).copied();
@@ -67,14 +67,12 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
         Row::Note(f) => (v.body.rows[..at].iter().rposition(|r| *r == Row::File(f)).unwrap_or(at), true),
         _ => (at, false),
     };
-    let moving = v.views.review().kit.as_deref().is_some_and(|k| k.jump != Jump::Reported);
+    let moving = v.views.review().kit.jump != Jump::Reported;
     if !jump(v, at, row, top, moving, tx) {
         return;
     }
     let seen = v.nav.visible.clone();
-    if let Some(k) = v.views.review_mut().kit.as_deref_mut() {
-        k.jump.ask(target, header, top, &seen);
-    }
+    v.views.review_mut().kit.jump.ask(target, header, top, &seen);
 }
 
 /// The jump itself, asked of the kit; whether it asked one. `moving`: an earlier jump is out (what the kit reported of the rows in view is the last frames': a jump asked since then has not moved the list
@@ -82,7 +80,7 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
 fn jump<V: ReviewViews>(v: &mut Change<V>, at: usize, row: Row, top: bool, moving: bool, tx: &mut Tx) -> bool {
     let line = match row {
         Row::File(f) | Row::Note(f) => {
-            let Some(k) = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_file(kit, f as usize)) else { return false };
+            let Some(k) = super::quiet::kit_file(&v.views.review().kit, f as usize) else { return false };
             // A header above the rows in view goes to the top by one reveal of its row: that is where a reveal from above puts a row. The kit's `scroll_to_file` does it from anywhere, by revealing the last
             // row of the list first (so the reveal comes from above) and the header after: a list of ten thousand rows builds its window at the end and then the one at the file, and a jump up the
             // page costs twice what it needs. A header at or below the first row in view still takes the kit's way (a reveal from below would put it at the bottom), and so does one asked while the list is
@@ -109,7 +107,7 @@ fn jump<V: ReviewViews>(v: &mut Change<V>, at: usize, row: Row, top: bool, movin
         }
         row => cursor_line(row, super::model(v).files()),
     };
-    let Some(line) = line.and_then(|line| v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_line(kit, line))) else { return false };
+    let Some(line) = line.and_then(|line| super::quiet::kit_line(&v.views.review().kit, line)) else { return false };
     if top {
         super::drawn_mut(v).scroll_to_line(line.file, line.at, tx);
         return true;
@@ -135,7 +133,7 @@ fn line_key(diff: &mut DiffState, line: DiffLine) -> Option<String> {
 /// has no hunk.
 pub fn header_key<V: ReviewViews>(v: &mut Change<V>, f: usize) -> Option<String> {
     let first = cursor_line(Row::Line { f: f as u32, h: 0, i: 0 }, super::model(v).files())?;
-    let line = v.views.review().kit.as_deref().and_then(|kit| super::quiet::kit_line(kit, first))?;
+    let line = super::quiet::kit_line(&v.views.review().kit, first)?;
     let key = line_key(super::drawn_mut(v), line)?;
     key.split_once('.').map(|(front, _)| front.to_owned())
 }

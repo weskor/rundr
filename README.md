@@ -75,7 +75,7 @@ of `rune` bumps those `rev`s too). `rune`'s features are listed in the workspace
 `--script` (debug builds always have them), and leave out `wayland-csd-title` and others that rune enables by default. `hunspell` and `media` are on although rundr does not name them: OpenCode's
 workspace asks for them, and `rune-parts` comes from that workspace (the comment above the list says why; `THIRD_PARTY_NOTICES.md` has `spellbook`, which `hunspell` links).
 
-OpenCode (Rune)'s `opencode-ui` and `opencode-code-view` (MIT) draw the Changes view; they are vendored in `vendor/opencode/` at one revision (`vendor/opencode/REV`) with rundr's patches, with a
+OpenCode (Rune)'s `opencode-ui` (MIT) draws the Changes view's chrome and `opencode-code-view` the Files pane's file view and a few pieces the diff shares (the find bar, the plus button, the line colours); the diff itself is the kit's `rune_kit::diff::DiffView` (`rune-kit`), over rundr's adapters in `crates/features/review/src/kit/`, `crates/features/walkthrough/src/excerpt_kit.rs` and `crates/rundr-ui/src/kitdiff/`. The two OpenCode crates are vendored in `vendor/opencode/` at one revision (`vendor/opencode/REV`) with rundr's patches, with a
 two-file cut of `opencode-kit`, and `opencode-i18n` and `opencode-search` are git dependencies at the same revision. They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,
 which would reorder the keys of every JSON object rundr writes.
 
@@ -441,7 +441,7 @@ copied"). An agent in another tab is reached the same way: the core sends to any
 
 ### How the Changes view is drawn
 
-The Changes view is drawn on [OpenCode (Rune)](https://github.com/anomalyco/opencode-rune)'s `opencode-ui` and `opencode-code-view`. What is not drawing (rows, the cursor, notes, threads, ticks, dwell, the keys) is the model, `crates/rundr-change`; each mode is a feature crate: Review is `crates/features/review` (`codeview.rs` holds the state the code view needs and the glue between the two, `review.rs`, `treeview.rs` and `diff.rs` the toolbar, the tree and the diff, `sendview.rs`, `filejump.rs` and `grep.rs` the dialogs and the file jump), the Walkthrough `crates/features/walkthrough` (`readview.rs`, `play.rs` and `stepsview.rs`), the Overview `crates/features/overview`. The window composes them in `app/src/change/` (`frame.rs` is the card and its states, `header.rs` and `menu.rs` the header and its `⋯` menu).
+The Changes view is drawn on [OpenCode (Rune)](https://github.com/anomalyco/opencode-rune)'s `opencode-ui` and the kit's own diff view (`rune_kit::diff::DiffView`). What is not drawing (rows, the cursor, notes, threads, ticks, dwell, the keys) is the model, `crates/rundr-change`; each mode is a feature crate: Review is `crates/features/review` (`codeview.rs` holds the state the code view needs and the glue between the two, `review.rs`, `treeview.rs` and `diff.rs` the toolbar, the tree and the diff, `sendview.rs`, `filejump.rs` and `grep.rs` the dialogs and the file jump), the Walkthrough `crates/features/walkthrough` (`readview.rs`, `play.rs` and `stepsview.rs`), the Overview `crates/features/overview`. The window composes them in `app/src/change/` (`frame.rs` is the card and its states, `header.rs` and `menu.rs` the header and its `⋯` menu).
 
 - The header is 48 pt: the tabs `Review 4`, `Walkthrough 2/4` and `Overview` at the left, the title after them with the request's number and, while a check fails, `1 check failing` (a press shows the checks), and at the right the notices that
   apply, the spinner while something runs, `⋯` and close. There is no sub-bar and no key-hint footer. `⋯` is a menu with the keys as keycaps: Compare against…, Regenerate walkthrough…, Walkthrough instructions…, Walkthrough model…, Refresh request, Diff options ▸ (hide whitespace changes, hide test files, wrap, show discussion, unified, split), Automations for this workspace… and Keyboard shortcuts.
@@ -788,10 +788,6 @@ drag, answer menus (`menu-pick`) and type.
 `--chrome` then paints them where macOS puts them and lists any element within 4 points of them:
 `RUNDR_TRAFFIC_LIGHTS=1 target/debug/rundr --scene sidebar --chrome --snap out.png --size 1280x800 --scale 2 --at 2`.
 It changes nothing in a window that really has the lights, and rune's headless window on macOS always has them.
-
-`RUNDR_DIFF=kit` draws the Changes view's review and the walkthrough's code excerpts with the kit's own diff view (`rune_kit::diff::DiffView`) instead of the vendored viewer, in the window and in every scene, pose and perf scene (read once at start; no setting, no
-command): `RUNDR_DIFF=kit scripts/look.sh changes`, `RUNDR_DIFF=kit target/debug/rundr --scene change-review --snap kit.png`. It is for looking while the move off the vendored viewer is made, and goes when that viewer
-does (`crates/features/review/src/kit/mod.rs` says what it does not draw yet; the switch, the look and the marks on a line are `crates/rundr-ui/src/kitdiff/`). The perf scenes `perf-review-unified-kit`, `perf-review-split-kit` and `perf-walk-read-kit` are the same changes drawn by it whatever the variable says.
 
 `RUNDR_TERM_SMOOTHING=auto|on|off` sets the terminals' text smoothing in a scene (a scene ignores `settings.json`; see above):
 `RUNDR_TERM_SMOOTHING=off target/debug/rundr --scene pane --snap plain.png --size 1280x800 --scale 1 --at 2`.

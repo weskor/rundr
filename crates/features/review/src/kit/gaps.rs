@@ -129,11 +129,10 @@ pub(super) fn press<V: ReviewViews>(v: &mut Change<V>, kit_file: usize) -> Optio
     let hunks = super::model(v).files().get(f).map_or(0, |file| file.hunks.len());
     let waiting: Vec<usize> = (0..=hunks).filter(|&g| super::drawn(v).gap_pending(kit_file, g)).collect();
     let &gap = waiting.first()?;
-    if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
-        for &g in &waiting {
-            if !kit.pressed.contains(&(f, g)) {
-                kit.pressed.push((f, g));
-            }
+    let kit = &mut v.views.review_mut().kit;
+    for &g in &waiting {
+        if !kit.pressed.contains(&(f, g)) {
+            kit.pressed.push((f, g));
         }
     }
     if let Some(i) = v.body.rows.iter().position(|r| *r == (Row::Bar { f: f as u32, gap: gap as u32 })) {
@@ -144,17 +143,12 @@ pub(super) fn press<V: ReviewViews>(v: &mut Change<V>, kit_file: usize) -> Optio
 
 /// The texts of a file arrived (`CursorActs::texts_arrived`): the model's own `Change::texts_arrived`, with two things the kit needs around it. Before it, what the kit opened since the last poll is read
 /// into the model: the files are made again by it, with the model's own record of the open ranges replayed over them, and a range that is only in the kit would be lost. After it, every range of the
-/// file that was pressed while the texts were on their way ([`fetch`]) is opened whole. Views the kit does not draw are the model's own call, as before.
+/// file that was pressed while the texts were on their way ([`fetch`]) is opened whole.
 pub fn texts_arrived<V: ReviewViews>(v: &mut Change<V>, want: Want, texts: Result<(String, String), String>) -> Result<(), String> {
-    if v.views.review().kit.is_none() {
-        return v.texts_arrived(want, texts);
-    }
     v.code_sync();
-    let pressed: Vec<(usize, usize)> = v.views.review_mut().kit.as_deref_mut().map(|kit| std::mem::take(&mut kit.pressed)).unwrap_or_default();
+    let pressed = std::mem::take(&mut v.views.review_mut().kit.pressed);
     let (mine, others): (Vec<_>, Vec<_>) = pressed.into_iter().partition(|&(f, _)| f == want.file);
-    if let Some(kit) = v.views.review_mut().kit.as_deref_mut() {
-        kit.pressed = others;
-    }
+    v.views.review_mut().kit.pressed = others;
     let arrived = v.texts_arrived(want, texts);
     if arrived.is_ok() {
         for (file, gap) in mine {

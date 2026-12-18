@@ -2,7 +2,6 @@
 //! generator looks for `claude` in, and the person's instructions.
 
 use crate::instructions;
-use opencode_code_view::diff::DiffDocState;
 use rundr_change::plan::WalkPlan;
 
 #[derive(Default)]
@@ -17,9 +16,7 @@ pub struct State {
     /// `RUNDR_TEST_CLAUDE_DIR` when the window is made, only for a scene or a test, and by tests directly. `None` is the real thing, and what a
     /// normal launch always has (see `generate`).
     pub generate_env: Option<Vec<(String, String)>>,
-    /// The excerpts' code view state for a space with no view, so a handler that outlives the view has something to read.
-    pub doc_none: DiffDocState,
-    /// The same for the excerpts drawn by the kit's diff view.
+    /// The excerpts' kit state for a space with no view, so a handler that outlives the view has something to read.
     pub kit_none: rune_kit::diff::DiffState,
     /// The walkthrough instructions the app knows of: which repository each space is in, what applies to each repository, the dialog's text (`instructions`).
     pub instructions: instructions::State,

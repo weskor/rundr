@@ -53,8 +53,8 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
             let sp = sp.clone();
             let f = quiet::model_of(s, &sp, f);
             // The chevron, the model's fold and the kit's `collapsed` are one fact (`body.diff`); the press folds through the model, which moves its cursor to the header and flips it.
-            // The kit names the header's list entry (a heading with the path and counts); this is the control inside it, named as the vendored viewer's is (`expand`, `collapse`).
-            crate::diff::file_header(s, &sp.clone(), p, f, false).role("button").label(if collapsed { "Expand file" } else { "Collapse file" }).expanded(!collapsed).on_press(move |s: &mut H, tx: &mut Tx| {
+            // The kit names the header's list entry (a heading with the path and counts); this is the control inside it: a button, `Expand file` or `Collapse file`.
+            crate::diff::file_header(s, &sp.clone(), p, f).role("button").label(if collapsed { "Expand file" } else { "Collapse file" }).expanded(!collapsed).on_press(move |s: &mut H, tx: &mut Tx| {
                 if s.views_map().contains_key(&sp) {
                     s.change_fold(f, tx);
                 }
@@ -69,13 +69,12 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
         let sp = sp.clone();
         move |s: &mut H, f: usize, tx: &mut Tx| gaps::fetch(s, &sp, f, tx)
     });
-    let doc = v.views.review().kit.as_deref();
     dv = super::notes::wire(dv, v, space, p);
     dv = quiet::note(dv, s, space, p);
     let content = dv.build(s, k);
     // The syntax colours the build asked for go to the worker, whose answer is the one redraw for them.
-    if let Some(doc) = doc {
-        doc.hl.dispatch(s, state(s, space).files());
+    if let Some(hl) = &v.views.review().kit.hl {
+        hl.dispatch(s, state(s, space).files());
     }
     let find = crate::find::bar(s, v, space, p);
     // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).

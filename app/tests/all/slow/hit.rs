@@ -54,9 +54,9 @@ fn edges(b: [f32; 4]) -> (Sides, Sides) {
 #[test]
 fn the_gutter_plus_opens_the_note_from_2_pt_inside_its_box_and_not_from_2_pt_outside_it() {
     let els: Vec<Value> = tree("change-review", &[]);
-    // The plus of line 8: `comment-plus` on the vendored viewer; on the kit's it is a memo named by its line.
-    let key = if els.iter().any(|e| e["key"] == "comment-plus.0.n8") { "comment-plus.0.n8" } else { "comment-plus" };
-    let box_ = rect(&els, key, &format!("df0.c8/{key}"));
+    // The plus of line 8: a memo named by its line.
+    let key = "comment-plus.0.n8";
+    let box_ = rect(&els, key, key);
     // Left and right of the box: the line's number and its code, which are not the plus. (Above and below are the next lines' own pluses.)
     let (inside, outside) = edges(box_);
     for at in [inside[0], inside[1]] {
