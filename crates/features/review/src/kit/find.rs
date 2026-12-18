@@ -188,9 +188,14 @@ pub(super) fn sync<V: ReviewViews>(v: &Change<V>, kit: &mut KitDoc, files_change
     stale
 }
 
+/// Whether the kit's rows carry marks of the find (its bar is open or keeps a query): what the column then reads that no revision names.
+pub(super) fn marked<V: ReviewViews>(v: &Change<V>) -> bool {
+    v.views.review().kit.find.state != DocFind::Closed
+}
+
 /// The marks of the find on the kit's view, while the bar is open: the matches of the lines in view, the lit one as the current.
 pub fn marks<H: ReviewHost>(dv: DiffView<H>, v: &CV<H>, space: &str) -> DiffView<H> {
-    if v.views.review().kit.find.state == DocFind::Closed {
+    if !marked(v) {
         return dv;
     }
     let space = space.to_owned();

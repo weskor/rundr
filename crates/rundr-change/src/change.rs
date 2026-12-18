@@ -132,6 +132,7 @@ impl<V: Views> Change<V> {
         self.body.ws = files.iter().map(|f| f.hunks.iter().map(rows::classify_kit).collect()).collect();
         self.body.ws_open.clear();
         self.body.diff = DiffState::new(files);
+        self.body.diffs += 1;
         self.body.delta_chars = self
             .body.diff
             .files()

@@ -19,11 +19,6 @@
       "p95": 13.353,
       "max": 31.849,
       "reason": "the scene now measures the kit's diff view (rune_kit::diff::DiffView), not the vendored viewer it measured before (that viewer's ceiling was p95 16.833, max 29.668: Rune b649516 -> bb9f0a3 had cost it about a quarter more CPU per frame, accepted by the owner on 10 Dec). A jump by key of more than a screen is committed at the old window and again at the new one (8.8 ms at frame 190 of the scroll), the kit builds the view again at each file the scroll crosses (its sticky header) and reveals a file's header down the page through the end of the list"
-    },
-    "perf-tree-filter": {
-      "p95": 14.936,
-      "max": 18.082,
-      "reason": "typing in the tree's filter builds the whole view at each key, and the diff column is the kit's since the vendored viewer went: its list realises 61 rows a build (overscan fixed at 0.6 and 0.3 of the viewport) against the old viewer's fewer; p95 4.18 ms against 3.93 before, the same allocations. To go when the kit takes an overscan, or the filter's keys stop building the diff"
     }
   }
 }

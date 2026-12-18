@@ -177,8 +177,16 @@ fn count_changed(model: &mut Model, id: &str) -> u32 {
 
 /// Whether `path` matches what was typed in the filter: every word of it (split at spaces) is somewhere in the path, case aside.
 pub fn matches(path: &str, query: &str) -> bool {
-    let path = path.to_lowercase();
-    query.split_whitespace().all(|word| path.contains(&word.to_lowercase()))
+    query.split_whitespace().all(|word| contains_caseless(path, word))
+}
+
+/// Whether `word` is in `text`, case aside. The filter asks this of every file at every key (5,000 files in a large change), and paths are nearly always ASCII: those are compared in place;
+/// anything else takes the lowercased copies, which say the same for ASCII.
+fn contains_caseless(text: &str, word: &str) -> bool {
+    if text.is_ascii() && word.is_ascii() && !word.is_empty() {
+        return text.as_bytes().windows(word.len()).any(|at| at.eq_ignore_ascii_case(word.as_bytes()));
+    }
+    text.to_lowercase().contains(&word.to_lowercase())
 }
 
 /// The word of `query` that marks a file's name in its row: the first one that is in it.
@@ -281,6 +289,21 @@ mod tests {
             .filter_map(|r| m.visible_id(r).map(|id| (id.to_owned(), m.get(id).unwrap(), m.depth(id).unwrap())))
             .map(|(_, n, depth)| format!("{}{}{}", " ".repeat(depth as usize), n.name, if n.dir { "/" } else { "" }))
             .collect()
+    }
+
+    /// The harm: a file the filter hides that it should show. The in-place comparison of ASCII and the lowercased copies it stands in for say the same, at both ends of the path and across the
+    /// two kinds of text.
+    #[test]
+    fn the_filter_matches_as_the_lowercased_copies_do() {
+        let slow = |path: &str, query: &str| query.split_whitespace().all(|w| path.to_lowercase().contains(&w.to_lowercase()));
+        let paths = ["src/Review/Parse.RS", "Cargo.lock", "a", "docs/Übersicht.md", "src/\u{212a}elvin.rs", ""];
+        let queries = ["parse", "SRC rs", "review/parse.rs", "src/review/parse.rsx", "lock cargo", "a", "ab", "übersicht", "ÜBER", "k", "\u{212a}", "s  r", "", " "];
+        for path in paths {
+            for query in queries {
+                assert_eq!(matches(path, query), slow(path, query), "{path:?} against {query:?}");
+            }
+        }
+        assert!(matches("src/Review/Parse.RS", "review PARSE") && !matches("src/Review/Parse.RS", "review fold"));
     }
 
     #[test]

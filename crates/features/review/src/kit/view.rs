@@ -1,6 +1,6 @@
 //! The kit's `DiffView` over the model's own `DiffState`, with rundr's file header, the cursor on a bar, the seen line's bar and the cards under lines on it.
 
-use super::{drawn, drawn_mut, gaps, quiet};
+use super::{drawn, drawn_mut, gaps, quiet, stamp};
 use rundr_ui::kitdiff::diff_look;
 use crate::cursor::CursorActs;
 use crate::diff::DiffActs;
@@ -10,6 +10,7 @@ use opencode_code_view::HEADER_H;
 use opencode_ui::palette::{Pal, kit};
 use rundr_change::codeview::DIFF_KEY;
 use rundr_ui::tokens::ty;
+use rune::memo::memo;
 use rune::{El, Tx, col};
 use rune_kit::diff::{DiffLabel, DiffState, DiffView, FoldRow};
 use rune_kit::syntax::SyntaxTheme;
@@ -19,15 +20,34 @@ fn state<'a, H: ReviewHost>(s: &'a H, space: &str) -> &'a DiffState {
     s.view(space).map_or(&s.review().kit_none, |v| drawn(v))
 }
 
+/// The kit's handlers write its state through this and nothing else; each time is counted ([`super::stamp`]).
 fn state_mut<'a, H: ReviewHost>(s: &'a mut H, space: &str) -> &'a mut DiffState {
     if s.view(space).is_none() {
         return &mut s.review_mut().kit_none;
     }
-    drawn_mut(s.view_mut(space).expect("the view is there: checked above"))
+    let v = s.view_mut(space).expect("the view is there: checked above");
+    v.views.review_mut().kit.writes += 1;
+    drawn_mut(v)
 }
 
-/// The diff of the view of `space`, as the column of the code: the kit's view and the find bar floating over it.
+/// The diff of the view of `space`, as the column of the code: the kit's view and the find bar floating over it. The view is built again only when an input of [`stamp`] changed (typing in the tree's
+/// filter changes none of them), and in a state the stamp cannot name (cards under lines, the find's marks) at every build.
 pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> El {
+    let content = match stamp::of(v, p) {
+        Some(inputs) => memo(DIFF_KEY, inputs, || kit_view(s, v, space, p)),
+        None => kit_view(s, v, space, p),
+    };
+    // The syntax colours the build asked for go to the worker, whose answer is the one redraw for them.
+    if let Some(hl) = &v.views.review().kit.hl {
+        hl.dispatch(s, state(s, space).files());
+    }
+    let find = crate::find::bar(s, v, space, p);
+    // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
+    col().key("chg-diff-col").w_full().grow(1.0).min_h(0.0).min_w(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Pointer, [press.x, press.y], tx))
+}
+
+/// The kit's view of `space`, keyed `DIFF_KEY`.
+fn kit_view<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> El {
     let quiet = rundr_ui::kitdiff::marks::without_outline(kit(p));
     let k = &*quiet;
     let sp = space.to_owned();
@@ -71,12 +91,5 @@ pub fn column<H: ReviewHost>(s: &H, v: &CV<H>, space: &str, p: &'static Pal) -> 
     });
     dv = super::notes::wire(dv, v, space, p);
     dv = quiet::note(dv, s, space, p);
-    let content = dv.build(s, k);
-    // The syntax colours the build asked for go to the worker, whose answer is the one redraw for them.
-    if let Some(hl) = &v.views.review().kit.hl {
-        hl.dispatch(s, state(s, space).files());
-    }
-    let find = crate::find::bar(s, v, space, p);
-    // A right-click on the code opens "Open in" for the file and line it is on (a file's header has its own, for its file).
-    col().key("chg-diff-col").w_full().grow(1.0).min_w(0.0).min_h(0.0).child(opencode_code_view::find_bar::over(content, find)).on_secondary_press(|s: &mut H, press, tx: &mut Tx| s.open_in_menu(OpenSpot::Pointer, [press.x, press.y], tx))
+    dv.build(s, k)
 }

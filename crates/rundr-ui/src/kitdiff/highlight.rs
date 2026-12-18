@@ -8,6 +8,7 @@ use opencode_code_view::{CHUNK_LINES, HighlightChunk};
 use rune_kit::diff::{DiffHighlightProvider, FileDiff, LineRef, ProvidedHighlights, Side};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A chunk of 128 lines of one side of one file.
@@ -17,12 +18,19 @@ type Key = (usize, Side, u32);
 pub struct Highlights {
     /// The chunks that have been lexed.
     done: Arc<Mutex<HashMap<Key, Arc<HighlightChunk>>>>,
+    /// How many chunks have landed in `done`: a row asks again by its own `line_version`, and what holds rows for later (a memo of the whole column) asks this.
+    landed: Arc<AtomicU64>,
     /// The chunks that were asked for, and those of them not handed to the worker yet.
     asked: RefCell<HashSet<Key>>,
     queue: RefCell<Vec<Key>>,
 }
 
 impl Highlights {
+    /// How many chunks have been lexed so far: it moves when colour arrives for lines drawn plain.
+    pub fn landed(&self) -> u64 {
+        self.landed.load(Ordering::Acquire)
+    }
+
     fn chunk(&self, file: usize, at: LineRef) -> Option<Arc<HighlightChunk>> {
         let key = (file, at.side, (at.line.max(1) - 1) / CHUNK_LINES);
         let found = self.done.lock().expect("the highlight map").get(&key).cloned();
@@ -44,7 +52,7 @@ impl Highlights {
                 sources.entry(f).or_insert_with(|| file.clone());
             }
         }
-        let done = self.done.clone();
+        let (done, landed) = (self.done.clone(), self.landed.clone());
         s.spawn(
             "rundr-diff-highlight",
             Box::new(move |post| {
@@ -53,6 +61,7 @@ impl Highlights {
                     let first = chunk * CHUNK_LINES + 1;
                     let built = HighlightChunk::lines_worker(opencode_code_view::lang_for_path(file.path()), first, first + CHUNK_LINES - 1, |m| file.line_text(LineRef::new(side, m)).unwrap_or(""));
                     done.lock().expect("the highlight map").insert((f, side, chunk), built);
+                    landed.fetch_add(1, Ordering::Release);
                 }
                 // The post is the redraw: a row whose chunk arrived asks again by its own `line_version`, so the kit's revision is not bumped (that rebuilds every row in view, whatever it holds).
                 post(Box::new(|_: &mut H, _| {}));

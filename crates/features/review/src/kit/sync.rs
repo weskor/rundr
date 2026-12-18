@@ -17,6 +17,7 @@ pub fn set_seen<V: ReviewViews>(v: &mut Change<V>, seen: HashSet<Key>) -> bool {
         return false;
     }
     kit.seen = seen;
+    kit.seen_rev += 1;
     true
 }
 
@@ -43,6 +44,7 @@ pub fn sync<V: ReviewViews>(v: &mut Change<V>, files_changed: bool) -> bool {
         let hl = Rc::new(Highlights::default());
         diff.set_highlight_provider(hl.clone());
         kit.hl = Some(hl);
+        kit.files_gen += 1;
         changed = true;
     }
     if diff.mode() != mode {

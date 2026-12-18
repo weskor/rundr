@@ -95,6 +95,8 @@ impl Default for Kinds {
 pub struct Body {
     /// The kit's state over the same patch text.
     pub diff: DiffState,
+    /// How many `DiffState`s the view has had: a new one starts its own revisions again, so those alone cannot tell it from the one it replaced.
+    pub diffs: u64,
     pub reveals: Reveals,
     /// The expansions that did something, in order: replayed when a file gains its texts (the kit resets them all).
     pub history: Vec<(usize, usize, Expand)>,
@@ -135,6 +137,7 @@ impl Default for Body {
     fn default() -> Body {
         Body {
             diff: DiffState::default(),
+            diffs: 0,
             reveals: Reveals::default(),
             history: Vec::new(),
             rows: Vec::new(),

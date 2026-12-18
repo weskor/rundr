@@ -6,6 +6,7 @@
 //! - [`map`]: the model's rows and the kit's, one for the other (pure, tested);
 //! - [`gaps`]: the ranges of unchanged lines, which the kit opens by itself and the model reads back;
 //! - [`view`]: the `DiffView` and rundr's own file header, cursor and seen bars on it; the colours and the syntax colour from a worker are `rundr_ui::kitdiff`'s, which the walkthrough's excerpts use too;
+//! - [`stamp`]: what the view reads, as one value: the view is built again only when it moves (a key typed in the tree's filter builds none of it);
 //! - [`find`]: the matches of the find bar in the lines the kit shows, marked by the kit's `marks`;
 //! - [`follow`]: what follows the scroll (the rows in view) and what scrolls (to the cursor, to a file); [`sync`]: the model's changes told to the kit.
 //!
@@ -24,6 +25,7 @@ mod join_tests;
 mod map;
 mod notes;
 mod quiet;
+mod stamp;
 mod sync;
 mod view;
 
@@ -55,8 +57,12 @@ pub struct KitDoc {
     /// The model's open unchanged lines by (file, old, new): the row of each, for the rows in view; and the `rows_rev` that was made from.
     ctx: HashMap<(u32, u32, u32), usize>,
     ctx_seen: u64,
-    /// The lines the person has seen (what the dimmer bar is drawn on).
+    /// The lines the person has seen (what the dimmer bar is drawn on), and how many times that set changed.
     seen: HashSet<Key>,
+    seen_rev: u64,
+    /// How many times the kit was handed new files (and so new revisions of its own state, which start again) and how many times it was given its state to write ([`stamp`]).
+    files_gen: u64,
+    writes: u64,
     /// The kit's `rev` the ranges of unchanged lines were last read at, and how much of each was hidden then.
     gaps_rev: u64,
     hidden: Vec<Vec<Option<u32>>>,
@@ -82,6 +88,9 @@ impl Default for KitDoc {
             ctx: HashMap::new(),
             ctx_seen: u64::MAX,
             seen: HashSet::new(),
+            seen_rev: 0,
+            files_gen: 0,
+            writes: 0,
             gaps_rev: u64::MAX,
             hidden: Vec::new(),
             find: find::KitFind::default(),
