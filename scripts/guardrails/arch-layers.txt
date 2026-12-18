@@ -4,7 +4,7 @@
 rundr-core | domain | herdr-core client: protocol, model, layout documents
 opencode-ui | vendor | OpenCode (Rune)'s design system, vendored with patches (vendor/opencode/PATCHES.md)
 opencode-kit | vendor | the two modules of opencode-kit rundr uses
-opencode-code-view | vendor | OpenCode's code viewer (the Files pane's file view and the pieces the diff shares)
+opencode-code-view | vendor | OpenCode's file viewer and the pieces the diff shares (its diff viewer is not vendored: vendor/opencode/DROPPED)
 rundr-term | domain | terminal grid and renderer
 rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
 rundr-show | domain | what an agent shows in the Agent panel (docs/agent-panel.md): the spec and its check against the catalog, the answer and its check against the spec, one terminal's content as a machine, the table of them and its snapshot (pure; no clock, no socket, no disk, no UI)

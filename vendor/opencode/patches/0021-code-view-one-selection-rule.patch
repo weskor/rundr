@@ -26,27 +26,6 @@
              // `[data-diff]::selection`: `--timeline-quote-background` (session-ui `pierre/index.ts:76-79`).
              selection: p.timeline_selection,
              match_bg: tint(bg, p.warning, if dark { 0.28 } else { 0.22 }),
---- a/crates/opencode-code-view/src/diff/chrome.rs
-+++ b/crates/opencode-code-view/src/diff/chrome.rs
-@@ -118,13 +118,12 @@
-         .pr(l.adv)
-         .justify_end()
-         .items_start()
--        .children(bar(l, kind, seen));
-+        .children(bar(l, kind, seen))
-+        // rundr's patch: a selected row has a 2 pt accent bar beside the diff's (not in its place), the same on a changed and an unchanged row.
-+        .children(selected.then(|| el().key("selected-bar").absolute(BAR_W, 0.0).w(BAR_W).h_full().fill(l.selected_number).a11y_hidden()));
-     if let Some(n) = n {
--        let color = if selected {
--            l.selected_number
--        } else {
--            tints(l, kind).map_or(l.faint, |t| t.number)
--        };
-+        // rundr's patch: a selected line's number is in the text ink, changed or not (its row's lift and its accent bar say the rest).
-+        let color = if selected { l.text } else { tints(l, kind).map_or(l.faint, |t| t.number) };
-         c = c.child(text(n.to_string()).font(l.mono).color(color));
-     }
-     let at = n.map(|num| LineRef::new(side, num)).or_else(|| {
 --- a/crates/opencode-code-view/src/notes.rs
 +++ b/crates/opencode-code-view/src/notes.rs
 @@ -162,7 +162,8 @@

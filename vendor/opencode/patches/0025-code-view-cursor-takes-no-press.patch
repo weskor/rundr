@@ -1,14 +1,3 @@
---- a/crates/opencode-code-view/src/diff/view.rs
-+++ b/crates/opencode-code-view/src/diff/view.rs
-@@ -739,6 +739,8 @@
-         .w_full()
-         .h_full()
-         .fill(p.hover)
-+        // rundr's patch: the cursor's wash is drawn over the line's own buttons (the gutter's "+"): it takes no press.
-+        .inert()
-         .a11y_hidden()
-         .child(el().key("cursor-bar").absolute(0.0, 0.0).w(crate::BAR_W).h_full().fill(p.accent))
- }
 --- a/crates/opencode-code-view/src/file/view.rs
 +++ b/crates/opencode-code-view/src/file/view.rs
 @@ -498,6 +498,8 @@

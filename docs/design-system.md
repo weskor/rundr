@@ -459,7 +459,7 @@ Under the side panel's strip (48) there is **one** bar (48, `H_BAR`, 12 in, a 1 
 
 ### Separators
 
-"N unchanged lines" (the person's word; OpenCode's label says "unmodified", `vendor/opencode/patches/0023`): the sans at 13 on the 24 pt row, in `muted`, with the button in the gutter. The enclosing signature (`pub fn read_header(text: &str)`, useful, so kept) is **subordinate**: after the count, in the code font at its small size (11.5 / 400), in `faint`, on one line that fades at the cut and never wraps (`vendor/opencode/patches/0016`).
+"N unchanged lines" (the person's word; the kit's label says "unmodified", replaced in `crates/features/review/src/kit/view.rs`): the row is the kit's own separator, 32 pt, its words in the kit's sans at 13 held to 4.5:1, and for a gap of more than 20 lines two stacked half buttons in the gutter (15 pt high: under the 24 pt rule, counted by the census, to be fixed in the kit). The enclosing signature (`pub fn read_header(text: &str)`, useful, so kept) is **subordinate**: after the count, in the small style, in `muted`, on one line that fades at the cut and never wraps; rundr lays it over the row (`crates/features/review/src/kit/notes.rs`), the kit's row has no place for it.
 
 ## Motion policy
 

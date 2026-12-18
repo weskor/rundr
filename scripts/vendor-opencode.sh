@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rebuilds vendor/opencode/ from anomalyco/opencode-rune at one revision: the crates `opencode-ui` and `opencode-code-view`, the two files of
-# `opencode-kit` that they use (and `path/`, the folder `path.rs` declares a module in), and the two JSON files `opencode-ui` includes, as they are there, then rundr's patches (vendor/opencode/patches/*.patch,
+# `opencode-kit` that they use (and `path/`, the folder `path.rs` declares a module in), and the two JSON files `opencode-ui` includes, as they are there, less what vendor/opencode/DROPPED lists (the diff viewer of `opencode-code-view`: rundr draws a change with Rune's kit `DiffView`), then rundr's patches (vendor/opencode/patches/*.patch,
 # listed in vendor/opencode/PATCHES.md) on top. Nothing under vendor/opencode/crates is edited by hand without a patch file saying so.
 #
 #   scripts/vendor-opencode.sh [REV]            rewrite vendor/opencode from REV (default: vendor/opencode/REV)
@@ -40,6 +40,11 @@ build() { # build DIR: what is taken from upstream and the patches applied, in D
     cp -r "$up/crates/opencode-kit/src/path" "$out/crates/opencode-kit/src/path"
     cp "$up/apps/desktop/assets/theme.json" "$up/apps/desktop/assets/themes.json" "$out/apps/desktop/assets/"
     cp "$up/LICENSE" "$out/LICENSE"
+    # What vendor/opencode/DROPPED lists (a path a line, relative to vendor/opencode/; `#` lines are comments) is not taken: removed here, before the patches.
+    while read -r path; do
+        case "$path" in ''|'#'*) continue ;; esac
+        rm -rf "${out:?}/$path"
+    done < "$vendor/DROPPED"
     for patch in "$vendor"/patches/*.patch; do
         patch --quiet -p1 -d "$out" < "$patch"
     done

@@ -1,0 +1,3 @@
+# Not taken from upstream: rundr draws a change with Rune's kit `DiffView` (the owner's decision of 18 Dec: the diff viewer goes), so the vendored diff viewer and its fold state are cut; the file viewer, `data/`, `find_bar.rs`, `notes.rs` and `prepared.rs` (file half) stay.
+crates/opencode-code-view/src/diff
+crates/opencode-code-view/src/fold.rs

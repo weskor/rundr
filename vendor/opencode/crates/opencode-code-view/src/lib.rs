@@ -5,10 +5,8 @@
 //! at 120 Hz, `.truncate_fade()` on clipped paths (never `"…"`), and `Anim::INSTANT` on hovers.
 
 pub mod data;
-pub mod diff;
 pub mod file;
 pub mod find_bar;
-pub mod fold;
 pub mod notes;
 pub mod prepared;
 
@@ -21,13 +19,11 @@ use rune::{Color, KeyEvent, Keybind, Span, TextStyle, Tx};
 use rune_kit::syntax::{Highlight, Highlighter, Paint, Syntax, SyntaxTheme};
 use opencode_ui::palette::{Pal, kit};
 
-pub use diff::{DiffDocState, DiffFind, DiffViewer, PreparedDiffDoc, default_file_header};
 pub use file::{
     CodeDocState, CodeViewer, Content, ContentEffect, ContentEvent, DocFind, DocFindEvent,
     FileLineSelection,
 };
 pub use find_bar::{FindBar, find_bar, over};
-pub use fold::{ExpandMode, Fold, FoldEffect, FoldEvent, GapFacts, Reveal};
 pub use notes::{Handoff, LineNotes, LineRange, diff_range};
 pub use prepared::{BAND_LINES, Prepared, Prior, band_keys, drop_off_ui, ensure_band_keys, fresh_line_ids};
 
