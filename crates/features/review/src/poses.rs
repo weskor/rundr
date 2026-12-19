@@ -14,6 +14,9 @@ pub const POSES: &[Pose] = &[
     Pose::new("change-tree", "tree-focus-arrows", &[Tap("change-tree-filter-field"), Key("Tab"), Key("Tab"), Key("Down"), Expect("change-tree")]),
     Pose::new("change-tree", "funnel-focus", &[Tap("change-tree-filter-field"), Key("Tab"), Expect("change-tree-funnel")]),
     Pose::new("change-review", "diff-line-hover", &[Hover("df0.c11")]),
+    // The everyday state of the viewer: scrolled (two half pages down) so that the kit's pinned file header lies over the first rows of the file under it. Its rows' plus is under the header where the row is, and takes presses
+    // where the row shows (the census's `pose-covered-controls` reads a control as far as an opaque header lets it show: scripts/census-cover.mjs).
+    Pose::new("change-review", "scrolled", &[Tap("change-tree-filter-field"), Key("Escape"), Key("ctrl+d"), Key("ctrl+d")]),
     Pose::new("change-review", "diff-range-drag", &[Drag("df0.c14/gutter", "df0.c16/gutter")]),
     // The bar: the switch, the toolbar after it (the source, the arrows, the counts), the fold pair, the layout pair and the viewed toggle are groups of their own.
     Pose::new("change-review", "view-switch-focus", &[Tap("change-tree-filter-field"), Key("shift+Tab"), Key("shift+Tab"), Key("shift+Tab"), Expect("tab-review")]),

@@ -30,7 +30,7 @@ import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { rgba, ratio, hex, composite, GROUND, COVERS } from "./census-colour.mjs";
 import { fileURLToPath } from "node:url";
-import { coverClause } from "./census-cover.mjs";
+import { coverClause, pinnedOver, visibleBox } from "./census-cover.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FILE = "scripts/guardrails/census.txt";
@@ -72,6 +72,8 @@ const EXEMPT = new Set(["kit-root/toast-stack", "kit-root/rewind"]);
 const FLOATING = (layer) => layer === "kit-root/toast-stack" || layer.startsWith("float-host/");
 // How much of a control a cover must take to count: scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height).
 const CLIP = /(^|-)(scroll-area|scroll|stage)$|^#\d+$|^files-tabs$/;
+// The clipping elements whose content moves under what is pinned over them.
+const SCROLLS = /(^|-)(scroll-area|scroll)$/;
 function covered(els, [vw, vh]) {
   const byPath = new Map(els.map((e) => [e.path, e]));
   const inert = els.filter((e) => e.inert).map((e) => `${e.path}/`);
@@ -95,15 +97,30 @@ function covered(els, [vw, vh]) {
   const layer = (e) => (/(^|\/)float-host\//.test(e.path) ? e.path.replace(/^.*?float-host\/([^/]+).*$/, "float-host/$1") : e.path.split("/").slice(0, 2).join("/"));
   const live = els.map((e, i) => ({ e, i, box: shown(e), layer: layer(e) })).filter(({ e, box }) => !e.inert && !inert.some((p) => e.path.startsWith(p)) && box[2] >= 4 && box[3] >= 4);
   const takes = live.filter(({ e }) => e.role !== "text");
+  // What a later element of the same layer paints opaque (a fill with no alpha, at full opacity; its rounded corners left out) hides what scrolls under it: a pinned header over the rows of the scroller it lies
+  // on. Only for a control in a scroller the painter is not in (`pinnedOver`): an opaque element of the control's own row (a revealed button over another control) is a cover, as before.
+  const scrollers = (e) => {
+    const segs = e.path.split("/");
+    return segs.flatMap((s, n) => (SCROLLS.test(s) ? [`${segs.slice(0, n + 1).join("/")}/`] : []));
+  };
+  const painters = els
+    .map((e, i) => ({ e, i, box: shown(e), layer: layer(e) }))
+    .filter(({ e }) => e.opacity === 1 && (e.layerOpacity ?? 1) === 1 && /^#[0-9a-f]{6}(ff)?$/i.test(e.fill ?? ""))
+    .map(({ e, i, box: [x, y, w, h], layer }) => ({ e, i, layer, box: [x + (e.radius ?? 0), y + (e.radius ?? 0), w - 2 * (e.radius ?? 0), h - 2 * (e.radius ?? 0)] }))
+    .filter(({ box }) => box[2] > 0 && box[3] > 0);
   const found = [];
   const floating = [];
   for (const a of live.filter(({ e }) => CONTROL.has(e.role))) {
+    const within = scrollers(a.e);
+    const hides = painters.filter((p) => p.i > a.i && p.layer === a.layer && pinnedOver(p.e.path, within) && !a.e.path.startsWith(`${p.e.path}/`)).map((p) => p.box);
+    const seen = hides.length ? visibleBox(a.box, hides) : a.box;
+    if (!seen) continue;
     for (const b of takes) {
       if (b.i <= a.i || EXEMPT.has(a.layer)) continue;
       const across = a.layer !== b.layer;
       if (across && !FLOATING(b.layer)) continue;
       if (b.e.path.startsWith(`${a.e.path}/`) || a.e.path.startsWith(`${b.e.path}/`)) continue;
-      if (!coverClause(a.box, b.box)) continue;
+      if (!coverClause(seen, b.box)) continue;
       (across ? floating : found).push({ kind: `${a.e.role}:${fold(a.e.key)} under ${b.e.role}:${fold(b.e.key)}`, path: stable(a.e.path), by: stable(b.e.path) });
     }
   }
