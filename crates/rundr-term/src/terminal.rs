@@ -702,6 +702,12 @@ impl Terminal {
         self.inner.borrow().marked.clone()
     }
 
+    /// What the view's input-method anchor is built from: the cursor's cell while the terminal has the keyboard and the cursor is in view. A handler that does not commit must leave
+    /// this as it found it (`terminal_view` draws the anchor from it, and its presence is what turns the input method on).
+    pub fn ime_anchor(&self) -> Option<[f32; 4]> {
+        if self.inner.borrow().focused { self.cursor_rect() } else { None }
+    }
+
     /// The cursor's cell in the view's own points `[x, y, w, h]`: where an input method puts
     /// its candidate window.
     pub fn cursor_rect(&self) -> Option<[f32; 4]> {

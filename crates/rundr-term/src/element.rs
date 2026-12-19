@@ -160,6 +160,15 @@ fn is_chord(ev: &KeyEvent, letter: char) -> bool {
     if cfg!(target_os = "macos") { m.logo && !m.shift && !m.alt && !m.ctrl } else { m.ctrl && m.shift && !m.alt && !m.logo }
 }
 
+/// A handler of the terminal's that changed nothing the view reads, so the window need not be built again: but when it moved what the input-method anchor is built from (a wheel that scrolls the
+/// cursor out of view or back, a key that brings the view back to it), the view is stale until something else commits, so this one does. A wheel moves the anchor for as many notches as the cursor
+/// takes to leave the view, and a key almost never: the hot paths stay live-only.
+fn live_unless_anchor_moved(t: &Terminal, before: Option<[f32; 4]>, tx: &mut Tx) {
+    if t.ime_anchor() == before {
+        tx.live_only();
+    }
+}
+
 /// A terminal as a view: fills its parent (size it with the usual `El` methods, `grow` in a
 /// row or column), is focusable, and holds the effect slot [`TermCompositor`](crate::TermCompositor)
 /// draws into. `scale` is `cx.env().scale`.
@@ -202,11 +211,12 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
             if cfg!(target_os = "macos") && ev.mods.logo {
                 return false;
             }
+            let anchor = t.ime_anchor();
             t.set_focused(true);
             let handled = t.key_down(ev, tx.physical_key(), tx.key_base());
             h.flush(&t, s);
             if handled {
-                tx.live_only();
+                live_unless_anchor_moved(&t, anchor, tx);
             }
             handled
         });
@@ -215,6 +225,7 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
         let (t, h) = (term.clone(), hooks.clone());
         root = root.on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             let at = (d.x, d.y);
+            let anchor = t.ime_anchor();
             let mods = tx.mods();
             match tx.button() {
                 PointerButton::Middle => match d.phase {
@@ -281,8 +292,9 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
                 },
             }
             h.flush(&t, s);
+            // A press that gives the terminal the keyboard commits (the anchor appears with it); so does a selection dragged past an edge, if it scrolls the cursor out of view or back.
             if t.take_focus_change().is_none() {
-                tx.live_only();
+                live_unless_anchor_moved(&t, anchor, tx);
             }
         });
     }
@@ -328,9 +340,10 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
     {
         let (t, h) = (term.clone(), hooks.clone());
         root = root.on_wheel(move |s: &mut S, e, tx: &mut Tx| {
+            let anchor = t.ime_anchor();
             t.wheel(&e, (e.x, e.y));
             h.flush(&t, s);
-            tx.live_only();
+            live_unless_anchor_moved(&t, anchor, tx);
             true
         });
     }
@@ -350,9 +363,7 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
         });
     }
     // Where an input method puts its candidate window: the cursor's cell, while focused.
-    if term.is_focused()
-        && let Some([x, y, w, h]) = term.cursor_rect()
-    {
+    if let Some([x, y, w, h]) = term.ime_anchor() {
         root = root.child(el().absolute(x, y).size(w, h).ime_cursor());
     }
     root

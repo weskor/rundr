@@ -1,7 +1,7 @@
 //! The element's handlers through rune's runtime: input events in, hooks and terminal state out.
 
 use rundr_term::{Config, Hooks, Terminal, terminal_view};
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, WheelEvent, col, el};
 
 #[derive(Default)]
 struct State {
@@ -139,3 +139,67 @@ fn a_program_reflows_when_the_inset_narrows_the_grid() {
     assert_eq!(term.screen_text().join("").replace(' ', ""), "abcdefghijklmnopqrstuvwxyz0123", "the wrapped line reflows to the new width and loses nothing");
 }
 
+/// What a wheel or a key does to the terminal's cursor (it scrolls out of the view and back) is what the input method's anchor in the view reads. A handler that leaves the view as it was while the anchor
+/// moved leaves the input method where the cursor was until the next commit (Rune's debug check names it: "called Tx::live_only, but the view built something else after it").
+#[test]
+fn scrolling_and_typing_leave_the_input_methods_anchor_where_the_cursor_is() {
+    let (mut rt, term) = runtime();
+    rt.set_wheel_glide(false);
+    let (x, y) = at(&term, 2.0, 1.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    term.write("line\r\n".repeat(120).as_bytes());
+    term.write(b"$ ");
+    // The same moment of the window, built again, so that each step below starts from a commit a quarter second old.
+    let settle = |rt: &mut Runtime<State>| {
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.frame(0.5);
+    };
+    settle(&mut rt);
+    assert!(term.cursor_rect().is_some(), "the cursor is in view at the bottom");
+    for notch in 0..40 {
+        rt.wheel_event(WheelEvent::new(0.0, 40.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+        rt.frame(0.5);
+        assert_eq!(rt.live_only_warnings(), &[] as &[String], "scrolling back, notch {notch}");
+    }
+    assert!(term.cursor_rect().is_none(), "scrolled far back, the cursor is out of view");
+    settle(&mut rt);
+    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.5);
+    assert!(term.cursor_rect().is_some(), "typing brings the view back to the cursor");
+    assert_eq!(rt.live_only_warnings(), &[] as &[String], "typing after scrolling back");
+    for notch in 0..40 {
+        rt.wheel_event(WheelEvent::new(0.0, -40.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+        rt.frame(0.5);
+        assert_eq!(rt.live_only_warnings(), &[] as &[String], "scrolling forward, notch {notch}");
+    }
+}
+
+/// The wheel is the hot path: once the cursor is out of view the anchor does not move, and no notch builds the window's view again.
+#[test]
+fn a_wheel_that_leaves_the_anchor_alone_does_not_build_the_view() {
+    let (mut rt, term) = runtime();
+    rt.set_wheel_glide(false);
+    rt.check_live_only(false);
+    let (x, y) = at(&term, 2.0, 1.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    term.write("line\r\n".repeat(120).as_bytes());
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    for _ in 0..5 {
+        rt.wheel_event(WheelEvent::new(0.0, 40.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(term.cursor_rect().is_none(), "the cursor has left the view");
+    let skipped = rt.live_only_events();
+    for _ in 0..20 {
+        rt.wheel_event(WheelEvent::new(0.0, 40.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.live_only_events(), skipped + 20, "each notch left the view as it was");
+}
