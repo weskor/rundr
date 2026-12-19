@@ -28,8 +28,8 @@ scripts/look.sh --changed          # the areas of `git diff --name-only`, render
 scripts/look.sh settings           # one area: shell, changes, walkthrough, diagrams, files, settings, automations, dialogs, tools, terminal (scripts/look.sh --areas)
 scripts/look.sh --all --size 1000x640 --theme light
 scripts/census.sh shell            # what the element trees of an area say: text under 4.5:1, type styles, small hit boxes, unnamed controls, controls covered by another, warnings; ratchets that only fall (seconds)
-scripts/census.sh --changed        # the areas the diff touches (what the gate and `scripts/test.sh changed` run)
-scripts/test.sh census             # every scene and story, a number that could be lowered failing too (a minute and a half): the integrator's, before a merge
+scripts/census.sh --changed        # the areas the working tree's diff touches (what `scripts/test.sh changed` runs); `--branch` (the gate) adds the scenes of every other area for a diff of code
+scripts/test.sh census             # every scene, story and pose, a number that could be lowered failing too (about four minutes): the integrator's, before a merge
 scripts/test.sh perf               # the frame, startup and engine budgets (release build, about two minutes): before a push that touches a view, a list or the start
 ```
 
@@ -38,7 +38,7 @@ its scenes, its stories and the paths that select it. `rundr --story NAME` draws
 A scene or story that panics or draws an empty frame is caught by the one smoke test (`scripts/test.sh full`); how it looks, or that a key does what it did, is yours to look at.
 `scripts/test.sh perf` (`scripts/perf.sh`) is the one more check, for the cost of a frame: it measures the stress scenes (`perf-…`) headless and holds each to a budget stated as a ratio to a calibration loop in the same process (`scripts/perf/budgets.json`, `docs/architecture.md`, "Performance"). It needs a release build and takes about two minutes, so `scripts/test.sh gate` runs it only when the branch changes `Cargo.lock` (a new Rune or dependency can slow a frame with no test noticing).
 
-The census (`scripts/census.sh`, `docs/design-system.md` "Verification") is the number that looks can miss: for each area it counts, from the element trees of the scenes in both themes, the text under 4.5:1 and under 3:1 on what a person sees beneath it, the type styles and weights, the pressable kinds and boxes under 24 pt, the controls with no accessible name and the framework's warnings, against `scripts/guardrails/census.txt`, where each number only falls (`--update` writes a lower one and refuses a rise) and what was measured may not shrink. The gate runs it for the areas your diff touches; `scripts/census.sh <area>` while you work.
+The census (`scripts/census.sh`, `docs/design-system.md` "Verification") is the number that looks can miss: for each area it counts, from the element trees of the scenes in both themes, the text under 4.5:1 and under 3:1 on what a person sees beneath it, the type styles and weights, the pressable kinds and boxes under 24 pt, the controls with no accessible name and the framework's warnings, against `scripts/guardrails/census.txt`, where each number only falls (`--update` writes a lower one and refuses a rise) and what was measured may not shrink. The gate runs it for the areas your diff touches and, for a diff of code, the scenes and stories of every other area (the whole census when `Cargo.lock` changes); `scripts/census.sh <area>` while you work.
 
 To see a UI change without retyping the command, leave this running in a terminal while you edit:
 

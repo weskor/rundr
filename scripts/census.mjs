@@ -21,8 +21,10 @@
 // POSES (kind `pose`, trees `pose@scene+label@theme.json`): measured apart, with `pose-` metrics of their own (the scenes' counts do not move when a pose is added): the same text, hit-box,
 //   cover and name counts of their trees, and `focus-unseen` (scripts/census-focus.mjs: its `focus.json` in the trees dir). Only an area that has poses gets those lines.
 //
-// Usage: node scripts/census.mjs <trees dir> <areas.tsv> <scope>... [--update [--allow-raise]] [--strict] [-v] [--no-ratchet] [--runs=FILE]
+// Usage: node scripts/census.mjs <trees dir> <areas.tsv> <scope>... [--update [--allow-raise]] [--strict] [-v] [--no-ratchet] [--runs=FILE] [--scenes-only=AREA,AREA]
 //   --runs=FILE   writes every text run (theme, scene, path, text, ink, bg, ratio, disabled) as JSON, for comparing two censuses
+//   --scenes-only=A,B  the named scopes (areas) are measured by their scenes and stories only (`scripts/census.sh --branch`: the areas the diff does not touch, scripts/census-scope.mjs): their `pose-` lines
+//                 are not measured, so neither checked, nor called fallen, nor rewritten by --update; their other lines are as ever
 //   <trees dir>   `kind@name@theme.json` for every item (name with / as _), as scripts/census.sh makes them
 //   <areas.tsv>   `area<TAB>kind<TAB>name` for every item of every area
 //   <scope>       `all` or an area name; one report each
@@ -36,7 +38,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FILE = "scripts/guardrails/census.txt";
 const argv = process.argv.slice(2);
 const OPTIONS = ["--update", "--allow-raise", "--strict", "-v", "--no-ratchet"];
-const flags = new Set(argv.filter((a) => a.startsWith("-") && !a.startsWith("--runs=")));
+const flags = new Set(argv.filter((a) => a.startsWith("-") && !a.startsWith("--runs=") && !a.startsWith("--scenes-only=")));
 const [treesDir, areasFile, ...scopes] = argv.filter((a) => !a.startsWith("-"));
 if (flags.size > 0 && ![...flags].every((f) => OPTIONS.includes(f))) {
   console.error(`census: unknown option ${[...flags].find((f) => !OPTIONS.includes(f))}`);
@@ -47,6 +49,11 @@ if (!treesDir || !areasFile || scopes.length === 0) {
   process.exit(2);
 }
 const verbose = flags.has("-v");
+const scenesOnly = new Set((argv.find((a) => a.startsWith("--scenes-only="))?.slice(14) ?? "").split(",").filter(Boolean));
+if ([...scenesOnly].some((a) => !scopes.includes(a))) {
+  console.error(`census: --scenes-only names ${[...scenesOnly].find((a) => !scopes.includes(a))}, which is not one of the scopes of this run`);
+  process.exit(2);
+}
 const runsFile = process.argv.find((a) => a.startsWith("--runs="))?.slice(7);
 const PRESSABLE = new Set(["button", "tab", "checkbox", "switch", "link", "menuitem", "radio", "option", "combobox", "treeitem"]);
 const NAMED = new Set(["button", "tab", "check-box", "switch", "link", "menu-item", "radio-button", "text-input", "multiline-text-input", "combo-box", "list-box-option", "tree-item"]);
@@ -258,7 +265,8 @@ function measurePoses(scope, all) {
 }
 
 function measure(scope) {
-  const posed = trees.filter((t) => t.kind === "pose" && inScope(scope, t));
+  // An area measured by its scenes only has no pose lines: its poses were not rendered (and any tree of one in the folder is not read).
+  const posed = scenesOnly.has(scope) ? [] : trees.filter((t) => t.kind === "pose" && inScope(scope, t));
   const all = trees.filter((t) => t.kind !== "pose" && inScope(scope, t));
   const ts = all.filter((t) => !t.narrow);
   const runs = ts.flatMap((t) => t.runs);
@@ -295,7 +303,7 @@ function report(scope, s) {
   const p = (l = "") => out.push(l);
   const by = new Map();
   s.ts.forEach((t) => t.hiddenBy.forEach((n, k) => by.set(k, (by.get(k) ?? 0) + n)));
-  p(`## ${scope}: ${s.ts.length} trees, ${s.runs.length} text runs measured, ${s.occluded} hidden under a box or a scrim (not read)${s.unmatched ? `, ${s.unmatched} disabled controls not found among the elements` : ""}${scope === "all" ? "; the total is reported, not ratcheted" : ""}`);
+  p(`## ${scope}: ${s.ts.length} trees, ${s.runs.length} text runs measured, ${s.occluded} hidden under a box or a scrim (not read)${s.unmatched ? `, ${s.unmatched} disabled controls not found among the elements` : ""}${scope === "all" ? "; the total is reported, not ratcheted" : ""}${scenesOnly.has(scope) ? "; scenes and stories only: its poses were not measured in this run" : ""}`);
   p(`\nHidden by (what covers a text from ${COVERS} alpha, or a keyed scrim; top 8): ${[...by].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k} ${n}`).join(", ")}`);
   for (const theme of ["dark", "light"]) {
     const rs = s.live.filter((r) => r.theme === theme);

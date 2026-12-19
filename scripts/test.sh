@@ -7,7 +7,9 @@
 #                                        tests against a fake `claude`, the tests that wait out a kill grace
 #   scripts/test.sh gate  [cargo args]   what must pass before a push, in one run: `full` once with TMPDIR at a fresh folder under /var/tmp, then that folder must be empty (a test that
 #                                        leaves a folder behind fails the gate, and the names are printed); the guardrails (`scripts/guardrails.sh`; the cargo test of the Settings rows
-#                                        is already in `full`), the census of the areas the diff touches (`scripts/census.sh --changed`), the guardrails' own tests (`scripts/guardrails/selftest.sh`) and clippy (`scripts/lint.sh`) with every warning an error.
+#                                        is already in `full`), the census of what the branch changes (`scripts/census.sh --branch`: the areas the diff touches in full, and the scenes and stories of every other area
+#                                        when the diff changes code, so a change to one feature is seen in the scenes of the others; the whole census, `--all`, when the branch changes `Cargo.lock`), the guardrails' own tests
+#                                        (`scripts/guardrails/selftest.sh`) and clippy (`scripts/lint.sh`) with every warning an error.
 #                                        Clippy runs at the same time as the tests on its own target folder (`target/clippy`) so it does not wait on their build; `--serial` (or
 #                                        TEST_GATE_SERIAL=1) runs it after them on the shared target folder instead, for a machine where only one cargo may run at a time
 #
@@ -20,9 +22,12 @@
 #                                        (`process_cwd` moved to rundr-core without its `libc`) fails here, not on a Mac (`scripts/mac.sh` says how it is possible without Apple's SDK, and what is not
 #                                        seen: a check is not a link or a run). Cold about two minutes (Zig builds libghostty-vt for the Mac once), warm under ten seconds, so the gate runs it as its seventh part
 #
-#   scripts/test.sh census [options]     the census over everything (`scripts/census.sh --all --strict`): every scene and story's element tree, dark and light, counted against each area's
-#                                        ratchets of scripts/guardrails/census.txt, a number that could be lowered failing too; a minute and a half. `gate` and `changed` run only the areas the diff
-#                                        touches (`scripts/census.sh --changed`, seconds each, no --strict); this is the integrator's, before a merge
+#   scripts/test.sh census [options]     the census over everything (`scripts/census.sh --all --strict`): every scene, story and pose's element tree, dark and light, counted against each area's
+#                                        ratchets of scripts/guardrails/census.txt, a number that could be lowered failing too; four minutes. `gate` runs less (`scripts/census.sh --branch`, no --strict: the
+#                                        touched areas in full, the others by their scenes and stories; the whole census, without --strict, for a changed `Cargo.lock`), `changed` only the areas the working
+#                                        tree's diff touches (`scripts/census.sh --changed`, seconds each: quick, and blind to the scenes of the others); this is the integrator's, before a merge.
+#                                        The gate's census runs on the `-j N` given to this script (`TEST_GATE_CENSUS_JOBS=N` says otherwise), else on half the cores, 4 to 8 of them
+#                                        TEST_GATE_CENSUS=1 runs the whole census in any gate, TEST_GATE_CENSUS=0 in none (the branch's own measure only)
 #
 #   scripts/test.sh perf  [options]      the frame, startup and engine budgets (`scripts/perf.sh`): a release build, every stress scene measured headless, 10 s of the engine idle; about two minutes
 #                                        with its five runs of each, so the gate runs it only when the branch changes `Cargo.lock` (what the app is built from: Rune, a dependency), as its last part,
@@ -64,6 +69,13 @@ for a in "$@"; do
 done
 # shellcheck source=cargo-env.sh
 . scripts/cargo-env.sh
+case "${TEST_GATE_CENSUS:-auto}" in
+  0 | 1 | auto) ;;
+  *)
+    echo "test.sh: TEST_GATE_CENSUS is 0, 1 or auto (not ${TEST_GATE_CENSUS})" >&2
+    exit 2
+    ;;
+esac
 case "${TEST_GATE_PERF:-auto}" in
   0 | 1 | auto) ;;
   *)
@@ -173,14 +185,47 @@ else
   say FAIL tests "$tier: $failed_n failed of $((passed + failed_n)), $secs s (rerun a failing test by its name)"
 fi
 
-# The census of the areas the diff touches: a number that rose, a floor that fell, a tree that is missing or does not parse. Seconds for each area. The gate measures what the branch adds, committed or
-# not (`scripts/census.sh --branch`); `changed`, the working tree's own diff (`--changed`).
+# The census: a number that rose, a floor that fell, a tree that is missing or does not parse. The gate measures what the branch adds, committed or not (`scripts/census.sh --branch`): the areas the diff
+# touches in full and, for a diff of code, the scenes and stories of every other area (a change to one feature draws in the scenes of others); the whole census (`--all`) when the branch changes `Cargo.lock`,
+# as the frame budgets below run for it. `changed` is quick: the working tree's own diff, the touched areas only (`--changed`).
 if [ "$tier" = gate ] || [ "$tier" = changed ]; then
-  if LOOK_CARGO_ARGS="${cargo_args[*]:-}" scripts/census.sh "$([ "$tier" = gate ] && echo --branch || echo --changed)" --jobs 4 >"$root/census.log" 2>&1; then
-    say ok census "$(grep -E '^census: (the areas|no area)' "$root/census.log" | tail -1 | sed 's/^census: //')"
+  census_mode=--changed
+  if [ "$tier" = gate ]; then
+    census_mode=--branch
+    case "${TEST_GATE_CENSUS:-auto}" in
+      0) ;;
+      1) census_mode=--all ;;
+      auto)
+        # Without the base to compare with, whether Cargo.lock changed is not known: the whole census is the safe answer.
+        census_base=$(git merge-base HEAD "${RUNDR_RATCHET_BASE:-origin/main}" 2>/dev/null)
+        if [ -z "$census_base" ] || ! git diff --quiet "$census_base" -- Cargo.lock; then census_mode=--all; fi
+        ;;
+      *) ;;
+    esac
+  fi
+  # The jobs: the `-j N` (or `--jobs N`) of the cargo arguments, else half the cores, 4 to 8.
+  census_jobs=${TEST_GATE_CENSUS_JOBS:-}
+  if [ -z "$census_jobs" ]; then
+    prev=
+    for a in ${cargo_args[@]+"${cargo_args[@]}"}; do
+      case "$a" in
+        -j[0-9]*) census_jobs=${a#-j} ;;
+        --jobs=[0-9]*) census_jobs=${a#--jobs=} ;;
+      esac
+      case "$prev" in -j | --jobs) census_jobs=$a ;; esac
+      prev=$a
+    done
+  fi
+  if [ -z "$census_jobs" ]; then
+    census_jobs=$(($(nproc 2>/dev/null || echo 8) / 2))
+    [ "$census_jobs" -ge 4 ] || census_jobs=4
+    [ "$census_jobs" -le 8 ] || census_jobs=8
+  fi
+  if LOOK_CARGO_ARGS="${cargo_args[*]:-}" scripts/census.sh "$census_mode" --jobs "$census_jobs" >"$root/census.log" 2>&1; then
+    say ok census "$(grep -E '^census: (the areas|no area|every area)' "$root/census.log" | tail -1 | sed 's/^census: //')"
   else
     grep -E '^(WORSE|NEW|FELL|census:)' "$root/census.log" | head -40 >&2
-    say FAIL census "the census of the touched areas failed (scripts/census.sh --changed shows it)"
+    say FAIL census "the census failed (scripts/census.sh $census_mode shows it)"
   fi
 fi
 

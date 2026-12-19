@@ -2096,6 +2096,18 @@ while IFS= read -r line; do
 done <<<"$out"
 passes "census-focus: the cases ran and held"
 
+# ---- scripts/census-scope.mjs: which areas the gate's census measures in full and which by their scenes; census.mjs --scenes-only leaves the poses alone -------------------
+
+out="$(node "$here/../census-scope.selftest.mjs" 2>&1)"
+rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    "ok "*) verdict "census-scope: ${line#ok }" ok ;;
+    "FAIL "*) verdict "census-scope: ${line#FAIL }" fail "" ;;
+  esac
+done <<<"$out"
+passes "census-scope: the cases ran and held"
+
 # ---- scripts/pose-check.mjs, scripts/pose-pointer.mjs: a pose whose input never landed fails ------------------------------------------------------------------------
 
 out="$(node "$here/../pose-check.selftest.mjs" 2>&1)"

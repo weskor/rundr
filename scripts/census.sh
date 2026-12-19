@@ -16,18 +16,22 @@
 # (the trees, the text runs) is a floor: it may not fall except with --update. A tree that is missing or does not parse fails the run. How the contrast is measured: scripts/census.mjs.
 #
 #   scripts/census.sh <area> [<area> ...]   the area's scenes and stories: seconds. Checks that area's lines of census.txt
-#   scripts/census.sh --changed             the areas whose files the working tree's diff touches (`git diff HEAD` and untracked files; the table of `--areas`): what `scripts/test.sh changed`
-#                                           runs. Nothing when no area's files changed
-#   scripts/census.sh --branch              the same for everything the branch adds, committed or not (the diff against `git merge-base HEAD origin/main`, $RUNDR_RATCHET_BASE in its
-#                                           place when set): what `scripts/test.sh gate` runs, so that a commit is measured before it is pushed and not only an edit before it is committed
-#   scripts/census.sh --all                 every scene and story (about 400 items, 800 trees): a minute and a half on 4 jobs. Checks each area's lines and reports the total
+#   scripts/census.sh --changed             the areas whose files the working tree's diff touches (`git diff HEAD` and untracked files; the table of `--areas`), each in full (scenes, stories, poses): what
+#                                           `scripts/test.sh changed` runs. Quick on purpose, and blind to what a change does in the scenes of other areas. Nothing when no area's files changed
+#   scripts/census.sh --branch              everything the branch adds, committed or not (the diff against `git merge-base HEAD origin/main`, $RUNDR_RATCHET_BASE in its place when set): what
+#                                           `scripts/test.sh gate` runs, so that a commit is measured before it is pushed and not only an edit before it is committed. The areas the diff touches are
+#                                           measured in full; when it also changes what the binary draws or how the census counts (`crates/`, `app/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `scripts/census*`,
+#                                           `scripts/guardrails/census.txt`) the SCENES AND STORIES of every other area are measured too, not their poses (their `pose-` lines are not checked, called fallen
+#                                           or rewritten): a change to the review feature draws in the scenes of `shell`. A diff of docs or of other scripts measures nothing more. scripts/census-scope.mjs chooses
+#                                           and says which rule applied; the line `census: the areas the diff touches, in full: ...` names both lists. The poses of an untouched area are not seen
+#   scripts/census.sh --all                 every scene, story and pose (about 640 items, 1,900 trees): four minutes on 8 jobs. Checks each area's lines and reports the total
 #   scripts/census.sh ... --update          rewrites the lines of the areas run with their lower numbers (their floors with what was measured), adds the ones that are not there, refuses a rise
 #   scripts/census.sh ... --update --allow-raise   also writes a rise: only when the way of measuring changed (say so in the commit)
 #   scripts/census.sh ... --strict          a number that could be lowered (or a floor that could be raised) fails too
 #   scripts/census.sh --areas               the areas
 # Options: --jobs N (default 4)   --no-build (use target/debug/rundr as it is)   -v (every pair and style)   --keep (leave the trees in the folder printed)   --no-ratchet (report only)   --runs=FILE (every text run as JSON)
 #
-# `scripts/test.sh gate` and `changed` run `--changed`; `scripts/test.sh census` is `--all --strict` (a merge). Headless like scripts/look.sh: a temp RUNDR_HOME for each render,
+# `scripts/test.sh gate` runs `--branch` (`--all` when the branch changes `Cargo.lock`), `changed` runs `--changed`; `scripts/test.sh census` is `--all --strict` (a merge). Headless like scripts/look.sh: a temp RUNDR_HOME for each render,
 # RUNDR_NO_SOUND=1, RUNDR_NO_NOTIFY=1, the tripwire armed.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -35,7 +39,7 @@ root=$PWD
 # shellcheck source=cargo-env.sh
 . scripts/cargo-env.sh
 
-jobs=4 build=1 all=0 keep=0 list=0 changed=0 from=HEAD
+jobs=4 build=1 all=0 keep=0 list=0 changed=0 branch=0 from=HEAD
 scopes=() pass=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,7 +47,7 @@ while [ $# -gt 0 ]; do
     --all) all=1 ;;
     --areas) list=1 ;;
     --changed) changed=1 ;;
-    --branch) changed=1; from=$(git merge-base HEAD "${RUNDR_RATCHET_BASE:-origin/main}" 2>/dev/null || echo HEAD) ;;
+    --branch) changed=1 branch=1; from=$(git merge-base HEAD "${RUNDR_RATCHET_BASE:-origin/main}" 2>/dev/null || echo HEAD) ;;
     --jobs) jobs=${2:?--jobs N}; shift ;;
     --no-build) build=0 ;;
     --keep) keep=1 ;;
@@ -72,26 +76,32 @@ if [ "$list" = 1 ]; then "$bin" --list-areas | cut -f1,2; exit 0; fi
 # The perf area is the stress scenes (a diff of 10,000 lines, 5,000 files): fixtures for the frame budgets, not designs, so the census leaves them out; so is `frame-times`, which draws
 # the clock's own milliseconds (two runs of the census would differ in its text).
 areas_all=$("$bin" --list-areas | cut -f1 | grep -vx perf)
+scenes_only=()
 if [ "$changed" = 1 ]; then
   touched=$({ git diff "$from" --name-only; git ls-files -o --exclude-standard; } 2>/dev/null | sort -u)
-  while IFS=$'\t' read -r a _ paths; do
-    [ "$a" = perf ] && continue
-    for pre in $paths; do
-      if printf '%s\n' "$touched" | awk -v p="$pre" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
-        scopes+=("$a")
-        break
-      fi
-    done
-  done < <("$bin" --list-areas)
+  # scripts/census-scope.mjs chooses: the areas the files touch in full and, for --branch, the scenes and stories of the others (what the diff can change in their trees).
+  "$bin" --list-areas >"$out/list-areas.tsv"
+  choice=$(printf '%s\n' "$touched" | node scripts/census-scope.mjs "$out/list-areas.tsv" $([ "$branch" = 1 ] && echo --branch)) || { echo "census: scripts/census-scope.mjs failed" >&2; exit 2; }
+  full=()
+  while IFS=$'\t' read -r kind v; do
+    case "$kind" in full) full+=("$v") ;; scenes) scenes_only+=("$v") ;; rule) rule=$v ;; esac
+  done <<<"$choice"
+  scopes=(${full[@]+"${full[@]}"} ${scenes_only[@]+"${scenes_only[@]}"})
   if [ ${#scopes[@]} -eq 0 ]; then
-    echo "census: no area's files changed (scripts/census.sh --areas): nothing to measure"
+    echo "census: no area's files changed (scripts/census.sh --areas): nothing to measure ($rule)"
     exit 0
   fi
-  echo "census: the areas the diff touches: ${scopes[*]}" >&2
+  if [ ${#scenes_only[@]} -eq 0 ]; then
+    echo "census: the areas the diff touches: ${full[*]} ($rule)" >&2
+  else
+    echo "census: the areas the diff touches, in full: ${full[*]:-none}; and the scenes and stories (not the poses) of the other ${#scenes_only[@]} areas ($rule)" >&2
+  fi
+  [ ${#scenes_only[@]} -eq 0 ] || pass+=("--scenes-only=$(IFS=,; echo "${scenes_only[*]}")")
 fi
 if [ "$all" = 1 ]; then
   scopes=(all)
   while read -r a; do scopes+=("$a"); done <<<"$areas_all"
+  echo "census: every area, in full (scenes, stories and poses)" >&2
 elif [ ${#scopes[@]} -eq 0 ]; then
   echo "census: name an area, or --all (scripts/census.sh --areas lists them)" >&2
   exit 2
@@ -106,6 +116,9 @@ for s in "${scopes[@]}"; do
     "$bin" --list-area --all | grep -Ev '^scene (perf-|frame-times$)' >>"$items" || exit 2
   else
     lst=$("$bin" --list-area "$s" | grep -Ev '^scene (perf-|frame-times$)') || { echo "census: no area $s (scripts/census.sh --areas)" >&2; exit 2; }
+    # An area measured by its scenes only (--branch, the areas the diff does not touch) leaves its poses out: they are rendered most often and cost the most.
+    case " ${scenes_only[*]:-} " in *" $s "*) lst=$(printf '%s\n' "$lst" | grep -v '^pose ' || true) ;; esac
+    [ -n "$lst" ] || continue
     printf "%s\n" "$lst" | awk -v a="$s" '{ print a "\t" $1 "\t" $2 }' >>"$out/areas.tsv"
     printf "%s\n" "$lst" >>"$items"
   fi
