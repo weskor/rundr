@@ -7,8 +7,9 @@
 #
 #   scripts/vendor-opencode.sh [REV]            rewrite vendor/opencode from REV (default: vendor/opencode/REV) and from vendor/opencode/GIT_REV
 #   scripts/vendor-opencode.sh --check [REV]    rebuild it in a scratch folder and fail if the tree in the repository differs
-#   OPENCODE_RUNE_REPO=/path/to/clone           clone from there instead of GitHub (offline); `--check` then also asks GitHub for REV: a clone can hold a commit never published
+#   OPENCODE_RUNE_REPO=/path/to/clone           clone from there instead of GitHub (offline); `--check` then also asks GitHub for REV and GIT_REV: a clone can hold a commit never published
 #
+# The revision `opencode-i18n` was taken at is written to vendor/opencode/I18N_REV; `scripts/guardrails.sh tables-check` fails when it is not GIT_REV (a moved GIT_REV with the catalog left behind).
 # `opencode-search` and `rune-parts` are not vendored: they are git dependencies in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV.
 set -euo pipefail
 
@@ -62,10 +63,12 @@ if [ "$check" = 1 ]; then
     for part in crates apps LICENSE; do
         diff -r "$scratch/out/$part" "$vendor/$part"
     done
+    [ "$(tr -d '[:space:]' < "$vendor/I18N_REV")" = "$git_rev" ] || { echo "vendor-opencode: vendor/opencode/I18N_REV is not GIT_REV ($git_rev)" >&2; exit 1; }
     echo "vendor/opencode is what $rev, opencode-i18n at $git_rev and the patches make."
 else
     rm -rf "$vendor/crates" "$vendor/apps" "$vendor/LICENSE"
     build "$vendor"
     echo "$rev" > "$vendor/REV"
+    echo "$git_rev" > "$vendor/I18N_REV"
     echo "vendor/opencode rebuilt from $rev (opencode-i18n from $git_rev)."
 fi

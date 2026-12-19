@@ -292,7 +292,7 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
                 },
             }
             h.flush(&t, s);
-            // A press that gives the terminal the keyboard commits (the anchor appears with it); so does a selection dragged past an edge, if it scrolls the cursor out of view or back.
+            // A press that gives the terminal the keyboard brings the anchor with it, and a selection dragged past an edge may scroll the cursor out of view or back: both commit.
             if t.take_focus_change().is_none() {
                 live_unless_anchor_moved(&t, anchor, tx);
             }
@@ -320,12 +320,14 @@ pub fn terminal_view<S: 'static>(term: &Terminal, scale: f32, hooks: Hooks<S>) -
         root = root.on_pointer_move_local(move |s: &mut S, p: PointerEvent, tx: &mut Tx| {
             let mods = tx.mods();
             let at = (p.x, p.y);
+            let anchor = t.ime_anchor();
             t.hover(Some(at), link_modifier(mods));
             if t.buttons_down() == 0 && !t.selecting() {
+                // To a program that tracks the mouse this is bytes, and sending bytes brings a view scrolled back down to the cursor.
                 t.mouse(MouseAction::Motion, None, at, mods);
             }
             h.flush(&t, s);
-            tx.live_only();
+            live_unless_anchor_moved(&t, anchor, tx);
         });
     }
     {

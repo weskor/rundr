@@ -165,18 +165,24 @@ fn scrolling_and_typing_leave_the_input_methods_anchor_where_the_cursor_is() {
         assert_eq!(rt.live_only_warnings(), &[] as &[String], "scrolling back, notch {notch}");
     }
     assert!(term.cursor_rect().is_none(), "scrolled far back, the cursor is out of view");
-    settle(&mut rt);
-    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
-    rt.frame(0.5);
-    assert!(term.cursor_rect().is_some(), "typing brings the view back to the cursor");
-    assert_eq!(rt.live_only_warnings(), &[] as &[String], "typing after scrolling back");
     for notch in 0..40 {
         rt.wheel_event(WheelEvent::new(0.0, -40.0).at(x, y));
         rt.frame(1.0 / 60.0);
         rt.frame(0.5);
         assert_eq!(rt.live_only_warnings(), &[] as &[String], "scrolling forward, notch {notch}");
     }
+    assert!(term.cursor_rect().is_some(), "scrolled forward again, the wheel alone brought the cursor back into view");
+    for _ in 0..40 {
+        rt.wheel_event(WheelEvent::new(0.0, 40.0).at(x, y));
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(term.cursor_rect().is_none(), "scrolled back once more");
+    settle(&mut rt);
+    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.5);
+    assert!(term.cursor_rect().is_some(), "typing brings the view back to the cursor");
+    assert_eq!(rt.live_only_warnings(), &[] as &[String], "typing after scrolling back");
 }
 
 /// The wheel is the hot path: once the cursor is out of view the anchor does not move, and no notch builds the window's view again.

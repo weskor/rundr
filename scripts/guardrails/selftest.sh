@@ -550,6 +550,18 @@ run tables-check
 fails "tables-check: rune-parts off vendor/opencode/GIT_REV fails" "is not vendor/opencode/GIT_REV"
 
 clean_tree
+printf '[package]\nname = "opencode-i18n"\n' | put vendor/opencode/crates/opencode-i18n/Cargo.toml
+printf '%s\n' "$REV" | put vendor/opencode/I18N_REV
+run tables-check
+passes "tables-check: a vendored opencode-i18n taken at the git dependencies' revision passes"
+printf '%s\n' "ffffffffffffffffffffffffffffffffffffffff" | put vendor/opencode/I18N_REV
+run tables-check
+fails "tables-check: a vendored opencode-i18n from another revision fails" "vendor/opencode/I18N_REV (ffff"
+rm "$T/vendor/opencode/I18N_REV"
+run tables-check
+fails "tables-check: a vendored opencode-i18n with no revision written down fails" "I18N_REV is missing"
+
+clean_tree
 put Cargo.toml <<EOF
 [workspace.dependencies]
 rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }

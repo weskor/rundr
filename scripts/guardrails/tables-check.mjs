@@ -15,7 +15,8 @@
 //              `smoke_scenes_<N-1>`, which draw every scene and story) or by a script of the repository, or is listed in scenes-proof-only.txt.
 //   revs       vendor/opencode/REV (or, where the file vendor/opencode/GIT_REV exists, that rev: the one the git dependencies are on, where it is not REV) is the rev of
 //              `opencode-search` and `rune-parts` (every `anomalyco/opencode-rune` dependency) in every Cargo.toml and in Cargo.lock, and every
-//              `anomalyco/rune` dependency and patch of every Cargo.toml and of Cargo.lock is on one rev.
+//              `anomalyco/rune` dependency and patch of every Cargo.toml and of Cargo.lock is on one rev. The vendored `opencode-i18n` has no rev in a manifest: the revision it
+//              was taken at (vendor/opencode/I18N_REV, written by scripts/vendor-opencode.sh) is the git dependencies' rev too.
 // Usage: scripts/guardrails.sh tables-check [-v] [--update [--allow-raise]]
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, existsSync, rmSync } from "node:fs";
@@ -254,6 +255,13 @@ if (sceneNames.length) {
     }
   }
   if (!rev && cargoFiles.some((f) => /opencode-rune/.test(text(f)))) report.error(`${revFile} is missing but a Cargo.toml depends on opencode-rune`);
+  // The vendored `opencode-i18n` is a path dependency: nothing in a manifest says which revision it is. The script that takes it writes the revision down.
+  if (exists("vendor/opencode/crates/opencode-i18n/Cargo.toml")) {
+    const taken = exists("vendor/opencode/I18N_REV") ? text("vendor/opencode/I18N_REV").trim() : null;
+    checked++;
+    if (!taken) report.error("vendor/opencode/I18N_REV is missing: the revision the vendored opencode-i18n was taken at (scripts/vendor-opencode.sh writes it)");
+    else if (rev && !same(taken, rev)) report.error(`vendor/opencode/I18N_REV (${taken}) is not ${revFile} (${rev}): the vendored opencode-i18n is from another revision than the git dependencies; run scripts/vendor-opencode.sh`);
+  }
   if (runeRevs.size > 1) {
     report.error(`anomalyco/rune is on ${runeRevs.size} revs; keep every dependency, every [patch] and Cargo.lock on one:\n${[...runeRevs].map(([r, where]) => `  ${r}: ${where.length} places, e.g. ${where.slice(0, 3).join(", ")}`).join("\n")}`);
   }
