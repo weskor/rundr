@@ -42,7 +42,7 @@ const BAR: f32 = 3.0;
 /// The bar of the cursor and of a selected line.
 const ACCENT_BAR: f32 = 2.0;
 /// How much of the text ink is laid over a row: a line with a note, a line in the narration's run, a line in the selection (the vendored viewer's 4, 7 and 8 %).
-const LIFT_NOTED: f32 = 0.04;
+pub(super) const LIFT_NOTED: f32 = 0.04;
 const LIFT_LIT: f32 = 0.07;
 const LIFT_PICKED: f32 = 0.08;
 /// How far the plus's 24 pt box starts before the gutter's end: the gutter's last 11 pt and the 13 of the code's padding after it, so no character of code is covered.

@@ -14,6 +14,8 @@ pub const POSES: &[Pose] = &[
     Pose::new("change-tree", "tree-focus-arrows", &[Tap("change-tree-filter-field"), Key("Tab"), Key("Tab"), Key("Down"), Expect("change-tree")]),
     Pose::new("change-tree", "funnel-focus", &[Tap("change-tree-filter-field"), Key("Tab"), Expect("change-tree-funnel")]),
     Pose::new("change-review", "diff-line-hover", &[Hover("df0.c11")]),
+    // Find open on its first match: the cursor's row is lifted, gutter and all, and its line numbers must still read on it (`rundr_ui::kitdiff::diff_look`); the rail shows the matches' ticks.
+    Pose::new("change-notes", "find-match", &[Key("/"), Type("text")]),
     // The everyday state of the viewer: scrolled (two half pages down) so that the kit's pinned file header lies over the first rows of the file under it. Its rows' plus is under the header where the row is, and takes presses
     // where the row shows (the census's `pose-covered-controls` reads a control as far as an opaque header lets it show: scripts/census-cover.mjs).
     Pose::new("change-review", "scrolled", &[Tap("change-tree-filter-field"), Key("Escape"), Key("ctrl+d"), Key("ctrl+d")]),

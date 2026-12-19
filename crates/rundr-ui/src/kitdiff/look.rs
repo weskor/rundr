@@ -8,7 +8,7 @@
 //!   with the row's own red or green under it and the 2 pt accent bar beside the diff's bar. The kit's `hover` is a wash too, the palette's (`Pal::hover`, translucent): the kit lays it over a row under the
 //!   pointer and over the cursor's row, and an opaque one (the diff's own `d.hover`) replaces the row's red or green with one grey.
 
-use opencode_ui::palette::{Pal, over};
+use opencode_ui::palette::{Pal, flat, over};
 use rune::Color;
 use rune_kit::Kit;
 use rune_kit::diff::DiffLook;
@@ -21,17 +21,21 @@ pub fn diff_look(p: &Pal, k: &Kit) -> DiffLook {
     // washes of `marks` stack) of each kind.
     let lifted = [d.add_row, d.del_row, p.code_bg].map(|row| over(row, p.text, 0.16));
     let code_ink = crate::tokens::ensure_all(p.syntax.parameter, p.text, &lifted.map(|row| (row, 4.5)));
-    let faint = crate::tokens::ensure(p.faint, d.separator, 4.5, p.text);
+    // A line's number stands in the gutter of its row, and the kit lays `hover` over the whole of the cursor's row, gutter and all (where find puts the cursor, where a jump lands), with a note's wash of
+    // `marks` over that: no fainter than 4.5:1 there. `faint` is the number of an unchanged line too (4.18:1 on the cursor's row in light before this).
+    let under_cursor = |row: Color| over(flat(p.hover, row), p.text, super::marks::LIFT_NOTED);
+    let number = |ink: Color, row: Color| crate::tokens::ensure(ink, under_cursor(row), 4.5, p.text);
+    let faint = crate::tokens::ensure_all(p.faint, p.text, &[(d.separator, 4.5), (under_cursor(p.code_bg), 4.5)]);
     let look = DiffLook::border(DiffLook::from_kit(k).bg(p.code_bg).text(code_ink).muted(p.muted).faint(faint), p.border);
     look.header(p.bg_base)
         .hover(p.hover)
         .added(d.add_row, d.add_row, d.add_word)
         .added_bar(d.add_bar)
-        .added_number(d.add_bar)
+        .added_number(number(d.add_bar, d.add_row))
         .added_count(p.success)
         .removed(d.del_row, d.del_row, d.del_word)
         .removed_bar(d.del_bar)
-        .removed_number(d.del_bar)
+        .removed_number(number(d.del_bar, d.del_row))
         .removed_count(p.danger)
         .separator(d.separator)
         .empty(d.empty)
