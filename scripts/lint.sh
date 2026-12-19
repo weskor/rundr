@@ -11,5 +11,5 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=cargo-env.sh
 . scripts/cargo-env.sh
 # The developer build (`rundr`'s `dev` feature: the fake core, the measurement, the stress scenes), every target; then the build a person gets, which has none of it.
-cargo clippy --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --no-deps --all-targets --features rundr/dev "$@" -- -D warnings
+cargo clippy --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --exclude opencode-i18n --no-deps --all-targets --features rundr/dev "$@" -- -D warnings
 exec cargo clippy -p rundr --no-deps --bins "$@" -- -D warnings

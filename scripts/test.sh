@@ -121,7 +121,7 @@ if [ "$tier" = changed ]; then
   for c in "${chosen[@]}"; do packages+=(-p "$c"); done
   packages+=(--features rundr/dev)
 else
-  packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --features rundr/dev)
+  packages=(--workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --exclude opencode-i18n --features rundr/dev)
 fi
 base=${TEST_TMP_BASE:-/var/tmp}
 root=$(mktemp -d "$base/rundr-test.XXXXXX") || exit 2

@@ -71,12 +71,15 @@ rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune
 # OpenCode (Rune) (anomalyco/opencode-rune, MIT; see THIRD_PARTY_NOTICES.md). `opencode-ui`, `opencode-code-view` and a
 # two-module cut of `opencode-kit` are vendored (`vendor/opencode/`, at `vendor/opencode/REV`, rebuilt by `scripts/vendor-opencode.sh`, patches in `vendor/opencode/PATCHES.md`): rundr
 # patches the viewer, and the crates' own workspace turns on `serde_json/preserve_order`, which, as a git dependency, would reorder the keys of every JSON
-# object rundr writes. `opencode-i18n`, `opencode-search` and `rune-parts` are the unmodified crates, git dependencies at `vendor/opencode/GIT_REV` (`015fd9139`): a git
+# object rundr writes. `opencode-search` and `rune-parts` are the unmodified crates, git dependencies at `vendor/opencode/GIT_REV` (`015fd9139`): a git
 # dependency on a crate of that workspace takes the workspace's own `rune` pin, and at that revision it is the Rune above, so there is one `rune` in the build.
+# `opencode-i18n` (the words of the vendored crates' labels) is vendored at that same revision with its English catalogs only: its build puts every locale's messages in the
+# binary (63 of them, about 12 MiB), and rundr never switches the language. `rune-i18n` is what it is built on (its `codegen` feature writes the catalog at build time).
 opencode-ui = { path = "vendor/opencode/crates/opencode-ui" }
 opencode-code-view = { path = "vendor/opencode/crates/opencode-code-view" }
 opencode-kit = { path = "vendor/opencode/crates/opencode-kit" }
-opencode-i18n = { git = "https://github.com/anomalyco/opencode-rune", rev = "015fd9139798e77a7f8a1de9cf5e7d4be256acb8" }
+opencode-i18n = { path = "vendor/opencode/crates/opencode-i18n" }
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
 opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "015fd9139798e77a7f8a1de9cf5e7d4be256acb8" }
 # The generated `ui` blocks' parser, checker and catalog (and, with its `view` feature, their drawing: `app`), unmodified at that revision too: it depends on nothing
 # but `rune` (the same revision as above, so the one crate), which the generator's checker (`rundr-explain`, without `view`) does not even link.

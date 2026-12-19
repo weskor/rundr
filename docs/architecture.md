@@ -106,7 +106,7 @@ it reads, with `cargo metadata`).
 
 | Layer | Crate | What it is | Depends on |
 |---|---|---|---|
-| vendor | `opencode-ui`, `opencode-code-view`, `opencode-kit` (`vendor/opencode/`) | OpenCode (Rune)'s design system, the Files pane's file viewer (and what the diff shares: the find bar, the plus button) and two kit modules, vendored with patches (less what `vendor/opencode/DROPPED` lists: its diff viewer) | rune |
+| vendor | `opencode-ui`, `opencode-code-view`, `opencode-kit`, `opencode-i18n` (`vendor/opencode/`) | OpenCode (Rune)'s design system, the Files pane's file viewer (and what the diff shares: the find bar, the plus button), two kit modules and the words of their labels (English only), vendored with patches (less what `vendor/opencode/DROPPED` lists: its diff viewer) | rune |
 | base | `rundr-when` | the one way a time is written (`when`: `ago`, `until`, `left`, `duration`, `short`, `full`), pure, so the engine and the board's command line say a time as the window does; `rundr_kernel::when` and `rundr_ui::when` re-export it | jiff |
 | domain | `rundr-core`, `rundr-term`, `rundr-explain`, `rundr-power` | the herdr-core client, the layout model, the panes that are starting a terminal (`rundr_core::start`, `starts`: a machine, the placeholder, and what keeps a late terminal from being orphaned or doubled), the goodbye of a quitting window (`goodbye`: at most a second), the git looks at the terminals' folders (`folders`), what an agent's row unfolds (`activity`), the drag of a tab or a pane (`rundr_core::drag`: a machine and what the pointer is over), pane geometry (`rundr_core::geometry`: the neighbour in a direction, where a drag would land, how a seam resizes two siblings) and the git runner (`rundr_core::git`: the one place `git` is started, with a deadline), the alert sound's player (`rundr_core::sound`: the one place an MP3 player is started, `RUNDR_NO_SOUND` its seam), the TCP ports a terminal's process tree listens on (`rundr_core::ports`: `/proc` on Linux, `libproc` on macOS, pure parsers); the terminal grid and renderer; the walkthrough model, generator, store and coverage; the machine's wake from the system (`rundr-power`, IOKit by hand: the one crate with `unsafe`). No window | std, rune (term only) |
 | domain | `rundr-board` | the board (`docs/board.md`): tasks as threads with a state over one log of events, the claim's fence, the state machine of a task, the log file and the snapshot file, and the pure grammar and lines of `rundr board`; no window, no socket, no clock | serde, serde_json, sha2, rundr-when |
@@ -130,7 +130,7 @@ graph TD
   features --> settings & ui & kernel & model & domain
   model --> settings & engine & kernel & domain
   settings --> ui & kernel & domain
-  ui --> vendor[opencode-ui, opencode-kit, opencode-code-view]
+  ui --> vendor[opencode-ui, opencode-kit, opencode-code-view, opencode-i18n]
   ui --> kernel
   engine --> domain
   service --> engine & domain

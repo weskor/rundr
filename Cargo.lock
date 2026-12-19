@@ -2514,7 +2514,6 @@ dependencies = [
 [[package]]
 name = "opencode-i18n"
 version = "0.0.1"
-source = "git+https://github.com/anomalyco/opencode-rune?rev=015fd9139798e77a7f8a1de9cf5e7d4be256acb8#015fd9139798e77a7f8a1de9cf5e7d4be256acb8"
 dependencies = [
  "rune-i18n",
  "wasm-bindgen",

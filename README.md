@@ -76,8 +76,9 @@ of `rune` bumps those `rev`s too). `rune`'s features are listed in the workspace
 workspace asks for them, and `rune-parts` comes from that workspace (the comment above the list says why; `THIRD_PARTY_NOTICES.md` has `spellbook`, which `hunspell` links).
 
 OpenCode (Rune)'s `opencode-ui` (MIT) draws the Changes view's chrome and `opencode-code-view` the Files pane's file view and a few pieces the diff shares (the find bar, the plus button, the line colours); the diff itself is the kit's `rune_kit::diff::DiffView` (`rune-kit`), over rundr's adapters in `crates/features/review/src/kit/`, `crates/features/walkthrough/src/excerpt_kit.rs` and `crates/rundr-ui/src/kitdiff/`. The two OpenCode crates are vendored in `vendor/opencode/` at one revision (`vendor/opencode/REV`) with rundr's patches, with a
-two-file cut of `opencode-kit`, and `opencode-i18n` and `opencode-search` are git dependencies at the same revision. They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,
-which would reorder the keys of every JSON object rundr writes.
+two-file cut of `opencode-kit`; `opencode-search` and `rune-parts` are git dependencies at the revision `vendor/opencode/GIT_REV` names. They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,
+which would reorder the keys of every JSON object rundr writes. `opencode-i18n`, the words of those crates' labels, is vendored at `GIT_REV` with its English catalogs only: built as it is upstream it puts 63 locales' messages
+in the binary (about 12 MiB), and rundr has one language.
 
 To build against a local herdr-app checkout, add this to your own untracked `~/.cargo/config.toml` (or pass it once with `cargo --config`), never to the repo:
 

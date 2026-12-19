@@ -28,6 +28,6 @@ export CC_aarch64_apple_darwin=$PWD/scripts/zig-cc-mac
 target=aarch64-apple-darwin
 rustup target list --installed 2>/dev/null | grep -qx "$target" || { echo "mac: the Rust target $target is not installed (rustup target add $target)" >&2; exit 2; }
 started=$(date +%s)
-cargo check --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --target "$target" "$@"
-cargo check --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --all-targets --features rundr/dev --target "$target" "$@"
+cargo check --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --exclude opencode-i18n --target "$target" "$@"
+cargo check --workspace --exclude opencode-ui --exclude opencode-code-view --exclude opencode-kit --exclude opencode-i18n --all-targets --features rundr/dev --target "$target" "$@"
 echo "mac: the workspace checks for $target ($(($(date +%s) - started)) s)"

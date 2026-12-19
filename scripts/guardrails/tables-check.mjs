@@ -14,7 +14,7 @@
 //              prefix of the scene list, or the smoke test: test code that reads `SCENES`, says `const SHARDS: usize = N;` and has the tests `smoke_scenes_0` to
 //              `smoke_scenes_<N-1>`, which draw every scene and story) or by a script of the repository, or is listed in scenes-proof-only.txt.
 //   revs       vendor/opencode/REV (or, where the file vendor/opencode/GIT_REV exists, that rev: the one the git dependencies are on, where it is not REV) is the rev of
-//              `opencode-i18n`, `opencode-search` and `rune-parts` in every Cargo.toml and in Cargo.lock, and every
+//              `opencode-search` and `rune-parts` (every `anomalyco/opencode-rune` dependency) in every Cargo.toml and in Cargo.lock, and every
 //              `anomalyco/rune` dependency and patch of every Cargo.toml and of Cargo.lock is on one rev.
 // Usage: scripts/guardrails.sh tables-check [-v] [--update [--allow-raise]]
 import { spawnSync } from "node:child_process";

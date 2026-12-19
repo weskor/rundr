@@ -1,3 +1,6 @@
 # Not taken from upstream: rundr draws a change with Rune's kit `DiffView` (the owner's decision of 18 Dec: the diff viewer goes), so the vendored diff viewer and its fold state are cut; the file viewer, `data/`, `find_bar.rs`, `notes.rs` and `prepared.rs` (file half) stay.
 crates/opencode-code-view/src/diff
 crates/opencode-code-view/src/fold.rs
+# Of `opencode-i18n` (taken at GIT_REV, English only: the script removes the other locales' catalogs): the tool that copies the catalogs from the opencode repository, and a list the crate does not read.
+crates/opencode-i18n/sync.ts
+crates/opencode-i18n/spellcheck-tags.txt

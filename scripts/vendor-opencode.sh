@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Rebuilds vendor/opencode/ from anomalyco/opencode-rune at one revision: the crates `opencode-ui` and `opencode-code-view`, the two files of
+# Rebuilds vendor/opencode/ from anomalyco/opencode-rune: at REV, the crates `opencode-ui` and `opencode-code-view`, the two files of
 # `opencode-kit` that they use (and `path/`, the folder `path.rs` declares a module in), and the two JSON files `opencode-ui` includes, as they are there, less what vendor/opencode/DROPPED lists (the diff viewer of `opencode-code-view`: rundr draws a change with Rune's kit `DiffView`), then rundr's patches (vendor/opencode/patches/*.patch,
 # listed in vendor/opencode/PATCHES.md) on top. Nothing under vendor/opencode/crates is edited by hand without a patch file saying so.
+# `opencode-i18n` is taken too, as it is at vendor/opencode/GIT_REV (the revision the git dependencies are on, which need not be REV: vendor/opencode/PATCHES.md says why), with its
+# English catalogs only: the build puts every locale's messages in the binary and rundr never switches the language, so the other 62 (about 12 MiB of the binary) are not taken.
 #
-#   scripts/vendor-opencode.sh [REV]            rewrite vendor/opencode from REV (default: vendor/opencode/REV)
+#   scripts/vendor-opencode.sh [REV]            rewrite vendor/opencode from REV (default: vendor/opencode/REV) and from vendor/opencode/GIT_REV
 #   scripts/vendor-opencode.sh --check [REV]    rebuild it in a scratch folder and fail if the tree in the repository differs
 #   OPENCODE_RUNE_REPO=/path/to/clone           clone from there instead of GitHub (offline); `--check` then also asks GitHub for REV: a clone can hold a commit never published
 #
-# `opencode-i18n`, `opencode-search` and `rune-parts` are not vendored: they are git dependencies in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV, which need not be REV (vendor/opencode/PATCHES.md says why).
+# `opencode-search` and `rune-parts` are not vendored: they are git dependencies in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,6 +23,7 @@ if [ "${1:-}" = "--check" ]; then
     shift
 fi
 rev="${1:-$(tr -d '[:space:]' < "$vendor/REV")}"
+git_rev="$(tr -d '[:space:]' < "$vendor/GIT_REV")"
 
 scratch="$(mktemp -d "${TMPDIR:-/var/tmp}/vendor-opencode.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
@@ -30,6 +33,7 @@ git -C "$scratch/src" checkout --quiet "$rev"
 if [ "$check" = 1 ] && [ "$repo" != "$public" ]; then
     # A local clone can hold a commit that was never published: the same revision must be on the public repository too.
     git -C "$scratch/src" fetch --quiet --depth 1 "$public" "$rev" || { echo "vendor-opencode: $rev is not on $public" >&2; exit 1; }
+    git -C "$scratch/src" fetch --quiet --depth 1 "$public" "$git_rev" || { echo "vendor-opencode: $git_rev is not on $public" >&2; exit 1; }
 fi
 
 build() { # build DIR: what is taken from upstream and the patches applied, in DIR
@@ -40,6 +44,9 @@ build() { # build DIR: what is taken from upstream and the patches applied, in D
     cp -r "$up/crates/opencode-kit/src/path" "$out/crates/opencode-kit/src/path"
     cp "$up/apps/desktop/assets/theme.json" "$up/apps/desktop/assets/themes.json" "$out/apps/desktop/assets/"
     cp "$up/LICENSE" "$out/LICENSE"
+    # `opencode-i18n` as it is at GIT_REV, and of each layer of its catalogs (`locales/<layer>/<id>.json`) only English; `locales/locales.json`, the list of locales, is cut by a patch.
+    git -C "$up" archive "$git_rev" crates/opencode-i18n | tar -x -C "$out"
+    find "$out/crates/opencode-i18n/locales" -mindepth 2 -type f ! -name 'en.json' -delete
     # What vendor/opencode/DROPPED lists (a path a line, relative to vendor/opencode/; `#` lines are comments) is not taken: removed here, before the patches.
     while read -r path; do
         case "$path" in ''|'#'*) continue ;; esac
@@ -55,10 +62,10 @@ if [ "$check" = 1 ]; then
     for part in crates apps LICENSE; do
         diff -r "$scratch/out/$part" "$vendor/$part"
     done
-    echo "vendor/opencode is what $rev and its patches make."
+    echo "vendor/opencode is what $rev, opencode-i18n at $git_rev and the patches make."
 else
     rm -rf "$vendor/crates" "$vendor/apps" "$vendor/LICENSE"
     build "$vendor"
     echo "$rev" > "$vendor/REV"
-    echo "vendor/opencode rebuilt from $rev."
+    echo "vendor/opencode rebuilt from $rev (opencode-i18n from $git_rev)."
 fi

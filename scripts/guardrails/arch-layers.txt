@@ -4,6 +4,7 @@
 rundr-core | domain | herdr-core client: protocol, model, layout documents
 opencode-ui | vendor | OpenCode (Rune)'s design system, vendored with patches (vendor/opencode/PATCHES.md)
 opencode-kit | vendor | the two modules of opencode-kit rundr uses
+opencode-i18n | vendor | OpenCode's message catalog, English only (the words of the vendored crates' labels)
 opencode-code-view | vendor | OpenCode's file viewer and the pieces the diff shares (its diff viewer is not vendored: vendor/opencode/DROPPED)
 rundr-term | domain | terminal grid and renderer
 rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
