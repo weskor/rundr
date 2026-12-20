@@ -203,8 +203,13 @@ pub fn inspect(fs: &dyn Fs, dir: &Path, want: Option<Want>) -> Look {
 /// copy that names a binary that does not exist is dead whatever its build), when it is this very binary, or when the record does not say (the first format). A text of an equal or newer build whose rundr
 /// is still there is another rundr's to keep: two builds on a machine do not overwrite each other for ever.
 fn replaceable(fs: &dyn Fs, record: &Record, this: &This) -> bool {
-    let (Some(exe), Some(build)) = (&record.exe, &record.build) else { return true };
-    Path::new(exe) == this.path || fs.kind(Path::new(exe)) == Kind::Absent || this.build.newer_than(build)
+    let (Some(_), Some(build)) = (&record.exe, &record.build) else { return true };
+    writer_gone(fs, record, this) || this.build.newer_than(build)
+}
+
+/// Whether nobody would write `record`'s text again: the rundr that wrote it is this very binary, is gone from its path, or the record does not say which it was.
+fn writer_gone(fs: &dyn Fs, record: &Record, this: &This) -> bool {
+    record.exe.as_deref().is_none_or(|exe| Path::new(exe) == this.path || fs.kind(Path::new(exe)) == Kind::Absent)
 }
 
 fn inspect_dir(fs: &dyn Fs, dir: &Path, want: Option<Want>, out: &mut Look) {
@@ -376,8 +381,9 @@ fn plan(job: &Job, uninstall: bool) -> Vec<Step> {
 }
 
 /// The `rundr-*` children of a folder that have rundr's record and are no skill of this build (an earlier build wrote them: a skill renamed or dropped since). Uninstall removes one that is still as rundr
-/// wrote it, whatever this build embeds; install removes one this build no longer carries when an older or equal build wrote it (the replace rule), and leaves a newer one's. What has no record is not rundr's
-/// and is not mentioned; what a person changed is left alone and said.
+/// wrote it, whatever this build embeds; install removes one this build no longer carries when the rundr that wrote it is this binary or is gone from its path, and leaves the one of a rundr that is still
+/// there, older or newer: that rundr carries the skill and would write it again at its next start, and the two would write and remove it in turn for ever. What has no record is not rundr's and is not
+/// mentioned; what a person changed is left alone and said.
 fn orphans(job: &Job, place: &Place, uninstall: bool) -> Vec<Step> {
     let mut names = job.fs.list(&place.root).unwrap_or_default();
     names.sort();
@@ -388,7 +394,8 @@ fn orphans(job: &Job, place: &Place, uninstall: bool) -> Vec<Step> {
         let seen = inspect(job.fs, &target, want.as_deref().zip(job.this).map(|(text, this)| Want { text, this }));
         let (op, why) = match seen.state {
             State::Outdated if uninstall => (Op::Remove, "as rundr wrote it"),
-            State::Outdated => (Op::Remove, "a skill this rundr no longer carries, as an older rundr wrote it"),
+            State::Outdated if seen.record.as_ref().zip(job.this).is_none_or(|(record, this)| writer_gone(job.fs, record, this)) => (Op::Remove, "a skill this rundr no longer carries, as an older rundr wrote it"),
+            State::Outdated => (Op::Leave, "written by another rundr that is still on this machine"),
             State::Newer => (Op::Leave, "written by another rundr, newer or the same build"),
             State::ChangedByHand if seen.record.is_some() => (Op::Leave, "changed by hand"),
             _ => continue,

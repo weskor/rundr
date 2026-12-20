@@ -101,11 +101,23 @@ pub struct Table {
     pub entries: Vec<Entry>,
 }
 
-/// The entries that read, one by one: an entry whose answer is of a kind this program does not have (one that an engine of another build kept) is left out, and the other ids
-/// stay. A whole table that did not read would forget every id begun and not finished, and the retry of a command that may have run would run it again.
+/// The entries, read one by one: an entry whose answer is of a kind this program does not have (one that an engine of another build kept) keeps its id and its time and loses the answer,
+/// so it reads as begun and not finished and its retry is refused, not done a second time; only what has no id is left out. A whole table that did not read would forget every id, and
+/// the retry of a command that may have run would run it again.
 fn readable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Entry>, D::Error> {
+    #[derive(Deserialize)]
+    struct Begun {
+        id: String,
+        at: Ms,
+    }
     let raw = Vec::<serde_json::Value>::deserialize(from)?;
-    Ok(raw.into_iter().filter_map(|e| serde_json::from_value(e).ok()).collect())
+    Ok(raw
+        .into_iter()
+        .filter_map(|e| match Begun::deserialize(&e) {
+            Ok(Begun { id, at }) => Some(serde_json::from_value(e).unwrap_or(Entry { id, at, reply: None })),
+            Err(_) => None,
+        })
+        .collect())
 }
 
 impl Table {

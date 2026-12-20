@@ -205,6 +205,9 @@ fn status(out: &mut dyn Write, job: &Job) -> i32 {
         for (name, state) in shelf.map(|s| s.states.as_slice()).unwrap_or_default() {
             let _ = writeln!(out, "    {}  {}", install::folder_name(name), state.words());
         }
+        if let Some(retired) = shelf.map(|s| s.retired).filter(|n| *n > 0) {
+            let _ = writeln!(out, "    {retired} of an earlier rundr that this one no longer carries: install removes it");
+        }
         // Where this folder is when no variable moves it: an earlier run may have written there; only uninstall looks.
         for also in shelves.iter().filter(|s| s.folder.path == folder.path && s.root != folder.root(job.at)) {
             let _ = writeln!(out, "  also  {}  (where it is when no variable moves it; only uninstall looks here)", also.label);

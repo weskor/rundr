@@ -754,8 +754,8 @@ fn rundrs_at(fs: &Fake, dir: &str, text: &str, exe: &str, time: u64) {
     fs.file(&format!("{dir}/{RECORD}"), &record.text());
 }
 
-/// A skill an earlier build wrote and this build no longer carries is found by its record, not by this build's table: uninstall removes it while it is as rundr wrote it, install removes it when an older or
-/// equal build wrote it (the replace rule); a newer build's, a person's edit and what has no record stay on install (the last is not mentioned).
+/// A skill an earlier build wrote and this build no longer carries is found by its record, not by this build's table: uninstall removes it while it is as rundr wrote it, install removes it when the rundr
+/// that wrote it is gone from its path; the one of a rundr that is still there (older or newer: it would write it again), a person's edit and what has no record stay on install (the last is not mentioned).
 #[test]
 fn a_skill_this_build_no_longer_carries_is_found_by_its_record() {
     const DIR: &str = "/h/.claude/skills";
@@ -764,6 +764,8 @@ fn a_skill_this_build_no_longer_carries_is_found_by_its_record() {
     fs.file("/opt/new/rundr", "a binary");
     rundrs_at(&fs, &format!("{DIR}/rundr-retired"), OLD, "/opt/old/rundr", 50);
     rundrs_at(&fs, &format!("{DIR}/rundr-newer"), OLD, "/opt/new/rundr", 500);
+    fs.file("/opt/beside/rundr", "an older binary that is still installed");
+    rundrs_at(&fs, &format!("{DIR}/rundr-beside"), OLD, "/opt/beside/rundr", 50);
     rundrs_at(&fs, &format!("{DIR}/rundr-edited"), OLD, "/opt/old/rundr", 50);
     fs.file(&format!("{DIR}/rundr-edited/SKILL.md"), "mine");
     fs.file(&format!("{DIR}/rundr-mine/SKILL.md"), "a skill of my own that happens to start with rundr-");
@@ -771,6 +773,8 @@ fn a_skill_this_build_no_longer_carries_is_found_by_its_record() {
     let out = words(&run(&fs, false));
     assert!(out.contains(&format!("removed {DIR}/rundr-retired/SKILL.md (as rundr wrote it)")), "{out:?}");
     assert!(out.contains(&format!("left alone {DIR}/rundr-newer (written by another rundr, newer or the same build)")), "{out:?}");
+    assert!(out.contains(&format!("left alone {DIR}/rundr-beside (written by another rundr that is still on this machine)")), "it would write it again at its next start: {out:?}");
+    assert!(fs.text(&format!("{DIR}/rundr-beside/SKILL.md")).is_some());
     assert!(out.contains(&format!("left alone {DIR}/rundr-edited (changed by hand)")), "{out:?}");
     assert!(!out.iter().any(|l| l.contains("rundr-mine")), "no record: not rundr's, not mentioned: {out:?}");
     assert!(!fs.snapshot().keys().any(|k| k.starts_with(format!("{DIR}/rundr-retired"))), "install removed it");

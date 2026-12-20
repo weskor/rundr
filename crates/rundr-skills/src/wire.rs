@@ -123,10 +123,11 @@ fn standing_words(shelf: &Shelf) -> String {
     .to_owned()
 }
 
-/// `~/.agents/skills (Codex, Pi: current)`.
+/// `~/.agents/skills (Codex, Pi: current)`; with a copy of a skill this rundr no longer carries in it, `(Codex, Pi: current, 1 of an earlier rundr that install removes)`.
 fn shelf_words(shelf: &Shelf) -> String {
     let who = if shelf.here.is_empty() { "no agent of the table is here".to_owned() } else { shelf.here.iter().map(|a| a.name).collect::<Vec<_>>().join(", ") };
-    format!("{} ({who}: {})", shelf.label, standing_words(shelf))
+    let retired = if shelf.retired > 0 { format!(", {} of an earlier rundr that install removes", shelf.retired) } else { String::new() };
+    format!("{} ({who}: {}{retired})", shelf.label, standing_words(shelf))
 }
 
 /// The lines of the Settings row: what each agent is told and how, which skills folders rundr writes and who reads them, what is still on disk, and what rundr cannot teach.
