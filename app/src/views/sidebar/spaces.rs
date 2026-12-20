@@ -165,7 +165,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Reque
     }
     if let Some(request) = request {
         let space = id.clone();
-        r = r.under(request.summary.clone(), Standing::of(&request.status), format!("{name}: {}. Open its Overview", request.summary), move |s: &mut Rundr, tx: &mut Tx| {
+        r = r.under(request.summary.clone(), Standing::of(&request.status), format!("{name}: {}. Open its Overview", request.tip()), format!("Open Overview \u{b7} {}", request.tip()), move |s: &mut Rundr, tx: &mut Tx| {
             s.run("change.open", json!({ "space": space }), tx);
             s.run("change.mode", json!({ "mode": "overview" }), tx);
         });

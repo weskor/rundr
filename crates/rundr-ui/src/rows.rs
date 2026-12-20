@@ -72,6 +72,7 @@ struct Under {
     words: String,
     standing: Standing,
     label: String,
+    tip: String,
     press: Box<dyn FnOnce(El) -> El>,
 }
 
@@ -101,9 +102,10 @@ impl Row {
     }
 
     /// A second line under the name, from the name's left edge, `H_UNDER` high in all: a request's dot and words (`!561 checks failing`), in one line that ends in an ellipsis where it is too long.
-    /// It is a button of its own named `label`, and `press` is what it does; a press of the rest of the row, and a drag that starts on the line, are the row's.
-    pub fn under<S: 'static>(mut self, words: impl Into<String>, standing: Standing, label: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {
-        self.under = Some(Under { words: words.into(), standing, label: label.into(), press: Box::new(move |e| e.on_press(press)) });
+    /// It is a button of its own named `label`, with a tooltip of its own (`tip`: the words in full, since the line may be cut, and what a press does), and `press` is what it does; a press of
+    /// the rest of the row, and a drag that starts on the line, are the row's.
+    pub fn under<S: 'static>(mut self, words: impl Into<String>, standing: Standing, label: impl Into<String>, tip: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {
+        self.under = Some(Under { words: words.into(), standing, label: label.into(), tip: tip.into(), press: Box::new(move |e| e.on_press(press)) });
         self
     }
 
@@ -229,7 +231,7 @@ fn under_line(k: &Kit, key: &str, under: Under, text_at: f32, dim: Color) -> El 
     let words = text(under.words).key("words").font(ty::UI_SMALL).color(dim).single_line().truncate().shrink().min_w(0.0).a11y_hidden();
     let drawn = row().w_full().h(space::H_SLOT).px(space::S2).gap(space::S3).center_y().child(dot).child(words);
     let line = crate::widgets::hit_box(drawn, None, space::H_SLOT, c.hover, c.pressed, radius::SMALL).key(format!("{key}-request")).role("button").focusable(true).press_on_return().preserve_focus_on_press(true).label(under.label).grow(1.0).min_w(0.0);
-    row().key("under").w_full().h(space::H_SLOT).pl(text_at - space::S2).pr(space::S2).child((under.press)(line))
+    row().key("under").w_full().h(space::H_SLOT).pl(text_at - space::S2).pr(space::S2).child(crate::widgets::tip_row((under.press)(line), &under.tip))
 }
 
 /// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.

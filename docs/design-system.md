@@ -527,7 +527,7 @@ mounts with the pane and fades in only after `LOADING_DELAY` (0.25 s), so a term
 ## What is hover-only
 
 On `HOVER_FADE`, shown by the pointer or the keyboard being in the group: a pane header's zoom, split, ⋯, the automation's words and the dictation mic; a tab's ×; a sidebar head's `+` and sort; a space row's change chip; an agent row's age and
-chevron. **What moved to a tooltip or a menu**: the words "Open changes" and "Open files" under 1,100 pt (the buttons' tooltips and the palette), the "Needs you" pill (the mark), ahead and behind in words and the request line (the row's tooltip and menu), placeholder sentences (the empty card). **Never hover-only**: close on a pane, a recording that is on, a warning dot for a message waiting on a terminal.
+chevron. **What moved to a tooltip or a menu**: the words "Open changes" and "Open files" under 1,100 pt (the buttons' tooltips and the palette), the "Needs you" pill (the mark), ahead and behind in words and the request's title (the row's tooltip; the request's words are the row's second line, and the row's menu opens it in the browser), placeholder sentences (the empty card). **Never hover-only**: close on a pane, a recording that is on, a warning dot for a message waiting on a terminal.
 
 ## The terminal's exceptions
 
