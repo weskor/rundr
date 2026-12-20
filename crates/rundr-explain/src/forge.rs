@@ -32,6 +32,7 @@ use crate::git::{GitError, GitErrorCode, RunOptions, run_git, run_tool};
 use crate::model::Forge;
 
 pub mod events;
+pub mod fixture;
 pub mod glab;
 pub mod space_requests;
 mod details;

@@ -167,3 +167,22 @@ pub fn sidebar_local(s: &mut Rundr) {
     screen(s, "p6", "t6", TESTS);
     focus(s, "p6");
 }
+
+/// `requests-native` with the shown space among those with a request (`refunds-as-a-joined-table`, failing checks), one request a draft and one with conflicts (the blocked colour).
+pub fn requests_states(s: &mut Rundr) {
+    use rundr_explain::forge::{Checks, Review};
+    use rundr_explain::model::Forge;
+    requests_native(s);
+    let mut draft = request(Forge::Gitlab, 565, "Carry the section git prints", "acme/payments-api", Checks::Running, Review::Pending, "main");
+    draft.draft = true;
+    found(s, "sp4", draft);
+    s.requests.found.get_mut("sp5").unwrap().conflicts = true;
+    s.model.active = Some("sp3".into());
+}
+
+/// A summary too long for the list at its least width (a long event's words after the state): it ends in an ellipsis on its one line.
+pub fn requests_long(s: &mut Rundr) {
+    requests_native(s);
+    s.requests.show_event("sp3", "comment from alice and 3 more", false, false, std::time::Instant::now());
+    s.ui.sidebar_width = crate::state::RAIL_BELOW;
+}

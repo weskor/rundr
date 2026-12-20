@@ -17,6 +17,13 @@ pub struct Request {
     pub url: Option<String>,
 }
 
+impl Request {
+    /// The row's tooltip line: the summary, and the title after it where the request has one.
+    pub fn tip(&self) -> String {
+        if self.title.is_empty() { self.summary.clone() } else { format!("{} \u{b7} {}", self.summary, self.title) }
+    }
+}
+
 /// The requests of each space (by space id): what rundr's own watcher found (`requests::Watcher`), with the words of its latest event where there
 /// is one (`events`: words, bad, good), and for the spaces it has nothing for (another machine's, or the watcher off) what a still-running
 /// `herdr-mr-watch` reports. The native result wins.

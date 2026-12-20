@@ -88,25 +88,25 @@ changes/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is 
 changes/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 changes/pose-small-hit-boxes | 3 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 changes/pose-small-hit-kinds | 3 | kinds of pressable thing of the poses under 24 pt on a side
-changes/pose-text-runs:dark | 2940 | text runs of the poses measured: a floor, it may not fall without --update
-changes/pose-text-runs:light | 2940 | text runs of the poses measured: a floor, it may not fall without --update
+changes/pose-text-runs:dark | 3042 | text runs of the poses measured: a floor, it may not fall without --update
+changes/pose-text-runs:light | 3042 | text runs of the poses measured: a floor, it may not fall without --update
 changes/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 changes/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 changes/pose-text-under-4.5:dark | 2 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
 changes/pose-text-under-4.5:light | 4 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
-changes/pose-trees | 68 | trees of the poses (dark and light): a floor, it may not fall without --update
+changes/pose-trees | 74 | trees of the poses (dark and light): a floor, it may not fall without --update
 changes/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 changes/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 changes/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 changes/small-hit-boxes | 3 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 changes/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-changes/text-runs:dark | 5048 | text runs measured: a floor, it may not fall without --update
-changes/text-runs:light | 5048 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:dark | 5122 | text runs measured: a floor, it may not fall without --update
+changes/text-runs:light | 5122 | text runs measured: a floor, it may not fall without --update
 changes/text-under-3:dark | 0 | text runs under 3:1
 changes/text-under-3:light | 0 | text runs under 3:1
 changes/text-under-4.5:dark | 2 | text runs under 4.5:1 on what is under them
 changes/text-under-4.5:light | 1 | text runs under 4.5:1 on what is under them
-changes/trees | 158 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+changes/trees | 162 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 changes/type-styles | 18 | distinct type styles of the scenes' text
 changes/type-weights | 3 | distinct weights of the scenes' text
 changes/unnamed-controls | 0 | pressable or editable controls with no accessible name
@@ -470,8 +470,8 @@ shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 shell/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 shell/small-hit-boxes | 8 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2395 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2395 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2398 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2398 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 22 | text runs under 4.5:1 on what is under them

@@ -42,6 +42,14 @@ pub struct Space {
 }
 
 impl Space {
+    /// What the requests of the spaces are keyed by (`rundr_explain::forge::space_requests::requests`): its id, and a remote machine's space after the machine's name.
+    pub fn request_key(&self) -> std::borrow::Cow<'_, str> {
+        match &self.machine {
+            Some(machine) => format!("{machine}/{}", self.id).into(),
+            None => self.id.as_str().into(),
+        }
+    }
+
     /// Its name as it is drawn (see [`Tab::name`]); empty when it has none to show. The one way a view reads a space's name.
     pub fn name(&self) -> String {
         crate::titles::safe(&self.name, crate::titles::ROW)

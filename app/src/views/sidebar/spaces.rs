@@ -1,8 +1,9 @@
 //! The spaces: a head with New space, a row each (worktrees nested under their main checkout's), a head per machine once there is more than one, and the rail the list folds to.
 //!
 //! A space's row says its name and, at its end, the one thing it has to say: its agents' most urgent state (a danger dot for needs you, the ring spinner for working, an accent dot for
-//! done), else the commits it is ahead of or behind its upstream (`↑3`), else nothing. The place, ahead and behind in words, the request and an automation's message are the row's tooltip;
-//! the change chip is its action on hover; "asleep" and "Not connected" are a dot and a tooltip on the machine's head.
+//! done), else the commits it is ahead of or behind its upstream (`↑3`), else nothing. A space with a request has a second line under its name: the request's dot and words, a button that
+//! opens its Overview. The place, ahead and behind in words, the request's title and an automation's message are the row's tooltip; the change chip is its action on hover; "asleep" and
+//! "Not connected" are a dot and a tooltip on the machine's head. The rail has no line: the request is its cell's tooltip.
 
 use super::{Ctx, small_action};
 use rundr_change::Entry;
@@ -16,7 +17,7 @@ use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::AgentState;
-use rundr_ui::rows::{Head, Mark, Row, cell};
+use rundr_ui::rows::{Head, Mark, Row, Standing, cell};
 use rundr_ui::tokens::{self, radius, space, ty};
 use serde_json::{Value, json};
 
@@ -59,8 +60,7 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
     let mut used = 0.0;
     match groups {
         None => {
-            used += space::H_CONTROL * placed.len() as f32;
-            rows.extend(group_rows(cx, &placed));
+            used += group_rows(cx, &placed, &mut rows);
         }
         Some(groups) => {
             for g in groups {
@@ -82,8 +82,7 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
                     rows.push(rundr_ui::motion::loading(rundr_ui::skeleton::line(theme::pal(k.dark), loading_key, 0, space::H_CONTROL, space::S4, false)));
                 }
                 if !held {
-                    used += space::H_CONTROL * g.rows.len() as f32;
-                    rows.extend(group_rows(cx, &g.rows));
+                    used += group_rows(cx, &g.rows, &mut rows);
                 }
             }
         }
@@ -99,26 +98,24 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
 }
 
 /// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the
-/// worktrees nested under it (they are lifted with it), a worktree among the worktrees of its checkout.
-fn group_rows(cx: &Ctx, placed: &[Placed]) -> Vec<El> {
+/// worktrees nested under it (they are lifted with it), a worktree among the worktrees of its checkout. They are added to `out`; what comes back is how tall they are (a row with a request is
+/// two lines).
+fn group_rows(cx: &Ctx, placed: &[Placed], out: &mut Vec<El>) -> f32 {
     let items = cx.s.space_items();
     let lifted = cx.s.drag.state.dragging_space().map(|id| cx.s.space_block(id)).unwrap_or_default();
-    placed
-        .iter()
-        .map(|p| {
-            let (up, down) = spaces::can_shift(&items, placed, p.item);
-            space_row(cx, &items, *p, up || down, lifted.contains(&cx.s.model.spaces[p.item].id))
-        })
-        .collect()
+    let mut height = 0.0;
+    for p in placed {
+        let (up, down) = spaces::can_shift(&items, placed, p.item);
+        let request = request_of(cx, &cx.s.model.spaces[p.item]);
+        height += if request.is_some() { rundr_ui::rows::H_UNDER } else { space::H_CONTROL };
+        out.push(space_row(cx, &items, *p, request, up || down, lifted.contains(&cx.s.model.spaces[p.item].id)));
+    }
+    height
 }
 
 /// The request the space's branch has, if any (`spaces::requests` keys a remote machine's space by machine and id).
 fn request_of<'a>(cx: &'a Ctx, sp: &rundr_core::model::Space) -> Option<&'a Request> {
-    let key = match &sp.machine {
-        Some(machine) => format!("{machine}/{}", sp.id),
-        None => sp.id.clone(),
-    };
-    cx.requests.get(&key)
+    cx.requests.get(sp.request_key().as_ref())
 }
 
 /// What a row says at its end when no agent of the space has anything more urgent: the commits it is ahead of or behind its upstream, as one count.
@@ -132,7 +129,7 @@ fn counts(tail: &Tail) -> Mark {
 }
 
 /// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
-fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted: bool) -> El {
+fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Request>, movable: bool, lifted: bool) -> El {
     let (s, k) = (cx.s, cx.k);
     let sp = &s.model.spaces[p.item];
     let name = s.model.space_name(sp, cx.home);
@@ -148,13 +145,8 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
         _ => counts(&tail),
     };
     // The row says its name, so the tooltip starts with what it does not: the folder.
-    let mut tip: Vec<String> = Vec::new();
-    tip.extend((!tail.place.is_empty()).then(|| tail.place.clone()));
-    tip.extend((tail.ahead > 0).then(|| format!("{} ahead of its upstream", tail.ahead)));
-    tip.extend((tail.behind > 0).then(|| format!("{} behind its upstream", tail.behind)));
-    let request = request_of(cx, sp);
-    tip.extend(request.filter(|r| !r.title.is_empty()).map(|r| format!("{} \u{b7} {}", r.summary, r.title)));
-    tip.extend(request.filter(|r| r.title.is_empty()).map(|r| r.summary.clone()));
+    let mut tip = tail.lines();
+    tip.extend(request.map(Request::tip));
     tip.extend(match top {
         "blocked" => Some("needs you".to_owned()),
         "working" | "done" => Some(top.to_owned()),
@@ -170,6 +162,13 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, movable: bool, lifted:
     }
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
+    }
+    if let Some(request) = request {
+        let space = id.clone();
+        r = r.under(request.summary.clone(), Standing::of(&request.status), format!("{name}: {}. Open its Overview", request.summary), move |s: &mut Rundr, tx: &mut Tx| {
+            s.run("change.open", json!({ "space": space }), tx);
+            s.run("change.mode", json!({ "mode": "overview" }), tx);
+        });
     }
     let mut e = r.build(k).label(name.clone());
     let select = {
@@ -271,7 +270,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
         let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
-        rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, id, false), id.clone(), cx.requests.get(id).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
+        rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, id, false), id.clone(), request_of(cx, sp).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::S2, true, rows))
 }

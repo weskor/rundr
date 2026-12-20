@@ -174,6 +174,16 @@ pub struct Tail {
     pub behind: u32,
 }
 
+impl Tail {
+    /// The lines a row's tooltip starts with: where the space is, and how far it is from its upstream.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out: Vec<String> = (!self.place.is_empty()).then(|| self.place.clone()).into_iter().collect();
+        out.extend((self.ahead > 0).then(|| format!("{} ahead of its upstream", self.ahead)));
+        out.extend((self.behind > 0).then(|| format!("{} behind its upstream", self.behind)));
+        out
+    }
+}
+
 /// Only what is unusual: the repository goes when the name already says it (or the row is nested under it), the branch
 /// when the name says it or it is `main` or `master` (nearly every space is on one). A detached head is `detached`.
 pub fn tail(info: &FolderInfo, tree: bool, name: &str) -> Tail {

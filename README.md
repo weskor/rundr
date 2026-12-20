@@ -587,9 +587,11 @@ UI thread (`git.rs`: in this process for a folder here, through the core's `mach
 terminal's folder changes, when a local repository's HEAD, reflog or fetch record changes, and on a timer (60 seconds, while the window is in front)
 for what moves no file, such as a push. A worktree space (a linked checkout of a repository whose main checkout is a space) sits under that
 space, in the main checkout's machine group, with the branch icon in place of an avatar. A space whose branch has an open
-request (in practice a worktree) is a taller row with a second line: a state dot under its icon and the summary (`!565 in review` on GitLab,
+request (in practice a worktree) is a taller row with a second line under its name: a dot and the summary (`!565 in review` on GitLab,
 `#12 in review` on GitHub; the word is the first that applies of draft, conflicts, checks failing, changes requested, checks running, approved, in review),
-the colour of the dot being `blocked` for failing checks, conflicts or changes requested, `done` for approved, and the plain waiting colour otherwise.
+the dot being the danger colour for failing checks, conflicts or changes requested, the success colour for approved, and the plain waiting colour otherwise; a summary too long for the sidebar ends in an ellipsis.
+Pressing the line opens that space's Changes view on its Overview (the request's checks and reviewers); pressing the rest of the row selects the space, and a drag that starts on the line drags the row. The line is a button
+of its own and a Tab stop of its own. The folded sidebar has no line (its cells keep the agents' dot; the request is in the cell's tooltip).
 rundr finds the request itself (`requests.rs`, `rundr-explain`'s `forge.rs` and `forge/watch.rs`; `docs/requests.md` says it all): in the background, for each space on this computer whose folder is a
 checkout on a branch with a GitHub or GitLab `origin`, `gh pr list --head <branch>` or `glab mr list --source-branch <branch>` (reads only, whatever the watcher does by itself: rundr writes nothing to a forge; the branch is always an argument of its own, no prompts, 30 seconds at most). Once it has found the request it asks about it by number: first a cheap
 *fingerprint* (state, mergeability, head commit, time of the last update, the checks' figures, who approved, how many comments: one GraphQL query, through `glab api graphql` or `gh api graphql`), and everything
@@ -607,7 +609,7 @@ the branch starts to conflict, the request is merged or closed (watching it then
 view's header shows the number as a link, and a chip in Review's header, "merges into <branch>" ("The request merges into <branch>; this view compares with origin/main"), says so when that is not the branch the view compares with. `herdr-mr-watch`
 is no longer needed and its terminal tab can be closed; where it still runs, rundr reads the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status`
 of its terminal (herdr-app's `spaces-mr` mod reads the same) for the spaces its own watcher has nothing for (another machine's, or the watcher off). With more than one machine
-known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder in a group where none is nested and none has a request line (the rows must be one height). A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
+known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder among the rows of their own level, a row with a request line (two lines tall) like any other. A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
 A right-click opens the space's menu; a double press renames it.
 
 **Agents** (`agents.rs`, from herdr-app's `defaults/mods/agents`). Rows are the agents with a pane, grouped Needs you, Done,

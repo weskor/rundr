@@ -12,6 +12,7 @@ use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use crate::terms::TermSlot;
 use rundr_core::layout::Axis;
+use rundr_explain::forge::fixture::request;
 use rundr_core::model::{FolderInfo, Tab};
 use rundr_term::Terminal;
 use serde_json::json;
@@ -160,6 +161,8 @@ const SCENES: &[Scene] = &[
     ("files-link", files::link),
     ("requests-native", requests_native),
     ("requests-events", requests_events),
+    ("requests-states", spaces::requests_states),
+    ("requests-long", spaces::requests_long),
     ("send-refused-blocked", send::blocked),
     ("send-refused-unknown", send::unknown),
     ("send-refused-shell", send::shell),
@@ -519,27 +522,6 @@ fn aged(s: &mut Rundr, address: &str, status: &str, hours: f64) {
 /// A request as the native watcher found it, for a scene (which never calls a forge).
 fn found(s: &mut Rundr, space: &str, request: rundr_explain::forge::RequestInfo) {
     s.requests.found.insert(space.to_owned(), request);
-}
-
-fn request(forge: rundr_explain::model::Forge, number: u64, title: &str, path: &str, checks: rundr_explain::forge::Checks, review: rundr_explain::forge::Review, target: &str) -> rundr_explain::forge::RequestInfo {
-    use rundr_explain::model::Forge;
-    let (host, url) = match forge {
-        Forge::Gitlab => ("gitlab.com", format!("https://gitlab.com/{path}/-/merge_requests/{number}")),
-        Forge::Github => ("github.com", format!("https://github.com/{path}/pull/{number}")),
-    };
-    rundr_explain::forge::RequestInfo {
-        number,
-        forge,
-        host: host.into(),
-        title: title.into(),
-        url,
-        draft: false,
-        checks,
-        review,
-        conflicts: false,
-        target_branch: target.into(),
-        head_sha: None,
-    }
 }
 
 /// The sidebar with requests from both sources: two found by the native watcher (`refunds-as-a-joined-table`: failing checks on GitLab;

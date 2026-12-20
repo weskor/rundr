@@ -10,7 +10,7 @@ use crate::agent_mark::{AgentState, MarkSize, agent_mark};
 use crate::theme;
 use crate::tokens::{self, Colors, Ground, On, Surface, motion, radius, space, ty};
 use opencode_ui::focus::FocusExt as _;
-use rune::{Color, El, Span, el, icon, rich, row, text};
+use rune::{Color, El, Span, Tx, col, el, icon, rich, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 
@@ -34,6 +34,47 @@ pub enum Mark {
 /// How wide the column of a [`Mark::Time`] is: "59 min" in `UI_SMALL_TNUM`.
 const TIME_W: f32 = 40.0;
 
+/// How tall a row with a second line ([`Row::under`]) is: the 28 pt row and the 20 pt line under it. A list that sums its rows' heights counts this for such a row.
+pub const H_UNDER: f32 = space::H_CONTROL + space::H_SLOT;
+
+/// How a request stands, as the colour of the dot before its words (the Overview's: `danger` for what fails, `success` for what is settled well, the waiting ink otherwise).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// Failing checks, conflicts, changes requested.
+    Blocked,
+    /// Approved, or a good event.
+    Done,
+    /// In review, running, draft: still waiting.
+    Open,
+}
+
+impl Standing {
+    /// The standing a request's status word says (`forge::status`: `blocked`, `done`, anything else is waiting).
+    pub fn of(status: &str) -> Standing {
+        match status {
+            "blocked" => Standing::Blocked,
+            "done" => Standing::Done,
+            _ => Standing::Open,
+        }
+    }
+
+    fn ink(self, c: &Colors) -> Color {
+        match self {
+            Standing::Blocked => c.danger,
+            Standing::Done => c.success,
+            Standing::Open => c.icon_muted,
+        }
+    }
+}
+
+/// A row's second line: a dot in the request's colour and its words, one pressable line. `press` runs on the line (a press of the row's other part selects the row).
+struct Under {
+    words: String,
+    standing: Standing,
+    label: String,
+    press: Box<dyn FnOnce(El) -> El>,
+}
+
 /// A row of a list. `key` is the row's own key, and `name` what it is called.
 pub struct Row {
     key: String,
@@ -51,11 +92,19 @@ pub struct Row {
     wide: bool,
     chevron: Option<(El, bool)>,
     ground: Ground,
+    under: Option<Under>,
 }
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, ground: Ground::Deep }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, ground: Ground::Deep, under: None }
+    }
+
+    /// A second line under the name, from the name's left edge, `H_UNDER` high in all: a request's dot and words (`!561 checks failing`), in one line that ends in an ellipsis where it is too long.
+    /// It is a button of its own named `label`, and `press` is what it does; a press of the rest of the row, and a drag that starts on the line, are the row's.
+    pub fn under<S: 'static>(mut self, words: impl Into<String>, standing: Standing, label: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {
+        self.under = Some(Under { words: words.into(), standing, label: label.into(), press: Box::new(move |e| e.on_press(press)) });
+        self
     }
 
     /// The faint words after the name, in the same run: what a program is called, what an agent is doing.
@@ -142,21 +191,11 @@ impl Row {
         let dim = if self.selected { c.muted_on(Surface::Pressed, self.ground) } else if self.ground == Ground::Layer1 { c.dim(On::LAYER1) } else { c.faint };
         let ink = if self.quiet && !self.selected { quiet_ink } else { c.text };
         let name = fade(&self.name, self.detail.as_deref(), font, ink, dim);
-        let mut r = row()
-            .key(self.key.clone())
-            .w_full()
-            .h(h)
-            .pl(space::S4 + f32::from(self.depth) * space::INDENT)
-            .pr(space::S2)
-            .gap(space::S4)
-            .center_y()
-            .radius(radius::CONTROL)
-            .role("button")
-            .focusable(true)
-            .focus_inset(p)
-            .focus_selected(self.selected);
-        r = if self.selected { r } else { r.hover(c.hover) };
-        if self.selected {
+        let start = space::S4 + f32::from(self.depth) * space::INDENT;
+        let text_at = start + if self.lead.is_some() { space::ICON + space::S4 } else { 0.0 };
+        let mut r = row().w_full().h(h).pl(start).pr(space::S2).gap(space::S4).center_y();
+        // A row with a second line is a column of the two lines under one wash, one focus ring and one hover; the first line is the row it was.
+        if self.under.is_none() && self.selected {
             r = r.child(wash(c));
         }
         if let Some(lead) = self.lead {
@@ -168,8 +207,29 @@ impl Row {
             r = r.child(if open { chevron } else { motion::reveal(chevron) });
         }
         r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action, self.wide));
-        if grouped { r.hover_group_focus() } else { r }
+        let mut shell = match self.under {
+            None => r,
+            Some(under) => {
+                // The line's own wash (under the pointer) lies over the row's: the words are the ink that reads on a `pressed` wash, which is a step over `hover`.
+                let line = under_line(k, &self.key, under, text_at, c.muted_on(Surface::Pressed, self.ground));
+                col().w_full().h(H_UNDER).claims_drag_axis(false).children(self.selected.then(|| wash(c))).child(r).child(line)
+            }
+        };
+        shell = shell.key(self.key).radius(radius::CONTROL).role("button").focusable(true).focus_inset(p).focus_selected(self.selected);
+        shell = if self.selected { shell } else { shell.hover(c.hover) };
+        if grouped { shell.hover_group_focus() } else { shell }
     }
+}
+
+/// The second line of a row: `text_at` in from the row's edge (where its name starts), a 7 pt dot and the words. The line's box is 24 pt tall (`hit_box`), 2 pt of it over the row's first
+/// line, so the line is a target a pointer lands on and the paint stays 20 pt. The row's hover and wash are under it; its own wash is a step over them.
+fn under_line(k: &Kit, key: &str, under: Under, text_at: f32, dim: Color) -> El {
+    let c = tokens::colors(k.dark);
+    let dot = el().key("dot").size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()).radius(radius::round(MarkSize::Dot.boxed())).fill(under.standing.ink(c)).a11y_hidden();
+    let words = text(under.words).key("words").font(ty::UI_SMALL).color(dim).single_line().truncate().shrink().min_w(0.0).a11y_hidden();
+    let drawn = row().w_full().h(space::H_SLOT).px(space::S2).gap(space::S3).center_y().child(dot).child(words);
+    let line = crate::widgets::hit_box(drawn, None, space::H_SLOT, c.hover, c.pressed, radius::SMALL).key(format!("{key}-request")).role("button").focusable(true).press_on_return().preserve_focus_on_press(true).label(under.label).grow(1.0).min_w(0.0);
+    row().key("under").w_full().h(space::H_SLOT).pl(text_at - space::S2).pr(space::S2).child((under.press)(line))
 }
 
 /// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.
@@ -350,5 +410,17 @@ impl Head {
             r = r.child(crate::widgets::slot_cell(motion::reveal(action)));
         }
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Standing;
+
+    #[test]
+    fn a_requests_status_word_is_the_colour_of_its_dot_and_an_unknown_word_waits() {
+        for (word, standing) in [("blocked", Standing::Blocked), ("done", Standing::Done), ("idle", Standing::Open), ("", Standing::Open), ("Blocked", Standing::Open)] {
+            assert_eq!(Standing::of(word), standing, "{word:?}");
+        }
     }
 }
