@@ -171,7 +171,7 @@ fn scroller<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
 /// The three shapes of a roving group (`crate::roving`): a list of rows, a row of icon buttons and a grid of buttons. Tab enters each once, on its selected member; the arrows move inside.
 fn roving<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
-    let rows = (0..4).map(|i| crate::rows::Row::new(format!("story-roving-row-{i}"), ["Spaces", "Agents", "Footer", "Board"][i]).selected(i == 1).build(k).label(["Spaces", "Agents", "Footer", "Board"][i].to_owned()));
+    let rows = (0..4).map(|i| crate::rows::Row::new(format!("story-roving-row-{i}"), ["Spaces", "Agents", "Footer", "Settings"][i]).selected(i == 1).build(k).label(["Spaces", "Agents", "Footer", "Settings"][i].to_owned()));
     let list = crate::roving::list(col().w(220.0).children(rows), "A list");
     let tools = [&ic::SETTINGS_GEAR, &ic::PLUS, &ic::EXPAND].into_iter().enumerate().map(|(i, g)| IconButton::new(g).variant(IconButtonVariant::GhostMuted).label(["Settings", "New", "Zoom"][i]).build(k).key(format!("story-roving-tool-{i}")));
     let toolbar = crate::roving::toolbar(row().gap(4.0).children(tools), "A toolbar");

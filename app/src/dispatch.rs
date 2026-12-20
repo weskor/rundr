@@ -1046,15 +1046,6 @@ impl Rundr {
                 }
                 return;
             }
-            "board.open" => {
-                // The key and the sidebar's row open the page, and press again to go back.
-                if rundr_feature_board::BoardHost::board(self).is_open() {
-                    rundr_feature_board::close_board(self);
-                } else {
-                    rundr_feature_board::open_board(self);
-                }
-                return;
-            }
             "automations.open" => {
                 let space = arg(a, "space").map(str::to_owned);
                 // The key and the sidebar's row open the page, and press again to go back; a space asked for opens on its own layer.

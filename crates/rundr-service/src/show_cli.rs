@@ -1,7 +1,7 @@
 //! `rundr show …` (docs/agent-panel.md): the process part of the command whose grammar and lines are `rundr_show::cli`. It reads the spec, asks the running engine ([`Engine`]: the engine's socket,
 //! [`rundr_automations::ipc::Ask::Show`] and [`rundr_automations::ipc::Ask::ShowWait`], and the command [`rundr_automations::engine::Command::ShowClear`]) and, for `--wait`, asks again every
 //! [`ASK_EVERY`] until the machine [`rundr_show::waiting`] has an outcome or the timeout passes. The engine decides whether the caller's terminal is one the core knows; this side says which terminal
-//! the caller says it is (`HC_TERMINAL_ID`, as `rundr board` reads it).
+//! the caller says it is (`HC_TERMINAL_ID`).
 //!
 //! **A show is done once:** it has one request id, and an answer that is lost is asked again with the same id on a new connection (for [`SHOW_RETRY_FOR`]), so the engine shows it once;
 //! when that gives up the exit is 3 ("did not answer"), not 1: the spec may or may not be shown, and 1 means it was refused. A show the engine turned away for coming too soon after the last
@@ -20,7 +20,8 @@ use rundr_show::{MIN_SHOW_GAP_MS, TOO_FAST, Wait};
 use rundr_show::cli::{self as grammar, ASK_EVERY, CLEARED_LINE, EXIT_NO_ENGINE, EXIT_OK, EXIT_REFUSED, EXIT_USAGE, Source, Verb};
 use rundr_show::waiting::{Effect, Event, Outcome, State, step};
 
-use crate::board_cli::NOT_RUNNING;
+/// What a caller is told when no engine runs.
+const NOT_RUNNING: &str = "the automation engine is not running: start rundr (or `rundr automation serve --ensure`) first";
 
 /// Why the engine gave no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,7 +58,7 @@ const READ: Duration = Duration::from_secs(10);
 /// How long a show whose answer was lost waits between two asks with the same request id.
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 
-/// How long a show keeps asking again for an answer that is lost (its own, not the board's: an agent's program gives a command about a minute, and this plus one read of [`READ`] ends inside it).
+/// How long a show keeps asking again for an answer that is lost (an agent's program gives a command about a minute, and this plus one read of [`READ`] ends inside it).
 const SHOW_RETRY_FOR: Duration = Duration::from_secs(30);
 
 /// The engine's socket.

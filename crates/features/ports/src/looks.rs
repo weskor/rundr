@@ -17,11 +17,11 @@ struct Seen {
 
 /// The ports of the terminals that were looked at, by address.
 #[derive(Clone, Debug, Default)]
-pub struct Board {
+pub struct Looks {
     seen: HashMap<String, Seen>,
 }
 
-impl Board {
+impl Looks {
     /// The ports shown for the terminal at `address`, by port.
     pub fn shown(&self, address: &str) -> &[Port] {
         self.seen.get(address).map_or(&[], |s| &s.steady)
@@ -60,14 +60,14 @@ mod tests {
         Port { port: n, host: "localhost".into(), process: "node".into() }
     }
 
-    fn look(board: &mut Board, address: &str, ports: &[u16]) -> (bool, Vec<u16>) {
-        let changed = board.note(vec![(address.to_owned(), ports.iter().map(|p| port(*p)).collect())]);
-        (changed, board.shown(address).iter().map(|p| p.port).collect())
+    fn look(looks: &mut Looks, address: &str, ports: &[u16]) -> (bool, Vec<u16>) {
+        let changed = looks.note(vec![(address.to_owned(), ports.iter().map(|p| port(*p)).collect())]);
+        (changed, looks.shown(address).iter().map(|p| p.port).collect())
     }
 
     #[test]
     fn a_port_shows_at_its_second_look_in_a_row_and_goes_at_the_first_that_misses_it() {
-        let mut b = Board::default();
+        let mut b = Looks::default();
         assert_eq!(look(&mut b, "t1", &[5173]), (false, vec![]), "one look is not a server");
         assert_eq!(look(&mut b, "t1", &[5173]), (true, vec![5173]));
         assert_eq!(look(&mut b, "t1", &[5173]), (false, vec![5173]), "nothing moved: no redraw");
@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn a_port_that_comes_and_goes_between_looks_never_shows() {
-        let mut b = Board::default();
+        let mut b = Looks::default();
         for ports in [&[9000][..], &[], &[9000], &[], &[9000]] {
             assert!(look(&mut b, "t1", ports).1.is_empty());
         }
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn each_port_and_each_terminal_has_its_own_two_looks() {
-        let mut b = Board::default();
+        let mut b = Looks::default();
         look(&mut b, "t1", &[5173]);
         assert_eq!(look(&mut b, "t1", &[5173, 9229]).1, vec![5173], "the second port is new");
         assert_eq!(look(&mut b, "t1", &[5173, 9229]).1, vec![5173, 9229]);
@@ -95,7 +95,7 @@ mod tests {
     /// Harm: a terminal that is no longer looked at (another workspace) keeps no ports: they would be a stale answer.
     #[test]
     fn a_terminal_that_was_not_looked_at_shows_nothing() {
-        let mut b = Board::default();
+        let mut b = Looks::default();
         look(&mut b, "t1", &[5173]);
         assert_eq!(look(&mut b, "t1", &[5173]).1, vec![5173]);
         assert!(b.note(vec![("t2".to_owned(), vec![])]), "t1's chip goes");

@@ -10,7 +10,7 @@ fn dir(tmp: &tempfile::TempDir) -> PathBuf {
 }
 
 fn me(owner: &str, pid: u32) -> Record {
-    Record { owner: owner.to_owned(), pid, started: 1_000, heartbeat: 0, version: Version { semver: "0.1.0".into(), built: 10 }, core: None, socket: None, draining: false, rules: 0 }
+    Record { owner: owner.to_owned(), pid, started: 1_000, heartbeat: 0, version: Version { semver: "0.1.0".into(), built: 10 }, core: None, socket: None, draining: false }
 }
 
 fn tmp() -> tempfile::TempDir {
@@ -89,4 +89,52 @@ fn a_newer_build_is_told_from_an_older_one_by_version_then_by_build_time() {
     assert!(v("0.1.9", 99).older_than(&v("0.2.0", 1)));
     assert!(!v("0.10.0", 1).older_than(&v("0.9.0", 99)), "numbers, not text");
     assert!(!v("0.1.0", 5).older_than(&v("0.1.0", 5)));
+}
+
+/// The lease file yesterday's engine wrote: it had `rules`, the number of a rule book this program no longer has. The window that starts today finds that engine running, reads it as one, and (an older
+/// build) asks it to hand over; a record that did not read would look like no engine at all, and a second engine would start beside it.
+#[test]
+fn a_record_an_engine_wrote_with_rules_in_it_is_still_read() {
+    let tmp = tmp();
+    let dir = dir(&tmp);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = r#"{"owner":"old-1","pid":4242,"started":1000,"heartbeat":5000,"version":{"semver":"0.1.0","built":10},"core":"c1","socket":"/run/e.sock","draining":false,"rules":3}"#;
+    std::fs::write(dir.join("lease.json"), text).unwrap();
+    match lease::look(&dir, 6_000, &|_| true) {
+        Seen::Running(r) => assert_eq!((r.owner.as_str(), r.pid, r.core.as_deref(), r.socket.as_deref(), r.draining), ("old-1", 4242, Some("c1"), Some("/run/e.sock"), false)),
+        other => panic!("an engine that is running is seen as one: {other:?}"),
+    }
+    // The new engine takes over from it, and what it writes has no `rules`.
+    let claimed = Lease::claim(&dir, me("new-1", std::process::id()), 6_000 + TTL, &|_| false).expect("the dead engine's lease is taken");
+    let written = std::fs::read_to_string(dir.join("lease.json")).unwrap();
+    assert!(!written.contains("rules"), "{written}");
+    claimed.release();
+}
+
+/// The other way: the record this program writes, read by an engine of yesterday, whose `Record` had `rules` with a default (an engine from before the rules had none, so it was never required).
+#[test]
+fn a_record_written_now_is_still_read_by_an_engine_that_has_rules() {
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Yesterday {
+        owner: String,
+        pid: u32,
+        started: i64,
+        heartbeat: i64,
+        version: Version,
+        #[serde(default)]
+        core: Option<String>,
+        #[serde(default)]
+        socket: Option<String>,
+        #[serde(default)]
+        draining: bool,
+        #[serde(default)]
+        rules: u32,
+    }
+    let tmp = tmp();
+    let dir = dir(&tmp);
+    let lease = Lease::claim(&dir, me("new-2", std::process::id()), 5_000, &|_| true).expect("a free lease");
+    let read: Yesterday = serde_json::from_str(&std::fs::read_to_string(dir.join("lease.json")).unwrap()).expect("yesterday's engine reads it");
+    assert_eq!((read.owner.as_str(), read.rules), ("new-2", 0));
+    lease.release();
 }

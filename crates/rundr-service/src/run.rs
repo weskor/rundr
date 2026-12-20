@@ -53,8 +53,6 @@ pub(crate) enum Msg {
     Request { ask: Ask, reply: Sender<Answer> },
     /// Look again now (a stop was asked, a signal came).
     Nudge,
-    /// What the tasks' folders hold came back from its worker ([`crate::places`]).
-    Places(crate::places::Landed),
     /// The machine woke from sleep. The loop's waits run on a clock that stops while it sleeps, so what was due (the lease's renewal above all) is done now, not when the wait runs out.
     Woke,
 }
@@ -117,14 +115,6 @@ pub(crate) struct Host {
     git_asked: BTreeMap<String, Ms>,
     git_running: BTreeSet<String>,
     pub(crate) pool: Pool,
-    /// The board the engine keeps ([`crate::board`]), or why it cannot.
-    pub(crate) board: Result<crate::board::Keeper, String>,
-    /// When the engine tries to open the board's log again, while another process holds it.
-    pub(crate) board_retry: Ms,
-    /// What each claimed task changed in its folder ([`crate::places`]): `places.json`, beside the snapshot.
-    pub(crate) places: crate::places::Tracker,
-    /// The board's snapshot moved since the places were looked at: the set of claimed tasks may have changed.
-    pub(crate) places_stale: bool,
     /// The workers whose scripts wait for a person's answer, by question id ([`crate::exec`]).
     pub(crate) replies: crate::exec::Replies,
     /// Calls begun and not answered that a drain waits for.
@@ -218,7 +208,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
     // Unique among engines even in one process and at one instant (a pinned clock): the owner is what the lease tells one from another.
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let me = Record { owner: format!("{}-{nanos:09}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)), pid: std::process::id(), started: now, heartbeat: now, version: cfg.version.clone(), core: None, socket: Some(socket.to_string_lossy().into_owned()), draining: false, rules: rundr_board::RULES };
+    let me = Record { owner: format!("{}-{nanos:09}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)), pid: std::process::id(), started: now, heartbeat: now, version: cfg.version.clone(), core: None, socket: Some(socket.to_string_lossy().into_owned()), draining: false };
     let lease = match Lease::claim(&dir, me, now, &lease::pid_alive) {
         Ok(l) => l,
         Err(Refused::Taken(other)) => return Outcome::Taken(*other),
@@ -267,11 +257,7 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
         facts: requests::Facts::default(),
         git_asked: BTreeMap::new(),
         git_running: BTreeSet::new(),
-        places: crate::places::Tracker::new(dir.join(crate::board::FOLDER), pool.clone()),
-        places_stale: true,
         pool,
-        board: crate::board::Keeper::open(&dir, now, cfg.timing.board_silence),
-        board_retry: now + crate::board::REOPEN_EVERY,
         replies: Default::default(),
         calls: 0,
         templates: Vec::new(),
@@ -290,7 +276,6 @@ fn run_with(cfg: Config, tx: Sender<Msg>, rx: Receiver<Msg>, settled: Arc<Atomic
         cfg,
     };
     host.said("engine", &format!("started: pid {}, version {}, store {}", std::process::id(), host.cfg.version.words(), host.store.root().display()));
-    host.board_started();
     host.load_workspaces(now);
     let exit = host.main(rx);
     host.finish(exit)
@@ -372,10 +357,6 @@ impl Host {
             }
             self.start_polls(now);
             self.run_inputs(inputs);
-            if self.board_due(now) {
-                self.board_follow(now);
-            }
-            self.places_turn(now);
         } else if self.phase.exit().is_none() {
             // A run that waits for a person's answer is not one the drain waits for: the question fails ("the engine restarted"), the script ends with it, and the run is settled before the engine goes.
             if let life::Phase::Draining { handover, .. } = self.phase {
@@ -402,8 +383,6 @@ impl Host {
         take(Some(self.next_reread));
         take(self.wake);
         take(self.agent_wake);
-        take(self.board_wake());
-        take(self.places_wake());
         take(self.forge.wake());
         if self.core.is_some() {
             take(Some(self.layout_due));
@@ -428,7 +407,6 @@ impl Host {
                 self.last_renew = now.saturating_sub(self.cfg.timing.renew);
                 self.next_reread = now;
                 self.wake = Some(now);
-                self.board_resumed(now);
             }
             Msg::Connected(result) => self.connected(result, now),
             Msg::Core(bytes) => {
@@ -460,11 +438,6 @@ impl Host {
                 self.run_inputs(vec![input]);
             }
             Msg::Forge { workspace, look, result } => self.forge_landed(workspace, look, result, now),
-            Msg::Places(landed) => {
-                self.places.landed(now, landed, &*self.cfg.log);
-                // The read is over: the turn's look says when the next one is due (while one runs, the tracker's wake is only its give-up time).
-                self.places_stale = true;
-            }
             Msg::Git { workspace, facts } => {
                 self.git_running.remove(&workspace);
                 self.run_inputs(vec![Input::Git { workspace, now, facts }]);
@@ -527,7 +500,6 @@ impl Host {
         self.lines = EventLines::new(&snapshot);
         self.core = Some(core.clone());
         self.reshape();
-        self.board_resumed(now);
         let id = core.hello["core"]["id"].as_str().map(str::to_owned);
         self.lease.update(now, |r| r.core = id);
         self.layout_due = now;
@@ -563,7 +535,6 @@ impl Host {
         }
         self.said_status.retain(|a, _| records.live.contains_key(a));
         self.records = records;
-        self.board_changed();
         self.show_follow();
     }
 
@@ -837,10 +808,8 @@ impl Host {
         self.said_waiting = now_waiting;
     }
 
-    fn finish(mut self, exit: Exit) -> Outcome {
+    fn finish(self, exit: Exit) -> Outcome {
         let now = self.now();
-        // The board's log is closed (its lock with it) before the lease is let go: the engine that takes over opens it at once.
-        self.board = Err("the engine has ended".to_owned());
         self.closing.store(true, Ordering::SeqCst);
         #[cfg(unix)]
         {
@@ -871,9 +840,6 @@ impl Host {
                 a.status = Some(Status { record: self.lease.record().clone(), core: self.fact().core, in_flight: self.calls });
                 a
             }
-            Ask::Board { command, login, profile, terminal, request } => self.board_ask(*command, &login, profile.as_deref(), terminal.as_deref(), request.as_deref(), now),
-            Ask::BoardRead { task } => self.board_read(&task),
-            Ask::BoardWho { login, profile, terminal } => self.board_who(&login, profile.as_deref(), terminal.as_deref()),
             Ask::Show { terminal, spec, request } => self.show_ask(terminal.as_deref(), &spec, request.as_deref(), now),
             Ask::ShowWait { terminal } => self.show_wait(terminal.as_deref()),
             Ask::Stop { handover } => {

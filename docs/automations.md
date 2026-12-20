@@ -169,7 +169,7 @@ Every write is "a temporary file in the same folder, synced, renamed over" (`sto
 
 A window that asked the engine for something and heard nothing in two seconds does not know whether the engine did it. So **every command has a request id**: the window makes one for each thing a person asked (a press, not an attempt), sends it with the
 command, and sends **the same id** when it asks again ("Try again"). The engine keeps the last 256 request ids it did, none older than a day, with what each answered, in `requests-done.json` in its folder (so they survive its restart, beside the lease and the
-journal), and a command whose id is there is **not done again**: it is answered with the first answer (a creation answers with the automation it made, the same one).
+journal), and a command whose id is there is **not done again**: it is answered with the first answer (a creation answers with the automation it made, the same one). An entry whose answer this build cannot read (one that an engine of another build kept) is left out when the file is read, and every other id stays.
 
 | Command | What the same id again does | Held by |
 |---|---|---|

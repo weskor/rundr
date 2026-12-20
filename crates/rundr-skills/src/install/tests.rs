@@ -137,21 +137,21 @@ impl Fs for Fake {
 }
 
 const HOME: &str = "/h";
-const SHARED: &str = "/h/.agents/skills/rundr-board";
-const CLAUDE: &str = "/h/.claude/skills/rundr-board";
+const SHARED: &str = "/h/.agents/skills/rundr-show";
+const CLAUDE: &str = "/h/.claude/skills/rundr-show";
 const BUILD: u64 = 100;
 
-fn board() -> Skill {
-    find("board").unwrap()
+fn show() -> Skill {
+    find("show").unwrap()
 }
 
 /// The skills of the plumbing tests: one, so that what they count is the folders and the states, not how many skills rundr carries. The tests that run `rundr skill` as a person does use all of them.
-fn only_board() -> [Skill; 1] {
-    [board()]
+fn only_show() -> [Skill; 1] {
+    [show()]
 }
 
 fn want() -> String {
-    installed_text(&board(), "/opt/a/rundr")
+    installed_text(&show(), "/opt/a/rundr")
 }
 
 /// This build in most tests: the binary `/opt/a/rundr`, of time `BUILD`.
@@ -170,7 +170,7 @@ fn words(lines: &[Line]) -> Vec<String> {
 fn go(fs: &Fake, this: Option<&This>, uninstall: bool) -> Vec<Line> {
     let at = at();
     let default = self::this();
-    let job = Job { fs, at: &at, skills: &only_board(), this: Some(this.unwrap_or(&default)) };
+    let job = Job { fs, at: &at, skills: &only_show(), this: Some(this.unwrap_or(&default)) };
     if uninstall { super::uninstall(&job) } else { super::install(&job) }
 }
 
@@ -194,7 +194,7 @@ fn rundrs(fs: &Fake, dir: &str, text: &str, build: Option<u64>) {
     fs.file(&format!("{dir}/{RECORD}"), &record.text());
 }
 
-const OLD: &str = "---\nname: rundr-board\ndescription: old\n---\nold\n";
+const OLD: &str = "---\nname: rundr-show\ndescription: old\n---\nold\n";
 
 #[test]
 fn absent_installs_then_is_current_then_uninstalls() {
@@ -329,7 +329,7 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
         fs.dir("/h/.claude");
         rundrs(&fs, CLAUDE, OLD, Some(50));
         let t = this();
-        let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
+        let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
         let steps = plan(&job, uninstall);
         assert!(steps.iter().any(|s| s.op != Op::Leave), "{steps:?}");
         fs.file(&format!("{CLAUDE}/SKILL.md"), "edited while the plan was on screen");
@@ -342,7 +342,7 @@ fn a_target_that_changed_between_plan_and_act_is_not_touched() {
     let fs = Fake::default();
     fs.dir("/h/.claude");
     let t = this();
-    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
     let steps = plan(&job, false);
     fs.file(&format!("{CLAUDE}/SKILL.md"), "mine");
     let before = fs.snapshot();
@@ -367,7 +367,7 @@ fn a_copy_of_an_equal_or_newer_build_whose_rundr_exists_is_left_alone_and_a_dead
     let a = on("/opt/a/rundr", "0.0.0", 100);
     assert_eq!(words(&go(&fs, Some(&a), false)), [format!("left alone {CLAUDE} (written by another rundr, newer or the same build)")]);
     assert_eq!(fs.snapshot(), theirs);
-    assert_eq!(inspect(&fs, Path::new(CLAUDE), Some(Want { text: &installed_text(&board(), &a.quoted), this: &a })).state, State::Newer);
+    assert_eq!(inspect(&fs, Path::new(CLAUDE), Some(Want { text: &installed_text(&show(), &a.quoted), this: &a })).state, State::Newer);
     // An equal build (same version, same time: a reproducible package at another store path) does not fight over it either.
     let equal = on("/opt/c/rundr", "0.0.0", 200);
     assert!(words(&go(&fs, Some(&equal), false))[0].starts_with(&format!("left alone {CLAUDE} (written by another")));
@@ -424,7 +424,7 @@ fn a_file_the_person_changed_is_never_overwritten_or_removed() {
 fn a_folder_rundr_did_not_make_is_left_alone() {
     let fs = Fake::default();
     fs.dir("/h/.claude");
-    fs.file(&format!("{CLAUDE}/SKILL.md"), "---\nname: rundr-board\n---\nmine\n");
+    fs.file(&format!("{CLAUDE}/SKILL.md"), "---\nname: rundr-show\n---\nmine\n");
     let before = fs.snapshot();
     assert_eq!(words(&run(&fs, false)), [format!("left alone {CLAUDE} (a folder rundr did not make)")]);
     assert_eq!(words(&run(&fs, true)), [format!("left alone {CLAUDE} (a folder rundr did not make)")]);
@@ -439,8 +439,8 @@ fn a_folder_rundr_did_not_make_is_left_alone() {
 fn a_link_at_the_target_is_not_followed() {
     let fs = Fake::default();
     fs.dir("/h/.claude");
-    fs.dir("/dotfiles/board");
-    fs.link(CLAUDE, "/dotfiles/board");
+    fs.dir("/dotfiles/skills-link");
+    fs.link(CLAUDE, "/dotfiles/skills-link");
     let before = fs.snapshot();
     for uninstall in [false, true] {
         let out = words(&run(&fs, uninstall));
@@ -479,7 +479,7 @@ fn the_shared_folder_is_planned_once_for_several_agents() {
     run(&fs, false);
     let mut written: Vec<String> = fs.snapshot().keys().filter(|k| k.ends_with("SKILL.md")).map(|k| k.to_string_lossy().into_owned()).collect();
     written.sort();
-    assert_eq!(written, ["/h/.agents/skills/rundr-board/SKILL.md", "/h/.claude/skills/rundr-board/SKILL.md", "/h/.gemini/config/skills/rundr-board/SKILL.md", "/h/.hermes/skills/rundr-board/SKILL.md", "/h/.qoder/skills/rundr-board/SKILL.md"]);
+    assert_eq!(written, ["/h/.agents/skills/rundr-show/SKILL.md", "/h/.claude/skills/rundr-show/SKILL.md", "/h/.gemini/config/skills/rundr-show/SKILL.md", "/h/.hermes/skills/rundr-show/SKILL.md", "/h/.qoder/skills/rundr-show/SKILL.md"]);
     // Only Claude Code here: no shared folder.
     let fs = Fake::default();
     fs.dir("/h/.claude");
@@ -499,13 +499,13 @@ fn uninstall_after_a_marker_is_gone_still_finds_the_record() {
     assert_eq!(out.len(), 3, "{out:?}");
     assert!(fs.snapshot().keys().all(|k| !k.starts_with(SHARED)));
     // A folder an earlier rundr wrote for Pi alone, with the first format of the record.
-    let old = "/h/.pi/agent/skills/rundr-board";
+    let old = "/h/.pi/agent/skills/rundr-show";
     fs.file(&format!("{old}/SKILL.md"), OLD);
     fs.file(&format!("{old}/{RECORD}"), &format!("{}\n", hash(OLD.as_bytes())));
-    fs.file("/h/.config/opencode/skills/rundr-board/SKILL.md", "an opencode skill of my own, with no record");
+    fs.file("/h/.config/opencode/skills/rundr-show/SKILL.md", "an opencode skill of my own, with no record");
     let out = words(&run(&fs, true));
     assert!(out.iter().any(|l| l.starts_with(&format!("removed {old}"))), "{out:?}");
-    assert!(fs.text("/h/.config/opencode/skills/rundr-board/SKILL.md").is_some(), "not rundr's");
+    assert!(fs.text("/h/.config/opencode/skills/rundr-show/SKILL.md").is_some(), "not rundr's");
     // Install writes nothing into a folder no agent is written for.
     let fs = Fake::default();
     fs.dir("/h/.pi");
@@ -519,17 +519,17 @@ fn a_documented_variable_moves_the_marker_and_the_unread_folder_says_so() {
     let (fs, t) = (Fake::default(), this());
     fs.dir("/x/codex");
     let at = Where::new(HOME).with("CODEX_HOME", "/x/codex");
-    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
     let out = words(&super::install(&job));
     assert!(out[0].contains(SHARED), "Codex is where CODEX_HOME says: {out:?}");
     let fs = Fake::default();
     fs.dir("/h/.codex");
-    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
     assert!(super::install(&job).is_empty(), "~/.codex is not Codex while CODEX_HOME is set");
     let fs = Fake::default();
     fs.dir("/h/.claude");
     let at = Where::new(HOME).with("CLAUDE_CONFIG_DIR", "/x/claude");
-    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
     super::install(&job);
     let shelf = shelves(&job).into_iter().find(|s| s.folder.path == ".claude/skills").unwrap();
     assert_eq!(shelf.unread, Some("CLAUDE_CONFIG_DIR"));
@@ -543,7 +543,7 @@ fn a_skills_folder_that_is_a_link_to_a_dotfiles_folder_is_used() {
     fs.link("/h/.claude/skills", "/dotfiles/skills");
     let out = words(&run(&fs, false));
     assert_eq!(out.len(), 2, "{out:?}");
-    assert!(fs.text("/dotfiles/skills/rundr-board/SKILL.md").is_some());
+    assert!(fs.text("/dotfiles/skills/rundr-show/SKILL.md").is_some());
     // A skills folder that is a file is not written into.
     let fs = Fake::default();
     fs.dir("/h/.claude");
@@ -581,12 +581,12 @@ fn a_failed_removal_of_the_file_keeps_the_record() {
 
 #[test]
 fn the_installed_name_is_the_folders_and_only_the_first_unindented_name_changes() {
-    let skill = board();
+    let skill = show();
     let text = installed_text(&skill, "rundr");
-    assert_eq!(crate::front_matter(&text, "name").as_deref(), Some("rundr-board"));
+    assert_eq!(crate::front_matter(&text, "name").as_deref(), Some("rundr-show"));
     assert_eq!(crate::front_matter(&text, "description"), crate::front_matter(skill.text, "description"));
     let note = text.lines().find(|l| l.starts_with("`rundr` here is")).unwrap();
-    assert_eq!(text.replacen(&format!("{note}\n"), "", 1).replacen("name: rundr-board", "name: board", 1), skill.text);
+    assert_eq!(text.replacen(&format!("{note}\n"), "", 1).replacen("name: rundr-show", "name: show", 1), skill.text);
     // A nested `name:` (the format's `metadata`), a folded description and a second `name:` are kept; so is a `name:` in the body.
     let nested = Skill { name: "x", description: "d", text: "---\nname: x\nmetadata:\n  name: kept\ndescription: >\n  name: also kept\nname: second\n---\nname: body\n" };
     assert_eq!(installed_text(&nested, "/x/rundr").replacen(&format!("{} here is {}: run it wherever the commands below say {}.\n", "`rundr`", "`/x/rundr`", "`rundr`"), "", 1), "---\nname: rundr-x\nmetadata:\n  name: kept\ndescription: >\n  name: also kept\nname: second\n---\nname: body\n");
@@ -596,7 +596,7 @@ fn the_installed_name_is_the_folders_and_only_the_first_unindented_name_changes(
 /// code span survives a backtick in it. `rundr skill show` prints the same one line when `rundr` on PATH is not this binary, and exactly the embedded text when it is.
 #[test]
 fn the_copy_always_names_the_path_and_show_names_it_only_when_rundr_on_path_is_another_binary() {
-    let skill = board();
+    let skill = show();
     let text = installed_text(&skill, "/opt/rundr/bin/rundr");
     let note = text.lines().find(|l| l.starts_with("`rundr` here is")).unwrap();
     assert_eq!(note, "`rundr` here is `/opt/rundr/bin/rundr`: run it wherever the commands below say `rundr`.");
@@ -611,7 +611,7 @@ fn the_copy_always_names_the_path_and_show_names_it_only_when_rundr_on_path_is_a
     let line = shown.lines().find(|l| l.starts_with("`rundr` here is")).unwrap();
     assert_eq!(installed_text(&skill, &elsewhere.quoted).lines().find(|l| l.starts_with("`rundr` here is")), Some(line), "the line an installed copy has");
     assert_eq!(shown.replacen(&format!("{line}\n"), "", 1), skill.text, "and nothing else differs");
-    assert!(shown.starts_with("---\nname: board\n"), "the name is the skill's, not the folder's");
+    assert!(shown.starts_with("---\nname: show\n"), "the name is the skill's, not the folder's");
 }
 
 /// On a real folder, with real threads: the lock lets one writer at a time in, and the one that waited finds the work done.
@@ -648,7 +648,7 @@ fn two_writers_take_turns_and_the_second_finds_it_done() {
         }
     });
     assert_eq!(wrote.load(Ordering::SeqCst), 1, "written once");
-    assert_eq!(std::fs::read_to_string(home.path().join(".agents/skills/rundr-board/SKILL.md")).unwrap(), want());
+    assert_eq!(std::fs::read_to_string(home.path().join(".agents/skills/rundr-show/SKILL.md")).unwrap(), want());
     // A writer that cannot get the lock in time says so and writes nothing.
     let held = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&lock).unwrap();
     held.lock().unwrap();
@@ -712,32 +712,31 @@ fn a_real_home_end_to_end() {
         let code = cli::run(&args, &mut cli::Io { out: &mut out, err: &mut err, at, fs: &RealFs, this: Some(&t), lock: None, setting: None });
         (code, String::from_utf8_lossy(&out).into_owned())
     };
-    let shared = home.path().join(".agents/skills/rundr-board");
-    let claude = home.path().join(".claude/skills/rundr-board");
+    let shared = home.path().join(".agents/skills/rundr-show");
+    let claude = home.path().join(".claude/skills/rundr-show");
     let (code, said) = run(&["install"]);
     assert_eq!(code, 0, "{said}");
-    assert!(said.contains("wrote ~/.agents/skills/rundr-board/SKILL.md (new)") && said.contains("wrote ~/.claude/skills/rundr-board/SKILL.md (new)"), "{said}");
+    assert!(said.contains("wrote ~/.agents/skills/rundr-show/SKILL.md (new)") && said.contains("wrote ~/.claude/skills/rundr-show/SKILL.md (new)"), "{said}");
     assert!(!said.contains(".pi"), "Pi reads the shared folder: {said}");
     assert_eq!(std::fs::read_to_string(shared.join("SKILL.md")).unwrap(), want());
     assert_eq!(std::fs::metadata(shared.join("SKILL.md")).unwrap().permissions().mode() & 0o777, 0o644);
     assert_eq!(std::fs::read_dir(shared.parent().unwrap()).unwrap().count(), all().len(), "one folder for each skill");
-    assert_eq!(std::fs::read_to_string(shared.parent().unwrap().join("rundr-show/SKILL.md")).unwrap(), installed_text(&find("show").unwrap(), "/opt/a/rundr"));
     assert!(std::fs::read_dir(&shared).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains("rundr-tmp")));
     // Only the agents' folders that were there, and the two skills folders that were written, are in the home.
     assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 4);
-    assert!(run(&["status"]).1.contains("rundr-board  current"));
-    assert!(run(&["install"]).1.contains("left alone ~/.agents/skills/rundr-board (already current)"));
+    assert!(run(&["status"]).1.contains("rundr-show  current"));
+    assert!(run(&["install"]).1.contains("left alone ~/.agents/skills/rundr-show (already current)"));
     // A hand edit survives both commands.
     std::fs::write(shared.join("SKILL.md"), "mine").unwrap();
     assert!(run(&["install"]).1.contains("changed by hand"));
     let (_, said) = run(&["uninstall"]);
-    assert!(said.contains("left alone ~/.agents/skills/rundr-board (changed by hand)") && said.contains("removed ~/.claude/skills/rundr-board (the empty folder)"), "{said}");
+    assert!(said.contains("left alone ~/.agents/skills/rundr-show (changed by hand)") && said.contains("removed ~/.claude/skills/rundr-show (the empty folder)"), "{said}");
     assert_eq!(std::fs::read_to_string(shared.join("SKILL.md")).unwrap(), "mine");
     // Put rundr's text back by hand (the record still matches it): uninstall removes exactly what rundr wrote.
     std::fs::write(shared.join("SKILL.md"), want()).unwrap();
     let (code, said) = run(&["uninstall"]);
     assert_eq!(code, 0);
-    assert!(said.contains("removed ~/.agents/skills/rundr-board (the empty folder)"), "{said}");
+    assert!(said.contains("removed ~/.agents/skills/rundr-show (the empty folder)"), "{said}");
     assert!(!shared.exists() && !claude.exists());
     assert_eq!(run(&["uninstall"]).1, "nothing of rundr's was found in any skills folder\n");
     // A link at the target is never followed.
@@ -785,15 +784,57 @@ fn a_skill_this_build_no_longer_carries_is_found_by_its_record() {
     let _ = before;
 }
 
+/// The `board` skill that an earlier rundr installed (this rundr no longer carries it): install removes the copy that is as that rundr wrote it, found by its record and never by its name; a copy of the same name a
+/// person made (no record) and one a person edited are left; `status` does not count it as a missing or an outdated skill; the window's start (`Keep`) cleans it up although every skill it does carry is current;
+/// uninstall removes it too.
+#[test]
+fn the_board_skill_an_earlier_rundr_installed_is_removed_and_is_not_counted_as_missing() {
+    const OLD_BOARD: &str = "---\nname: rundr-board\ndescription: old\n---\nold\n";
+    let fs = Fake::default();
+    fs.dir("/h/.claude");
+    fs.dir("/h/.codex");
+    fs.dir("/h/.config/opencode");
+    run(&fs, false);
+    let (ours, edited, theirs) = ("/h/.claude/skills/rundr-board", "/h/.agents/skills/rundr-board", "/h/.config/opencode/skills/rundr-board");
+    rundrs_at(&fs, ours, OLD_BOARD, "/opt/old/rundr", 50);
+    rundrs_at(&fs, edited, OLD_BOARD, "/opt/old/rundr", 50);
+    fs.file(&format!("{edited}/SKILL.md"), "the person's edit of it");
+    fs.file(&format!("{theirs}/SKILL.md"), "a skill of the person's own, called the same, with no record");
+    let (at, t) = (at(), this());
+    let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
+    let shelf = |root: &str| shelves(&job).into_iter().find(|s| s.root == Path::new(root)).unwrap();
+    // Status: the skills this rundr carries are current, whatever else is in the folder; the folder is still one a start has something to do in.
+    for root in ["/h/.claude/skills", "/h/.agents/skills"] {
+        let shelf = shelf(root);
+        assert_eq!((shelf.worst(), shelf.states.len()), (State::Current, 1), "{root}: the dropped skill is not a missing one");
+    }
+    assert!(shelf("/h/.claude/skills").wants_writing(), "a start of the window removes it");
+    assert!(!shelf("/h/.agents/skills").wants_writing(), "an edited copy is not touched, so there is nothing to do there");
+    let out = words(&super::install(&job));
+    assert!(out.contains(&format!("removed {ours}/SKILL.md (as rundr wrote it)")), "{out:?}");
+    assert!(out.contains(&format!("left alone {edited} (changed by hand)")), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("opencode")), "no record: not rundr's, not mentioned: {out:?}");
+    assert!(fs.text(&format!("{ours}/SKILL.md")).is_none());
+    assert_eq!(fs.text(&format!("{edited}/SKILL.md")).as_deref(), Some("the person's edit of it"));
+    assert!(fs.text(&format!("{theirs}/SKILL.md")).is_some());
+    assert!(!shelf("/h/.claude/skills").wants_writing());
+    // Uninstall: the same, and what is rundr's own current skill goes too.
+    rundrs_at(&fs, ours, OLD_BOARD, "/opt/old/rundr", 50);
+    let out = words(&super::uninstall(&job));
+    assert!(out.contains(&format!("removed {ours}/SKILL.md (as rundr wrote it)")), "{out:?}");
+    assert_eq!(fs.text(&format!("{edited}/SKILL.md")).as_deref(), Some("the person's edit of it"));
+    assert!(fs.text(&format!("{theirs}/SKILL.md")).is_some());
+}
+
 /// A folder that a variable moves is also visited where it is when the variable is not set (an earlier run, started without it, wrote there): uninstall removes what rundr wrote in both; install writes
 /// in neither (no agent is written for these folders now).
 #[test]
 fn uninstall_visits_the_default_folder_and_the_moved_one() {
     let fs = Fake::default();
-    let (moved, default) = ("/x/xdg/crush/skills/rundr-board", "/h/.config/crush/skills/rundr-board");
+    let (moved, default) = ("/x/xdg/crush/skills/rundr-show", "/h/.config/crush/skills/rundr-show");
     let at = Where::new(HOME).with("XDG_CONFIG_HOME", "/x/xdg");
     let t = this();
-    let job = Job { fs: &fs, at: &at, skills: &only_board(), this: Some(&t) };
+    let job = Job { fs: &fs, at: &at, skills: &only_show(), this: Some(&t) };
     // Earlier runs, one with the variable unset and one with it set.
     rundrs(&fs, default, OLD, Some(50));
     rundrs(&fs, moved, OLD, Some(50));

@@ -4,17 +4,17 @@
 //! **This computer only.** A terminal on another machine shows nothing (no remote probing). **A terminal's own programs only**: the finding (`rundr_core::ports`) takes the process tree under
 //! the terminal's pid and the LISTEN sockets those processes hold, so an unrelated process's port is never a terminal's. **Quiet**: the window looks at most every two seconds (`poll`), only
 //! at the terminals of the space on screen and only while the window is shown (a hidden window does no work), on a worker; a port shows once two looks in a row found it and goes at
-//! the first that does not (`board`).
+//! the first that does not (`looks`).
 
 #![forbid(unsafe_code)]
 
 mod poses;
-mod board;
+mod looks;
 mod poll;
 pub mod scenes;
 mod view;
 
-use board::Board;
+use looks::Looks;
 pub use rundr_core::ports::Port;
 use rundr_kernel::host::{Opener, SceneHost, ShellHost};
 use rundr_kernel::registry::Area;
@@ -45,24 +45,24 @@ pub trait PortsHost: Effects + Opener + ShellHost {
 /// What the window keeps: when it looks, and what it found.
 pub struct Ports {
     poll: poll::State,
-    board: Board,
+    looks: Looks,
 }
 
 impl Default for Ports {
     fn default() -> Self {
-        Ports { poll: poll::State::Resting { due: 0.0 }, board: Board::default() }
+        Ports { poll: poll::State::Resting { due: 0.0 }, looks: Looks::default() }
     }
 }
 
 impl Ports {
     /// The ports shown for the terminal at `address`.
     pub fn shown(&self, address: &str) -> &[Port] {
-        self.board.shown(address)
+        self.looks.shown(address)
     }
 
     /// Shows `ports` for `address` (a scene's).
     pub fn pin(&mut self, address: &str, ports: Vec<Port>) {
-        self.board.pin(address, ports);
+        self.looks.pin(address, ports);
     }
 
     fn step(&mut self, event: poll::Event) -> Vec<poll::Effect> {
@@ -111,7 +111,7 @@ pub fn poll<H: PortsHost>(s: &mut H, tx: &mut Tx) -> bool {
 fn answered<H: PortsHost>(s: &mut H, found: Vec<(String, Vec<Port>)>, now: f64) -> bool {
     let ports = s.ports_mut();
     ports.step(poll::Event::Answered { now });
-    ports.board.note(found)
+    ports.looks.note(found)
 }
 
 /// The tooltip line of an agent's row in the sidebar: where its terminal listens.

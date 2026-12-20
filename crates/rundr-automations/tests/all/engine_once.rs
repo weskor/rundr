@@ -31,7 +31,7 @@ fn create(a: &Workspace, name: &str) -> Command {
 fn made(reply: Reply) -> String {
     match reply {
         Reply::Created { definition } => definition.id,
-        Reply::Done | Reply::Board { .. } | Reply::Shown { .. } | Reply::Waiting { .. } => panic!("the engine said what it made"),
+        Reply::Done | Reply::Shown { .. } | Reply::Waiting { .. } => panic!("the engine said what it made"),
     }
 }
 
@@ -132,6 +132,34 @@ fn a_command_that_was_begun_and_never_finished_may_have_happened_so_a_retry_does
     // A pause does the same thing twice: it is simply done.
     ask(&mut h, Command::Pause { id: id.clone(), workspace: None }, "crashed-pause").expect("done");
     assert!(h.engine.list(&a.key).into_iter().any(|i| i.id == id && i.status == rundr_automations::model::Status::Paused));
+}
+
+/// The done list of an engine from before the board left holds answers of the board (`"reply": "board"`). The engine that starts on that file keeps every other id, the ones that were begun and never finished
+/// among them: it must not read the file as empty, or the retry of a creation that may have been made would make a second one.
+#[test]
+fn a_done_list_with_an_answer_of_the_board_in_it_keeps_every_other_id() {
+    let mut h = Harness::new();
+    let a = ws("alpha");
+    h.workspaces(std::slice::from_ref(&a));
+    let now = h.now;
+    let file = json!({ "entries": [
+        { "id": "board-1", "at": now, "reply": { "reply": "board", "answer": { "kind": "created", "task": "t1" } } },
+        { "id": "crashed-create", "at": now },
+        { "id": "done-pause", "at": now, "reply": { "reply": "done" } },
+        { "id": "board-2", "at": now, "reply": { "reply": "board", "answer": { "kind": "posted" } } },
+    ] });
+    std::fs::create_dir_all(engine_dir(&h)).expect("the folder");
+    std::fs::write(engine_dir(&h).join(once::FILE), file.to_string()).expect("the file");
+    h.restart();
+    h.workspaces(std::slice::from_ref(&a));
+    let read = Table::read(&engine_dir(&h));
+    assert_eq!(read.entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["crashed-create", "done-pause"], "the entries of the board are left out, nothing else");
+    assert_eq!(ask(&mut h, create(&a, "fix it"), "crashed-create"), Err(once::MAY_HAVE_BEEN_MADE.to_owned()));
+    assert!(h.engine.definitions().is_empty(), "nothing was made");
+    assert_eq!(ask(&mut h, create(&a, "fix it"), "w2-1").map(made).map(|_| ()), Ok(()), "and the engine takes new commands, and writes the file again");
+    let written = std::fs::read_to_string(engine_dir(&h).join(once::FILE)).expect("written");
+    assert!(!written.contains("board"), "{written}");
+    assert!(written.contains("crashed-create") && written.contains("done-pause"), "{written}");
 }
 
 #[test]

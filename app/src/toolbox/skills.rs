@@ -12,7 +12,7 @@ use rundr_skills::wire::{self, Ask, Outcome};
 pub const ENTRIES: &[Entry<Rundr>] = &[Entry {
     key: "agent-skills", section: Section::Terminal, group: "Agents", title: "rundr's skills for agents", fields: &["agent_skills"], shown: always, build: row,
     detail: "Whether agents are told that `rundr skill` exists and its skills are written where they read",
-    find: "skill skills agent claude pi codex install teach board prompt system folder agents",
+    find: "skill skills agent claude pi codex install teach prompt system folder agents",
 }];
 
 fn row(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {

@@ -90,7 +90,6 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.frame_times", &[], "Developer: show or hide the frame-time overlay (what the last second of frames cost on the CPU, how many built the view, what animated). With RUNDR_DEVELOPER=1, in a build with the `dev` feature."),
     internal("app.palette", &[], "Open the command palette: every command by name, with its key."),
     cmd("app.settings", &[opt("section")], "Open the settings page, at a section (\"walkthrough-model\": which provider and model make walkthroughs)."),
-    cmd("board.open", &[], "Open the Board page: every task of the board and who holds it (the agent, the space its terminal is in, the lease, the last post, what it changed and where it overlaps another task), grouped by what needs you; read-only. Pressed again it goes back."),
     cmd("automations.open", &[opt("space")], "Open the Automations page: the list of what reacts to events and timers, its editor, and the history. With a space it opens on that workspace's own layer; pressed again with no space it goes back."),
     cmd("automations.pause_all", &[], "Pause every automation at once with the master switch (Settings › Automations › Run automations): nothing fires, no timer is caught up, the ones sending are stopped. Resume all undoes it."),
     cmd("automations.resume_all", &[], "Turn the master switch back on: every automation that was active runs again."),
@@ -216,7 +215,6 @@ pub fn palette_entries() -> Vec<(String, String)> {
     #[cfg(feature = "dev")]
     add("Developer: frame times", "app.frame_times");
     add("Settings", "app.settings");
-    add("Board", "board.open");
     add("Automations", "automations.open");
     add("Pause all automations", "automations.pause_all");
     add("Resume all automations", "automations.resume_all");

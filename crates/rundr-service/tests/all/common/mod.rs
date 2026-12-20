@@ -195,7 +195,7 @@ impl Lab {
             notify: self.posted.clone(),
             programs: programs(),
             probes,
-            timing: Timing { renew: 20_000, reread: 200, live_debounce: 10, git_every: 30_000, layout_every: 300_000, board_silence: 4 * 60 * 60_000 },
+            timing: Timing { renew: 20_000, reread: 200, live_debounce: 10, git_every: 30_000, layout_every: 300_000 },
             stop: self.stop.clone(),
         }
     }

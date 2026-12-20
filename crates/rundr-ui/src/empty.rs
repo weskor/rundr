@@ -17,7 +17,7 @@ fn mark(k: &Kit, glyph: &'static Icon) -> El {
 }
 
 /// The empty column: `glyph` as its mark, `title`, `body`, and `launchers` (built by [`launcher`], or a [`crate::command::command_block`] where the way forward is a command) in a column that sits high.
-/// A page (the Board, Automations) puts it in its own body; [`card`] raises it into the window's empty card.
+/// A page (Automations, Settings) puts it in its own body; [`card`] raises it into the window's empty card.
 pub fn column(k: &Kit, glyph: &'static Icon, title: &str, body: &str, launchers: Vec<El>) -> El {
     let c = tokens::colors(k.dark);
     let words = col().key("empty").w_full().max_w(space::W_EMPTY).items_center().gap(space::S3).child(text(title.to_owned()).key("empty-title").font(ty::TITLE).color(c.text)).child(

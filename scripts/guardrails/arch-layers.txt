@@ -7,10 +7,9 @@ opencode-kit | vendor | the two modules of opencode-kit rundr uses
 opencode-i18n | vendor | OpenCode's message catalog, English only (the words of the vendored crates' labels)
 opencode-code-view | vendor | OpenCode's file viewer and the pieces the diff shares (its diff viewer is not vendored: vendor/opencode/DROPPED)
 rundr-term | domain | terminal grid and renderer
-rundr-board | domain | the board: tasks as threads with a state, one log of events and the folds over it, the claim fence, the log file and the snapshot file, the CLI grammar and its lines (pure; no window, no socket)
 rundr-show | domain | what an agent shows in the Agent panel (docs/agent-panel.md): the spec and its check against the catalog, the answer and its check against the spec, one terminal's content as a machine, the table of them and its snapshot (pure; no clock, no socket, no disk, no UI)
 rundr-skills | domain | the skills rundr carries (`skills/`, embedded), the agents it can teach them to and how (each way with its source), `rundr skill …`'s grammar and lines, and the plan that installs them into an agent's skills folder (pure over a file-system trait; no window, no socket)
-rundr-when | base | the one way a time is written (`ago`, `until`, `left`, `duration`, `short`, `full`): pure, so the engine and the board's command line say a time as the window does; `rundr_kernel::when` re-exports it
+rundr-when | base | the one way a time is written (`ago`, `until`, `left`, `duration`, `short`, `full`): pure, so the engine and the window say a time alike; `rundr_kernel::when` re-exports it
 rundr-explain | domain | walkthrough model, generator, store, coverage
 rundr-power | domain | the machine's wake from the system (IOKit on macOS, by hand): no dependencies; `unsafe` for the system's calls
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners
@@ -28,7 +27,6 @@ rundr-feature-dictation | feature | Dictation: hold to talk through the Hex app,
 rundr-feature-rewind | feature | Rewind: the frame recorder and its scrubber, the folders it writes, Send and Save
 rundr-feature-find-files | feature | Search in files: the dialog over one space's folder, its state, the search it starts and its view
 rundr-feature-automations-ui | feature | The Automations page: the list, the inspector, the editor, the Test panel and the marks an automation leaves on a terminal
-rundr-feature-board | feature | The Board page: every task of the board and who holds it, read-only (grouped by what needs the person, the list, the detail, the lease in words)
 rundr-feature-agent-panel | feature | The Agent panel: what an agent shows in the side region (a checked spec drawn with the window's own views), its form, the answer a person gives back and the phases of sending it
 rundr-feature-settings | feature | The Settings page: its sections, search and rail, and the shortcut editor (the page's rows, the recorder, the keys.json editor)
 rundr-feature-terminal-safety | feature | What a paste and a link in terminal text may do before they reach anything (the paste rule and the two questions), and the find bar over a terminal

@@ -175,7 +175,8 @@ pub fn example() -> Vec<Shelf> {
         root: label.into(),
         label: label.to_owned(),
         here: agents.iter().filter_map(|k| agents::find(k)).collect(),
-        states: vec![("board", state)],
+        states: vec![("show", state)],
+        retired: 0,
         unread: None,
     };
     vec![shelf(0, "~/.agents/skills", &["codex", "pi"], Folder::Current), shelf(1, "~/.claude/skills", &["claude"], Folder::Absent)]

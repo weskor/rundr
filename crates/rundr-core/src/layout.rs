@@ -468,7 +468,7 @@ impl Node {
         }
     }
 
-    /// A pane in a tab: a terminal, a mod beside them (a viewer, a board), or a terminal that is being started.
+    /// A pane in a tab: a terminal, a mod beside them (a viewer), or a terminal that is being started.
     pub fn is_pane(&self) -> bool {
         matches!(self.content(), Some(Content::Terminal { .. } | Content::Mod { .. } | Content::Starting { .. }))
     }

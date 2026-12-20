@@ -147,9 +147,9 @@ fn escape_on_a_sidebar_row_gives_the_keyboard_back_to_the_terminal_and_never_act
     s.changes.get_mut("sp1").unwrap().writing.selection = Some(rundr_change::select::Selection { f: 0, h: 0, anchor: 3, head: 5 });
     let mut rt = window(s);
     // Tab walked out of the panel: the ring is on the sidebar while the side machine still has the panel owning the keys.
-    rt.update(|_, tx| tx.focus("footer-board", true));
+    rt.update(|_, tx| tx.focus("footer-automations", true));
     frames(&mut rt, 3);
-    assert_eq!(focused(&rt).as_deref(), Some("footer-board"));
+    assert_eq!(focused(&rt).as_deref(), Some("footer-automations"));
     assert!(rt.state.side_keys(), "the machine has not heard of it");
     let escape = rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() };
     let mut taken = false;

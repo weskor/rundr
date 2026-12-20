@@ -97,8 +97,15 @@ pub enum Verdict {
 /// The ids the engine has done, oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Table {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "readable")]
     pub entries: Vec<Entry>,
+}
+
+/// The entries that read, one by one: an entry whose answer is of a kind this program does not have (one that an engine of another build kept) is left out, and the other ids
+/// stay. A whole table that did not read would forget every id begun and not finished, and the retry of a command that may have run would run it again.
+fn readable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Entry>, D::Error> {
+    let raw = Vec::<serde_json::Value>::deserialize(from)?;
+    Ok(raw.into_iter().filter_map(|e| serde_json::from_value(e).ok()).collect())
 }
 
 impl Table {

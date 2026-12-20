@@ -25,7 +25,7 @@ pub fn register<H: 'static>(r: &mut Registry<H>) {
         Story::new("agent-states", "Pieces", "agent_mark: working, idle, done, needs you, failed, at 7, 14 and 24 pt, live and still", agent_states::<H>),
         Story::new("problem-failed", "Pieces", "problem::Failed: at 200×260 (a terminal pane), 300×400 and 1,000×700: a terminal, a boot, no agent, git busy", problem_failed::<H>),
         Story::new("problem-waiting", "Pieces", "problem::Waiting: a terminal still starting, a walkthrough being written", problem_waiting::<H>),
-        Story::new("page-header", "Pieces", "page::Header and split: the three pages\u{2019} real shapes under one header", page_header::<H>),
+        Story::new("page-header", "Pieces", "page::Header and split: the two pages\u{2019} real shapes under one header", page_header::<H>),
         Story::new("command-block", "Pieces", "command_block: one line, several lines, a 200-character line at 300 pt, and after the copy", command_blocks::<H>),
         Story::new("time-words", "Pieces", "when: ago, until, left and duration at their edges, in tabular figures, with the full date as the tooltip", time_words::<H>),
         Story::new("dialog-buttons", "Pieces", "A dialog\u{2019}s footer: the neutral primary, and a destructive confirm with Cancel first", dialog_buttons::<H>),
@@ -178,8 +178,7 @@ fn story_edit<H>(_: &mut H) -> &mut rune::TextEdit {
     Box::leak(Box::new(rune::TextEdit::default()))
 }
 
-/// The three pages' real shapes under the header they all take: Automations (the list beside its detail, a status that is not fine), the Board (a wide list, an inspector at the end) and Settings (its nav
-/// column, its search in the header).
+/// The two pages' real shapes under the header they both take: Automations (the list beside its detail, a status that is not fine) and Settings (its nav column, its search in the header).
 fn page_header<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     let (k, c) = (ctx.k, tokens::colors(ctx.dark));
     let query = rune::TextEdit::default();
@@ -198,14 +197,12 @@ fn page_header<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         .primary(primary("story-autos-new", "New automation"))
         .build(k);
     let autos_body = page::split(k, "story-autos-split", page::Side::ListFirst, true, rows("story-autos", &["Tell the agent when checks fail", "Ask for a review", "Nudge a stale request"]), detail("story-autos-detail", "Tell the agent when checks fail", "Sends the failing check to the agent in the space when a pipeline fails."), to_list("story-autos-to-list"));
-    let board = page::Header::<H>::new("story-board", "Board").back(back("story-board-back")).count(11, "task", "tasks").search(search("story-board-search", "Search tasks")).build(k);
-    let board_body = page::split(k, "story-board-split", page::Side::InspectorEnd(420.0), true, rows("story-board", &["Check the migration", "Review !565", "Retry the deploy", "Write the notes"]), detail("story-board-detail", "Check the migration", "Claimed by Claude Code, 12 min left."), to_list("story-board-to-list"));
     let settings = page::Header::<H>::new("story-settings", "Settings").back(back("story-settings-back")).search(search("story-settings-search", "Search settings")).build(k);
     let settings_body = page::split(k, "story-settings-split", page::Side::NavFirst(200.0), true, rows("story-settings", &["Appearance", "Terminal", "Keyboard shortcuts", "Notifications"]), detail("story-settings-detail", "Appearance", "Theme, zoom and type."), to_list("story-settings-to-list"));
     let one = |i: usize, head: El, body: El| pane(ctx, &format!("story-page-{i}"), w, h, col().w_full().h_full().child(head).child(body));
     // The split measures its own width: 640 is one column, and with the detail open the way back to the list is over it.
     let narrow = page::split(k, "story-narrow-split", page::Side::ListFirst, true, rows("story-narrow", &["Tell the agent when checks fail", "Ask for a review"]), detail("story-narrow-detail", "Tell the agent when checks fail", "Under 720 pt one column shows: the detail, with the way back."), to_list("story-narrow-to-list"));
-    col().key("story-page-header").gap(20.0).child(one(0, autos, autos_body)).child(one(1, board, board_body)).child(one(2, settings, settings_body)).child(pane(ctx, "story-page-narrow", 640.0, 220.0, narrow))
+    col().key("story-page-header").gap(20.0).child(one(0, autos, autos_body)).child(one(1, settings, settings_body)).child(pane(ctx, "story-page-narrow", 640.0, 220.0, narrow))
 }
 
 fn command_blocks<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
@@ -214,15 +211,15 @@ fn command_blocks<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
     // On a dialog's `layer1` the block is `layer2`: its fill would be its surface's and only its ring would be left.
     let in_dialog = col().key("story-command-dialog-card").w(560.0).padding(space::S5).radius(radius::CONTROL).fill(tokens::colors(ctx.dark).layer1).child(command::command_block::<H>(k, "story-command-dialog", "hc server status", On::LAYER1));
     command::show_copied("story-command-copied");
-    let long = "rundr board tasks create review \"Check the migration of the activity rows against the pinned revision and report every file that still names the old module\" --assignee claude --lease 30m --priority high";
+    let long = "rundr automation create review \"Check the migration of the activity rows against the pinned revision and report every file that still names the old module\" --every 1h --workspace rundr --paused";
     states(
         ctx,
         "story-command-block",
         vec![
-            ("one line", block("story-command-one", "rundr board tasks approve 14", 560.0)),
-            ("several lines", block("story-command-many", "rundr board tasks create review \"Check the migration\"\nrundr board tasks approve 15\nrundr board read 15\n", 560.0)),
+            ("one line", block("story-command-one", "rundr automation resume 14", 560.0)),
+            ("several lines", block("story-command-many", "rundr automation create review \"Check the migration\"\nrundr automation resume 15\nrundr automations list\n", 560.0)),
             ("200 characters at 300 pt", block("story-command-long", long, 300.0)),
-            ("just copied", block("story-command-copied", "rundr board tasks approve 14", 560.0)),
+            ("just copied", block("story-command-copied", "rundr automation resume 14", 560.0)),
             ("in a dialog", in_dialog),
         ],
     )

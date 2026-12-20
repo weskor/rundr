@@ -19,7 +19,7 @@ pub struct Skill {
 }
 
 /// The one table: a folder under `skills/` is in it or it is not shipped (a test fails on a folder that is missing).
-const EMBEDDED: &[(&str, &str)] = &[("board", include_str!("../../../skills/board/SKILL.md")), ("show", include_str!("../../../skills/show/SKILL.md"))];
+const EMBEDDED: &[(&str, &str)] = &[("show", include_str!("../../../skills/show/SKILL.md"))];
 
 /// The value of `key` in the front matter of `text` (between the first two `---` lines), or none when there is no front matter or no such key.
 pub fn front_matter(text: &str, key: &str) -> Option<String> {

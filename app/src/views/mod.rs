@@ -63,9 +63,9 @@ fn root(base: El, layer: Vec<El>, zoom: f32, window: Option<[f32; 2]>) -> El {
     }
 }
 
-/// Whether a page (Settings, Automations, the Board) is in the place of the panes.
+/// Whether a page (Settings, Automations) is in the place of the panes.
 pub(crate) fn page_open(s: &Rundr) -> bool {
-    rundr_feature_settings::settings_open(s) || s.autos.is_open() || rundr_feature_board::BoardHost::board(s).is_open()
+    rundr_feature_settings::settings_open(s) || s.autos.is_open()
 }
 
 pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
@@ -118,12 +118,10 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         rundr_feature_settings::build(s, cx, k, &mut layer)
     } else if s.autos.is_open() {
         rundr_feature_automations_ui::view::build(s, cx, k, &mut layer)
-    } else if rundr_feature_board::BoardHost::board(s).is_open() {
-        rundr_feature_board::view::build(s, cx, k, &mut layer)
     } else {
         crate::side::view::build(s, cx, k, &mut layer)
     };
-    // A page (Settings, Automations, the Board) is a region of its own; the side region is the machine's (`side.focus`).
+    // A page (Settings, Automations) is a region of its own; the side region is the machine's (`side.focus`).
     let main = if page_open(s) { region::wrap("page", region::Fill::Grow, main) } else { main };
     let main = crate::float::wrap(s, cx, k, main);
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);

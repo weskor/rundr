@@ -365,8 +365,8 @@ pub const WINDOW: &[Pose] = &[
     // A key after the tooltip of the first button has opened: it closes, and the next button's waits for its own turn (look at it as a film: `scripts/look.sh --film split@open-files-focus-after-wait`).
     Pose::new("split", "open-files-focus-after-wait", &[Region("titlebar"), Focus("titlebar-changes"), Wait(1500), Key("Right"), Expect("titlebar-files")]),
     Pose::new("split", "footer-settings-hover", &[Hover("footer-settings")]),
-    Pose::new("split", "footer-board-focus", &[Focus("footer-board")]),
-    Pose::new("split", "footer-arrows", &[Focus("footer-board"), Key("Down"), Key("Down"), Expect("footer-settings")]),
+    Pose::new("split", "footer-automations-focus", &[Focus("footer-automations")]),
+    Pose::new("split", "footer-arrows", &[Focus("footer-automations"), Key("Down"), Key("Down"), Expect("footer-add-machine")]),
     // The regions: F6 goes round them, landing on the stop each had; Escape gives the keyboard back to the terminal.
     Pose::new("split", "region-sidebar", &[Region("sidebar"), Expect("space-sp1")]),
     Pose::new("split", "region-titlebar", &[Region("titlebar"), Expect("t-tab1")]),

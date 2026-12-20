@@ -16,9 +16,6 @@
 //! The window's settings and the programs rundr knows come in through [`Config`]; this crate has no window and no settings crate.
 #![deny(unsafe_code)]
 
-pub mod agent_cli;
-mod board;
-pub mod board_cli;
 pub mod process;
 pub mod ensure;
 pub mod exec;
@@ -28,7 +25,6 @@ pub mod life;
 pub mod link;
 pub mod log;
 pub mod notify;
-pub mod places;
 mod pool;
 pub mod reach;
 mod run;
@@ -110,13 +106,11 @@ pub struct Timing {
     pub git_every: Ms,
     /// The layout and the folders' git facts are read again this often (and at once when the layout document changes).
     pub layout_every: Ms,
-    /// A working holder's claim is extended only while the holder writes: after this long without a write of its own the engine stops (`board::HOLDER_SILENCE`).
-    pub board_silence: Ms,
 }
 
 impl Default for Timing {
     fn default() -> Self {
-        Timing { renew: rundr_automations::lease::RENEW, reread: 30_000, live_debounce: 250, git_every: 30_000, layout_every: 300_000, board_silence: crate::board::HOLDER_SILENCE }
+        Timing { renew: rundr_automations::lease::RENEW, reread: 30_000, live_debounce: 250, git_every: 30_000, layout_every: 300_000 }
     }
 }
 

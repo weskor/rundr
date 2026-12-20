@@ -267,14 +267,13 @@ impl Agent {
     }
 }
 
-/// What `launch_args` hands an agent about rundr: one text of about fifty words, and one more sentence when `exe` (how to call this binary: `exe::This::call`) is not plain `rundr`.
+/// What `launch_args` hands an agent about rundr: one text of about thirty-five words, and one more sentence when `exe` (how to call this binary: `exe::This::call`) is not plain `rundr`.
 pub fn launch_text(exe: &str) -> String {
     let command = |rest: &str| code(&format!("{exe} {rest}"));
     let mut text = format!(
-        "This terminal runs in rundr. {} names what rundr can teach you and {} prints one skill. Read {} before you take tasks from rundr's board or hand work to another agent, and {} before you ask the person a choice.",
+        "This terminal runs in rundr. {} names what rundr can teach you and {} prints one skill. Read {} before you ask the person a choice.",
         command("skill list"),
         command("skill show <name>"),
-        command("skill show board"),
         command("skill show show")
     );
     if exe != "rundr" {

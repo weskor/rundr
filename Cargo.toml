@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-board", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/board", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app"]
+members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app"]
 
 [workspace.package]
 edition = "2024"
@@ -21,7 +21,6 @@ rundr-ui = { path = "crates/rundr-ui" }
 rundr-settings = { path = "crates/rundr-settings" }
 rundr-change = { path = "crates/rundr-change" }
 rundr-testkit = { path = "crates/rundr-testkit" }
-rundr-board = { path = "crates/rundr-board" }
 rundr-show = { path = "crates/rundr-show" }
 rundr-skills = { path = "crates/rundr-skills" }
 # The features (`crates/features/<id>`, docs/architecture.md): crates that depend on no other feature and never on `rundr`.
@@ -36,7 +35,6 @@ rundr-feature-rewind = { path = "crates/features/rewind" }
 rundr-feature-find-files = { path = "crates/features/find-files" }
 rundr-feature-files = { path = "crates/features/files" }
 rundr-feature-automations-ui = { path = "crates/features/automations-ui" }
-rundr-feature-board = { path = "crates/features/board" }
 rundr-feature-agent-panel = { path = "crates/features/agent-panel" }
 rundr-feature-settings = { path = "crates/features/settings" }
 rundr-feature-terminal-safety = { path = "crates/features/terminal-safety" }

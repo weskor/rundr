@@ -94,8 +94,6 @@ pub enum Reply {
     Done,
     /// The definition a create, an update or a duplicate made.
     Created { definition: Box<Definition> },
-    /// What the board answered to a write that made something (a post, a reply, a task): the done list keeps it so a retry is answered with it ([`crate::ipc::Ask::Board`]).
-    Board { answer: Box<rundr_board::Reply> },
     /// The number of the showing a show made ([`crate::ipc::Ask::Show`]): the done list keeps it so a retry is answered with it.
     Shown { seq: u64 },
     /// What a terminal's content says to `rundr show --wait` ([`crate::ipc::Ask::ShowWait`]).

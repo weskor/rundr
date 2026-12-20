@@ -1,5 +1,5 @@
-//! A command a person runs ([`command_block`]): `rundr board tasks approve 14`, `hc server status`, a prompt to paste. Mono text on a `layer1` surface with a copy button at its top right that
-//! turns into a check for a moment once it has copied; one line or several, selectable. Use it wherever the way forward is a command: the Board's approve, an empty page's how-to, an error's
+//! A command a person runs ([`command_block`]): `rundr automation resume 14`, `hc server status`, a prompt to paste. Mono text on a `layer1` surface with a copy button at its top right that
+//! turns into a check for a moment once it has copied; one line or several, selectable. Use it wherever the way forward is a command: an empty page's how-to, an error's
 //! fix ([`crate::problem::Failed::command`]). Never draw a command as faint text with no way to copy it.
 //!
 //! The kit owns the "copied" state: a block is keyed (`key`), the copy remembers its key for [`COPIED_FOR`] and the window's poll ([`tick`]) says when it is over, so a caller keeps no field and no
@@ -131,9 +131,9 @@ mod tests {
 
     #[test]
     fn a_quoted_sentence_is_one_word_to_the_line_and_the_copy_is_the_command_as_it_reads() {
-        let command = "rundr board tasks cancel 14 \"no longer needed\" --x 'a b'\n";
-        assert_eq!(drawn(command), "rundr board tasks cancel 14 \"no\u{a0}longer\u{a0}needed\" --x 'a\u{a0}b'\n");
-        assert_eq!(body(command), "rundr board tasks cancel 14 \"no longer needed\" --x 'a b'");
+        let command = "rundr automation pause 14 \"no longer needed\" --x 'a b'\n";
+        assert_eq!(drawn(command), "rundr automation pause 14 \"no\u{a0}longer\u{a0}needed\" --x 'a\u{a0}b'\n");
+        assert_eq!(body(command), "rundr automation pause 14 \"no longer needed\" --x 'a b'");
         // A quote of the other kind inside a quote does not close it.
         assert_eq!(drawn("echo \"it's a b\" c d"), "echo \"it's\u{a0}a\u{a0}b\" c d");
     }

@@ -89,23 +89,3 @@ fn a_command_asked_twice_with_one_request_id_over_the_store_is_done_once_and_the
     assert_eq!(client.list(&a.key).len(), 1, "one automation in the store");
     assert!(matches!(client.request_done("w1-1"), Some(Reply::Created { definition }) if definition.id == first.id), "the store says it was done, and what it made");
 }
-
-#[test]
-fn the_board_is_read_at_open_and_a_board_write_moves_the_boards_revision_alone() {
-    use rundr_board::{Snapshot, snapshot_file};
-    let h = Harness::new();
-    let store = Store::at_home(h.dir.path());
-    let dir = rundr_automations::boardfiles::dir(&rundr_automations::lease::dir_of(store.root()));
-    let write = |cursor: &str| snapshot_file::write(&dir, &Snapshot { cursor: cursor.to_owned(), at: 1, tasks: Vec::new(), omitted: 0 }).expect("a snapshot");
-    write("1");
-    let mut client = Client::open(store, T0, Some("UTC".into()), build());
-    assert_eq!(client.board().snapshot.as_ref().map(|s| s.cursor.as_str()), Some("1"), "the first read has it: no 'No board yet' for a board that is there");
-    let (engine, board) = (client.revision(), client.board_revision());
-    client.poll(T0 + 2_000);
-    assert_eq!(client.board_revision(), board, "nothing moved, nothing was adopted");
-    write("2");
-    client.poll(T0 + 4_000);
-    assert_eq!(client.board().snapshot.as_ref().map(|s| s.cursor.as_str()), Some("2"));
-    assert_ne!(client.board_revision(), board);
-    assert_eq!(client.revision(), engine, "the Automations page's revision does not move for a board write");
-}

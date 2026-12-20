@@ -39,7 +39,7 @@ rundr show --clear                   # take this terminal's content away
 rundr show --catalog                 # print the catalog (components, props, the answer, the limits) for a prompt
 ```
 
-- **Who is showing.** The command reads its terminal from `HC_TERMINAL_ID`, which herdr-core sets in every terminal it starts, as `rundr board` does. Content belongs to that terminal. A caller with
+- **Who is showing.** The command reads its terminal from `HC_TERMINAL_ID`, which herdr-core sets in every terminal it starts. Content belongs to that terminal. A caller with
   no such variable, or with an id herdr-core does not have, is refused in words that say so.
 - **Errors go back to the agent** in words it can act on, each with its place: `elements.go.props.tone: one of "default", "primary", "danger"`. Everything wrong is said at once (up to 20). Nothing
   half-valid is drawn and nothing is cut short.
@@ -50,7 +50,7 @@ rundr show --catalog                 # print the catalog (components, props, the
   reads the same answer.
 - **A wait is for one showing.** Each showing has a number. `--wait --showing N` ends 5 when the terminal shows another number by then, so an answer to a later question is never read as the answer
   to an earlier one. `rundr show --wait` with neither a spec nor a number reads whatever is shown now.
-- **A show is done once:** it carries a request id as `rundr board`'s commands do. When the engine's reply is lost the command asks again with the same id (for 30 seconds) and nothing is shown
+- **A show is done once:** it carries a request id. When the engine's reply is lost the command asks again with the same id (for 30 seconds) and nothing is shown
   twice; when that gives up it exits 3 and says the spec may or may not be shown. A lost reply inside a wait is asked again until the wait's time is up; a wait that never reached the engine ends 3.
 - **Two shows one after the other are taken.** A terminal shows at most once in 100 ms; the command line waits that out and asks once more, so `rundr show a.json && rundr show --wait b.json`
   shows both in turn.
@@ -148,7 +148,7 @@ flowchart LR
   S[the show skill] -.teaches.-> A
 ```
 
-- **The engine owns the content** (`rundr automation serve`, the process that already owns the board): one table in memory, at most 64 terminals, written to a file of its own in the engine's folder
+- **The engine owns the content** (`rundr automation serve`, the process that already owns the automations): one table in memory, at most 64 terminals, written to a file of its own in the engine's folder
   for windows whenever it changes. It outlives the window, so an agent that shows something with no window open is seen when one opens, and it is where a wait is answered. A terminal that ends makes
   room first; with none ended, a new terminal is refused, never an old one dropped.
 - **Not kept across a restart of the engine:** an old panel would be misleading. Showings are numbered from the engine's start time, so a number is never used twice.

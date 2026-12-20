@@ -60,9 +60,6 @@ struct Seen {
     /// The request ids the engine has done ([`crate::once`]), and the signature of the file they were read from.
     once_sig: Signature,
     once: crate::once::Table,
-    /// The board's two files as last looked at, and what was read of them ([`crate::boardfiles`]).
-    board_sigs: crate::boardfiles::Sigs,
-    board: Arc<crate::boardfiles::BoardFiles>,
     /// What every terminal shows in the Agent panel as last read ([`crate::showfile`]), the signature of the file it came from, and the engine it was read for.
     show: Arc<rundr_show::Snapshot>,
     show_sig: Signature,
@@ -129,10 +126,6 @@ pub struct Client {
     facts: Option<crate::requests::Facts>,
     /// The request ids the engine has done and what each answered, as the last look read them ([`Client::request_done`]).
     once: crate::once::Table,
-    /// The board's snapshot and places as the last look read them (the board's page shows them): the one the looks hold, not a copy.
-    board: Arc<crate::boardfiles::BoardFiles>,
-    /// What the board was last changed to: its own number, so that a board write rebuilds nothing of what [`Client::revision`] keys.
-    board_revision: u64,
     /// What every terminal shows in the Agent panel, as last read (docs/agent-panel.md): the specs as they were sent, which the panel checks again before it draws.
     show: Arc<rundr_show::Snapshot>,
     show_revision: u64,
@@ -167,7 +160,6 @@ pub struct Looked {
     replica: Option<Engine>,
     built_for: Vec<Workspace>,
     stale: u64,
-    board: Option<Arc<crate::boardfiles::BoardFiles>>,
     show: Option<Arc<rundr_show::Snapshot>>,
     changed: bool,
 }
@@ -255,15 +247,6 @@ impl Look {
             changed = true;
         }
         seen.sigs = sigs;
-        // The board's files: only the one whose signature moved is read.
-        let board_sigs = crate::boardfiles::sigs(&dir);
-        let board = (board_sigs != seen.board_sigs).then(|| {
-            let moved = crate::boardfiles::moved(&seen.board_sigs, &board_sigs);
-            seen.board_sigs = board_sigs;
-            seen.board = Arc::new(crate::boardfiles::read(&dir, &seen.board, moved));
-            seen.board.clone()
-        });
-        changed |= board.is_some();
         // What the terminals show in the Agent panel: read when the file moved or the engine did, and only that engine's file counts. A file over its limit reads as nothing.
         let show = {
             let sig = crate::showfile::signature(&dir);
@@ -283,7 +266,7 @@ impl Look {
             }
         };
         changed |= show.is_some();
-        Looked { state: seen.state.clone(), live: live_now, facts, once, replica, board, show, built_for: self.list, stale: self.stale, changed }
+        Looked { state: seen.state.clone(), live: live_now, facts, once, replica, show, built_for: self.list, stale: self.stale, changed }
     }
 }
 
@@ -356,11 +339,8 @@ impl Client {
         let replica = Engine::open_reader(store.clone(), now, tz.clone());
         let dir = lease::dir_of(store.root());
         let state = live::state_of(store.root(), now, &mine, &lease::pid_alive);
-        // The board's files are part of this first read, so the page never says "No board yet" of a board that is there.
-        let board_sigs = crate::boardfiles::sigs(&dir);
-        let board = Arc::new(crate::boardfiles::read(&dir, &Default::default(), [true, true]));
-        let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default(), board_sigs, board: board.clone(), show: Arc::default(), show_sig: None, show_for: None };
-        Client { revision: REVISIONS.fetch_add(1, Ordering::Relaxed), replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default(), board, board_revision: REVISIONS.fetch_add(1, Ordering::Relaxed), show: Arc::default(), show_revision: REVISIONS.fetch_add(1, Ordering::Relaxed) }
+        let seen = Seen { sigs: signatures(&store, &dir, &[]), state: state.clone(), state_at: now, facts: None, facts_sig: None, facts_for: None, once_sig: None, once: Default::default(), show: Arc::default(), show_sig: None, show_for: None };
+        Client { revision: REVISIONS.fetch_add(1, Ordering::Relaxed), replica, built_for: Vec::new(), local: None, store, tz, mine, list: Vec::new(), state, live: Live::default(), memory: Arc::new(Mutex::new(seen)), looking: None, looked_at: now, stale: 0, fresh: 0, news_from: BTreeMap::new(), news: Vec::new(), token: None, facts: None, once: Default::default(), show: Arc::default(), show_revision: REVISIONS.fetch_add(1, Ordering::Relaxed) }
     }
 
     fn engine_dir(&self) -> PathBuf {
@@ -392,22 +372,6 @@ impl Client {
         self.local = Some(Local { engine, pending: Vec::new() });
         self.state = state;
         self.touch();
-    }
-
-    /// The board's files as last read: what the board's page shows. Never read here: the looks do it, on a worker.
-    pub fn board(&self) -> &crate::boardfiles::BoardFiles {
-        &self.board
-    }
-
-    /// A number that is another one whenever the board's files were read again, unique among the clients of the process: what a page keeps of what it made from the board is good while it is the same.
-    pub fn board_revision(&self) -> u64 {
-        self.board_revision
-    }
-
-    /// What a scene says the board's files hold (a scene has no engine writing them).
-    pub fn pretend_board(&mut self, board: crate::boardfiles::BoardFiles) {
-        self.board = Arc::new(board);
-        self.board_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What every terminal shows in the Agent panel, as last read. Never read here: the looks do it, on a worker.
@@ -535,10 +499,6 @@ impl Client {
         }
         if let Some(once) = looked.once {
             self.once = once;
-        }
-        if let Some(board) = looked.board {
-            self.board = board;
-            self.board_revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
         }
         if let Some(show) = looked.show {
             self.show = show;
@@ -669,7 +629,7 @@ impl Client {
     fn created(&mut self, command: Command, now: Ms) -> Result<Created, String> {
         match self.run(command, now)? {
             Reply::Created { definition } => Ok(Created { definition: *definition, outputs: Vec::new() }),
-            Reply::Done | Reply::Board { .. } | Reply::Shown { .. } | Reply::Waiting { .. } => Err("the engine did not say what it made".to_owned()),
+            Reply::Done | Reply::Shown { .. } | Reply::Waiting { .. } => Err("the engine did not say what it made".to_owned()),
         }
     }
 

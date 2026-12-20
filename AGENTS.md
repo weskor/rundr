@@ -20,7 +20,6 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the herdr-core client, layout model, panes that are starting, git runner | `crates/rundr-core/src/lib.rs` |
 | the terminal grid and its rendering | `crates/rundr-term/src/lib.rs` |
 | what a change is (rows, sources, coverage, notes, threads, walkthrough state) | `crates/rundr-change/src/lib.rs` |
-| the board: tasks as threads with a state, claims, the log and snapshot files, `rundr board`'s grammar | `crates/rundr-board/src/lib.rs` |
 | what an agent shows in the Agent panel: the spec and its check, the catalog, the answer, the table the engine keeps (the engine's half: `crates/rundr-automations/src/engine/show.rs`; `rundr show`: `crates/rundr-service/src/show_cli.rs`) | `crates/rundr-show/src/lib.rs` (`docs/agent-panel.md`) |
 | the Agent panel in the side region: the entry's plan, the form, the Pick's rows, the head, the scenes (the window's half: `app/src/hosts/agent_panel.rs`) | `crates/features/agent-panel/src/lib.rs` |
 | the skills rundr carries (`skills/`), `rundr skill …`, which agents rundr can teach and how, installing a skill into an agent's folder | `crates/rundr-skills/src/lib.rs` (`docs/skills.md`) |
@@ -30,7 +29,6 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the side region beside the terminals | `crates/features/side/src/lib.rs` (driver: `app/src/side/`) |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |
-| the Board page: every task and who holds it, read-only (the board itself is `crates/rundr-board`) | `crates/features/board/src/lib.rs` (the window's half: `app/src/hosts/board.rs`) |
 | the automation engine and its process | `crates/rundr-automations/src/lib.rs`, `crates/rundr-service/src/lib.rs` |
 | model CLIs, forge readers, explain-mr logic | `crates/rundr-explain/src/lib.rs` |
 | the window: titlebar, tabs, sidebar, palette, state root, command table, the hosts | `app/src/main.rs` (`views/`, `state.rs`, `commands.rs`, `dispatch.rs`, `hosts/`) |

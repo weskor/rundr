@@ -495,6 +495,8 @@ pub struct Shelf {
     /// The agents rundr writes this folder for that are on this machine.
     pub here: Vec<&'static Agent>,
     pub states: Vec<(&'static str, State)>,
+    /// How many `rundr-*` copies here are skills this build no longer carries and that install would remove (rundr's own, as it wrote them: [`orphans`]).
+    pub retired: usize,
     /// The variable that is set and probably moves the folder away from where agents look (`Folder::unread_when`).
     pub unread: Option<&'static str>,
 }
@@ -513,12 +515,12 @@ impl Shelf {
 
     /// Whether anything of rundr's, or anything in the way of it, is in the folder.
     pub fn holds(&self) -> bool {
-        self.states.iter().any(|(_, s)| *s != State::Absent)
+        self.retired > 0 || self.states.iter().any(|(_, s)| *s != State::Absent)
     }
 
     /// Whether a start that keeps the skills installed has something to write here.
     pub fn wants_writing(&self) -> bool {
-        !self.here.is_empty() && self.states.iter().any(|(_, s)| matches!(s, State::Absent | State::Outdated))
+        !self.here.is_empty() && (self.retired > 0 || self.states.iter().any(|(_, s)| matches!(s, State::Absent | State::Outdated)))
     }
 }
 
@@ -528,7 +530,8 @@ pub fn shelves(job: &Job) -> Vec<Shelf> {
         .into_iter()
         .map(|p| {
             let states = job.skills.iter().map(|s| (s.name, inspect(job.fs, &p.root.join(folder_name(s.name)), wanted(job, s).as_deref().zip(job.this).map(|(text, this)| Want { text, this })).state)).collect();
-            Shelf { folder: p.folder, label: job.at.shown(&p.root), root: p.root, here: p.here, states, unread: p.folder.unread_when.filter(|v| job.at.var(v).is_some()) }
+            let retired = orphans(job, &p, false).iter().filter(|s| s.op == Op::Remove).count();
+            Shelf { folder: p.folder, label: job.at.shown(&p.root), root: p.root, here: p.here, states, retired, unread: p.folder.unread_when.filter(|v| job.at.var(v).is_some()) }
         })
         .collect()
 }

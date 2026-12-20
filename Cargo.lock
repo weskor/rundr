@@ -3217,7 +3217,6 @@ dependencies = [
  "rundr-explain",
  "rundr-feature-agent-panel",
  "rundr-feature-automations-ui",
- "rundr-feature-board",
  "rundr-feature-dictation",
  "rundr-feature-files",
  "rundr-feature-find-files",
@@ -3260,7 +3259,6 @@ version = "0.0.0"
 dependencies = [
  "jiff",
  "rquickjs",
- "rundr-board",
  "rundr-explain",
  "rundr-show",
  "rundr-testkit",
@@ -3270,17 +3268,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
-]
-
-[[package]]
-name = "rundr-board"
-version = "0.0.0"
-dependencies = [
- "rundr-testkit",
- "rundr-when",
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -3359,23 +3346,6 @@ dependencies = [
  "rune-kit-core",
  "rune-theme-opencode",
  "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rundr-feature-board"
-version = "0.0.0"
-dependencies = [
- "opencode-ui",
- "rundr-automations",
- "rundr-board",
- "rundr-core",
- "rundr-kernel",
- "rundr-testkit",
- "rundr-ui",
- "rune",
- "rune-kit-core",
- "rune-theme-opencode",
  "serde_json",
 ]
 
@@ -3656,7 +3626,6 @@ dependencies = [
  "async-channel",
  "libc",
  "rundr-automations",
- "rundr-board",
  "rundr-core",
  "rundr-explain",
  "rundr-perf",
@@ -3664,7 +3633,6 @@ dependencies = [
  "rundr-show",
  "rundr-term",
  "rundr-testkit",
- "rundr-when",
  "serde",
  "serde_json",
  "tempfile",

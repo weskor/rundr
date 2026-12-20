@@ -1,11 +1,11 @@
-//! A page's frame (`docs/design-system.md`, "A page's frame"): the header every page of the window has, and the list beside its detail. Settings, Automations and the Board are pages in a card
-//! ([`crate::card`]); **all three** build their header with [`Header`] and their body with [`split`], so a person moving from one to the next sees the same frame.
+//! A page's frame (`docs/design-system.md`, "A page's frame"): the header every page of the window has, and the list beside its detail. Settings and Automations are pages in a card
+//! ([`crate::card`]); **both** build their header with [`Header`] and their body with [`split`], so a person moving from one to the next sees the same frame.
 //!
-//! The header is 48 pt (`H_BAR`) over a 0.5 pt rule: **back** (28 pt, "Back to app"), the **title**, an optional **count with its noun** ("11 tasks", never a bare number), then at the end
+//! The header is 48 pt (`H_BAR`) over a 0.5 pt rule: **back** (28 pt, "Back to app"), the **title**, an optional **count with its noun** ("3 automations", never a bare number), then at the end
 //! the **search** ([`Search`]: the page gives the value and where it is kept, the kit draws the field with its magnifier), at most one **status** ([`Status`]: a kind and its words, the kit draws the
 //! mark; a status that is fine says nothing, so there is none to give), and the one **primary** button, 28 pt high ([`primary`]). Nothing else.
 //!
-//! The body is [`split`]: the list beside its detail (Automations), a wide list with an inspector of a given width at its end (the Board), or a nav column beside the section (Settings).
+//! The body is [`split`]: the list beside its detail (Automations) or a nav column beside the section (Settings).
 
 use crate::tokens::{self, On, border, space, ty};
 use opencode_ui::widgets::LABEL;
@@ -201,8 +201,6 @@ impl<H: 'static> Header<H> {
 pub enum Side {
     /// The list first, [`LIST_W`] wide ([`LIST_W_NARROW`] under [`NARROW_UNDER`] of window), the detail taking the rest in a column of at most [`DETAIL_W`] (Automations).
     ListFirst,
-    /// A wide list that takes the rest, then an inspector this wide at the end, the rule down its start (the Board).
-    InspectorEnd(f32),
     /// A nav column this wide first, then the section in a column of at most [`DETAIL_W`] (Settings).
     NavFirst(f32),
 }
@@ -214,7 +212,7 @@ const FIRST_W: f32 = NARROW_UNDER;
 /// it again) and never takes one from the caller, so the breakpoints flip at the same place on every page: under [`TWO_COLUMNS`] it is one column, the detail when `detail_open` and the list when not;
 /// [`LIST_W_NARROW`] replaces [`LIST_W`] under [`NARROW_UNDER`]. **In one column the detail has the way back to the list**: a [`back_to`] strip above it that presses as `to_list` does (the caller builds it
 /// with its press: `page::back_to(k, "autos-to-list", "Back to the list").on_press(…)`); in two columns `to_list` is not drawn.
-/// The detail is the caller's `detail` content: split puts it in the scroller (`<key>-detail-scroll`) of a column at most [`DETAIL_W`] (the inspector, as wide as given, for [`Side::InspectorEnd`]), so a caller
+/// The detail is the caller's `detail` content: split puts it in the scroller (`<key>-detail-scroll`) of a column at most [`DETAIL_W`] so a caller
 /// builds no scroller of its own. The list is `list` in a column with 12 pt padding.
 pub fn split(k: &Kit, key: &str, side: Side, detail_open: bool, list: El, detail: El, to_list: El) -> El {
     use crate::scrolls::{Cue, area};
@@ -236,24 +234,15 @@ pub fn split(k: &Kit, key: &str, side: Side, detail_open: bool, list: El, detail
         .child(list)
     };
     let whole = || row().key(key.to_owned()).w_full().grow(1.0).min_h(0.0);
-    match side {
-        Side::ListFirst | Side::NavFirst(_) => {
-            let w = match side {
-                Side::NavFirst(w) => w,
-                _ if own_w < NARROW_UNDER => LIST_W_NARROW,
-                _ => LIST_W,
-            };
-            match (two, detail_open) {
-                (true, _) => whole().child(border::line_end(list_pane(Some(w)), c.border)).child(scroll(DETAIL_W)),
-                (false, true) => whole().child(alone(scroll(DETAIL_W))),
-                (false, false) => whole().child(list_pane(None)),
-            }
-        }
-        Side::InspectorEnd(w) => match (two, detail_open) {
-            (true, _) => whole().child(list_pane(None)).child(border::line_start(col().key(format!("{key}-inspector")).w(w).h_full().min_h(0.0).child(scroll(w)), c.border)),
-            (false, true) => whole().child(alone(scroll(w))),
-            (false, false) => whole().child(list_pane(None)),
-        },
+    let w = match side {
+        Side::NavFirst(w) => w,
+        Side::ListFirst if own_w < NARROW_UNDER => LIST_W_NARROW,
+        Side::ListFirst => LIST_W,
+    };
+    match (two, detail_open) {
+        (true, _) => whole().child(border::line_end(list_pane(Some(w)), c.border)).child(scroll(DETAIL_W)),
+        (false, true) => whole().child(alone(scroll(DETAIL_W))),
+        (false, false) => whole().child(list_pane(None)),
     }
 }
 
@@ -269,7 +258,7 @@ pub enum Tone {
 }
 
 /// A page's banner, the one piece for what a page has to say above its list (the engine is not running, a command failed, a file did not read): the tone's mark ([`Tone`]), a title in the text ink, a sentence under it
-/// in the muted ink, and at the end the buttons that mend it. `layer1`, a hairline, `CARD_INNER` corners ([`banner_row`] gives it the page's padding); Automations and the Board draw theirs with this and with nothing of their own.
+/// in the muted ink, and at the end the buttons that mend it. `layer1`, a hairline, `CARD_INNER` corners ([`banner_row`] gives it the page's padding); Automations draws its own with this and with nothing of their own.
 pub fn banner(k: &Kit, key: &'static str, tone: Tone, title: &str, body: &str, actions: Vec<El>) -> El {
     use opencode_ui::widgets::{BODY, BODY_MED};
     let (c, p) = (tokens::colors(k.dark), crate::theme::pal(k.dark));

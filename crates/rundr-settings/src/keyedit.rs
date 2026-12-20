@@ -73,7 +73,7 @@ impl Row {
             Group::General => match self.id.split_once(['.', ':']).map_or(self.id.as_str(), |(head, _)| head) {
                 "terminal" => Area::Terminal,
                 "change" | "requests" | "request" | "sends" => Area::Changes,
-                "automations" | "automation" | "board" | "agent" => Area::Automations,
+                "automations" | "automation" | "agent" => Area::Automations,
                 _ => Area::Window,
             },
         }

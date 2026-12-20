@@ -9,13 +9,13 @@ pub const OWN: &[&str] = &[
     "--print-workload", "--measure", "--measure-out", "--measure-startup", "--per-frame", "--connect-delay",
 ];
 
-/// Why the window does not start with `argv` (the arguments after the binary's name, once the command lines `explain`, `automations`, `board`, `skill` have left): its first
+/// Why the window does not start with `argv` (the arguments after the binary's name, once the command lines `explain`, `automations`, `show`, `skill` have left): its first
 /// word is not an option, so it was meant as a command and is none; or an option is neither rundr's ([`OWN`]) nor one of Rune's (`rune`, the names with their `--`).
 /// `--name=value` is asked as `--name`; a single dash (`-h`, a negative number) and the values of options are not looked at.
 pub fn refusal<'a>(argv: &[String], rune: impl IntoIterator<Item = &'a str>) -> Option<String> {
     let first = argv.first()?;
     if !first.starts_with('-') {
-        return Some(format!("rundr: no command is called {first:?} (explain, automations, automation, board, skill); nothing was started"));
+        return Some(format!("rundr: no command is called {first:?} (explain, automations, automation, show, skill); nothing was started"));
     }
     let rune: Vec<&str> = rune.into_iter().collect();
     let known = |name: &str| OWN.contains(&name) || rune.contains(&name);

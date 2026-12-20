@@ -13,7 +13,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
     let rule = col().key("footer-rule").w_full().px(space::INSET).pt(space::S3).child(tokens::border::rule_h(c.border_muted).key("footer-divider"));
-    let open = [rundr_feature_board::BoardHost::board(s).is_open(), s.autos.is_open(), s.page.open, false];
+    let open = [s.autos.is_open(), s.page.open, false];
     let entry = |n: usize, glyph: &'static rune::Icon, label: &'static str, key: &'static str, command: &'static str| -> El {
         if rail {
             let b = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx)).build(k).key(key).preserve_focus_on_press(true);
@@ -21,7 +21,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
         }
         let lead = icon(glyph, space::ICON).color(if open[n] { c.icon } else { c.icon_muted });
         // Automations that are on but cannot run: the row carries a warning dot, and says why.
-        let off = if n == 1 { rundr_feature_automations_ui::autos_engine_mark(s) } else { None };
+        let off = if n == 0 { rundr_feature_automations_ui::autos_engine_mark(s) } else { None };
         let mut row = Row::new(key, label).lead(lead).selected(open[n]).quiet(true);
         if off.is_some() {
             row = row.mark(Mark::State(rundr_ui::agent_mark::AgentState::NeedsYou)).mark_key("footer-automations-mark");
@@ -34,10 +34,9 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
         }
     };
     let items = [
-        entry(0, &ic::CHECKLIST, "Board", "footer-board", "board.open"),
-        entry(1, &rundr_ui::icons::CLOCK, "Automations", "footer-automations", "automations.open"),
-        entry(2, &ic::SETTINGS_GEAR, "Settings", "footer-settings", "app.settings"),
-        entry(3, &ic::PLUS, "Add machine", "footer-add-machine", "machine.add"),
+        entry(0, &rundr_ui::icons::CLOCK, "Automations", "footer-automations", "automations.open"),
+        entry(1, &ic::SETTINGS_GEAR, "Settings", "footer-settings", "app.settings"),
+        entry(2, &ic::PLUS, "Add machine", "footer-add-machine", "machine.add"),
     ];
     let list = col().key("footer-list").w_full().px(if rail { 0.0 } else { space::INSET }).py(space::S3);
     let list = rundr_ui::roving::list(if rail { list.items_center() } else { list }.children(items), "Automations, Settings and more");

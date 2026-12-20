@@ -2,7 +2,7 @@
 //! right after the program, so a first message the person or an automation adds stays last. It adds nothing when the setting is `off`, when the terminal is on another machine (`rundr` may not be
 //! there), on Windows (not supported there yet), when it is not known how to call this binary, when the program is not exactly the key of an agent that has a launch way (`claude`, not `claude-code`,
 //! `node claude.js` or `env claude`), when the second word is a subcommand or a message and not an option (`claude mcp …`, `pi install …`), or when the person's argv already sets the system prompt
-//! (the agent's own options, `agents::Launch::own`: theirs wins). Under `installed` an agent is told at launch exactly as under `started`: told twice costs fifty words, told nothing is the harm.
+//! (the agent's own options, `agents::Launch::own`: theirs wins). Under `installed` an agent is told at launch exactly as under `started`: told twice costs thirty-five words, told nothing is the harm.
 
 use std::path::Path;
 

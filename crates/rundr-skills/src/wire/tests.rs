@@ -63,9 +63,9 @@ fn a_change_while_a_job_runs_waits_for_it_and_only_the_newest_counts() {
 #[test]
 fn a_failure_is_kept_for_the_row_and_the_log_line_counts_what_was_done() {
     let mut wire = Wire::default();
-    let out = Outcome { lines: vec![Line { verb: Verb::Failed, path: "~/.claude/skills/rundr-board".into(), why: "permission denied".into() }], ..Outcome::nothing(Ask::Install) };
+    let out = Outcome { lines: vec![Line { verb: Verb::Failed, path: "~/.claude/skills/rundr-show".into(), why: "permission denied".into() }], ..Outcome::nothing(Ask::Install) };
     assert_eq!(out.log().as_deref(), Some("agent skills, install: wrote 0, removed 0, left alone 0, failed 1"));
-    assert_eq!(out.failures(), ["~/.claude/skills/rundr-board: permission denied"]);
+    assert_eq!(out.failures(), ["~/.claude/skills/rundr-show: permission denied"]);
     assert_eq!(wire.setting(Mode::Installed), Some(Ask::Keep));
     wire.done(out);
     assert_eq!(wire.problems.len(), 1);
@@ -82,10 +82,10 @@ fn a_start_reads_first_and_writes_only_when_a_found_folder_is_not_current() {
     let (home, state) = (rundr_testkit::tmp::Tmp::new("skills-wire-home"), rundr_testkit::tmp::Tmp::new("skills-wire-state"));
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::create_dir_all(home.join(".codex")).unwrap();
-    let skill = home.join(".agents/skills/rundr-board/SKILL.md");
+    let skill = home.join(".agents/skills/rundr-show/SKILL.md");
     // Keep with nothing written: writes, and records that this machine was brought to `installed`.
     let out = disk(&home, Ask::Keep, &state);
-    assert!(skill.is_file() && home.join(".claude/skills/rundr-board/SKILL.md").is_file() && state.join(MARKER).is_file());
+    assert!(skill.is_file() && home.join(".claude/skills/rundr-show/SKILL.md").is_file() && state.join(MARKER).is_file());
     assert_eq!(out.lines.iter().filter(|l| l.verb == Verb::Wrote).count(), 4 * crate::all().len());
     // Keep with everything current: reads, writes nothing (the file is not even touched).
     let stamp = std::fs::metadata(&skill).unwrap().modified().unwrap();
@@ -103,11 +103,11 @@ fn a_start_reads_first_and_writes_only_when_a_found_folder_is_not_current() {
     assert_eq!(out.lines.iter().filter(|l| l.verb == Verb::Wrote).count(), 2 * crate::all().len());
     // The setting is not `installed` when the window starts and the file says it was: uninstall (what rundr wrote; the edited file stays), and the file goes.
     let out = disk(&home, Ask::Release, &state);
-    assert!(!home.join(".claude/skills/rundr-board").exists() && skill.is_file());
+    assert!(!home.join(".claude/skills/rundr-show").exists() && skill.is_file());
     assert!(out.lines.iter().any(|l| l.verb == Verb::Left && l.why == "changed by hand"));
     assert!(!state.join(MARKER).exists());
     // And a start that is not `installed` with no file in rundr's folder only reads.
-    std::fs::write(&skill, crate::install::installed_text(&crate::find("board").unwrap(), &this().quoted)).unwrap();
+    std::fs::write(&skill, crate::install::installed_text(&crate::find("show").unwrap(), &this().quoted)).unwrap();
     let out = disk(&home, Ask::Release, &state);
     assert!(out.lines.is_empty() && skill.is_file());
     // Off from `installed` while the window runs is an uninstall too, and a failure keeps the file so the next start tries again.
@@ -133,7 +133,7 @@ fn the_row_says_what_is_still_on_disk_and_launch_ignores_the_folders() {
     let off = words(wire.standing.as_deref(), Mode::Off).join("\n");
     assert!(off.contains("Still on disk: ~/.claude/skills (Claude Code: current)"), "{off}");
     // A person's edit is listed too, and left alone.
-    std::fs::write(home.join(".claude/skills/rundr-board/SKILL.md"), "mine").unwrap();
+    std::fs::write(home.join(".claude/skills/rundr-show/SKILL.md"), "mine").unwrap();
     wire.done(disk(&home, Ask::Uninstall, &state));
     assert!(words(wire.standing.as_deref(), Mode::Off).join("\n").contains("yours, left alone"));
     // Nothing on disk: nothing listed.

@@ -28,7 +28,7 @@ fn it_adds_the_launch_arguments_after_the_program_or_nothing() {
         assert_eq!(argv(words(&[key, "--model", "x"]), &started), [words(&[key]), told(&["--model", "x"])].concat(), "{key}");
     }
     assert_eq!(argv(words(&["/usr/local/bin/claude", "-p"]), &started), [words(&["/usr/local/bin/claude"]), told(&["-p"])].concat(), "a path to it is it");
-    // `installed` tells at launch exactly as `started` does: told twice costs fifty words, told nothing is the harm.
+    // `installed` tells at launch exactly as `started` does: told twice costs thirty-five words, told nothing is the harm.
     assert_eq!(argv(words(&["claude"]), &facts(Mode::Installed, true, Some("rundr"))), argv(words(&["claude"]), &started));
     // Nothing: the setting is off, the terminal is on another machine, or how to call this binary is not known (yet).
     assert_eq!(argv(words(&["claude", "-x"]), &facts(Mode::Off, true, Some("rundr"))), words(&["claude", "-x"]));
@@ -81,10 +81,9 @@ fn the_persons_own_system_prompt_wins() {
 fn the_text_names_how_this_binary_is_called() {
     let out = argv(words(&["pi"]), &facts(Mode::Started, true, Some("'/opt/my tools/rundr'")));
     assert_eq!(out.len(), 3);
-    assert!(out[2].contains("'/opt/my tools/rundr' skill show board"));
     assert!(out[2].contains("'/opt/my tools/rundr' skill show show"));
     let words_in_text = text().split_whitespace().count();
-    assert!((40..=60).contains(&words_in_text), "{words_in_text} words");
+    assert!((25..=45).contains(&words_in_text), "{words_in_text} words");
 }
 
 /// An agent told to run a path can run what a skill says: the note says to run it wherever a skill says `rundr`, only when `rundr` on PATH is not this binary, and a path with a backtick keeps its code span.
@@ -94,7 +93,7 @@ fn the_note_says_to_run_the_path_wherever_a_skill_says_rundr_and_keeps_its_code_
     assert!(!plain.contains("Wherever a skill says"), "{plain}");
     let told = agents::launch_text("/opt/a/rundr");
     assert!(told.ends_with(" Wherever a skill says `rundr`, run `/opt/a/rundr` instead."), "{told}");
-    assert!(told.contains("`/opt/a/rundr skill show board`"), "{told}");
+    assert!(told.contains("`/opt/a/rundr skill show show`"), "{told}");
     let odd = agents::launch_text("'/a`b/rundr'");
-    assert!(odd.contains("`` '/a`b/rundr' skill show board ``") && odd.ends_with("run `` '/a`b/rundr' `` instead."), "{odd}");
+    assert!(odd.contains("`` '/a`b/rundr' skill show show ``") && odd.ends_with("run `` '/a`b/rundr' `` instead."), "{odd}");
 }

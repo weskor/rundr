@@ -11,7 +11,6 @@
 pub mod ask;
 pub mod asking;
 pub mod cli;
-pub mod boardfiles;
 pub mod client;
 pub mod conditions;
 pub mod defaults;

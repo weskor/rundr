@@ -25,10 +25,10 @@ fn binary(on_path: bool) -> This {
 /// What `show` prints for an agent that was told to run `<exe>` wherever a skill says `rundr`: the same one line an installed copy has, and exactly the embedded text when `rundr` on PATH is this binary.
 #[test]
 fn show_names_the_path_only_when_rundr_on_path_is_another_binary() {
-    let skill = find("board").unwrap();
-    let (code, out, _) = run_as(&["show", "board"], None, Some(&binary(true)), None);
+    let skill = find("show").unwrap();
+    let (code, out, _) = run_as(&["show", "show"], None, Some(&binary(true)), None);
     assert_eq!((code, out.as_str()), (0, skill.text));
-    let (code, out, _) = run_as(&["show", "board"], None, Some(&binary(false)), None);
+    let (code, out, _) = run_as(&["show", "show"], None, Some(&binary(false)), None);
     assert_eq!(code, 0);
     let line = "`rundr` here is `/opt/a/rundr`: run it wherever the commands below say `rundr`.\n";
     assert_eq!(out.replacen(line, "", 1), skill.text);
@@ -70,7 +70,7 @@ fn show_prints_the_embedded_text_byte_for_byte() {
     }
     let (code, out, err) = run_args(&["show", "nonesuch"]);
     assert_eq!((code, out.as_str()), (1, ""));
-    assert!(err.contains("board"), "the names are listed: {err}");
+    assert!(err.contains("show"), "the names are listed: {err}");
 }
 
 #[test]
@@ -87,9 +87,8 @@ fn grammar_and_exit_codes() {
     }
     let (_, json, _) = run_args(&["list", "--json"]);
     let rows: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(rows[0]["name"], "board");
-    assert_eq!(rows[1]["name"], "show");
-    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[0]["name"], "show");
+    assert_eq!(rows.as_array().unwrap().len(), 1);
     // No home folder: no guess where to write.
     for verb in ["install", "uninstall", "status"] {
         assert_eq!(run_at(&[verb], None).0, 1, "{verb}");

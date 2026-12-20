@@ -486,7 +486,7 @@ rundr show --clear              # take this terminal's content away
 - **Content belongs to the terminal** the command runs in (`HC_TERMINAL_ID`) and is kept by the engine, `rundr automation serve`, so it outlives the window; it is not kept across a restart of the engine.
 - **It never opens the side region and never takes the keyboard**, and content that goes does not move the keyboard either: the tab carries a dot while there is something unread, and a spec that asks is said once as a notification. A link in what an agent shows is asked about, as a link in terminal text is, when its words are not its address.
 - **A `Markdown` draws a fenced `mermaid` block as a diagram**, as the Overview's description does (zoom, pan, copy; the same caps and the same code block with a line that says why where it cannot be drawn); its zoom goes with the showing.
-- **Taught by a skill:** `rundr skill show show` teaches an agent when to ask this way and how to read each exit code; `rundr skill install` writes it beside the `board` skill (`docs/skills.md`).
+- **Taught by a skill:** `rundr skill show show` teaches an agent when to ask this way and how to read each exit code; `rundr skill install` writes it into the agents' skills folders (`docs/skills.md`).
 
 What it is for, the spec, the answer, the limits and what is decided but not built: `docs/agent-panel.md`.
 

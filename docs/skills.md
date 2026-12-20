@@ -2,7 +2,7 @@
 
 A skill is a folder `skills/<name>/` at the repository's root with a `SKILL.md`: a front matter (`name`, `description`) and the instructions an agent reads. They follow the Agent Skills format
 (agentskills.io/specification: `name` is 1 to 64 lowercase letters, digits and single hyphens, and is the folder's name). `crates/rundr-skills` embeds each one in the binary (`include_str!`, one table;
-a test fails when a folder under `skills/` is not in it, when a front matter does not parse, or when its `name` is not the folder's), so an agent can be taught without a file to paste. Today: `board` (take tasks from the board and settle them) and `show` (ask the person a choice or keep a result in view, in the Agent panel: `docs/agent-panel.md`). The `show` skill ends in the catalog of components, which a test (`app/tests/all/skill_catalog.rs`) holds equal to `rundr show --catalog`.
+a test fails when a folder under `skills/` is not in it, when a front matter does not parse, or when its `name` is not the folder's), so an agent can be taught without a file to paste. Today: `show` (ask the person a choice or keep a result in view, in the Agent panel: `docs/agent-panel.md`). The `show` skill ends in the catalog of components, which a test (`app/tests/all/skill_catalog.rs`) holds equal to `rundr show --catalog`.
 
 ## Commands
 
@@ -71,7 +71,7 @@ a second process waits up to ten seconds, then finds the work done. Where the fi
 
 ## How an agent is told at launch
 
-Two ways: **launch**, arguments that append a short text to the system prompt when rundr starts the agent (the text names `<exe> skill list`, `<exe> skill show board` and `<exe> skill show show`, in code spans, and when `rundr` on `PATH` is not this binary says to run `<exe>` wherever a skill says `rundr`), and **folder**, above. No entry exists
+Two ways: **launch**, arguments that append a short text to the system prompt when rundr starts the agent (the text names `<exe> skill list` and `<exe> skill show show`, in code spans, and when `rundr` on `PATH` is not this binary says to run `<exe>` wherever a skill says `rundr`), and **folder**, above. No entry exists
 without its source; an agent that cannot be verified gets nothing, and `status` says "rundr does not know how to teach <agent>".
 
 |Agent|Launch|Source|
@@ -94,8 +94,8 @@ Settings › Terminal › Agents holds `agent_skills` in `settings.json`: `off` 
 |Setting|An agent rundr starts|Skills folders|
 |---|---|---|
 |`off`|nothing is added|nothing is written; changing to it from `installed` uninstalls; what is still on disk (changed by hand, a failed removal) is listed on the row|
-|`started`|`claude` and `pi` get `--append-system-prompt <text>` (three sentences naming `<exe> skill list`, `<exe> skill show board` and `<exe> skill show show`)|nothing is written; changing to it from `installed` uninstalls|
-|`installed`|exactly as `started`: told twice costs fifty words, told nothing is the harm|installed at the window's start when a found folder is not current (the start reads first), and when the setting becomes `installed`; uninstalled when it stops being so|
+|`started`|`claude` and `pi` get `--append-system-prompt <text>` (two sentences naming `<exe> skill list` and `<exe> skill show show`)|nothing is written; changing to it from `installed` uninstalls|
+|`installed`|exactly as `started`: told twice costs thirty-five words, told nothing is the harm|installed at the window's start when a found folder is not current or holds a skill rundr no longer carries (the start reads first), and when the setting becomes `installed`; uninstalled when it stops being so|
 
 `rundr_skills::launch::argv` decides the final argv, once, for the window's new space and new tab and for the engine's fresh agent of an automation (`rundr_settings::teach::engine_argv`, called in the thread that starts the
 agent and only when no template starts it; it reads `settings.json` each time and **adds nothing when the file cannot be read or parsed**, so a typo does not turn `off` into the default). It adds nothing when the setting is
