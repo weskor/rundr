@@ -3,8 +3,9 @@
 
 use super::forge::{Look, Poller, Reply, Said};
 use rundr_automations::model::Ms;
-use rundr_explain::forge::ForgeError;
-use rundr_explain::forge::watch::Step;
+use rundr_explain::forge::events::{Event, Job};
+use rundr_explain::forge::watch::{Step, Watched};
+use rundr_explain::forge::{Check, CheckStatus, ForgeError, Known, RequestDetails, RequestState, Review};
 use rundr_explain::model::Forge;
 
 const T0: Ms = 1_000_000;
@@ -87,4 +88,74 @@ fn eight_hard_failures_in_a_row_give_a_request_up_until_a_refresh() {
     assert!(p.plan(&w, now + 86_400_000).is_empty(), "given up: not asked, however long it is");
     p.refresh();
     assert_eq!(p.plan(&w, now + 86_400_001).len(), 1);
+}
+
+/// The request !565, open, its pipeline failing in the job `lint`.
+fn failing_read() -> Result<Reply, ForgeError> {
+    let check = |name: &str, status| Check { name: name.into(), status, url: None, external_url: None, duration: None, group: Some("test".into()) };
+    let details = RequestDetails {
+        number: 565,
+        forge: Forge::Gitlab,
+        host: "gitlab.com".into(),
+        url: "https://gitlab.com/a/b/-/merge_requests/565".into(),
+        state: RequestState::Open,
+        title: "Fix the thing".into(),
+        description: String::new(),
+        description_cut: false,
+        author: "me".into(),
+        draft: false,
+        source_branch: "fix".into(),
+        target_branch: "main".into(),
+        head_sha: Some("a1".into()),
+        created_at: None,
+        updated_at: None,
+        reviewers: Vec::new(),
+        labels: Vec::new(),
+        conflicts: false,
+        mergeable: Some(true),
+        checks: vec![check("build", CheckStatus::Passing), check("lint", CheckStatus::Failing), check("e2e", CheckStatus::Running)],
+        checks_more: false,
+    };
+    let read = Watched { details, review: Review::Pending, remarks: Vec::new(), unresolved: None, reads: None };
+    let known = Known { origin: rundr_explain::change::Origin { forge: Forge::Gitlab, repo_arg: "a/b".into() }, number: 565 };
+    Ok(Reply { step: Step::Read { known, fingerprint: None, read: Box::new(read) }, viewer: Some("me".into()) })
+}
+
+fn told(p: &mut Poller, branch: &str, result: Result<Reply, ForgeError>, now: Ms) -> Vec<Event> {
+    p.finish("a", &look(branch), result, now).0.map(|l| l.events).expect("a read landed")
+}
+
+/// A request that appears on a branch the poller has looked at and found none on is news from its first read: its failing job is told once. The same request met at the poller's very first look
+/// (the engine just started) and one that is the first of a branch that just changed are only a baseline: what was already failing is old news.
+#[test]
+fn a_request_that_appears_is_news_and_one_met_at_the_start_or_after_a_branch_change_is_a_baseline() {
+    let lint = Job { name: "lint".into(), stage: Some("test".into()) };
+    let quiet = rundr_automations::poll::QUIET_EVERY.as_millis() as Ms;
+    // Looked at, none; then a request with a failing job.
+    let mut p = Poller::default();
+    let w = wants(&["a"]);
+    assert_eq!(ids(&p.plan(&w, T0)), ["a"]);
+    p.finish("a", &look("fix"), none(), T0);
+    assert!(p.found_none("a"), "the automations' cursors are told the branch has none");
+    assert_eq!(ids(&p.plan(&w, T0 + quiet)), ["a"]);
+    assert_eq!(told(&mut p, "fix", failing_read(), T0 + quiet), [Event::ChecksFailed { jobs: vec![lint.clone()] }]);
+    assert!(!p.found_none("a"));
+    // Once: the next read of the same request tells nothing.
+    assert_eq!(ids(&p.plan(&w, T0 + quiet + 90_000)), ["a"]);
+    assert_eq!(told(&mut p, "fix", failing_read(), T0 + quiet + 90_000), []);
+
+    // The first look after a start finds it: a baseline.
+    let mut p = Poller::default();
+    assert_eq!(ids(&p.plan(&w, T0)), ["a"]);
+    assert!(!p.found_none("a"));
+    assert_eq!(told(&mut p, "fix", failing_read(), T0), []);
+
+    // The branch changes after a look that found none: the new branch's first request is a baseline.
+    let mut p = Poller::default();
+    assert_eq!(ids(&p.plan(&w, T0)), ["a"]);
+    p.finish("a", &look("fix"), none(), T0);
+    let other: Vec<(String, Look)> = vec![("a".to_owned(), look("other"))];
+    assert_eq!(ids(&p.plan(&other, T0 + 1_000)), ["a"], "another branch is looked at at once");
+    assert!(!p.found_none("a"), "what was read of the old branch is forgotten");
+    assert_eq!(told(&mut p, "other", failing_read(), T0 + 1_000), []);
 }

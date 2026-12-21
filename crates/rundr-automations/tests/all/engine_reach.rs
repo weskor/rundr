@@ -110,6 +110,52 @@ fn a_restart_replays_from_the_last_committed_state_and_only_what_was_not_seen() 
 }
 
 #[test]
+fn a_request_that_appears_after_an_empty_look_is_news_from_its_first_read_and_told_once() {
+    let (mut h, a) = setup();
+    let id = on_failed(&mut h, &a);
+    h.empty(&a);
+    // The poller tells it live (the failure of the first read), and the full read follows: the cursor, listening, takes it without telling it again.
+    poll(&mut h, &a, watched("h1", &failing(&["lint"]), &[], None), vec![Forge::ChecksFailed { jobs: vec![job("lint")] }]);
+    assert_eq!(texts(&h), ["lint"]);
+    assert_eq!(replayed(&h, &a), [false]);
+    h.advance(90);
+    h.read(&a, watched("h1", &failing(&["lint"]), &[], None));
+    assert_eq!(h.typed.len(), 1);
+    assert_eq!(info(&h, &a, &id).run_count, 1);
+}
+
+#[test]
+fn a_cursor_that_read_no_request_replays_what_failed_in_the_request_that_appeared_while_rundr_was_closed() {
+    let (mut h, a) = setup();
+    on_failed(&mut h, &a);
+    h.empty(&a);
+    h.advance(120);
+    restart(&mut h, &a);
+    h.advance(120);
+    // The poller of the new run has no memory (its first read is a baseline, no live event); the cursor knew the branch had none, so the failure is replayed once.
+    h.read(&a, watched("h1", &failing(&["lint"]), &[], None));
+    assert_eq!(texts(&h), ["lint"]);
+    assert_eq!(replayed(&h, &a), [true]);
+    h.advance(120);
+    restart(&mut h, &a);
+    h.read(&a, watched("h1", &failing(&["lint"]), &[], None));
+    assert_eq!(h.typed.len(), 1, "not again after another start");
+}
+
+#[test]
+fn a_request_met_with_no_cursor_is_a_baseline_and_an_empty_look_does_not_reset_a_cursor_that_has_a_request() {
+    let (mut h, a) = setup();
+    on_failed(&mut h, &a);
+    // No cursor and no empty look: the first read is a baseline, whatever is failing in it.
+    h.read(&a, watched("h1", &failing(&["lint"]), &[], None));
+    assert!(h.typed.is_empty());
+    // An empty look (the request was closed and not replaced) leaves the cursor of that request alone: the same failure is not news when it is read again.
+    h.empty(&a);
+    h.read(&a, watched("h1", &failing(&["lint"]), &[], None));
+    assert!(h.typed.is_empty());
+}
+
+#[test]
 fn four_restarts_each_replay_from_the_cursor_the_one_before_committed() {
     let (mut h, a) = setup();
     let id = on_failed(&mut h, &a);

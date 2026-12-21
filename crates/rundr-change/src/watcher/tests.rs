@@ -196,15 +196,16 @@ fn a_failing_check_the_checks_passing_and_a_conflict_are_said_once_each_and_the_
 }
 
 #[test]
-fn a_request_first_seen_blocked_and_another_requests_state_are_not_changes() {
+fn a_request_that_appears_is_news_and_another_requests_first_state_is_not_a_change() {
     let (mut w, t0) = (Watcher::default(), Instant::now());
     let bad = |n| info(Forge::Github, n, Checks::Failing, Review::Pending);
-    // A look that found nothing, then a request already failing: there was nothing being watched to change.
+    // A look that found nothing, then a request already failing: it appeared, so what fails in it is news.
     w.slots.entry("sp1".into()).or_default().wanted = Some(look("fix", "a1"));
     w.slots.get_mut("sp1").unwrap().running = true;
     w.running = 1;
     w.finish("sp1", &look("fix", "a1"), reply(Ok(None)), t0);
-    assert_eq!(run(&mut w, "sp1", t0, 10, bad(5)), []);
+    let appeared = run(&mut w, "sp1", t0, 10, bad(5));
+    assert!(matches!(events_of(&appeared).as_slice(), [Event::ChecksFailed { jobs }] if jobs.len() == 1 && jobs[0].name == "build"), "{appeared:?}");
     // A different request on the branch (the first was merged, a new one opened): its first state says nothing.
     assert_eq!(run(&mut w, "sp1", t0, 20, info(Forge::Github, 6, Checks::Passing, Review::Pending)), []);
     let after = run(&mut w, "sp1", t0, 30, bad(6));

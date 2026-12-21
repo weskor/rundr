@@ -94,6 +94,49 @@ fn the_first_look_tells_nothing_whatever_it_finds() {
 }
 
 #[test]
+fn a_request_that_appears_after_an_empty_look_is_news_from_its_first_read() {
+    let busy = with_remark(with_reviewer(failing("test / unit"), "ana", ReviewState::ChangesRequested), "n1", "ana");
+    let mut conflicting = busy.clone();
+    conflicting.details.conflicts = true;
+    conflicting.details.mergeable = Some(false);
+    let mut seen = Seen::empty();
+    assert!(seen.is_empty());
+    let first = seen.next(&conflicting, Some("me"));
+    assert_eq!(
+        first,
+        [
+            Event::ChecksFailed { jobs: vec![job("test / unit")] },
+            Event::Conflicts,
+            Event::Review { login: "ana".into(), state: ReviewState::ChangesRequested },
+        ]
+    );
+    assert!(!seen.is_empty());
+    assert_eq!(seen.number(), Some(565));
+    assert_eq!(seen.next(&conflicting, Some("me")), [], "told once");
+    // The account's own comment is left out, as ever.
+    let mut mine = Seen::empty();
+    assert_eq!(mine.next(&with_remark(read(), "n2", "me"), Some("me")), [Event::ChecksPassed { count: 1 }], "no comment event");
+    // A request that is already over when it is first found tells nothing, and a clean one tells nothing.
+    let mut over = Seen::empty();
+    assert_eq!(over.next(&with_state(failing("unit"), RequestState::Merged), Some("me")), []);
+    assert!(over.ended());
+    assert_eq!(Seen::empty().next(&read(), Some("me")), [Event::ChecksPassed { count: 1 }], "a pipeline that already passed is news too");
+    // A push after that makes what is still failing news for the new commit, as for any request.
+    assert_eq!(seen.next(&with_head(conflicting.clone(), "b2"), Some("me")), [Event::ChecksFailed { jobs: vec![job("test / unit")] }, Event::Conflicts]);
+}
+
+#[test]
+fn a_cursor_saved_by_an_older_build_still_reads_back() {
+    // What a cursor saved by an older build holds (a request's number) reads back, and an empty one survives a round trip.
+    let cursor: Seen = serde_json::from_value(serde_json::to_value(Seen::first(&failing("unit"))).unwrap()).unwrap();
+    assert_eq!(cursor.number(), Some(565));
+    let empty: Seen = serde_json::from_str(&serde_json::to_string(&Seen::empty()).unwrap()).unwrap();
+    assert!(empty.is_empty());
+    let mut old: Seen = serde_json::from_str(r#"{"number":565,"head":"a1","failed":[],"passed":false,"owed":false,"conflicts":false,"reviews":{},"remarks":[],"ended":false}"#).unwrap();
+    assert_eq!(old.next(&failing("unit"), Some("me")), [Event::ChecksFailed { jobs: vec![job("unit")] }]);
+}
+
+#[test]
 fn a_check_that_fails_is_told_once_and_again_only_for_a_job_that_was_not_failing() {
     let mut seen = Seen::first(&read());
     assert_eq!(seen.next(&failing("test / unit"), Some("me")), [Event::ChecksFailed { jobs: vec![job("test / unit")] }]);
@@ -219,6 +262,6 @@ fn merged_or_closed_is_told_once_ends_the_watch_and_a_reopened_request_starts_ov
     let mut other = failing("unit");
     other.details.number = 566;
     assert_eq!(seen.next(&other, Some("me")), []);
-    assert_eq!(seen.number(), 566);
+    assert_eq!(seen.number(), Some(566));
 }
 

@@ -668,7 +668,13 @@ impl Host {
                 Said::GivenUp { workspace } => self.said("forge", &format!("giving up on the request of {workspace} after repeated failures; a refresh asks again")),
             }
         }
-        let Some(landed) = landed else { return };
+        let Some(landed) = landed else {
+            // The branch was looked at and has no request: the automations' cursors learn it, so the request that appears next is news from its first read.
+            if answered && self.forge.found_none(&workspace) {
+                self.run_inputs(vec![Input::Empty { workspace, now }]);
+            }
+            return;
+        };
         let name = self.found.iter().find(|f| f.ws.key == workspace).map_or(workspace.clone(), |f| f.ws.name.clone());
         let mut inputs = Vec::new();
         if let Some(read) = landed.read {

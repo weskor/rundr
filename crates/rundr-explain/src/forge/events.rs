@@ -10,8 +10,10 @@
 //! * the branch starts to conflict ([`Event::Conflicts`]);
 //! * the request is merged or closed ([`Event::Ended`]): the watch of it ends.
 //!
-//! [`Seen`] is the memory: what was already told. The first read of a request only fills it in (no events), a state is never told twice, and a push
-//! (a new head commit) makes a failure, a pass or a conflict that is still there news for the new commit, as in t3code.
+//! [`Seen`] is the memory: what was already told. The first read of a request that was not being waited for only fills it in (no events: what is
+//! already there when a watch starts is old news); a request that **appears** on a branch that was read to have none ([`Seen::empty`]) is news from
+//! its first read, as if it had changed since an empty one. A state is never told twice, and a push (a new head commit) makes a failure, a pass or a
+//! conflict that is still there news for the new commit, as in t3code.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -79,7 +81,8 @@ impl Event {
 /// the watch was not listening (see `rundr_automations::engine`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
-    number: u64,
+    /// The request this is the memory of; none: the branch was read to have no open request, so the first one that appears is news.
+    number: Option<u64>,
     head: Option<String>,
     failed: BTreeSet<Job>,
     passed: bool,
@@ -92,9 +95,19 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// The first read of a request: everything in it is already known, and nothing is told.
+    /// The memory of a branch that was read to have no open request: the first request that appears is news ([`Seen::next`]).
+    pub fn empty() -> Seen {
+        Seen::default()
+    }
+
+    /// Whether this is [`Seen::empty`]: no request was read yet, and the branch is known to have none.
+    pub fn is_empty(&self) -> bool {
+        self.number.is_none()
+    }
+
+    /// The first read of a request nobody waited for (the watch just started, or the branch just changed): everything in it is already known, and nothing is told.
     pub fn first(read: &Watched) -> Seen {
-        let mut seen = Seen { number: read.details.number, ..Seen::default() };
+        let mut seen = Seen { number: Some(read.details.number), ..Seen::default() };
         seen.update(read, None, true);
         seen.owed = false;
         // A request that is already merged or closed at the first look is over, and nothing is told of it.
@@ -107,14 +120,18 @@ impl Seen {
         self.ended
     }
 
-    pub fn number(&self) -> u64 {
+    pub fn number(&self) -> Option<u64> {
         self.number
     }
 
-    /// The events of `read`, and what is now told. `viewer` is the account asking: its own comments and reviews raise nothing. A read of another
-    /// request, or one that finds a merged or closed request open again, starts over silently.
+    /// The events of `read`, and what is now told. `viewer` is the account asking: its own comments and reviews raise nothing. The first request
+    /// read after [`Seen::empty`] is told as if it had changed since an empty read; a read of another request, or one that finds a merged or
+    /// closed request open again, starts over silently.
     pub fn next(&mut self, read: &Watched, viewer: Option<&str>) -> Vec<Event> {
-        if read.details.number != self.number || (self.ended && read.details.state == RequestState::Open) {
+        if self.is_empty() {
+            return self.appeared(read, viewer);
+        }
+        if Some(read.details.number) != self.number || (self.ended && read.details.state == RequestState::Open) {
             *self = Seen::first(read);
             return Vec::new();
         }
@@ -125,6 +142,16 @@ impl Seen {
             self.ended = true;
             return vec![Event::Ended { merged: read.details.state == RequestState::Merged }];
         }
+        self.update(read, viewer, false)
+    }
+
+    /// A request on a branch that had none. One that is already merged or closed is over and tells nothing.
+    fn appeared(&mut self, read: &Watched, viewer: Option<&str>) -> Vec<Event> {
+        if read.details.state != RequestState::Open {
+            *self = Seen::first(read);
+            return Vec::new();
+        }
+        self.number = Some(read.details.number);
         self.update(read, viewer, false)
     }
 

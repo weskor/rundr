@@ -402,9 +402,10 @@ impl Watcher {
                 slot.read_at = None;
                 slot.next = Some(now + QUIET_EVERY);
                 // A request that ended keeps its words on the sidebar until they have been shown long enough; the memory of it stays, so that
-                // reopening it is told apart from a new request.
+                // reopening it is told apart from a new request. Otherwise the branch was looked at and has none: the request that appears next is
+                // news, not a baseline.
                 if !slot.seen.as_ref().is_some_and(Seen::ended) {
-                    slot.seen = None;
+                    slot.seen = Some(Seen::empty());
                 }
                 if !self.latest.get(id).is_some_and(|l| l.ended) {
                     self.found.remove(id);

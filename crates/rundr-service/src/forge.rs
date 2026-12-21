@@ -226,8 +226,9 @@ impl Poller {
                 slot.fingerprint = None;
                 slot.read_at = None;
                 slot.next = Some(now + ms(poll::QUIET_EVERY));
+                // The branch was looked at and has none: the request that appears next is news, not a baseline. (One that ended keeps its memory, to tell it reopened.)
                 if !slot.seen.as_ref().is_some_and(Seen::ended) {
-                    slot.seen = None;
+                    slot.seen = Some(Seen::empty());
                 }
                 None
             }
@@ -302,6 +303,11 @@ impl Poller {
             }
         }
         said
+    }
+
+    /// Whether the last look at a workspace's branch found it has no open request: what the automations' cursors learn ([`rundr_automations::engine::Input::Empty`]).
+    pub fn found_none(&self, id: &str) -> bool {
+        self.slots.get(id).is_some_and(|s| s.seen.as_ref().is_some_and(Seen::is_empty))
     }
 
     /// Where the open request of a workspace is, when it has one.
