@@ -544,7 +544,7 @@ impl Host {
     fn load_workspaces(&mut self, now: Ms) {
         let path = self.dir.join("workspaces.json");
         let Some(list) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Vec<Workspace>>(&t).ok()) else { return };
-        self.found = list.iter().map(|ws| Found { space: reach::Space { id: String::new(), terminals: Vec::new() }, ws: ws.clone() }).collect();
+        self.found = list.iter().map(|ws| Found { space: reach::Space { id: String::new(), terminals: Vec::new() }, ws: ws.clone(), head: String::new() }).collect();
         self.run_inputs(vec![Input::Workspaces { now, list }]);
     }
 
@@ -627,13 +627,18 @@ impl Host {
                 keys.push(k);
             }
         }
-        let wants: Vec<(String, Look)> = keys
+        let wants: Vec<(String, Look, String)> = keys
             .into_iter()
             .filter_map(|key| {
-                let ws = &self.found.iter().find(|f| f.ws.key == key)?.ws;
-                (!ws.branch.is_empty() && !ws.repo.is_empty()).then(|| (key, Look { top: ws.directory.clone(), branch: ws.branch.clone() }))
+                let found = self.found.iter().find(|f| f.ws.key == key)?;
+                let ws = &found.ws;
+                (!ws.branch.is_empty() && !ws.repo.is_empty()).then(|| (key, Look { top: ws.directory.clone(), branch: ws.branch.clone() }, found.head.clone()))
             })
             .collect();
+        for (key, _, head) in &wants {
+            self.forge.head(key, head, now);
+        }
+        let wants: Vec<(String, Look)> = wants.into_iter().map(|(key, look, _)| (key, look)).collect();
         for (workspace, look, ask) in self.forge.plan(&wants, now) {
             let (tx, probe) = (self.tx.clone(), self.cfg.probes.forge.clone());
             let _ = std::thread::Builder::new().name("rundr-forge".into()).spawn(move || {

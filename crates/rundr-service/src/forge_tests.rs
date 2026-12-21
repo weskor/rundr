@@ -159,3 +159,64 @@ fn a_request_that_appears_is_news_and_one_met_at_the_start_or_after_a_branch_cha
     assert!(!p.found_none("a"), "what was read of the old branch is forgotten");
     assert_eq!(told(&mut p, "other", failing_read(), T0 + 1_000), []);
 }
+
+/// A branch with no request whose head commit moved is looked at at the open pace for ten minutes after the move, and at the quiet one again after; a head that did not move keeps the quiet pace.
+#[test]
+fn a_branch_without_a_request_is_looked_at_at_the_open_pace_for_a_while_after_its_head_moved() {
+    use rundr_automations::poll::{FRESH_FOR, OPEN_EVERY, QUIET_EVERY};
+    let (open, quiet, fresh) = (OPEN_EVERY.as_millis() as Ms, QUIET_EVERY.as_millis() as Ms, FRESH_FOR.as_millis() as Ms);
+    let mut p = Poller::default();
+    let w = wants(&["a"]);
+    p.head("a", "a1", T0);
+    assert_eq!(ids(&p.plan(&w, T0)), ["a"]);
+    p.finish("a", &look("fix"), none(), T0);
+    assert_eq!(p.wake(), Some(T0 + quiet), "the first sight of a head is no move");
+    p.head("a", "a1", T0 + 1_000);
+    p.head("a", "", T0 + 2_000);
+    assert_eq!(p.wake(), Some(T0 + quiet), "a head that did not move (or is not known) keeps the quiet pace");
+    // It moves: the look that waits out the quiet interval is brought forward.
+    let moved = T0 + 10_000;
+    p.head("a", "b2", moved);
+    assert_eq!(p.wake(), Some(moved + open));
+    assert!(p.plan(&w, moved + open - 1).is_empty());
+    let mut now = moved + open;
+    loop {
+        assert_eq!(ids(&p.plan(&w, now)), ["a"], "looked at at {now}");
+        p.finish("a", &look("fix"), none(), now);
+        let wait = p.wake().expect("the next look") - now;
+        if now - moved < fresh {
+            assert_eq!(wait, open, "{} ms after the move", now - moved);
+        } else {
+            assert_eq!(wait, quiet, "{} ms after the move", now - moved);
+            break;
+        }
+        now += wait;
+    }
+}
+
+/// A back-off after a failed read is not shortened by a head that moved, before or after the failure, and neither is a branch whose request is open brought forward.
+#[test]
+fn a_head_that_moved_does_not_shorten_a_back_off() {
+    use rundr_automations::poll::backoff;
+    let w = wants(&["a"]);
+    let boom = || Err(ForgeError::Offline(Forge::Gitlab));
+    // The head moves while the look waits out a failure.
+    let mut p = Poller::default();
+    p.head("a", "a1", T0);
+    p.plan(&w, T0);
+    p.finish("a", &look("fix"), boom(), T0);
+    let due = p.wake();
+    assert_eq!(due, Some(T0 + backoff(1, false).as_millis() as Ms));
+    p.head("a", "b2", T0 + 1_000);
+    assert_eq!(p.wake(), due, "the back-off stands");
+    assert!(p.plan(&w, T0 + 1_000 + 90_000).is_empty());
+    // The head moved before the look that fails.
+    let mut p = Poller::default();
+    p.head("a", "a1", T0);
+    p.plan(&w, T0);
+    p.finish("a", &look("fix"), none(), T0);
+    p.head("a", "b2", T0 + 1_000);
+    assert_eq!(ids(&p.plan(&w, T0 + 1_000 + 90_000)), ["a"]);
+    p.finish("a", &look("fix"), boom(), T0 + 91_000);
+    assert_eq!(p.wake(), Some(T0 + 91_000 + backoff(1, false).as_millis() as Ms));
+}

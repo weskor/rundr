@@ -33,7 +33,7 @@ mod watch_tests;
 pub use details::Detail;
 use crate::request::Fetch;
 
-pub use rundr_automations::poll::{FULL_EVERY, MOST_RUNNING, OPEN_EVERY, QUIET_EVERY, backoff, pause_for};
+pub use rundr_automations::poll::{FRESH_FOR, FULL_EVERY, MOST_RUNNING, OPEN_EVERY, QUIET_EVERY, backoff, pause_for, quiet_wait};
 use rundr_automations::phase;
 use rundr_automations::poll::Stop;
 /// Nothing runs once the window has been inactive for more than this.
@@ -123,6 +123,8 @@ struct Slot {
     health: phase::State,
     /// A refresh: the next poll reads in full.
     force: bool,
+    /// When the head commit of the branch was last seen to move: while it is recent a space without a request is polled at the open pace ([`quiet_wait`]).
+    head_moved: Option<Instant>,
 }
 
 /// What the person is told, decided by the watcher and worded by `Rundr`.
@@ -325,10 +327,13 @@ impl Watcher {
                 slot.seen = None;
                 slot.read_at = None;
                 slot.open = false;
+                slot.head_moved = None;
                 phase::step(&mut slot.health, phase::Event::Elsewhere);
                 if let Some(d) = self.details.get_mut(id) {
                     d.forget();
                 }
+            } else if slot.wanted.as_ref().is_some_and(|w| !w.head.is_empty() && !look.head.is_empty() && w.head != look.head) {
+                slot.head_moved = Some(now);
             }
             slot.wanted = Some(look.clone());
             let blocked = !awake || slot.running || self.running >= MOST_RUNNING || slot.health.is_given_up() || slot.forge.is_some_and(|f| self.stopped_for(f, slot.host.as_deref())) || self.paused(&slot, now);
@@ -400,7 +405,7 @@ impl Watcher {
                 slot.known = None;
                 slot.fingerprint = None;
                 slot.read_at = None;
-                slot.next = Some(now + QUIET_EVERY);
+                slot.next = Some(now + quiet_wait(slot.head_moved.map(|at| now.saturating_duration_since(at))));
                 // A request that ended keeps its words on the sidebar until they have been shown long enough; the memory of it stays, so that
                 // reopening it is told apart from a new request. Otherwise the branch was looked at and has none: the request that appears next is
                 // news, not a baseline.
@@ -438,7 +443,7 @@ impl Watcher {
                     slot.open = false;
                     slot.known = None;
                     slot.fingerprint = None;
-                    slot.next = Some(now + QUIET_EVERY);
+                    slot.next = Some(now + quiet_wait(slot.head_moved.map(|at| now.saturating_duration_since(at))));
                 } else {
                     slot.open = true;
                     slot.known = Some(known);

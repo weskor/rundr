@@ -104,13 +104,14 @@ pub struct Timing {
     pub live_debounce: Ms,
     /// Git is asked about a workspace this often, where a `git` automation listens.
     pub git_every: Ms,
-    /// The layout and the folders' git facts are read again this often (and at once when the layout document changes).
+    /// The layout and the folders' git facts are read again this often (and at once when the layout document changes). It is also how soon the engine sees a push: a branch whose head moved is polled for its request at the open pace
+    /// ([`rundr_automations::poll::FRESH_FOR`]) from then on, so this is kept near that pace (90 s).
     pub layout_every: Ms,
 }
 
 impl Default for Timing {
     fn default() -> Self {
-        Timing { renew: rundr_automations::lease::RENEW, reread: 30_000, live_debounce: 250, git_every: 30_000, layout_every: 300_000 }
+        Timing { renew: rundr_automations::lease::RENEW, reread: 30_000, live_debounce: 250, git_every: 30_000, layout_every: 90_000 }
     }
 }
 

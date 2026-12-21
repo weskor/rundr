@@ -20,6 +20,8 @@ use crate::reach::{Records, Space};
 pub struct Found {
     pub space: Space,
     pub ws: Workspace,
+    /// The commit the checkout is at (empty: not known, as for a workspace the previous engine kept): not part of the workspace, so that a commit is no change of the layout.
+    pub head: String,
 }
 
 /// The folder a space's first terminal works in now (the core's record says: the program's own working folder, else where it was started), else the space's own.
@@ -50,7 +52,7 @@ pub fn found(document: &Document, records: &Records, probes: &Probes, home: &str
         // Two spaces on one folder are one workspace: the first stands for both, and it has the terminals of both.
         match out.iter_mut().find(|f| f.ws.key == ws.key) {
             Some(same) => same.space.terminals.extend(terminals),
-            None => out.push(Found { space: Space { id: space.id.clone(), terminals }, ws }),
+            None => out.push(Found { space: Space { id: space.id.clone(), terminals }, ws, head: info.head.clone() }),
         }
     }
     out
