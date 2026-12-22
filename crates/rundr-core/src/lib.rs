@@ -78,6 +78,7 @@ pub mod machine_add;
 pub mod machine_state;
 pub mod mirror;
 pub mod mirror_sync;
+pub mod space_folders;
 pub mod spaces;
 pub mod narrow;
 pub mod nav;

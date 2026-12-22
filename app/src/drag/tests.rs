@@ -9,9 +9,10 @@ fn geometry() -> Geometry {
         strip: Some([0.0, 0.0, 1000.0, 44.0]),
         tabs: vec![("a".into(), [10.0, 8.0, 130.0, 28.0]), ("b".into(), [146.0, 8.0, 130.0, 28.0]), ("c".into(), [282.0, 8.0, 130.0, 28.0])],
         spaces: vec![
-            SpaceRow { space: "sp1".into(), rect: [0.0, 60.0, 260.0, 28.0], accepts: false, parent: None },
-            SpaceRow { space: "sp2".into(), rect: [0.0, 90.0, 260.0, 28.0], accepts: true, parent: None },
+            SpaceRow { space: "sp1".into(), rect: [0.0, 60.0, 260.0, 28.0], accepts: false, parent: None, folder: None },
+            SpaceRow { space: "sp2".into(), rect: [0.0, 90.0, 260.0, 28.0], accepts: true, parent: None, folder: None },
         ],
+        folders: Vec::new(),
         panes: vec![("p1".into(), [270.0, 60.0, 400.0, 500.0]), ("p2".into(), [680.0, 60.0, 300.0, 500.0])],
     }
 }

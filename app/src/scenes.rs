@@ -33,7 +33,7 @@ mod since;
 mod rich;
 
 mod spaces;
-use spaces::{avatars, names, rail, sidebar, sidebar_local, trees};
+use spaces::{rail, sidebar, sidebar_local};
 pub(crate) mod shell;
 pub(crate) mod side;
 use rundr_feature_side::{By, Focus, State, Tabs};
@@ -73,9 +73,6 @@ const SCENES: &[Scene] = &[
     ("settings-machines", settings::machines),
     ("peek", peek),
     ("rail", rail),
-    ("avatars", avatars),
-    ("names", names),
-    ("trees", trees),
     ("sidebar", sidebar),
     ("sidebar-local", sidebar_local),
     ("agents", activity_scenes::agents),
@@ -217,8 +214,6 @@ const SCENES: &[Scene] = &[
     ("term-prompt-none", term::prompt_none),
     // The story playground (`stories`).
     ("story", crate::stories::scene),
-    ("drag", shell::drag),
-    ("spaces-nested", shell::spaces_nested),
     ("spaces-menu", shell::spaces_menu),
     ("spaces-menu-live", shell::spaces_menu_live),
     ("spaces-drag-block", shell::spaces_drag_block),

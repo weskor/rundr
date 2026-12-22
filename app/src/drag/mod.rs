@@ -19,7 +19,7 @@ pub(crate) mod pointer_tests;
 pub use view::overlay;
 
 use crate::state::Rundr;
-use machine::{Effect, Event, Geometry, Intent, Rect, Source, SpaceRow, State, step};
+use machine::{Effect, Event, Geometry, Intent, FolderRow, Rect, Source, SpaceRow, State, step};
 use rundr_ui::motion::{self, Reason};
 use rune::{Cursor, Drag, El, Phase, Tx};
 use serde_json::json;
@@ -112,16 +112,15 @@ pub fn pane(e: El, id: &str) -> El {
     })
 }
 
-/// A space's row drags the space among the rows of its list; a press that is not a drag is `select`.
-pub fn space(e: El, id: &str, select: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    let id = id.to_owned();
+/// A row of the sidebar's list (a space's, a folder's head) drags what it is of; a press that is not a drag is `press`.
+pub fn sidebar_row(e: El, source: Source, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     e.on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| {
-        let id = id.clone();
-        handle(s, d, tx, move |_| Some(Source::Space { space: id }));
+        let source = source.clone();
+        handle(s, d, tx, move |_| Some(source));
     })
     .on_press(move |s: &mut Rundr, tx: &mut Tx| {
         if step(&mut s.drag.state, Event::Press) == Effect::Click {
-            select(s, tx);
+            press(s, tx);
         }
     })
 }
@@ -202,6 +201,7 @@ impl Rundr {
         let source_space = match self.drag.state.source() {
             Some(Source::Tab { tab, .. }) => self.model.space_of(tab).map(|sp| (sp.id.clone(), sp.machine.clone())),
             Some(Source::Space { space }) => self.model.space(space).map(|sp| (sp.id.clone(), sp.machine.clone())),
+            Some(Source::Folder { folder }) => self.ui.folders.get(folder).map(|f| (f.id.clone(), f.machine.clone())),
             _ => None,
         };
         let by_row = matches!(self.drag.state.source(), Some(Source::Space { .. }));
@@ -225,17 +225,24 @@ impl Rundr {
                     let rect = rects.rect(&format!("space:{}", sp.id))?;
                     // A tab goes to another space of its machine; a space goes among the rows of its own list, itself included (where it already is).
                     let accepts = source_space.as_ref().is_some_and(|(id, machine)| *machine == sp.machine && if by_row { self.drag.movable.borrow().contains(&sp.id) } else { *id != sp.id });
-                    Some(SpaceRow { space: sp.id.clone(), rect, accepts, parent: parent.filter(|_| row.tree).map(str::to_owned) })
+                    let folder = self.ui.folders.of(parent.unwrap_or(&sp.id)).map(|f| f.id.clone());
+                    Some(SpaceRow { space: sp.id.clone(), rect, accepts, parent: parent.filter(|_| row.tree).map(str::to_owned), folder })
                 })
                 .collect()
         };
+        // The folders' heads the sidebar built; a drop goes to those of its own machine.
+        let head = |f: &rundr_core::space_folders::Folder| {
+            let rect = self.drag.rows.borrow().contains(&f.id).then(|| rects.rect(&format!("folder:{}", f.id)))??;
+            Some(FolderRow { folder: f.id.clone(), rect, accepts: true })
+        };
+        let folders = source_space.as_ref().filter(|_| !sidebar_out).map(|(_, machine)| self.ui.folders.on(machine.as_deref()).filter_map(head).collect()).unwrap_or_default();
         // The panes are where they are drawn only while they are drawn: not under a page, not while the side panel is maximised over them.
         let in_front = !self.page_front() && !self.side_state().is_maximised();
         let panes = match self.model.active_tab().filter(|_| in_front) {
             Some(tab) => self.tree_blocks(tab).into_iter().filter(|n| n.is_pane()).filter_map(|n| self.rects.get(&format!("{}#frame", n.id)).map(|r| (n.id.clone(), *r))).collect(),
             None => Vec::new(),
         };
-        Geometry { strip: rects.rect("titlebar"), tabs, spaces, panes }
+        Geometry { strip: rects.rect("titlebar"), tabs, spaces, folders, panes }
     }
 
     /// Does what the release means, through the command of the same name.

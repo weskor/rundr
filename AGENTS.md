@@ -26,6 +26,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the Changes view's parts | `crates/features/{overview,review,walkthrough}/src/lib.rs` |
 | the Files pane, Search, Rewind, Tips, Dictation, Open in, New worktree | `crates/features/{files,find-files,rewind,tips,dictation,open-in,worktree}/src/lib.rs` |
 | the Settings page, the shortcut editor | `crates/features/settings/src/lib.rs` (rows that need the window: `app/src/settings_page/`) |
+| folders in the Spaces list, folding a repository's worktrees (the model: `crates/rundr-core/src/space_folders.rs`) | `crates/features/spaces/src/lib.rs` |
 | the side region beside the terminals | `crates/features/side/src/lib.rs` (driver: `app/src/side/`) |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |

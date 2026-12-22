@@ -90,6 +90,7 @@ pub fn registry() -> &'static Registry {
         rundr_feature_open_in::register(&mut r);
         rundr_feature_settings::register(&mut r);
         rundr_feature_worktree::register(&mut r);
+        rundr_feature_spaces::register(&mut r);
         rundr_feature_files::register(&mut r);
         rundr_feature_automations_ui::register(&mut r);
         rundr_feature_agent_panel::register(&mut r);

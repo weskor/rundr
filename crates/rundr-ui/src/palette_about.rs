@@ -9,6 +9,8 @@ const ABOUT: &[(&str, &str)] = &[
     ("space.rename", "Change the name of a space"),
     ("space.shift:up", "Move the space, with its worktrees, up the list"),
     ("space.shift:down", "Move the space, with its worktrees, down the list"),
+    ("folder.new", "An empty folder to sort spaces into"),
+    ("space.fold", "Hide or show the worktrees under the selected repository"),
     ("tab.new", "A new tab with a terminal"),
     ("tab.close", "End a tab and its terminals"),
     ("tab.rename", "Change the name of a tab"),

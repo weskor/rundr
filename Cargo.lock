@@ -3228,6 +3228,7 @@ dependencies = [
  "rundr-feature-rewind",
  "rundr-feature-settings",
  "rundr-feature-side",
+ "rundr-feature-spaces",
  "rundr-feature-terminal-safety",
  "rundr-feature-tips",
  "rundr-feature-walkthrough",
@@ -3529,6 +3530,20 @@ dependencies = [
  "rune",
  "rune-theme-opencode",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rundr-feature-spaces"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-core",
+ "rundr-kernel",
+ "rundr-ui",
+ "rune",
+ "rune-kit-core",
+ "rune-theme-opencode",
  "serde_json",
 ]
 

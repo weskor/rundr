@@ -157,7 +157,8 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
     let (up, down) = s.space_shifts(space);
     let menu = menu
         .item(keyed(s, "up", "Move space up", "space.shift:up").enabled(up))
-        .item(keyed(s, "down", "Move space down", "space.shift:down").enabled(down))
+        .item(keyed(s, "down", "Move space down", "space.shift:down").enabled(down));
+    let menu = rundr_feature_spaces::menu::add(s, menu, space, s.folded(&rundr_feature_spaces::menu::fold_key(space)))
         .separator()
         .item(Item::new("automations", "Automations for this space\u{2026}"))
         .item(Item::new("rename", "Rename"))
@@ -169,6 +170,9 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
             && rundr_feature_open_in::menu::pick(s, id, place, tx)
         {
             return;
+        }
+        if let Some((command, args)) = picked.and_then(|id| rundr_feature_spaces::menu::pick(id, &space)) {
+            return s.run(command, args, tx);
         }
         match picked {
             Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
@@ -183,6 +187,16 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
             Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
             Some("close") => s.run("space.close", json!({ "id": space }), tx),
             _ => {}
+        }
+    });
+}
+
+/// A folder's in the Spaces list: rename, its place, remove.
+pub fn folder(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
+    let (menu, id) = (rundr_feature_spaces::menu::of_folder(s, id), id.to_owned());
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
+        if let Some((command, args)) = picked.and_then(|row| rundr_feature_spaces::menu::pick_of_folder(row, &id)) {
+            s.run(command, args, tx);
         }
     });
 }

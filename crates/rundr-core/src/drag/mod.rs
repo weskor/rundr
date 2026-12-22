@@ -47,6 +47,8 @@ pub enum Source {
     Pane { pane: String, only: bool },
     /// A space's row in the sidebar: a checkout moves as a block with the worktrees nested under it, a nested worktree among its checkout's.
     Space { space: String },
+    /// A folder's head in the sidebar: the folder moves with its spaces.
+    Folder { folder: String },
 }
 
 /// A space's row in the sidebar.
@@ -59,6 +61,16 @@ pub struct SpaceRow {
     /// The checkout this row is nested under (a worktree's row); none for a row of the list's first level. A space dragged by its row lands among the rows that have the
     /// same parent as it, and a checkout's block is its row and the rows that have it for a parent.
     pub parent: Option<String>,
+    /// The folder the row is in, if any.
+    pub folder: Option<String>,
+}
+
+/// A folder's head in the sidebar. `accepts`: it is on the machine of what is dragged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FolderRow {
+    pub folder: String,
+    pub rect: Rect,
+    pub accepts: bool,
 }
 
 /// Where everything a drop can land on is, as the last layout put it (the view reports it; the hit test reads only this).
@@ -69,6 +81,7 @@ pub struct Geometry {
     /// The strip's tabs the person can drop beside, left to right.
     pub tabs: Vec<(String, Rect)>,
     pub spaces: Vec<SpaceRow>,
+    pub folders: Vec<FolderRow>,
     /// The panes of the shown tab and their frames.
     pub panes: Vec<(String, Rect)>,
 }
@@ -90,6 +103,10 @@ pub enum Intent {
     PaneToTab { pane: String, anchor: String, before: bool },
     /// The space (with the rows nested under it) goes before or after `target`'s block (`space.move`).
     MoveSpace { space: String, target: String, before: bool },
+    /// The space (with the rows nested under it) goes into `folder` (`folder.put`).
+    JoinFolder { space: String, folder: String },
+    /// The folder goes before or after `target` (`folder.move`).
+    MoveFolder { folder: String, target: String, before: bool },
 }
 
 /// What the view draws for the target of the lifted thing, in OpenCode's way: a 2 pt line where a tab would land between two, a ring on the tab or
@@ -101,6 +118,7 @@ pub enum Indicator {
     RowLine { x: f32, y: f32, w: f32 },
     CombineTab { tab: String, rect: Rect },
     JoinSpace { space: String, rect: Rect },
+    JoinFolder { folder: String, rect: Rect },
     Zone { pane: String, edge: Option<Edge>, rect: Rect },
 }
 
@@ -181,6 +199,14 @@ impl State {
     pub fn dragging_space(&self) -> Option<&str> {
         match self {
             State::Dragging { source: Source::Space { space }, .. } => Some(space),
+            _ => None,
+        }
+    }
+
+    /// The folder being dragged, while it is.
+    pub fn dragging_folder(&self) -> Option<&str> {
+        match self {
+            State::Dragging { source: Source::Folder { folder }, .. } => Some(folder),
             _ => None,
         }
     }

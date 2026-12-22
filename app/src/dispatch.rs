@@ -74,7 +74,7 @@ impl Rundr {
         }
         // A command run from the narrow window's drawer (a space, a tab, an agent) is the drawer's last word: it closes, once the command is one that will run
         // (a refused one has not done what the drawer was opened for) or asks the person for the name it needs.
-        let asks = person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null);
+        let asks = person && (name.ends_with(".rename") || name == "folder.new") && args.get("name").is_none_or(Value::is_null);
         let missing = if asks { None } else { commands::missing(command, &args) };
         if name != "sidebar.toggle" && missing.is_none() {
             self.narrow_drawer(crate::narrow::Event::Chose, tx);
@@ -166,6 +166,8 @@ impl Rundr {
             let current = id.as_deref().and_then(|i| self.model.space(i)).map(|p| p.field_text());
             args["id"] = json!(id);
             ("Rename space", "empty: named after its folder", current)
+        } else if let Some((title, hint, current)) = rundr_feature_spaces::prompt(self, name, &args) {
+            (title, hint, Some(current))
         } else {
             let id = owned(&args, "id").or_else(|| self.model.active_tab().map(|c| c.id.clone()));
             let current = id.as_deref().and_then(|i| self.model.tab(i)).map(|c| c.field_text());
@@ -471,6 +473,10 @@ impl Rundr {
                 if let Err(error) = self.space_shift(&id, up) {
                     return self.fail(error);
                 }
+            }
+            "space.fold" | "folder.new" | "folder.rename" | "folder.remove" | "folder.put" | "folder.move" | "folder.shift" => {
+                let r = rundr_feature_spaces::run(self, name, a);
+                self.answer(r);
             }
             "space.select" => {
                 // By id, or by position among the spaces (the rail's numbers).

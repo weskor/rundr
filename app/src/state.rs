@@ -96,8 +96,9 @@ pub struct Ui {
     /// (`change::play`), or none: the default share. A `ui.json` from before the one Changes view may have a `walk_code` (the old player's column share): it is ignored.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub walk_split: Option<f32>,
-    /// Machine groups folded in the sidebar (`machine:<name>`).
+    /// What is folded in the sidebar: machine groups (`machine:<name>`), folders and worktrees (`rundr_core::space_folders`).
     pub folded: Vec<String>,
+    pub folders: rundr_core::space_folders::Folders,
     /// Each space's Change view: its mode and its cursor. The app's own, never part of
     /// the layout the core syncs.
     pub change: BTreeMap<String, rundr_change::ChangeUi>,
@@ -147,7 +148,7 @@ impl Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, autos_traces: Default::default(), keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), folders: Default::default(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, autos_traces: Default::default(), keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -318,7 +319,7 @@ impl Rundr {
         rundr_settings::seq::use_table(keymap.sequences.clone());
         let read = |name: &str| std::fs::read_to_string(rundr_settings::file(name)).ok();
         let mut ui = Ui::load();
-        ui.folded.retain(|id| id.starts_with("machine:"));
+        ui.folded.retain(|id| ["machine:", "folder:", "space:"].iter().any(|kind| id.starts_with(kind)));
         // A restart restores each region with the keyboard in the terminals.
         for entry in ui.side.values_mut() {
             entry.state = entry.state.restored();

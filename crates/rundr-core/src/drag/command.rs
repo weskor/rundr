@@ -25,6 +25,8 @@ pub fn command_of(model: &Model, intent: &Intent) -> Option<(&'static str, Value
             ("pane.to_tab", json!({ "pane": pane, "index": at + usize::from(!*before) + 1 }))
         }
         Intent::MoveSpace { space, target, before } => ("space.move", json!({ "id": space, "target": target, "before": before })),
+        Intent::JoinFolder { space, folder } => ("folder.put", json!({ "space": space, "folder": folder })),
+        Intent::MoveFolder { folder, target, before } => ("folder.move", json!({ "id": folder, "target": target, "before": before })),
     })
 }
 

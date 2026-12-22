@@ -38,3 +38,4 @@ rundr-feature-side | feature | The side region: the one machine of the Changes a
 rundr-feature-float | feature | The floating pane: one pane of a space kept in view above everything else (the machine: docked, floating, minimised; the gesture on its card; what ui.json keeps; the card, the capsule and the layer over the main area)
 rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring
+rundr-feature-spaces | feature | The folders of the sidebar's Spaces list and the fold of a checkout's worktrees: their commands, menu rows, heads and scenes

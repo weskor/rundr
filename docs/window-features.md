@@ -922,6 +922,8 @@ name the keyboard has, so a drop and its command cannot differ:
 | a tab held 220 ms on another tab | the tab rings; release combines them | `tab.merge` (Merge tab into the next/previous tab) |
 | a pane header on another pane's edge or middle | the half or the whole pane washes; edge moves beside, middle swaps | `pane.move`, `pane.dock` (Dock pane left/right/top/bottom) |
 | a pane header on the strip | the line | `pane.to_tab` (Make pane a tab) |
+| a space's row on a folder's head | the head rings | `folder.put` (the space menu's Move to folder) |
+| a folder's head between two folders | the line between them | `folder.move`; one place at a time, `folder.shift` (the folder's menu) |
 | a space's row between two rows | the line (2 pt, `interactive`) between two blocks; the dragged block is dimmed in its place | `space.move`; one place at a time, `space.shift` (Move space up/down, `ctrl-alt-up`/`ctrl-alt-down`, `cmd-ctrl-up`/`cmd-ctrl-down` on macOS) |
 **Spaces.** A space is a block: a checkout and the worktrees nested under it move together (the copy that follows the pointer holds the rows, and all of them are dimmed in place), and land
 between the blocks of the checkouts of the same machine, never inside another checkout's block. A nested worktree moves among its checkout's worktrees and only there. Order is one order
@@ -929,7 +931,7 @@ per machine, the one the core's document keeps (`Document.spaces`, a list): the 
 repository's own checkout, wherever it is in the list), so a move only writes the order, nothing herdr-app does not read, and the worktrees of a checkout keep the order they have in that
 list. `Model::move_block` puts the block (the checkout and its worktrees, in the model's order) in one run before or after the other block; it refuses, changing nothing, for a space of another
 machine. `space.shift` and the space menu's Move space up / Move space down (off at the ends of the space's level, with the keys) do the same one place at a time, on the selected space by default.
-A space on a machine whose layout cannot be written (a machine that is away) is refused as any change to it is. Scenes: `spaces-nested`, `spaces-menu`, `spaces-drag-block`, `spaces-drag-nested`,
+A space on a machine whose layout cannot be written (a machine that is away) is refused as any change to it is. A row dropped beside a row that is in a folder goes into that folder, and beside one in none comes out of its own; `space.shift` stays inside the folder. The folders are the app's own (`crates/rundr-core/src/space_folders.rs`, kept in `ui.json`): the shared order says nothing of them, `spaces::ordered` only lists the spaces in none first and then folder by folder. Scenes: `spaces-folders`, `spaces-folders-folded`, `spaces-folders-machines`, `spaces-nested`, `spaces-menu`, `spaces-drag-block`, `spaces-drag-nested`,
 `spaces-drag-invalid` (`scripts/look.sh shell`).
 
 Escape, or the pointer lost, puts everything back; a target that would change nothing or that the model refuses (a space's last tab, the only pane of a tab becoming a tab,

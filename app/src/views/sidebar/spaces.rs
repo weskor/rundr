@@ -11,7 +11,10 @@ use rundr_feature_automations_ui::trace::{Trace, autos_trace};
 use rundr_settings::space_colors;
 use rundr_explain::forge::space_requests::Request;
 use rundr_core::machine_state::Reach;
+use rundr_core::drag::Source;
+use rundr_core::space_folders::{self, Line};
 use rundr_core::spaces::{self, Placed, Tail};
+use rundr_feature_spaces::view as folders;
 use crate::state::Rundr;
 use rundr_ui::theme;
 use rune::{Cursor, El, Tx, col, el, row, text};
@@ -40,10 +43,10 @@ pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
     row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(rundr_settings::keys::tip_keys(&s.keymap, new, "New space", Some("space.new"))))
 }
 
-/// A space's row as a place a tab can be dropped, and a space can be moved beside (`drag`): the sidebar says it built the row, and layout says where it is.
-fn drop_row(s: &Rundr, e: El, id: &str, movable: bool) -> El {
+/// A space's row (`kind` `space`) as a place a tab can be dropped, and a space can be moved beside, or a folder's head (`folder`) (`drag`): the sidebar says it built the row, and layout says where it is.
+fn drop_row(s: &Rundr, e: El, kind: &str, id: &str, movable: bool) -> El {
     s.drag.rows_add(id, movable);
-    let key = format!("space:{id}");
+    let key = format!("{kind}:{id}");
     e.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
         s.drag.note(&key, r);
         tx.live_only();
@@ -61,7 +64,7 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
     let mut used = 0.0;
     match groups {
         None => {
-            used += group_rows(cx, &placed, &mut rows);
+            used += group_rows(cx, &placed, None, &mut rows);
         }
         Some(groups) => {
             for g in groups {
@@ -83,7 +86,7 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
                     rows.push(rundr_ui::motion::loading(rundr_ui::skeleton::line(theme::pal(k.dark), loading_key, 0, space::H_CONTROL, space::S4, false)));
                 }
                 if !held {
-                    used += group_rows(cx, &g.rows, &mut rows);
+                    used += group_rows(cx, &g.rows, name, &mut rows);
                 }
             }
         }
@@ -101,19 +104,55 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
 /// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the
 /// worktrees nested under it (they are lifted with it), a worktree among the worktrees of its checkout. They are added to `out`; what comes back is how tall they are (a row with a request is
 /// two lines).
-fn group_rows(cx: &Ctx, placed: &[Placed], out: &mut Vec<El>) -> f32 {
-    let items = cx.s.space_items();
-    let lifted = cx.s.drag.state.dragging_space().map(|id| cx.s.space_block(id)).unwrap_or_default();
+fn group_rows(cx: &Ctx, placed: &[Placed], machine: Option<&str>, out: &mut Vec<El>) -> f32 {
+    let s = cx.s;
+    let items = s.space_items();
+    let ids: Vec<&str> = s.model.spaces.iter().map(|sp| sp.id.as_str()).collect();
+    let lifted = s.drag.state.dragging_space().map(|id| s.space_block(id)).unwrap_or_default();
+    let foldered = s.ui.folders.on(machine).next().is_some();
     let mut height = 0.0;
-    for p in placed {
-        let (up, down) = spaces::can_shift(&items, placed, p.item);
-        let request = request_of(cx, &cx.s.model.spaces[p.item]);
+    for line in space_folders::lines(&items, placed, &ids, &s.ui.folders, machine, &s.ui.folded, s.model.active.as_deref()) {
+        let (p, fold) = match line {
+            Line::Folder { id, name, count, folded, hidden } => {
+                height += space::H_SMALL;
+                out.push(folder_row(cx, &id, &name, count, folded, &hidden));
+                continue;
+            }
+            Line::Space { row, trees, folded, hidden } => (row, (trees > 0).then_some((folded, hidden))),
+        };
+        let sp = &s.model.spaces[p.item];
+        let movable = spaces::can_relocate(&items, placed, p.item) || (foldered && !p.tree);
+        let request = request_of(cx, sp);
         // What an automation did there and the person has not seen takes the row's one line; the request has it back after the look (and is in the tooltip meanwhile).
-        let trace = autos_trace(cx.s, &cx.s.model.spaces[p.item].id);
+        let trace = autos_trace(s, &sp.id);
         height += if request.is_some() || trace.is_some() { rundr_ui::rows::H_UNDER } else { space::H_CONTROL };
-        out.push(space_row(cx, &items, *p, request, trace, up || down, lifted.contains(&cx.s.model.spaces[p.item].id)));
+        out.push(space_row(cx, p, request, trace, movable, lifted.contains(&sp.id), fold));
     }
     height
+}
+
+/// What the space `item` has to say when a fold hides its row: its agents' most urgent word, or `failed` for a request or an automation in trouble.
+fn hidden_word<'a>(cx: &'a Ctx, item: usize) -> &'a str {
+    let sp = &cx.s.model.spaces[item];
+    let trouble = request_of(cx, sp).is_some_and(|r| Standing::of(&r.status) == Standing::Blocked) || autos_trace(cx.s, &sp.id).is_some_and(|t| t.standing == Standing::Blocked);
+    space_folders::urgent([cx.space_status.get(&sp.id).copied().unwrap_or_default(), if trouble { "failed" } else { "" }])
+}
+
+/// The tooltip's lines for the rows a fold hides.
+fn hidden_lines(cx: &Ctx, hidden: &[usize]) -> Vec<String> {
+    hidden.iter().filter_map(|&i| folders::hidden_line(&cx.s.model.space_name(&cx.s.model.spaces[i], cx.home), hidden_word(cx, i))).collect()
+}
+
+/// A folder's head: a press folds it, a drag moves it among the folders, and a space's row can be dropped on it.
+fn folder_row(cx: &Ctx, id: &str, name: &str, count: usize, folded: bool, hidden: &[usize]) -> El {
+    let word = space_folders::urgent(hidden.iter().map(|&i| hidden_word(cx, i)));
+    let (key, menu) = (space_folders::folder_key(id), id.to_owned());
+    let head = folders::folder_head(cx.k, id, name, count, folded, word);
+    let head = crate::drag::sidebar_row(head, Source::Folder { folder: id.to_owned() }, move |s, _| s.toggle_folded(&key));
+    let head = head.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::folder(s, &menu, [press.x, press.y], tx));
+    let head = if cx.s.drag.state.dragging_folder() == Some(id) { head.opacity(0.35).cursor(Cursor::Grabbing) } else { head };
+    let (head, tip) = (drop_row(cx.s, head, "folder", id, true), hidden_lines(cx, hidden));
+    if tip.is_empty() { head } else { rundr_ui::widgets::tip_row(head, &tip.join("\n")) }
 }
 
 /// The request the space's branch has, if any (`spaces::requests` keys a remote machine's space by machine and id).
@@ -132,36 +171,44 @@ fn counts(tail: &Tail) -> Mark {
 }
 
 /// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
-fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Request>, trace: Option<Trace>, movable: bool, lifted: bool) -> El {
+fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace>, movable: bool, lifted: bool, fold: Option<(bool, Vec<usize>)>) -> El {
     let (s, k) = (cx.s, cx.k);
     let sp = &s.model.spaces[p.item];
     let name = s.model.space_name(sp, cx.home);
     let id = sp.id.clone();
     let selected = s.model.active.as_deref() == Some(id.as_str());
-    let tail = items[p.item].info.map(|info| spaces::tail(info, p.tree, &name)).unwrap_or_default();
-    let top = cx.space_status.get(&id).copied().unwrap_or_default();
+    let tail = s.model.space_info(sp).map(|info| spaces::tail(info, p.tree, &name)).unwrap_or_default();
+    let own = cx.space_status.get(&id).copied().unwrap_or_default();
+    // A checkout whose worktrees are folded away says the most urgent word of them all.
+    let hidden: &[usize] = fold.as_ref().map_or(&[], |(_, hidden)| hidden);
+    let top = space_folders::urgent(hidden.iter().map(|&i| hidden_word(cx, i)).chain([own]));
     // An automation typed into one of its agents' terminals and the line is not yet dealt with: a clock where nothing more urgent is (which and when are in the tooltip).
     let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| rundr_feature_automations_ui::autos_mark_words(s, &a.address)).collect();
     let mark = match top {
-        "blocked" | "done" | "working" => Mark::Dot(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
+        "blocked" | "failed" | "done" | "working" => Mark::Dot(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
         _ if !waiting.is_empty() => Mark::Glyph(&rundr_ui::icons::CLOCK, tokens::colors(k.dark).warning),
         _ => counts(&tail),
     };
     // The row says its name, so the tooltip starts with what it does not: the folder.
     let mut tip = tail.lines();
     tip.extend(request.map(Request::tip));
-    tip.extend(match top {
+    tip.extend(match own {
         "blocked" => Some("needs you".to_owned()),
-        "working" | "done" => Some(top.to_owned()),
+        "working" | "done" => Some(own.to_owned()),
         _ => None,
     });
     tip.extend(waiting);
+    tip.extend(hidden_lines(cx, hidden));
     let lead = if p.tree { branch_mark(k, selected) } else { avatar(cx, &id, &name) };
     let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).quiet(true).mark(mark);
     // Two spaces of one name: the folder's parent after it, faint.
     if let Some(note) = cx.twins.get(&id) {
         r = r.detail(note.clone());
         tip.push(note.clone());
+    }
+    if let Some((folded, hidden)) = &fold {
+        let key = space_folders::trees_key(&id);
+        r = folders::fold(k, r, &id, &name, hidden.len(), *folded, move |s: &mut Rundr, _| s.toggle_folded(&key));
     }
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
@@ -181,7 +228,18 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Reque
         let id = id.clone();
         move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", json!({ "id": id }), tx)
     };
-    e = if movable { crate::drag::space(e, &id, select) } else { e.on_press(select) };
+    e = if movable { crate::drag::sidebar_row(e, Source::Space { space: id.clone() }, select) } else { e.on_press(select) };
+    if let Some((folded, _)) = fold {
+        // → shows the worktrees and ← folds them away, as on an agent's row.
+        let key = space_folders::trees_key(&id);
+        e = e.on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, _: &mut Tx| {
+            let acts = ev.key == if folded { rune::Key::Right } else { rune::Key::Left };
+            if acts {
+                s.toggle_folded(&key);
+            }
+            acts
+        });
+    }
     e = e.on_double_press({
         let id = id.clone();
         move |s: &mut Rundr, tx: &mut Tx| s.run("space.rename", json!({ "id": id }), tx)
@@ -189,7 +247,7 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Reque
     if lifted {
         e = e.opacity(0.35).cursor(Cursor::Grabbing);
     }
-    let e = drop_row(s, e, &id, movable);
+    let e = drop_row(s, e, "space", &id, movable);
     let e = if tip.is_empty() { e } else { rundr_ui::widgets::tip_row(e, &tip.join("\n")) };
     space_menu(e, id, request.is_some_and(|r| r.url.is_some()))
 }
@@ -268,7 +326,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
         let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
-        rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, id, false), id.clone(), request_of(cx, sp).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
+        rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, "space", id, false), id.clone(), request_of(cx, sp).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::S2, true, rows))
 }

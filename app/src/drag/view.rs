@@ -38,7 +38,7 @@ fn target(k: &Kit, indicator: &Indicator, zoom: f32) -> rune::El {
         Indicator::Line { x, y, h } => el().key("drag-line").absolute(x / zoom - 1.0, y / zoom).size(space::S1, h / zoom).radius(radius::round(space::S1)).fill(c.focus).inert().a11y_hidden().motion(k.motion.control),
         Indicator::RowLine { x, y, w } => el().key("drag-row-line").absolute(x / zoom, y / zoom - 1.0).size(w / zoom, space::S1).radius(radius::round(space::S1)).fill(c.focus).inert().a11y_hidden().motion(k.motion.control),
         Indicator::CombineTab { rect, .. } => wash("drag-combine", *rect),
-        Indicator::JoinSpace { rect, .. } => wash("drag-join", *rect),
+        Indicator::JoinSpace { rect, .. } | Indicator::JoinFolder { rect, .. } => wash("drag-join", *rect),
         Indicator::Zone { rect, .. } => wash("drop-preview", *rect),
     }
 }
@@ -59,11 +59,15 @@ fn lifted(s: &Rundr, k: &Kit, source: &Source, at: [f32; 2]) -> rune::El {
             ("drag-lifted-pane", title, icon_of, w, space::H_SMALL)
         }
         Source::Space { space: id } => return lifted_space(s, k, id, at),
+        Source::Folder { folder } => {
+            let w = s.drag.rect(&format!("folder:{folder}")).map_or(200.0, |r| r[2] / s.settings.zoom.max(0.01));
+            ("drag-lifted-folder", s.ui.folders.get(folder).map_or_else(String::new, |f| f.name.clone()), None, w, space::H_SMALL)
+        }
     };
     let mut chip = row().key(key).absolute(at[0], at[1]).size(w, h).px(space::S4).gap(space::S4).center_y().radius(radius::CONTROL).fill(c.layer2).scale(LIFT).floating(p).inert().a11y_hidden().motion(Spring::NONE);
     match icon_of {
         Some((name, tint)) => chip = chip.child(crate::views::program_icon(s, k, &name, tint, space::ICON_ROW, c.icon_muted)),
-        None => chip = chip.child(icon(&rune_theme_opencode::icons::EDIT, space::ICON_ROW).color(c.icon_muted)),
+        None => chip = chip.child(icon(if matches!(source, Source::Folder { .. }) { &rune_theme_opencode::icons::FOLDER } else { &rune_theme_opencode::icons::EDIT }, space::ICON_ROW).color(c.icon_muted)),
     }
     chip.child(text(title).font(ty::UI_MED).color(c.text).truncate_fade().grow(1.0).min_w(0.0))
 }

@@ -70,6 +70,8 @@ impl Rundr {
         let here = |id: &String| model.space(id).is_some() || model.closed.holds_space(id);
         self.ui.change.retain(|id, _| here(id));
         self.ui.side.retain(|id, _| here(id));
+        // Another machine's spaces are away while it is: only this computer's are known to be gone.
+        self.ui.folders.keep(|id| here(id) || id.contains('/'));
         self.changes.retain(|id, _| here(id));
         let gone: Vec<String> = self.ui.float.panes().map(|(space, _)| space.to_owned()).filter(|space| !here(space)).collect();
         gone.iter().for_each(|space| self.ui.float.forget(space));

@@ -92,13 +92,14 @@ pub struct Row {
     /// The action is a time: the slot is the 40 pt column of a [`Mark::Time`], with the mark at its end, so the revealed time never runs past the row's padding.
     wide: bool,
     chevron: Option<(El, bool)>,
+    lead_action: Option<El>,
     ground: Ground,
     under: Option<Under>,
 }
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, ground: Ground::Deep, under: None }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, lead_action: None, ground: Ground::Deep, under: None }
     }
 
     /// A second line under the name (its dot under the lead, its words under the name), `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
@@ -118,6 +119,12 @@ impl Row {
     /// The 16 pt lead (an avatar, a program's icon, a branch).
     pub fn lead(mut self, lead: El) -> Row {
         self.lead = Some(lead);
+        self
+    }
+
+    /// What takes the lead's place while the pointer or the keyboard is on the row: a small pressable of its own (20 pt), such as the fold of what hangs under the row. It takes no width of the name.
+    pub fn lead_action(mut self, e: El) -> Row {
+        self.lead_action = Some(e);
         self
     }
 
@@ -199,11 +206,17 @@ impl Row {
         if self.under.is_none() && self.selected {
             r = r.child(wash(c));
         }
+        let leads = self.lead_action.is_some();
         if let Some(lead) = self.lead {
-            r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
+            let lead = el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead);
+            r = r.child(match self.lead_action {
+                None => lead,
+                // The 24 pt hit box is wider than the lead: its box gives the row the lead's 16 back.
+                Some(action) => row().size(space::HIT, space::HIT).mx((space::ICON - space::HIT) / 2.0).center().child(motion::conceal(lead)).child(row().key("lead-action").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(motion::reveal(action))),
+            });
         }
         r = r.child(name);
-        let grouped = self.action.is_some() || self.chevron.as_ref().is_some_and(|(_, open)| !open);
+        let grouped = leads || self.action.is_some() || self.chevron.as_ref().is_some_and(|(_, open)| !open);
         if let Some((chevron, open)) = self.chevron {
             r = r.child(if open { chevron } else { motion::reveal(chevron) });
         }
@@ -320,11 +333,12 @@ pub struct Head {
     action: Option<El>,
     pressable: bool,
     inset: f32,
+    lead: Option<&'static rune::Icon>,
 }
 
 impl Head {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Head {
-        Head { key: key.into(), label: label.into(), count: None, note: None, folded: None, sub: false, state: None, action: None, pressable: false, inset: space::S6 }
+        Head { key: key.into(), label: label.into(), count: None, note: None, folded: None, sub: false, state: None, action: None, pressable: false, inset: space::S6, lead: None }
     }
 
     pub fn count(mut self, n: usize) -> Head {
@@ -368,6 +382,12 @@ impl Head {
         self
     }
 
+    /// A glyph in the column of the rows' leads, with the label over their names: a head that is a thing of its own (a folder), not a caption.
+    pub fn lead(mut self, glyph: &'static rune::Icon) -> Head {
+        self.lead = Some(glyph);
+        self
+    }
+
     /// The head folds or opens what is under it when pressed: a wash under the pointer and a focus ring.
     pub fn pressable(mut self) -> Head {
         self.pressable = true;
@@ -381,6 +401,10 @@ impl Head {
         let mut r = row().key(self.key).w_full().h(h).pl(self.inset).pr(space::S2).gap(space::S3).center_y().radius(radius::CONTROL).hover_group_focus();
         if self.pressable {
             r = r.role("button").focusable(true).hover(c.hover).focus_inset(theme::pal(k.dark));
+        }
+        if let Some(glyph) = self.lead {
+            // The rows' gap after their lead is `S4`, the head's own is `S3`.
+            r = r.child(el().key("lead").size(space::ICON, space::ICON).mr(space::S4 - space::S3).center().a11y_hidden().child(icon(glyph, space::ICON_ROW).color(c.icon_muted)));
         }
         // The label and the count are one run: the count in the small figures' type.
         let label = match (&self.note, self.count) {
@@ -407,7 +431,8 @@ impl Head {
         }
         r = r.child(el().grow(1.0));
         if let Some(state) = self.state {
-            r = r.child(agent_mark(k, &key, state, MarkSize::Dot).a11y_hidden());
+            // In the rows' own slot, so it stands under their marks.
+            r = r.child(row().size(space::H_SLOT, space::H_SLOT).center().child(agent_mark(k, &key, state, MarkSize::Dot).a11y_hidden()));
         }
         if let Some(action) = self.action {
             r = r.child(crate::widgets::slot_cell(motion::reveal(action)));

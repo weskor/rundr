@@ -44,7 +44,7 @@ pub fn confirm(s: &Rundr, p: &'static Pal, title: &str, detail: &str, action: &s
 
 /// The prompt (a rename of a space or a tab, a colour scheme to import): a field, what it means under it, Cancel and "Rename" ("Import"). Return in the field renames; Escape closes.
 pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str, args: &Value) -> Vec<El> {
-    let ok = if command.starts_with("terminal.colors") { "Import" } else { "Rename" };
+    let ok = if command.starts_with("terminal.colors") { "Import" } else if command == "folder.new" { "Create" } else { "Rename" };
     let (command, args) = (command.to_owned(), args.clone());
     let again = (command.clone(), args.clone());
     let input = TextInput::new(&s.prompt)

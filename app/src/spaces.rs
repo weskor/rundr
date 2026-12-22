@@ -3,13 +3,39 @@
 //! `spaces-mr` mod), what holds a new space back, and the window's commands that move a space. Pure data in, rows out.
 
 use crate::state::Rundr;
-use rundr_core::spaces::{Item, Placed, Shift, block_items, can_shift, machine_groups, ordered, relocate, shift};
+use rundr_core::spaces::{Item, Placed, Shift, block_items, can_shift, head_of, machine_groups, ordered, relocate, shift};
+use rundr_core::space_folders::Folders;
+use rundr_feature_spaces::SpacesHost;
 use std::time::Instant;
+
+impl rundr_feature_spaces::SpacesHost for Rundr {
+    fn space_model(&self) -> &rundr_core::model::Model {
+        &self.model
+    }
+
+    fn folders(&self) -> &Folders {
+        &self.ui.folders
+    }
+
+    fn folders_mut(&mut self) -> (&mut Folders, &mut Vec<String>) {
+        (&mut self.ui.folders, &mut self.ui.folded)
+    }
+
+    fn folders_changed(&mut self) {
+        self.save_ui();
+    }
+
+    fn space_family(&self, space: &str) -> Vec<String> {
+        let items = self.space_items();
+        let head = self.space_at(space).map(|i| head_of(&ordered(&items), i));
+        self.space_block(head.map_or(space, |i| self.model.spaces[i].id.as_str()))
+    }
+}
 
 impl Rundr {
     /// The spaces as the list sees them, in the core's order.
     pub fn space_items(&self) -> Vec<Item<'_>> {
-        self.model.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: self.model.space_info(sp), shown: self.held.shown(&sp.id) }).collect()
+        self.model.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: self.model.space_info(sp), shown: self.held.shown(&sp.id), folder: self.ui.folders.place(&sp.id) }).collect()
     }
 
     /// Holds a new space back until git has said where it belongs (`rundr_core::spaces::Held`), and wakes the window when the wait ends.
@@ -46,7 +72,15 @@ impl Rundr {
     /// The space `id` moved to just before or after the block of `target` (`space.move`: what a drop of its row does).
     pub fn space_move(&mut self, id: &str, target: &str, before: bool) -> Result<(), String> {
         let (a, b) = (self.space_at(id)?, self.space_at(target)?);
-        self.space_plan(|items, rows| relocate(items, rows, a, b, before))
+        self.space_plan(|items, rows| relocate(items, rows, a, b, before))?;
+        // Beside a checkout is in its folder; a worktree is where its checkout is.
+        let family = self.space_family(id);
+        if family[0] == id {
+            let (machine, folder) = (self.model.spaces[self.space_at(id)?].machine.clone(), self.ui.folders.of(target).map(|f| f.id.clone()));
+            self.ui.folders.put(&family, machine.as_deref(), folder.as_deref())?;
+            self.save_ui();
+        }
+        Ok(())
     }
 
     /// The space `id` one place up or down among those it takes turns with (`space.shift`).

@@ -54,7 +54,8 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let names: Vec<String> = s.model.spaces.iter().map(|sp| s.model.space_name(sp, &home)).collect();
     let named: Vec<(&str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str())).collect();
     let colors = space_colors::assign(&s.space_colors.kept, &named);
-    let folders: Vec<(&str, &str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str(), sp.folder.as_str())).collect();
+    let branch = |sp| s.model.space_info(sp).and_then(|i| i.branch.as_deref());
+    let folders: Vec<_> = s.model.spaces.iter().zip(&names).map(|(sp, name)| rundr_core::spaces::Named { id: &sp.id, name, folder: &sp.folder, branch: branch(sp) }).collect();
     let twins = rundr_core::spaces::twin_notes(&folders);
     let agents = s.agent_rows();
     let kids = s.kids();

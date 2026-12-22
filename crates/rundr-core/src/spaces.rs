@@ -64,6 +64,8 @@ pub struct Item<'a> {
     pub info: Option<&'a FolderInfo>,
     /// Shown yet (`Held`); a space held back is left out of the list.
     pub shown: bool,
+    /// The folder it is in, counted from 1 in the order of the folders; 0: none (`space_folders::Folders::place`). Read of a row of the first level: a nested worktree is where its checkout is.
+    pub folder: usize,
 }
 
 impl Item<'_> {
@@ -85,26 +87,28 @@ pub struct Placed {
 }
 
 /// Spaces in their order, each worktree space moved under its repository's main checkout space (the first space whose
-/// folder is that repository's own checkout). A worktree whose main checkout is not a space stays where it is.
+/// folder is that repository's own checkout). A worktree whose main checkout is not a space stays where it is. The spaces in no folder come first, then folder by folder.
 pub fn ordered(items: &[Item]) -> Vec<Placed> {
     let mains: HashSet<(Option<&str>, &str)> = items.iter().filter(|i| i.shown && !i.linked()).filter_map(Item::repo).collect();
     let nested = |i: &Item| i.linked() && i.repo().is_some_and(|r| mains.contains(&r));
-    let mut out = Vec::new();
+    let mut out: Vec<Vec<Placed>> = Vec::new();
     let mut placed: HashSet<(Option<&str>, &str)> = HashSet::new();
     for (n, item) in items.iter().enumerate() {
         if !item.shown || nested(item) {
             continue;
         }
-        out.push(Placed { item: n, tree: false });
+        out.push(vec![Placed { item: n, tree: false }]);
         let Some(repo) = item.repo().filter(|_| !item.linked()) else {
             continue;
         };
         if !placed.insert(repo) {
             continue;
         }
-        out.extend(items.iter().enumerate().filter(|(_, k)| k.shown && nested(k) && k.repo() == Some(repo)).map(|(k, _)| Placed { item: k, tree: true }));
+        let block = out.last_mut().expect("the checkout was just added");
+        block.extend(items.iter().enumerate().filter(|(_, k)| k.shown && nested(k) && k.repo() == Some(repo)).map(|(k, _)| Placed { item: k, tree: true }));
     }
-    out
+    out.sort_by_key(|block| items[block[0].item].folder);
+    out.concat()
 }
 
 /// The row of `rows` a nested row hangs under: the checkout row above it.
@@ -118,11 +122,28 @@ fn block(rows: &[Placed], at: usize) -> std::ops::Range<usize> {
     at..end
 }
 
-/// The rows that take turns with row `at` (itself among them): its machine's checkouts, or the worktrees nested under one checkout. Order is one per machine and one per
+/// The rows that row `at` may be put beside (itself among them): its machine's checkouts, whatever folder they are in, or the worktrees nested under one checkout. Order is one per machine and one per
 /// checkout: a row does not move into another level, into another machine, or inside another checkout's block.
 fn level(items: &[Item], rows: &[Placed], at: usize) -> Vec<usize> {
     let (machine, tree, parent) = (items[rows[at].item].machine, rows[at].tree, parent_row(rows, at));
     (0..rows.len()).filter(|&k| rows[k].tree == tree && items[rows[k].item].machine == machine && parent_row(rows, k) == parent).collect()
+}
+
+/// The rows that take turns with row `at` one place at a time: those of its [`level`] in the same folder.
+fn turns(items: &[Item], rows: &[Placed], at: usize) -> Vec<usize> {
+    let folder = |k: usize| items[rows[k].item].folder;
+    level(items, rows, at).into_iter().filter(|&k| rows[at].tree || folder(k) == folder(at)).collect()
+}
+
+/// The space at the head of the block `item` is in: the checkout a nested worktree hangs under, else itself.
+pub fn head_of(rows: &[Placed], item: usize) -> usize {
+    let at = rows.iter().position(|r| r.item == item);
+    at.and_then(|at| parent_row(rows, at)).map_or(item, |p| rows[p].item)
+}
+
+/// Whether a drag of `item`'s row has another row to land beside.
+pub fn can_relocate(items: &[Item], rows: &[Placed], item: usize) -> bool {
+    rows.iter().position(|r| r.item == item).is_some_and(|at| level(items, rows, at).len() > 1)
 }
 
 /// The items of the block row `at` heads, in the list's order.
@@ -140,7 +161,7 @@ pub struct Shift {
 /// Which way `item` can move in the list, one place at a time: `(up, down)`.
 pub fn can_shift(items: &[Item], rows: &[Placed], item: usize) -> (bool, bool) {
     let Some(at) = rows.iter().position(|r| r.item == item) else { return (false, false) };
-    let peers = level(items, rows, at);
+    let peers = turns(items, rows, at);
     let me = peers.iter().position(|&k| k == at).unwrap_or(0);
     (me > 0, me + 1 < peers.len())
 }
@@ -148,7 +169,7 @@ pub fn can_shift(items: &[Item], rows: &[Placed], item: usize) -> (bool, bool) {
 /// The move of `item` one place `up` or down among the rows it takes turns with; `None` at an end (or for a space the list does not show).
 pub fn shift(items: &[Item], rows: &[Placed], item: usize, up: bool) -> Option<Shift> {
     let at = rows.iter().position(|r| r.item == item)?;
-    let peers = level(items, rows, at);
+    let peers = turns(items, rows, at);
     let me = peers.iter().position(|&k| k == at)?;
     let next = if up { peers.get(me.checked_sub(1)?)? } else { peers.get(me + 1)? };
     Some(Shift { moving: block_items(rows, at), beside: block_items(rows, *next), before: up })
@@ -223,17 +244,32 @@ pub fn machine_groups(items: &[Item], rows: Vec<Placed>, known: &[&str]) -> Opti
     Some(groups)
 }
 
-/// What tells two spaces of one name apart: the folder's parent (`Billing` in `~/acme/billing` and `~/personal/billing` read `acme` and `personal`), for each id whose name another space has
-/// too (case aside). `spaces` is `(id, name, folder)`. A space whose twin has the same parent gets none: there is nothing to tell them by that a row can say.
-pub fn twin_notes(spaces: &[(&str, &str, &str)]) -> HashMap<String, String> {
-    let parent = |folder: &str| std::path::Path::new(folder).parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+/// A space as [`twin_notes`] compares it.
+#[derive(Clone, Copy, Debug)]
+pub struct Named<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub folder: &'a str,
+    /// The branch its folder is on, where git has said.
+    pub branch: Option<&'a str>,
+}
+
+/// What tells spaces of one name apart, for each id whose name another space has too (case aside): the first of its folder's parent (`Billing` in `~/acme/billing` and `~/personal/billing` read
+/// `acme` and `personal`), its branch and its folder's own name that none of its twins has and that is not the name itself. A space with none gets none: there is nothing a row can say.
+pub fn twin_notes(spaces: &[Named]) -> HashMap<String, String> {
+    let last = |path: &std::path::Path| path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+    let words = |s: &Named| {
+        let path = std::path::Path::new(s.folder);
+        [path.parent().map(last).unwrap_or_default(), s.branch.unwrap_or_default().to_owned(), last(path)]
+    };
     let mut out = HashMap::new();
-    for (id, name, folder) in spaces {
-        let note = parent(folder);
-        let twins: Vec<&(&str, &str, &str)> = spaces.iter().filter(|(other, n, _)| other != id && n.eq_ignore_ascii_case(name)).collect();
-        if !note.is_empty() && !twins.is_empty() && twins.iter().all(|(_, _, f)| parent(f) != note) {
-            out.insert((*id).to_owned(), note);
+    for s in spaces {
+        let twins: Vec<[String; 3]> = spaces.iter().filter(|o| o.id != s.id && o.name.eq_ignore_ascii_case(s.name)).map(words).collect();
+        if twins.is_empty() {
+            continue;
         }
+        let own = words(s).into_iter().enumerate().find(|(n, w)| !w.is_empty() && !w.eq_ignore_ascii_case(s.name) && twins.iter().all(|t| t[*n] != *w));
+        out.extend(own.map(|(_, w)| (s.id.to_owned(), w)));
     }
     out
 }
@@ -244,12 +280,22 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn two_spaces_of_one_name_are_told_apart_by_their_parent_folder_and_a_lone_name_gets_nothing() {
-        let notes = twin_notes(&[("a", "Billing", "/w/acme/billing"), ("b", "billing", "/w/personal/billing"), ("c", "rundr", "/w/rundr"), ("d", "docs", "/w/x/docs"), ("e", "docs", "/w/x/docs")]);
-        assert_eq!(notes.get("a").map(String::as_str), Some("acme"));
-        assert_eq!(notes.get("b").map(String::as_str), Some("personal"));
-        assert!(!notes.contains_key("c"), "a name no other space has says nothing more");
-        assert!(!notes.contains_key("d") && !notes.contains_key("e"), "twins in one parent have nothing to tell them apart by");
+    fn spaces_of_one_name_are_told_apart_by_parent_folder_then_branch_then_folder_and_a_lone_name_gets_nothing() {
+        let of = |id, name, folder, branch| Named { id, name, folder, branch };
+        let notes = twin_notes(&[
+            of("a", "Billing", "/w/acme/billing", None),
+            of("b", "billing", "/w/personal/billing", None),
+            of("c", "rundr", "/w/rundr", Some("main")),
+            of("d", "docs", "/w/x/docs", Some("main")),
+            of("e", "docs", "/w/x/docs", Some("main")),
+            of("g1", "egg", "/w/egg", Some("egg")),
+            of("g2", "egg", "/w/egg-2", Some("egg-fix")),
+            of("g3", "egg", "/w/egg-3", Some("egg")),
+        ]);
+        let mut got: Vec<(&str, &str)> = notes.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        got.sort_unstable();
+        // `c` has a name of its own; `d` and `e` are the same folder on the same branch; `g1` has nothing its name does not say, and its twins say what they are.
+        assert_eq!(got, [("a", "acme"), ("b", "personal"), ("g2", "egg-fix"), ("g3", "egg-3")]);
     }
 
     fn info(name: &str, branch: Option<&str>, repo: &str, linked: bool) -> FolderInfo {
@@ -257,7 +303,7 @@ mod tests {
     }
 
     fn item(info: Option<&FolderInfo>) -> Item<'_> {
-        Item { machine: None, info, shown: true }
+        Item { machine: None, info, shown: true, folder: 0 }
     }
 
     fn shape(rows: &[Placed]) -> Vec<(usize, bool)> {
@@ -297,7 +343,7 @@ mod tests {
 
     /// The list as the sidebar draws it: `(space, the checkout it hangs under)`, top to bottom.
     fn drawn(m: &crate::model::Model, infos: &HashMap<String, FolderInfo>) -> Vec<(String, Option<String>)> {
-        let items: Vec<Item> = m.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: infos.get(&sp.id), shown: true }).collect();
+        let items: Vec<Item> = m.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: infos.get(&sp.id), shown: true, folder: 0 }).collect();
         let rows = ordered(&items);
         rows.iter().enumerate().map(|(k, r)| (m.spaces[r.item].id.clone(), parent_row(&rows, k).map(|p| m.spaces[rows[p].item].id.clone()))).collect()
     }
@@ -338,7 +384,7 @@ mod tests {
             let mut m = model();
             let before = drawn(&m, &infos);
             let machines: HashMap<String, Option<String>> = m.spaces.iter().map(|sp| (sp.id.clone(), sp.machine.clone())).collect();
-            let items: Vec<Item> = m.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: infos.get(&sp.id), shown: true }).collect();
+            let items: Vec<Item> = m.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: infos.get(&sp.id), shown: true, folder: 0 }).collect();
             let rows = ordered(&items);
             let at = |id: &str| m.spaces.iter().position(|sp| sp.id == id).unwrap();
             let plan = match ask {
@@ -375,7 +421,7 @@ mod tests {
     fn the_same_repository_path_on_two_machines_is_two_repositories() {
         let main = info("app", Some("main"), "/w/app/.git", false);
         let wt = info("app", Some("fix"), "/w/app/.git", true);
-        let items = [item(Some(&main)), Item { machine: Some("vps"), info: Some(&wt), shown: true }];
+        let items = [item(Some(&main)), Item { machine: Some("vps"), info: Some(&wt), shown: true, folder: 0 }];
         assert_eq!(shape(&ordered(&items)), [(0, false), (1, false)]);
     }
 }

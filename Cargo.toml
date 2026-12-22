@@ -30,6 +30,7 @@ rundr-feature-tips = { path = "crates/features/tips" }
 rundr-feature-side = { path = "crates/features/side" }
 rundr-feature-ports = { path = "crates/features/ports" }
 rundr-feature-float = { path = "crates/features/float" }
+rundr-feature-spaces = { path = "crates/features/spaces" }
 rundr-feature-dictation = { path = "crates/features/dictation" }
 rundr-feature-rewind = { path = "crates/features/rewind" }
 rundr-feature-find-files = { path = "crates/features/find-files" }

@@ -35,42 +35,74 @@ pub fn hit_test(source: &Source, g: &Geometry, at: [f32; 2], armed: Option<&str>
         Source::Tab { tab, shown, alone } => hit_tab(tab, *shown, *alone, g, at, armed),
         Source::Pane { pane, only } => hit_pane(pane, *only, g, at),
         Source::Space { space } => hit_space(space, g, at),
+        Source::Folder { folder } => hit_folder(folder, g, at),
     }
+}
+
+/// What takes turns in a list: its id, the rect of all its rows, and the folder it is in.
+struct Block<'a> {
+    id: &'a str,
+    rect: Rect,
+    folder: Option<&'a str>,
+}
+
+/// Which gap of `blocks` (top to bottom) the pointer is nearest: the block `me` would land beside, whether before it, and the y of the line. Between two folders the gap is two places, the end of
+/// the one and the start of the other: the pointer's side says which. None where `me` already is, and for a pointer beside the list or more than `slack` past its ends.
+fn gap<'a>(blocks: &'a [Block<'a>], me: &str, at: [f32; 2], slack: f32) -> Option<(&'a Block<'a>, bool, f32)> {
+    let bottom = |b: &Block| b.rect[1] + b.rect[3];
+    let (mine, first, last) = (blocks.iter().position(|b| b.id == me)?, blocks.first()?, blocks.last()?);
+    if at[0] < first.rect[0] - 8.0 || at[0] > first.rect[0] + first.rect[2] + 8.0 || at[1] < first.rect[1] - slack || at[1] > bottom(last) + slack {
+        return None;
+    }
+    // Before the first block whose middle the pointer is above, else after the last.
+    let gap = blocks.iter().position(|b| at[1] < b.rect[1] + b.rect[3] / 2.0).unwrap_or(blocks.len());
+    let above = gap.checked_sub(1).map(|i| &blocks[i]);
+    let (beside, before) = match (above, blocks.get(gap)) {
+        (Some(a), Some(b)) if a.folder != b.folder && at[1] <= bottom(a) => (a, false),
+        (_, Some(b)) => (b, true),
+        (a, None) => (a?, false),
+    };
+    // Where the block ends up once it has left its own place.
+    let lands = if gap > mine { gap - 1 } else { gap };
+    (lands != mine || beside.folder != blocks[mine].folder).then(|| (beside, before, if before { beside.rect[1] } else { bottom(beside) }))
 }
 
 /// A space's row dragged over the rows of its list (`accepts`: the ones in a list that may be reordered). It lands among the rows that take turns with it: the rows
 /// of the same parent (a checkout among the checkouts, a worktree among its checkout's), each a block of itself and the rows nested under it. The gap the pointer is nearest is where
-/// it would land, drawn as a line across the rows. Where it already is, a drop changes nothing, and over another level's rows there is no target: no line, no intent.
+/// it would land, drawn as a line across the rows; on another folder's head it goes into that folder. Where it already is, a drop changes nothing, and over another level's rows there is no
+/// target: no line, no intent.
 fn hit_space(space: &str, g: &Geometry, at: [f32; 2]) -> Hit {
     let rows: Vec<&SpaceRow> = g.spaces.iter().filter(|r| r.accepts).collect();
     let Some(me) = rows.iter().find(|r| r.space == space) else { return Hit::none() };
+    if me.parent.is_none() && let Some(head) = g.folders.iter().find(|f| f.accepts && contains(f.rect, at)) {
+        if me.folder.as_ref() == Some(&head.folder) {
+            return Hit::none();
+        }
+        let folder = head.folder.clone();
+        return Hit { indicator: Some(Indicator::JoinFolder { folder: folder.clone(), rect: head.rect }), intent: Some(Intent::JoinFolder { space: space.to_owned(), folder }), candidate: None };
+    }
     // The blocks that take turns with it, top to bottom, each with the rect of all its rows.
-    let mut blocks: Vec<(&str, Rect)> = rows
+    let mut blocks: Vec<Block> = rows
         .iter()
         .filter(|r| r.parent == me.parent)
-        .map(|r| {
-            let rect = rows.iter().filter(|n| n.parent.as_deref() == Some(r.space.as_str())).fold(r.rect, |a, n| join(a, n.rect));
-            (r.space.as_str(), rect)
-        })
+        .map(|r| Block { id: &r.space, rect: rows.iter().filter(|n| n.parent.as_ref() == Some(&r.space)).fold(r.rect, |a, n| join(a, n.rect)), folder: r.folder.as_deref() })
         .collect();
-    blocks.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
-    let (Some(mine), Some(first), Some(last)) = (blocks.iter().position(|b| b.0 == space), blocks.first(), blocks.last()) else { return Hit::none() };
+    blocks.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
     // Past the last row, a list's own rows give the pointer room (the end of the list); the worktrees of one checkout end where the checkout's block ends.
-    let slack = if me.parent.is_some() { 6.0 } else { 16.0 };
-    if at[0] < first.1[0] - 8.0 || at[0] > first.1[0] + first.1[2] + 8.0 || at[1] < first.1[1] - slack || at[1] > last.1[1] + last.1[3] + slack {
-        return Hit::none();
-    }
-    // The gap: before the first block whose middle the pointer is above, else after the last.
-    let gap = blocks.iter().position(|b| at[1] < b.1[1] + b.1[3] / 2.0).unwrap_or(blocks.len());
-    // Where the block ends up once it has left its own place.
-    if (if gap > mine { gap - 1 } else { gap }) == mine {
-        return Hit::none();
-    }
-    let (y, target, before) = match blocks.get(gap) {
-        Some(b) => (b.1[1], b.0, true),
-        None => (last.1[1] + last.1[3], last.0, false),
-    };
-    Hit { indicator: Some(Indicator::RowLine { x: first.1[0], y, w: first.1[2] }), intent: Some(Intent::MoveSpace { space: space.to_owned(), target: target.to_owned(), before }), candidate: None }
+    let Some((beside, before, y)) = gap(&blocks, space, at, if me.parent.is_some() { 6.0 } else { 16.0 }) else { return Hit::none() };
+    Hit { indicator: Some(Indicator::RowLine { x: me.rect[0], y, w: me.rect[2] }), intent: Some(Intent::MoveSpace { space: space.to_owned(), target: beside.id.to_owned(), before }), candidate: None }
+}
+
+/// A folder's head dragged: the folders of its machine take turns, each a block of its head and the rows in it.
+fn hit_folder(folder: &str, g: &Geometry, at: [f32; 2]) -> Hit {
+    let heads = g.folders.iter().filter(|f| f.accepts);
+    let mut blocks: Vec<Block> = heads
+        .map(|f| Block { id: &f.folder, rect: g.spaces.iter().filter(|r| r.folder.as_ref() == Some(&f.folder)).fold(f.rect, |a, r| join(a, r.rect)), folder: None })
+        .collect();
+    blocks.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+    let Some((beside, before, y)) = gap(&blocks, folder, at, 16.0) else { return Hit::none() };
+    let line = Indicator::RowLine { x: beside.rect[0], y, w: beside.rect[2] };
+    Hit { indicator: Some(line), intent: Some(Intent::MoveFolder { folder: folder.to_owned(), target: beside.id.to_owned(), before }), candidate: None }
 }
 
 /// The smallest rect that holds both.
