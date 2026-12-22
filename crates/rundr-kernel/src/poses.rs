@@ -334,6 +334,7 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("names", "selected-row-pressed", &[Press("space-sp1")]),
     // A space's request line: under the pointer, with the keyboard, and the row's first line under the pointer (the change chip shows and the line stays).
     Pose::new("requests-events", "request-line-hover", &[Hover("space-sp3-request")]),
+    Pose::new("requests-states", "changes-hover", &[Hover("change-chip-sp4")]),
     Pose::new("requests-events", "request-line-focus", &[Focus("space-sp3-request")]),
     Pose::new("requests-events", "request-row-hover", &[Hover("space-sp4")]),
     Pose::new("agents-open", "agent-row-hover", &[Hover("ag-t1")]),

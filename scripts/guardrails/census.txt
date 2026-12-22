@@ -449,7 +449,7 @@ shell/covered-by-floating | 24 | pressable or editable controls that an element 
 shell/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 shell/disabled-text:dark | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
 shell/disabled-text:light | 11 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
-shell/layout-overflows | 8 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+shell/layout-overflows | 6 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
 shell/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
 shell/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
 shell/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
@@ -470,8 +470,8 @@ shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 shell/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 shell/small-hit-boxes | 8 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2398 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2398 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2394 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2394 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 22 | text runs under 4.5:1 on what is under them

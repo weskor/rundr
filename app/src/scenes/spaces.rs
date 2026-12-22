@@ -177,6 +177,8 @@ pub fn requests_states(s: &mut Rundr) {
     draft.draft = true;
     found(s, "sp4", draft);
     s.requests.found.get_mut("sp5").unwrap().conflicts = true;
+    // One has work to review: its row shows the Changes button under the pointer.
+    s.changes.chips.insert("sp4".into(), rundr_change::Chip { look: 0, session: Some(false), figure: None });
     s.model.active = Some("sp3".into());
 }
 

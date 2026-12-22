@@ -101,7 +101,7 @@ impl Row {
         Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, ground: Ground::Deep, under: None }
     }
 
-    /// A second line under the name, from the name's left edge, `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
+    /// A second line under the name (its dot under the lead, its words under the name), `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
     /// It is a button of its own named `label`, with a tooltip of its own (`tip`: the words in full, since the line may be cut, and what a press does), and `press` is what it does; a press of
     /// the rest of the row, and a drag that starts on the line, are the row's.
     pub fn under<S: 'static>(mut self, words: impl Into<String>, standing: Standing, label: impl Into<String>, tip: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {
@@ -194,7 +194,6 @@ impl Row {
         let ink = if self.quiet && !self.selected { quiet_ink } else { c.text };
         let name = fade(&self.name, self.detail.as_deref(), font, ink, dim);
         let start = space::S4 + f32::from(self.depth) * space::INDENT;
-        let text_at = start + if self.lead.is_some() { space::ICON + space::S4 } else { 0.0 };
         let mut r = row().w_full().h(h).pl(start).pr(space::S2).gap(space::S4).center_y();
         // A row with a second line is a column of the two lines under one wash, one focus ring and one hover; the first line is the row it was.
         if self.under.is_none() && self.selected {
@@ -212,8 +211,8 @@ impl Row {
         let mut shell = match self.under {
             None => r,
             Some(under) => {
-                // The line's own wash (under the pointer) lies over the row's: the words are the ink that reads on a `pressed` wash, which is a step over `hover`.
-                let line = under_line(k, &self.key, under, text_at, c.muted_on(Surface::Pressed, self.ground));
+                // The words are the ink that reads on the shown row's `pressed` wash, which is a step over `hover`.
+                let line = under_line(k, &self.key, under, start, c.muted_on(Surface::Pressed, self.ground));
                 col().w_full().h(H_UNDER).claims_drag_axis(false).children(self.selected.then(|| wash(c))).child(r).child(line)
             }
         };
@@ -223,15 +222,17 @@ impl Row {
     }
 }
 
-/// The second line of a row: `text_at` in from the row's edge (where its name starts), a 7 pt dot and the words. The line's box is 24 pt tall (`hit_box`), 2 pt of it over the row's first
-/// line, so the line is a target a pointer lands on and the paint stays 20 pt. The row's hover and wash are under it; its own wash is a step over them.
-fn under_line(k: &Kit, key: &str, under: Under, text_at: f32, dim: Color) -> El {
+/// The second line of a row, in the row's own two columns: the 7 pt dot centred under the lead (which starts `start` in) and the words under the name. The line's box is 24 pt tall, 2 pt of it over the row's first line,
+/// so the line is a target a pointer lands on and the paint stays 20 pt. The row's wash is the only box: under the pointer the line's words go from `dim` to the `text` ink (a wash of its own was a button in a button).
+fn under_line(k: &Kit, key: &str, under: Under, start: f32, dim: Color) -> El {
     let c = tokens::colors(k.dark);
     let dot = el().key("dot").size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()).radius(radius::round(MarkSize::Dot.boxed())).fill(under.standing.ink(c)).a11y_hidden();
-    let words = text(under.words).key("words").font(ty::UI_SMALL).color(dim).single_line().truncate().shrink().min_w(0.0).a11y_hidden();
-    let drawn = row().w_full().h(space::H_SLOT).px(space::S2).gap(space::S3).center_y().child(dot).child(words);
-    let line = crate::widgets::hit_box(drawn, None, space::H_SLOT, c.hover, c.pressed, radius::SMALL).key(format!("{key}-request")).role("button").focusable(true).press_on_return().preserve_focus_on_press(true).label(under.label).grow(1.0).min_w(0.0);
-    row().key("under").w_full().h(space::H_SLOT).pl(text_at - space::S2).pr(space::S2).child(crate::widgets::tip_row((under.press)(line), &under.tip))
+    let lead = el().size(space::ICON, space::H_SLOT).center().child(dot);
+    let words = text(under.words).key("words").font(ty::UI_SMALL).color(dim).group_color(c.text).single_line().truncate().shrink().min_w(0.0).a11y_hidden();
+    let over = (space::HIT - space::H_SLOT) / 2.0;
+    let line = row().h(space::HIT).my(-over).grow(1.0).min_w(0.0).gap(space::S4).center_y().radius(radius::SMALL).hover_group().child(lead).child(words);
+    let line = line.key(format!("{key}-request")).role("button").focusable(true).press_on_return().preserve_focus_on_press(true).label(under.label);
+    row().key("under").w_full().h(space::H_SLOT).pl(start).pr(space::S2).child(crate::widgets::tip_row((under.press)(line), &under.tip))
 }
 
 /// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.

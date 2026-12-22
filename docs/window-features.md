@@ -235,8 +235,8 @@ One measure per level, and the words are not interchangeable (`.desk/audit/WORDI
   a press on a header or a link and opening anything over the diff (a dialog, the picker, a panel, the composer, the search) are not movement and end the one that was (`ChangeView::forget_movement`). A scroll
   no key or press explains (the diff's scroll offset changed, with the same rows and the same viewport, outside the 0.8 s after a key) is the wheel. Auto-play counts nothing.
 - **Viewed is explicit.** The Summary (`space e`) has a row for the files viewed, one for the changed lines seen and, where the walkthrough has look-closely steps, one for those done, over the countable hunks, so
-  they cannot contradict the rows; a press on a row goes to the first thing of it not read yet. The sidebar's chip is a ring of the share of the files that count that are viewed (a green disc when all are);
-  its tooltip has "1 of 3 files viewed · 12 of 40 lines seen". Review's toolbar says where the cursor is and how many files are viewed (`3/7 · 2 viewed`). A commit is ticked in the picker when all its
+  they cannot contradict the rows; a press on a row goes to the first thing of it not read yet. The Changes button a space's row shows on hover says it in
+  its tooltip: "1 of 3 files viewed · 12 of 40 lines seen". Review's toolbar says where the cursor is and how many files are viewed (`3/7 · 2 viewed`). A commit is ticked in the picker when all its
   files are viewed in its own view, or all its countable added lines are in files viewed in All changes (the half mark is the second, for a commit that also removed lines).
 - **Credit** (blame) carries seen lines, and the marks of a hunk marked in a commit's view, between a commit and All changes as before; it never makes a file viewed in All changes.
 - **Storage** is `coverage.json` as before (`hunks[].seen`, `marked`, `via`, and `files`); old files load. A file that an older rule counted as viewed by dwell (every line seen, no mark) is not viewed now: its lines

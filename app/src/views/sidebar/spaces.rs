@@ -194,23 +194,15 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Reque
     space_menu(e, id, request.is_some_and(|r| r.url.is_some()))
 }
 
-/// A space's chip: a progress ring for the share of the files viewed (empty for a worktree that is ahead with no session yet); pressed it opens the space's Changes view (the row's
-/// own press selects the space), and its tooltip has the numbers. It is the row's action: shown on hover and focus in the place of the row's mark.
+/// A space's Changes button, with the titlebar's icon: pressed it opens the space's Changes view (the row's own press selects the space), and its tooltip has how much of it was viewed. It is the row's action: shown on
+/// hover and focus in the place of the row's mark.
 fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
     let space = id.to_owned();
-    let (label, tip, share) = match e {
-        Entry::Figure(t) => {
-            let said = format!("{} of {} files viewed \u{b7} {} of {} lines seen", t.files_viewed, t.files_total, t.lines_seen, t.lines_total);
-            (format!("Open changes, {said}"), format!("Open changes \u{b7} {said}"), if t.files_total > 0 { t.files_viewed as f32 / t.files_total as f32 } else { 0.0 })
-        }
-        Entry::Review => ("Open changes".to_owned(), "Open changes".to_owned(), 0.0),
+    let tip = match e {
+        Entry::Figure(t) => format!("Open changes \u{b7} {} of {} files viewed \u{b7} {} of {} lines seen", t.files_viewed, t.files_total, t.lines_seen, t.lines_total),
+        Entry::Review => "Open changes".to_owned(),
     };
-    let c = tokens::colors(k.dark);
-    let chip = rundr_ui::widgets::hit_box(rundr_ui::ring::progress(k, share), Some(space::H_SLOT), space::H_SLOT, c.hover, c.pressed, radius::SMALL)
-        .key(format!("change-chip-{id}"))
-        .role("button")
-        .label(label)
-        .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
+    let chip = small_action(k, &rundr_ui::icons::CHANGES, &tip.replacen(" \u{b7}", ",", 1), &format!("change-chip-{id}"), move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     rundr_ui::widgets::tip(chip, &tip)
 }
 

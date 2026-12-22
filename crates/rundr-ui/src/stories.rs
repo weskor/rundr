@@ -63,12 +63,11 @@ fn odometer_story<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
 }
 
 fn rings<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
-    let (k, p) = (ctx.k, ctx.p);
-    // The sidebar's own ring (`ring::progress`), not a copy: the arc is `accent` and all of it seen is the done check (done, of reading, is the accent check).
+    let p = ctx.p;
     states(
         ctx,
         "story-rings",
-        vec![("activity", activity_ring_sized(p, 16.0)), ("progress: none", crate::ring::progress(k, 0.0)), ("progress: a third", crate::ring::progress(k, 0.33)), ("progress: most", crate::ring::progress(k, 0.8)), ("progress: all seen", crate::ring::progress(k, 1.0))],
+        vec![("activity", activity_ring_sized(p, 16.0))],
     )
 }
 

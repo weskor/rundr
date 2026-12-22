@@ -68,7 +68,6 @@ pub mod palette_list;
 pub mod quick_open;
 pub mod region;
 pub mod richview;
-pub mod ring;
 pub mod roving;
 pub mod rows;
 pub mod scrolls;

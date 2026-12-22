@@ -38,8 +38,8 @@ pub const W_COLUMN: f32 = 696.0;
 /// A glyph in a 28 pt slot (inset 6); 14 for the lead of a row.
 pub const ICON: f32 = 16.0;
 pub const ICON_ROW: f32 = 14.0;
-/// A worktree row's indent per depth in the sidebar (`sidebar/rows.rs`).
-pub const INDENT: f32 = 14.0;
+/// A row's indent per depth in the sidebar (`rows.rs`): the lead and its gap, so a nested row's icon stands under its parent's name.
+pub const INDENT: f32 = ICON + S4;
 /// A launcher card (`features/panels/src/menus.rs:106-114`): its height, and the column it sits in.
 pub const H_LAUNCHER: f32 = 41.0;
 pub const W_EMPTY: f32 = 560.0;
