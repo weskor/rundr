@@ -81,6 +81,9 @@ pub enum Input {
     /// A full read of a workspace's request (every poll that read it, with or without events), and the account's own login (its own comments and reviews are not news). The engine keeps the
     /// latest, and each `forge` automation's cursor in it: what an automation that was not listening missed and is still true is delivered once when it listens again (see `replay`).
     Read { workspace: String, now: Ms, read: Box<Watched>, viewer: Option<String> },
+    /// The branch of a workspace was looked at and has no open request. Each `forge` automation that listens and has no cursor yet starts one that says so: the request that appears next is news from its
+    /// first read, not a baseline (see `replay`).
+    Empty { workspace: String, now: Ms },
 }
 
 /// What the engine asks the app to do.

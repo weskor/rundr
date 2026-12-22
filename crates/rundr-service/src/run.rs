@@ -544,7 +544,7 @@ impl Host {
     fn load_workspaces(&mut self, now: Ms) {
         let path = self.dir.join("workspaces.json");
         let Some(list) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Vec<Workspace>>(&t).ok()) else { return };
-        self.found = list.iter().map(|ws| Found { space: reach::Space { id: String::new(), terminals: Vec::new() }, ws: ws.clone() }).collect();
+        self.found = list.iter().map(|ws| Found { space: reach::Space { id: String::new(), terminals: Vec::new() }, ws: ws.clone(), head: String::new() }).collect();
         self.run_inputs(vec![Input::Workspaces { now, list }]);
     }
 
@@ -627,13 +627,18 @@ impl Host {
                 keys.push(k);
             }
         }
-        let wants: Vec<(String, Look)> = keys
+        let wants: Vec<(String, Look, String)> = keys
             .into_iter()
             .filter_map(|key| {
-                let ws = &self.found.iter().find(|f| f.ws.key == key)?.ws;
-                (!ws.branch.is_empty() && !ws.repo.is_empty()).then(|| (key, Look { top: ws.directory.clone(), branch: ws.branch.clone() }))
+                let found = self.found.iter().find(|f| f.ws.key == key)?;
+                let ws = &found.ws;
+                (!ws.branch.is_empty() && !ws.repo.is_empty()).then(|| (key, Look { top: ws.directory.clone(), branch: ws.branch.clone() }, found.head.clone()))
             })
             .collect();
+        for (key, _, head) in &wants {
+            self.forge.head(key, head, now);
+        }
+        let wants: Vec<(String, Look)> = wants.into_iter().map(|(key, look, _)| (key, look)).collect();
         for (workspace, look, ask) in self.forge.plan(&wants, now) {
             let (tx, probe) = (self.tx.clone(), self.cfg.probes.forge.clone());
             let _ = std::thread::Builder::new().name("rundr-forge".into()).spawn(move || {
@@ -668,7 +673,13 @@ impl Host {
                 Said::GivenUp { workspace } => self.said("forge", &format!("giving up on the request of {workspace} after repeated failures; a refresh asks again")),
             }
         }
-        let Some(landed) = landed else { return };
+        let Some(landed) = landed else {
+            // The branch was looked at and has no request: the automations' cursors learn it, so the request that appears next is news from its first read.
+            if answered && self.forge.found_none(&workspace) {
+                self.run_inputs(vec![Input::Empty { workspace, now }]);
+            }
+            return;
+        };
         let name = self.found.iter().find(|f| f.ws.key == workspace).map_or(workspace.clone(), |f| f.ws.name.clone());
         let mut inputs = Vec::new();
         if let Some(read) = landed.read {

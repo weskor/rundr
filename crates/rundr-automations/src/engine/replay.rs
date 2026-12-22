@@ -8,7 +8,8 @@
 //!
 //! * The cursor is saved only while nothing of the automation waits or is in flight ([`Engine::flush_watch`]): an event that was queued and not accepted when rundr closed is replayed
 //!   at the next start, and one that was accepted is in the workspace's handled ids and is not delivered twice.
-//! * A new automation (no cursor) only fills the cursor in: it does not act on what was already there.
+//! * A new automation (no cursor) only fills the cursor in: it does not act on what was already there. Unless the branch was looked at and had no request ([`Input::Empty`](super::Input::Empty)): the cursor
+//!   then starts empty, and the request that appears is news from its first read.
 //! * Comments are replayed only while the request still has unresolved discussions (`Watched::unresolved` is not 0): an all-resolved request has nothing to address.
 //! * `agent` and `git` events are edge-triggered with no state to compare in the past (an agent that stopped while rundr was closed is not told when it starts), so they are not replayed;
 //!   a timer follows OpenCode's own rule (a missed `at` runs once, a repeating one resumes at its next slot: [`crate::timer`]).
@@ -50,6 +51,32 @@ impl Engine {
         }
     }
 
+    /// An automation's cursor in a workspace: the one of the latest read, else the saved one.
+    fn cursor_of(slot: &super::Slot, id: &str) -> Option<Seen> {
+        let inst = slot.instances.get(id)?;
+        inst.mem.clone().or_else(|| slot.state.automations.get(id).and_then(|rt| rt.watch.clone()).and_then(|v| serde_json::from_value(v).ok()))
+    }
+
+    /// The branch of a workspace was looked at and has no open request. An active `forge` automation with no cursor gets [`Seen::empty`] and is current: the request that appears next is compared with
+    /// an empty read, so what is failing in it is news (the poller tells it live, as it does; this cursor is what a replay compares with). One that has a cursor keeps it: a cursor that is already
+    /// empty is current again, a cursor of a request stays for the next read to compare with.
+    pub(crate) fn watch_empty(&mut self, ws: &str) {
+        let Some(slot) = self.slots.get(ws) else { return };
+        let ids: Vec<String> = self.file.automations.iter().filter(|d| watches_forge(d) && Self::applies(d, &slot.ws) && self.active(d, slot)).map(|d| d.id.clone()).collect();
+        for id in ids {
+            let Some(slot) = self.slots.get(ws) else { return };
+            let mem = match Self::cursor_of(slot, &id) {
+                None => Seen::empty(),
+                Some(cursor) if cursor.is_empty() => cursor,
+                Some(_) => continue,
+            };
+            let Some(inst) = self.slots.get_mut(ws).and_then(|s| s.instances.get_mut(&id)) else { continue };
+            inst.mem = Some(mem);
+            inst.listening = true;
+            self.flush_watch(ws, &id);
+        }
+    }
+
     /// Brings one automation's cursor up to the latest read of its workspace. Where it was not listening, the events that were missed and are still true are queued, marked replayed.
     pub(crate) fn watch_one(&mut self, ws: &str, id: &str, now: Ms, out: &mut Vec<Output>) {
         let Some(def) = self.definition(id).cloned() else { return };
@@ -63,7 +90,7 @@ impl Engine {
         }
         let Some(inst) = slot.instances.get(id) else { return };
         let listening = inst.listening;
-        let saved: Option<Seen> = inst.mem.clone().or_else(|| slot.state.automations.get(id).and_then(|rt| rt.watch.clone()).and_then(|v| serde_json::from_value(v).ok()));
+        let saved = Self::cursor_of(slot, id);
         let (mem, missed) = match saved {
             None => (Seen::first(&read), Vec::new()),
             Some(mut mem) => {

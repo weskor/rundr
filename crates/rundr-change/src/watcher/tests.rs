@@ -99,6 +99,43 @@ fn a_failure_waits_twice_as_long_each_time_up_to_fifteen_minutes_and_a_success_s
 }
 
 #[test]
+fn a_space_without_a_request_is_polled_every_90_seconds_for_ten_minutes_after_its_head_moved_and_a_back_off_is_not_shortened() {
+    let (mut w, t0) = (Watcher::default(), Instant::now());
+    let one = |l: Look| vec![("sp1".to_string(), l)];
+    w.plan(&one(look("fix", "a1")), t0);
+    answer(&mut w, "sp1", &look("fix", "a1"), Ok(None), t0, 1);
+    assert!(w.plan(&one(look("fix", "a1")), at(t0, 299)).is_empty(), "a head that did not move: the quiet interval");
+    // The head moves (looked at at once), finds none: the open pace until ten minutes after the move.
+    assert_eq!(ids(&w.plan(&one(look("fix", "b2")), at(t0, 10))), ["sp1"]);
+    answer(&mut w, "sp1", &look("fix", "b2"), Ok(None), t0, 11);
+    assert!(w.plan(&one(look("fix", "b2")), at(t0, 100)).is_empty());
+    assert_eq!(ids(&w.plan(&one(look("fix", "b2")), at(t0, 101))), ["sp1"], "90 s after the answer");
+    answer(&mut w, "sp1", &look("fix", "b2"), Ok(None), t0, 101);
+    // Poll on, 90 s apart, while the window (600 s after the move at 10) lasts.
+    let mut secs = 191;
+    while secs < 10 + 600 {
+        assert_eq!(ids(&w.plan(&one(look("fix", "b2")), at(t0, secs))), ["sp1"], "at {secs}");
+        answer(&mut w, "sp1", &look("fix", "b2"), Ok(None), t0, secs);
+        assert!(w.plan(&one(look("fix", "b2")), at(t0, secs + 89)).is_empty());
+        secs += 90;
+    }
+    // The look that ends after the window waits the quiet interval again.
+    assert!(secs - 10 >= 600);
+    assert_eq!(ids(&w.plan(&one(look("fix", "b2")), at(t0, secs))), ["sp1"]);
+    answer(&mut w, "sp1", &look("fix", "b2"), Ok(None), t0, secs);
+    assert!(w.plan(&one(look("fix", "b2")), at(t0, secs + 299)).is_empty());
+    assert_eq!(w.plan(&one(look("fix", "b2")), at(t0, secs + 300)).len(), 1);
+    // A failure after a move waits the back-off, not the open pace.
+    let (mut w, t0) = (Watcher::default(), Instant::now());
+    w.plan(&one(look("fix", "a1")), t0);
+    answer(&mut w, "sp1", &look("fix", "a1"), Ok(None), t0, 1);
+    assert_eq!(w.plan(&one(look("fix", "b2")), at(t0, 10)).len(), 1);
+    answer(&mut w, "sp1", &look("fix", "b2"), Err(ForgeError::Offline(Forge::Gitlab)), t0, 11);
+    assert!(w.plan(&one(look("fix", "b2")), at(t0, 11 + 599)).is_empty());
+    assert_eq!(w.plan(&one(look("fix", "b2")), at(t0, 11 + 601)).len(), 1);
+}
+
+#[test]
 fn a_missing_cli_or_login_stops_that_forge_until_a_refresh_and_is_said_once_per_forge() {
     let (mut w, t0) = (Watcher::default(), Instant::now());
     let w3 = wants(&["a", "b", "c"]);
@@ -196,15 +233,16 @@ fn a_failing_check_the_checks_passing_and_a_conflict_are_said_once_each_and_the_
 }
 
 #[test]
-fn a_request_first_seen_blocked_and_another_requests_state_are_not_changes() {
+fn a_request_that_appears_is_news_and_another_requests_first_state_is_not_a_change() {
     let (mut w, t0) = (Watcher::default(), Instant::now());
     let bad = |n| info(Forge::Github, n, Checks::Failing, Review::Pending);
-    // A look that found nothing, then a request already failing: there was nothing being watched to change.
+    // A look that found nothing, then a request already failing: it appeared, so what fails in it is news.
     w.slots.entry("sp1".into()).or_default().wanted = Some(look("fix", "a1"));
     w.slots.get_mut("sp1").unwrap().running = true;
     w.running = 1;
     w.finish("sp1", &look("fix", "a1"), reply(Ok(None)), t0);
-    assert_eq!(run(&mut w, "sp1", t0, 10, bad(5)), []);
+    let appeared = run(&mut w, "sp1", t0, 10, bad(5));
+    assert!(matches!(events_of(&appeared).as_slice(), [Event::ChecksFailed { jobs }] if jobs.len() == 1 && jobs[0].name == "build"), "{appeared:?}");
     // A different request on the branch (the first was merged, a new one opened): its first state says nothing.
     assert_eq!(run(&mut w, "sp1", t0, 20, info(Forge::Github, 6, Checks::Passing, Review::Pending)), []);
     let after = run(&mut w, "sp1", t0, 30, bad(6));

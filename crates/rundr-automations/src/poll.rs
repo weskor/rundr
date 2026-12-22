@@ -9,6 +9,9 @@ use rundr_explain::model::Forge;
 /// How often a space with an open request is polled, and one without.
 pub const OPEN_EVERY: Duration = Duration::from_secs(90);
 pub const QUIET_EVERY: Duration = Duration::from_secs(300);
+/// How long after its head commit moved a branch without an open request is still looked at as often as one with a request: a push is usually followed by the request, and by its first failure
+/// minutes later, before a person or an agent pushes again.
+pub const FRESH_FOR: Duration = Duration::from_secs(10 * 60);
 /// The longest wait after failures.
 pub const BACKOFF_MAX: Duration = Duration::from_secs(15 * 60);
 /// Polls running at once: so forge calls in flight (a poll makes its calls one after another).
@@ -25,6 +28,12 @@ pub const PAUSE_MAX: Duration = Duration::from_secs(15 * 60);
 /// How long the `attempt`th rate limit in a row pauses a host: 30 s, doubled each time, to 15 minutes.
 pub fn pause_for(attempt: u32) -> Duration {
     PAUSE_FIRST.saturating_mul(1u32 << attempt.saturating_sub(1).min(10)).min(PAUSE_MAX)
+}
+
+/// The wait after a look that found no open request: [`OPEN_EVERY`] while the branch's head commit moved less than [`FRESH_FOR`] ago (`since_moved`; none: it has not moved since it was first seen),
+/// else [`QUIET_EVERY`]. A back-off ([`backoff`]) and a rate limit's pause are not shortened by it: they set the wait themselves.
+pub fn quiet_wait(since_moved: Option<Duration>) -> Duration {
+    if since_moved.is_some_and(|s| s < FRESH_FOR) { OPEN_EVERY } else { QUIET_EVERY }
 }
 
 /// The wait after `failures` failures in a row: the interval for the space's state, doubled for each, to at most [`BACKOFF_MAX`].

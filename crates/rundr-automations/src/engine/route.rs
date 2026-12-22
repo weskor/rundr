@@ -64,6 +64,10 @@ impl Engine {
                 self.clock = now;
                 self.watch_read(&workspace, now, *read, viewer, &mut out);
             }
+            Input::Empty { workspace, now } => {
+                self.clock = now;
+                self.watch_empty(&workspace);
+            }
             Input::Agents { now, looks } => {
                 self.clock = now;
                 for (workspace, seen) in looks {

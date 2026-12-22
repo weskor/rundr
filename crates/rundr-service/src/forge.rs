@@ -1,5 +1,6 @@
 //! The engine's own watcher of merge requests: which workspaces are polled, when, with what back-off, and what a poll that landed or failed means. The window has a watcher too (the sidebar's request
-//! line); this is the one `forge` automations listen to, so it works with no window. They share the pace ([`rundr_automations::poll`]: 90 s with an open request, 5 minutes without, a fingerprint first
+//! line); this is the one `forge` automations listen to, so it works with no window. They share the pace ([`rundr_automations::poll`]: 90 s with an open request, 5 minutes without (90 s for 10 minutes
+//! after the branch's head commit moved), a fingerprint first
 //! and a full read when it moved or 30 minutes passed, 30 s doubling to 15 minutes for a rate limit, 8 hard failures in a row give a request up until a refresh) and the health machine
 //! ([`rundr_automations::phase`]); what differs is that nothing here is shown (no sidebar words, no details), only read, and a workspace is polled **only while an active automation listens to it**.
 //!
@@ -81,6 +82,10 @@ struct Slot {
     health: phase::State,
     force: bool,
     error: Option<ForgeError>,
+    /// The commit the branch's head was last seen at (empty: not known), and when it was seen to move: while it is recent a branch without a request is looked at as often as one with a request
+    /// ([`poll::quiet_wait`]).
+    head: String,
+    head_moved: Option<Ms>,
 }
 
 /// What a poll that landed gives the engine.
@@ -139,6 +144,29 @@ impl Poller {
         [slot.host.clone().unwrap_or_default(), String::new()].into_iter().any(|host| self.pauses.get(&(forge, host)).is_some_and(|p| p.until > now))
     }
 
+    /// What a workspace's checkout is at now (`head`, empty where it is not known). A move of it (not its first sight) starts the window in which a branch without a request is looked at at the open pace
+    /// ([`poll::quiet_wait`]), and brings forward a look that is waiting out the quiet interval; a look that waits out a failure is left to it.
+    pub fn head(&mut self, id: &str, head: &str, now: Ms) {
+        if head.is_empty() {
+            return;
+        }
+        let slot = self.slots.entry(id.to_owned()).or_default();
+        let moved = !slot.head.is_empty() && slot.head != head;
+        slot.head = head.to_owned();
+        if !moved {
+            return;
+        }
+        slot.head_moved = Some(now);
+        if !slot.open && !slot.running && slot.error.is_none() {
+            slot.next = slot.next.map(|due| due.min(now + ms(poll::OPEN_EVERY)));
+        }
+    }
+
+    /// The wait after a look that found no open request in `slot` at `now`.
+    fn quiet_wait(slot: &Slot, now: Ms) -> Ms {
+        ms(poll::quiet_wait(slot.head_moved.map(|at| std::time::Duration::from_millis(now.saturating_sub(at).max(0) as u64))))
+    }
+
     /// The polls to start now. `wants`: every workspace some active automation listens to, with what its poll is for; a workspace not in it is forgotten. A workspace is polled when it is new, when its
     /// [`Look`] changed, and when its interval has run out; not while its previous poll runs, not while its forge or host is given up on or paused by a rate limit, not for a request given up on
     /// after 8 failures, and not past [`MOST_RUNNING`] polls.
@@ -162,6 +190,7 @@ impl Poller {
                 slot.seen = None;
                 slot.read_at = None;
                 slot.open = false;
+                slot.head_moved = None;
                 phase::step(&mut slot.health, phase::Event::Elsewhere);
             }
             slot.wanted = Some(look.clone());
@@ -225,9 +254,10 @@ impl Poller {
                 slot.known = None;
                 slot.fingerprint = None;
                 slot.read_at = None;
-                slot.next = Some(now + ms(poll::QUIET_EVERY));
+                slot.next = Some(now + Self::quiet_wait(slot, now));
+                // The branch was looked at and has none: the request that appears next is news, not a baseline. (One that ended keeps its memory, to tell it reopened.)
                 if !slot.seen.as_ref().is_some_and(Seen::ended) {
-                    slot.seen = None;
+                    slot.seen = Some(Seen::empty());
                 }
                 None
             }
@@ -257,7 +287,7 @@ impl Poller {
                     slot.open = false;
                     slot.known = None;
                     slot.fingerprint = None;
-                    slot.next = Some(now + ms(poll::QUIET_EVERY));
+                    slot.next = Some(now + Self::quiet_wait(slot, now));
                 } else {
                     slot.open = true;
                     slot.known = Some(known);
@@ -302,6 +332,11 @@ impl Poller {
             }
         }
         said
+    }
+
+    /// Whether the last look at a workspace's branch found it has no open request: what the automations' cursors learn ([`rundr_automations::engine::Input::Empty`]).
+    pub fn found_none(&self, id: &str) -> bool {
+        self.slots.get(id).is_some_and(|s| s.seen.as_ref().is_some_and(Seen::is_empty))
     }
 
     /// Where the open request of a workspace is, when it has one.

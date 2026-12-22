@@ -327,6 +327,11 @@ impl Harness {
         self.feed(Input::Read { workspace: workspace.key.clone(), now: self.now, read: Box::new(read), viewer: Some("me".into()) });
     }
 
+    /// The poller looked at the workspace's branch and found no open request.
+    pub fn empty(&mut self, workspace: &Workspace) {
+        self.feed(Input::Empty { workspace: workspace.key.clone(), now: self.now });
+    }
+
     pub fn last_text(&self) -> Option<&str> {
         self.typed.last().map(|t| t.text.as_str())
     }
