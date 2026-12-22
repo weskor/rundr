@@ -213,7 +213,7 @@ pub fn empty(s: &mut Rundr) {
 
 pub fn defaults(s: &mut Rundr) {
     open(s, "defaults", true);
-    page(s);
+    rundr_feature_automations_ui::open_autos(s, None);
 }
 
 pub fn mixed_states(s: &mut Rundr) {
@@ -238,8 +238,6 @@ pub fn edited_outside(s: &mut Rundr) {
     let path = rundr_feature_automations_ui::autos_engine(s).expect("an engine").store().definitions_path();
     let text = std::fs::read_to_string(&path).expect("the definitions file");
     std::fs::write(&path, text.replace("Fix the failing job.", "Fix the failing job, then merge it.")).expect("a hand edit");
-    let at = rundr_feature_automations_ui::autos_now(s);
-    let _ = at;
     s.poll_automations();
     page(s);
     s.autos.selected = Some(id);

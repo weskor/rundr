@@ -1,6 +1,5 @@
-//! The inspector (`packages/app/src/automations/view.tsx:AutomationInspector`): the title with its status and its actions; the banner of what waits for you or stopped by itself; one sentence of what it
-//! does, with when it listens; the message (its prompt with the data references as chips, or its script or command) and how it is delivered; what happened (the last output and the history); the
-//! workspaces a global one is in; and the quiet footer.
+//! The inspector: the title with its status and its actions (turn it on or pause it, try it, edit it); the banner of what waits for you or stopped by itself; one sentence of what it does; its message and how
+//! it is delivered; what happened, once something did; and the rest (its event or schedule, the spaces, who made it) folded under Details.
 
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
@@ -36,11 +35,47 @@ pub fn inspector<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool) ->
         let pretty = serde_json::to_string_pretty(args).unwrap_or_else(|_| args.to_string());
         article = article.child(section("auto-section-args", p, "Arguments", Some(text("Passed to the script as input.args").font(BODY).color(p.muted).wrap()), code_card(s, p, &format!("{}/args", r.id), &pretty, CODE)));
     }
-    article = article.child(happened_section(s, p, r, now));
-    if r.is_global() && !workspace_view && !r.workspaces.is_empty() {
-        article = article.child(workspaces_section(s, p, r, now));
+    article = article.children(happened_section(s, p, r, now));
+    article.child(details_section(s, p, r, workspace_view, now))
+}
+
+/// The words of the button that turns `r` on: one that never ran by the person's own choice is turned on, one that did is resumed.
+pub fn turn_on(r: &Row) -> &'static str {
+    if r.example || r.dot == Dot::Waiting { "Turn on" } else { "Resume" }
+}
+
+/// "Details", folded: the event or schedule it waits for, the spaces it works in, who made it and its limits.
+fn details_section<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool, now: i64) -> El {
+    let slot = format!("{}/details", r.id);
+    let open = s.autos().open_folds.contains(&slot);
+    let toggle = row()
+        .key("auto-details")
+        .role("button")
+        .reach()
+        .label("Details")
+        .expanded(open)
+        .self_start()
+        .h(rundr_ui::tokens::space::H_CONTROL)
+        .px(6.0)
+        .gap(6.0)
+        .center_y().radius(rundr_ui::tokens::radius::CONTROL)
+        .hover(p.hover)
+        .on_press(move |s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            if !s.autos_mut().open_folds.remove(&slot) {
+                s.autos_mut().open_folds.insert(slot.clone());
+            }
+        })
+        .child(text("Details").font(BODY_MED).color(p.muted))
+        .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(rune::Anim::INSTANT));
+    let mut out = col().key("auto-section-details").w_full().gap(16.0).child(rundr_ui::tokens::border::rule_h(p.border)).child(toggle);
+    if open {
+        out = out.child(footer(p, r, now));
+        if r.is_global() && !workspace_view && !r.workspaces.is_empty() {
+            out = out.child(workspaces_section(s, p, r, now));
+        }
     }
-    article.child(footer(p, r, now))
+    out
 }
 
 fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
@@ -62,7 +97,7 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         let waiting = [(true, "Pausing\u{2026}"), (false, "Resuming\u{2026}")].into_iter().find(|(pausing, _)| s.autos().calls.pending_with(&format!("{}:{id}:", if *pausing { "pause" } else { "resume" })));
         let label = match waiting {
             Some((_, doing)) => doing,
-            None if paused => "Resume",
+            None if paused => turn_on(r),
             None => "Pause",
         };
         let id = id.clone();
@@ -75,6 +110,10 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
                 .build(rundr_ui::theme::kit(s.dark()))
                 .key("auto-pause-resume"),
         );
+    }
+    if trial::offered(r) {
+        let id = id.clone();
+        actions = actions.child(button("Try it", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::AskTry { id: id.clone() }, tx)).build(rundr_ui::theme::kit(s.dark())).key("auto-try"));
     }
     let edit_id = id.clone();
     actions = actions.child(button("Edit", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Edit { id: edit_id.clone() }, tx)).build(rundr_ui::theme::kit(s.dark())).key("auto-edit"));
@@ -116,36 +155,39 @@ fn notice<H: AutosView>(p: &Pal, k: &Kit, r: &Row) -> Option<El> {
         let id = r.id.clone();
         row().key("auto-show-output").role("button").reach().label("Show last output").h(rundr_ui::tokens::space::H_CONTROL).px(10.0).radius(rundr_ui::tokens::radius::CONTROL).center().hover(p.hover).on_press(move |s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::ShowOutput { id: id.clone() }, tx)).child(text("Show last output").font(META_MED).color(p.muted))
     };
+    let fix = {
+        let r = r.clone();
+        row()
+            .key("auto-fix")
+            .role("button")
+            .reach()
+            .label("Fix with agent")
+            .help("Asks the space\u{2019}s agent to read what failed and make a corrected copy, which arrives paused")
+            .h(rundr_ui::tokens::space::H_CONTROL)
+            .px(10.0).radius(rundr_ui::tokens::radius::CONTROL)
+            .center()
+            .fill(p.layer2)
+            .hover(p.layer3)
+            .on_press(move |s: &mut H, tx: &mut Tx| describe::fix_with_agent(s, &r, tx))
+            .child(text("Fix with agent").font(META_MED).color(p.text))
+    };
     match r.dot {
         Dot::Waiting => Some(banner(
             k,
             "auto-banner-review",
             Tone::Waits,
             "Waiting for your review",
-            &format!("{}. It is paused: nothing it says reaches an agent until you read what it will do below and resume it.", r.reason.clone().unwrap_or_default().trim_end_matches('.')),
-            vec![resume("Resume", "auto-resume-review")],
+            &format!("{}. It is paused: nothing it says reaches an agent until you read what it will do below and turn it on.", r.reason.clone().unwrap_or_default().trim_end_matches('.')),
+            vec![resume(turn_on(r), "auto-resume-review")],
         )),
-        Dot::Failed => Some(banner(k, "auto-banner-failed", Tone::Failed, &r.status, r.reason.as_deref().unwrap_or(""), vec![resume("Resume", "auto-resume-failed"), output])),
+        Dot::Failed => Some(banner(k, "auto-banner-failed", Tone::Failed, &r.status, r.reason.as_deref().unwrap_or(""), vec![fix, resume("Resume", "auto-resume-failed"), output])),
         _ => r.unavailable.as_ref().map(|why| banner(k, "auto-banner-unavailable", Tone::Note, "Not available here", why, Vec::new())),
     }
 }
 
-/// What the automation does, in one sentence, and under it what is quiet to know: where a timer's next run falls, the source of an event, and whether it is listening.
+/// What the automation does, in one sentence, and under it a timer's next run or whether it is listening.
 fn summary_block(p: &Pal, r: &Row, now: i64) -> El {
-    let mut lines = col().key("auto-summary-block").w_full().gap(2.0).child(text(r.summary.clone()).key("auto-detail-summary").font(BODY).color(p.text).wrap().dir(Direction::Auto));
-    match &r.def.trigger {
-        Trigger::Event { server, event, .. } => {
-            let kinds = rundr_automations::events::kinds(event);
-            let list: Vec<String> = kinds.iter().map(|k| format!("{server} {k}")).collect();
-            lines = lines.child(text(format!("Event: {}", list.join(", "))).font(META).color(p.muted).wrap());
-        }
-        Trigger::Cron { cron, .. } => {
-            lines = lines.child(text(format!("{cron} \u{b7} {}", r.def.tz)).font(CODE).color(p.muted));
-        }
-        _ => {
-            lines = lines.child(text(r.def.tz.clone()).font(META).color(p.muted));
-        }
-    }
+    let mut lines = col().key("auto-summary-block").w_full().gap(4.0).child(text(format!("{}.", r.summary.trim_end_matches('.'))).key("auto-detail-summary").font(BODY).color(p.text).wrap().dir(Direction::Auto));
     if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
         lines = lines.child(text(format!("Next run {} \u{b7} {}", when::until(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
     }
@@ -204,12 +246,15 @@ fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
     section("auto-section-action", p, title, Some(words_col), content)
 }
 
-/// What happened: the last output (when it was), then the history, newest first.
-fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
+/// What happened: the last output (when it was), then the history, newest first. Nothing before the first run: the header's status already says it is off or waiting.
+fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> Option<El> {
     let lines = match autos_engine(s) {
         Some(engine) => model::history(engine, &autos_workspaces(s), Some(&r.id)),
         None => Default::default(),
     };
+    if lines.is_empty() && r.last_output.is_none() {
+        return None;
+    }
     let mut content = col().w_full().gap(16.0);
     if let Some(out) = r.last_output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()).filter(|_| r.dot != Dot::Failed && r.dot != Dot::Waiting) {
         // One short line is a status ("Held for you", "Sent"): said as a line with its time, not a block to copy. What a script returned or printed is the block.
@@ -231,7 +276,7 @@ fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> El {
         content = content.child(block);
     }
     content = content.child(history::list(s, p, "auto-history", &lines, false, s.autos().history_shown));
-    section("auto-section-history", p, "What happened", Some(text("Each run, newest first: the exact text sent or held, or why nothing was.").font(BODY).color(p.muted).wrap()), content)
+    Some(section("auto-section-history", p, "What happened", Some(text("Each run, newest first: the exact text sent or held, or why nothing was.").font(BODY).color(p.muted).wrap()), content))
 }
 
 /// A global automation's workspaces: where it works, where it is off, where it has its own version.
@@ -290,6 +335,12 @@ pub fn made_by(source: &Source) -> String {
 fn footer(p: &Pal, r: &Row, now: i64) -> El {
     let mut rows = col().key("auto-detail-meta").w_full().gap(6.0);
     let value = |t: String| text(t).font(META).color(p.muted).wrap();
+    let (label, starts) = match &r.def.trigger {
+        Trigger::Event { server, event, .. } => ("Event", rundr_automations::events::kinds(event).iter().map(|k| format!("{server} {k}")).collect::<Vec<_>>().join(", ")),
+        Trigger::Cron { cron, .. } => ("Schedule", format!("{cron} \u{b7} {}", r.def.tz)),
+        _ => ("Time zone", r.def.tz.clone()),
+    };
+    rows = rows.child(field(p, "auto-meta-trigger", label, value(starts)));
     rows = rows.child(field(p, "auto-meta-runs", "Last run", match r.last {
         Some(at) => value(format!("{} \u{b7} {}", when::ago(at, now), words::runs(r.runs))),
         None => value(format!("Not yet \u{b7} {}", words::runs(r.runs))),
@@ -308,5 +359,5 @@ fn footer(p: &Pal, r: &Row, now: i64) -> El {
     if r.last_outcome == Some(Outcome::Failed) && r.dot == Dot::Active {
         rows = rows.child(field(p, "auto-meta-failed", "Last run", value("failed: see the history".to_owned())));
     }
-    col().w_full().gap(20.0).child(rundr_ui::tokens::border::rule_h(p.border)).child(rows)
+    rows
 }

@@ -4,9 +4,10 @@
 
 use crate::state::Rundr;
 use opencode_ui::popup::Menu;
+use rundr_automations::ask::{Agent, Choice};
 use rundr_automations::client::Client;
 use rundr_automations::model::Ms;
-use rundr_feature_automations_ui::{AutosHost, Later, Page, Pick};
+use rundr_feature_automations_ui::{AgentAsk, AutosHost, Later, Page, Pick};
 use rune::Tx;
 
 impl AutosHost for Rundr {
@@ -84,5 +85,18 @@ impl AutosHost for Rundr {
 
     fn post(&self, later: Later) {
         self.host.post(move |s: &mut Rundr, tx: &mut Tx| later(s, tx));
+    }
+}
+
+impl AgentAsk for Rundr {
+    fn agents_of(&self, space: &str) -> Vec<Agent> {
+        self.ask_agents(space)
+    }
+
+    fn tell_agent(&mut self, space: &str, agent: Option<&Agent>, text: String, tx: &mut Tx) {
+        match agent {
+            Some(agent) => self.send_to_agent(space, agent, text, "text copied", Default::default(), tx),
+            None => self.ask_unreachable_as(&Choice::None, text, "text copied", tx),
+        }
     }
 }

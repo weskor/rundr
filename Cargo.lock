@@ -3340,6 +3340,7 @@ dependencies = [
  "rundr-automations",
  "rundr-kernel",
  "rundr-settings",
+ "rundr-skills",
  "rundr-testkit",
  "rundr-ui",
  "rune",

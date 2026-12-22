@@ -12,6 +12,7 @@
 pub mod actions;
 pub mod ask;
 pub mod calls;
+pub mod describe;
 pub mod dialogs;
 pub mod draft;
 pub mod editor;
@@ -26,6 +27,7 @@ pub mod start;
 pub mod stories;
 pub mod detail;
 pub mod testpanel;
+pub mod trial;
 pub mod view;
 pub mod words;
 
@@ -35,6 +37,8 @@ pub use actions::*;
 mod ask_tests;
 #[cfg(test)]
 mod calls_tests;
+#[cfg(test)]
+mod describe_tests;
 #[cfg(test)]
 mod draft_tests;
 #[cfg(test)]
@@ -62,9 +66,18 @@ pub type Pick = Box<dyn FnOnce(&mut dyn AutosHost, Option<&str>, &mut Tx)>;
 /// What a later turn of the window does: the window's thread runs it.
 pub type Later = Box<dyn FnOnce(&mut dyn AutosHost, &mut Tx) + Send>;
 
+/// The agents of a space and the way to write to one, for what the page asks an agent to do (make an automation, look at a failing one). It is the person's own send, as "Ask the agent" is.
+pub trait AgentAsk {
+    /// The agents of `space`, the most recently focused first.
+    fn agents_of(&self, space: &str) -> Vec<rundr_automations::ask::Agent>;
+
+    /// Sends `text` to `agent` (when it is idle, if it works now); with none, copies it and says so.
+    fn tell_agent(&mut self, space: &str, agent: Option<&rundr_automations::ask::Agent>, text: String, tx: &mut Tx);
+}
+
 /// What the page asks of the window: its own state, the engine the window drives, the loop that carries the engine's answers out, the menus, the toast and the few things of
 /// the window around it (which space, which terminals are live, what can be started). The window's own command by name (`space.select`, `agent.focus`) is `rundr_ui::window::Commands::run`.
-pub trait AutosHost: SettingsHost + DialogHost + Commands {
+pub trait AutosHost: SettingsHost + DialogHost + Commands + AgentAsk {
     /// The page's state, which the window owns.
     fn autos(&self) -> &Page;
 
@@ -193,6 +206,11 @@ pub struct Page {
     /// The automation the inspector shows.
     pub selected: Option<String>,
     pub show_done: bool,
+    /// The Examples group was folded by the person.
+    pub hide_examples: bool,
+    /// What the person wants a new automation to do, as typed, and the terminal of the agent they chose to make it (none: the first).
+    pub wish: TextEdit,
+    pub wish_to: Option<String>,
     pub tab: Tab,
     /// The open form, and the form as it was opened (to tell whether it changed).
     pub draft: Option<Box<draft::Draft>>,
@@ -245,6 +263,9 @@ impl Default for Page {
             workspace: None,
             selected: None,
             show_done: false,
+            hide_examples: false,
+            wish: TextEdit::new(""),
+            wish_to: None,
             tab: Tab::Automations,
             draft: None,
             opened_with: String::new(),

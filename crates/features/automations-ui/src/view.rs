@@ -52,6 +52,10 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
         let resume = button("Resume all", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H| autos_run_all(s, true)).build(k).key("autos-resume-all");
         page = page.child(page::banner_row(page::banner(k, "autos-paused", page::Tone::Waits, "Automations are paused", "\u{201c}Run automations\u{201d} is off: nothing runs, nothing is sent, and timers wait. Each automation keeps the status it had.", vec![resume])));
     }
+    let own = groups.iter().flat_map(|g| g.rows.iter()).filter(|r| !r.example);
+    if settings.run && s.autos().query.text.trim().is_empty() && own.clone().next().is_some() && own.clone().all(|r| r.paused() || r.finished()) {
+        page = page.child(row().key("autos-none-on").w_full().px(16.0).pb(8.0).child(text("None is on: nothing runs until you turn one on.").font(parts::META).color(p.muted)));
+    }
     let body = match &s.autos().mode {
         State::Editing { .. } | State::Discarding { .. } => editor::form(s, cx, k, s.is_narrow()),
         _ if s.autos().workspace.is_some() && s.autos().tab == Tab::History => workspace_history(s, p),
@@ -108,8 +112,8 @@ fn header<H: AutosView>(s: &H, k: &Kit) -> El {
     };
     let mut bar = page::Header::<H>::new("autos", &title).back(page::back(k, "autos-back").on_press(|s: &mut H| close_autos(s)));
     if !editing {
-        bar = bar.count(autos_groups(s).iter().map(|g| g.rows.len()).sum(), "automation", "automations").search(page::Search::new("autos-search", "Search automations", &s.autos().query, |s: &mut H| &mut s.autos_mut().query));
-        bar = bar.primary(page::primary("New automation").on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::New, tx)).build(k).key("automations-new"));
+        bar = bar.count(autos_groups(s).iter().flat_map(|g| g.rows.iter()).filter(|r| !r.example).count(), "automation", "automations").search(page::Search::new("autos-search", "Search automations", &s.autos().query, |s: &mut H| &mut s.autos_mut().query));
+        bar = bar.primary(page::primary("New automation").on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Describe, tx)).build(k).key("automations-new"));
     }
     let head = col().w_full().child(bar.build(k));
     if workspace.is_some() && !editing {
@@ -138,10 +142,15 @@ fn split<H: AutosView>(s: &H, p: &'static Pal, k: &Kit, groups: &std::rc::Rc<Vec
     let list_el = list::pane(s, p, groups, selected.as_ref().map(|r| r.id.as_str()), workspace_view);
     let inspector = match &selected {
         Some(r) => detail::inspector(s, p, r, workspace_view),
-        None => text("Nothing is selected.").font(BODY).color(p.muted),
+        None => none_yet(k),
     };
     let to_list = page::back_to(k, "autos-list-back", "Back to the list").on_press(|s: &mut H| s.autos_mut().show_detail = false);
     page::split(k, "autos-split", Side::ListFirst, s.autos().show_detail && selected.is_some(), list_el, inspector, to_list)
+}
+
+/// The inspector's place while the person has no automation of their own and looked at no example: what is true (nothing runs) and the two ways on.
+fn none_yet(k: &Kit) -> El {
+    rundr_ui::empty::column(k, &rundr_ui::icons::CLOCK, "No automations yet", "Nothing runs in the background. Describe one with \u{201c}New automation\u{201d}, or pick an example: Try it shows what it would do, and sends nothing.", Vec::new())
 }
 
 /// A workspace's history: every automation's runs in it, newest first.

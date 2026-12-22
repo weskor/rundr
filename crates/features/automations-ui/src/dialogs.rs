@@ -23,6 +23,8 @@ pub fn all<H: AutosView>(s: &H, p: &'static Pal, win: [f32; 2]) -> Vec<El> {
         State::Output { id } => output(s, p, win, id),
         State::Forgetting { workspace } => forget(s, p, win, workspace),
         State::Resuming { id } => resume(s, p, win, id),
+        State::Trying { id, sample } => trial::dialog(s, p, win, id, *sample),
+        State::Describing => describe::dialog(s, p, win),
         State::Closed | State::Browsing | State::Editing { .. } => Vec::new(),
     }
 }
@@ -192,7 +194,7 @@ fn samples<H: AutosView>(s: &H, p: &'static Pal, picked: usize) -> El {
 }
 
 /// A 28 pt choice row with a check at its end where it is the one chosen.
-fn choice<H: AutosView>(p: &Pal, key: String, label: &str, on: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
+pub(crate) fn choice<H: AutosView>(p: &Pal, key: String, label: &str, on: bool, press: impl Fn(&mut H, &mut Tx) + 'static) -> El {
     let mut r = row().key(key).role("radio").reach().label(label.to_owned()).focus_selected(on).w_full().h(28.0).px(8.0).gap(8.0).center_y().radius(rundr_ui::tokens::radius::CONTROL).hover(p.hover).fill(if on { p.layer2 } else { rune::Color::TRANSPARENT }).on_press(press).child(text(label.to_owned()).font(UI).color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade());
     if on {
         r = r.child(icon(&ic::CHECK, 16.0).color(p.icon));

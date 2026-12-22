@@ -1,5 +1,5 @@
 //! What the Automations page is doing, as one explicit state machine (the rule in `docs/architecture.md`): **Closed** (not in front), **Browsing** the list and the inspector, **Editing** one automation (a new one
-//! has no id), asking whether to **Discard** an edit that was changed, asking to **Delete**, to **Run** one now (with a sample event), showing a run's whole **Output**, or asking to
+//! has no id), asking whether to **Discard** an edit that was changed, asking to **Delete**, to **Run** one now (with a sample event), **Trying** one (what it would do, nothing sent), **Describing** a new one to an agent, showing a run's whole **Output**, or asking to
 //! **Forget** a workspace's overrides and state. [`step`] reads no clock and does no I/O: the page turns what a person did into an [`Event`] and carries out the [`Effect`]s that come back.
 //!
 //! Whether the form was changed is not kept here: the page reads it off the draft and says it in [`Event::Close`], so it is never a second copy that can drift.
@@ -23,14 +23,24 @@ pub enum State {
     Output { id: String },
     /// "Forget this workspace's automation data": waiting for the confirmation.
     Forgetting { workspace: String },
+    /// "Try it": what the automation would do on a sample of its event, shown. Nothing is sent.
+    Trying { id: String, sample: usize },
+    /// "New automation": the person says in words what they want, for an agent to make.
+    Describing,
     /// "Resume" of an automation that presses Enter: waiting for the person to confirm that the agent then acts without them.
     Resuming { id: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// "New automation".
+    /// "New automation": it is described to an agent.
+    Describe,
+    /// The description was sent to the agent.
+    Described,
+    /// "Set up by hand": the empty form.
     New,
+    /// "Try it" on an automation.
+    AskTry { id: String },
     /// "Edit" on an automation.
     Edit { id: String },
     /// The editor was asked to close (Cancel, Escape, the back button): `dirty` is whether the form differs from what it was opened with.
@@ -66,6 +76,10 @@ pub enum Effect {
     /// Open the form for this automation (none: a new one).
     OpenEditor(Option<String>),
     CloseEditor,
+    /// Send what the person described to the agent they chose.
+    AskAgent,
+    /// Work out what the automation would do on this sample.
+    Try { id: String, sample: usize },
     Delete(String),
     RunNow { id: String, sample: usize, workspace: Option<String> },
     Forget(String),
@@ -86,7 +100,16 @@ fn back_to(id: Option<&str>) -> Effect {
 pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let taken = std::mem::take(state);
     let (next, effects) = match (taken, event) {
-        (State::Browsing, Event::New) => (State::Editing { id: None }, vec![Effect::OpenEditor(None)]),
+        (State::Browsing, Event::Describe) => (State::Describing, Vec::new()),
+        (State::Describing, Event::Described) => (State::Browsing, vec![Effect::AskAgent, back_to(None)]),
+        (State::Describing, Event::Dismiss) => (State::Browsing, vec![back_to(None)]),
+        (State::Browsing, Event::AskTry { id }) => (State::Trying { id: id.clone(), sample: 0 }, vec![Effect::Try { id, sample: 0 }]),
+        (State::Trying { id, .. }, Event::PickSample(sample)) => (State::Trying { id: id.clone(), sample }, vec![Effect::Try { id, sample }]),
+        (State::Trying { id, .. }, Event::Dismiss) => {
+            let focus = back_to(Some(&id));
+            (State::Browsing, vec![focus])
+        }
+        (State::Browsing | State::Describing, Event::New) => (State::Editing { id: None }, vec![Effect::OpenEditor(None)]),
         (State::Browsing, Event::Edit { id }) => (State::Editing { id: Some(id.clone()) }, vec![Effect::OpenEditor(Some(id))]),
         (State::Editing { id }, Event::Close { dirty: false }) => {
             let focus = back_to(id.as_deref());

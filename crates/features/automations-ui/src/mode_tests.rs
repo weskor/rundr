@@ -14,6 +14,8 @@ fn variant(s: &State) -> &'static str {
         State::Output { .. } => "Output",
         State::Forgetting { .. } => "Forgetting",
         State::Resuming { .. } => "Resuming",
+        State::Trying { .. } => "Trying",
+        State::Describing => "Describing",
     }
 }
 
@@ -39,6 +41,9 @@ fn event_variant(e: &Event) -> &'static str {
         Event::Dismiss => "Dismiss",
         Event::Leave => "Leave",
         Event::Open => "Open",
+        Event::Describe => "Describe",
+        Event::Described => "Described",
+        Event::AskTry { .. } => "AskTry",
     }
 }
 
@@ -57,6 +62,8 @@ fn show(s: &State) -> String {
         State::Output { id } => format!("Output({id})"),
         State::Forgetting { workspace } => format!("Forgetting({workspace})"),
         State::Resuming { id } => format!("Resuming({id})"),
+        State::Trying { id, sample } => format!("Trying({id}, {sample})"),
+        State::Describing => "Describing".to_owned(),
     }
 }
 
@@ -64,6 +71,8 @@ fn effect(e: &Effect) -> String {
     match e {
         Effect::OpenEditor(i) => format!("OpenEditor({})", id(i)),
         Effect::CloseEditor => "CloseEditor".to_owned(),
+        Effect::AskAgent => "AskAgent".to_owned(),
+        Effect::Try { id, sample } => format!("Try {id} {sample}"),
         Effect::Delete(i) => format!("Delete {i}"),
         Effect::RunNow { id, sample, workspace } => format!("RunNow {id} {sample} {}", workspace.as_deref().unwrap_or("any")),
         Effect::Forget(w) => format!("Forget {w}"),
@@ -78,8 +87,8 @@ fn run(mut s: State, e: Event) -> String {
     outcome(&before, &show(&s), &effects.iter().map(effect).collect::<Vec<_>>())
 }
 
-const EVENTS: [&str; 21] = [
-    "new", "edit a2", "close", "close changed", "keep", "discard", "saved", "ask delete a2", "confirm delete", "ask run a2", "pick sample 2", "pick workspace w2", "confirm run", "show output a2", "ask forget w2", "confirm forget", "ask resume a2", "confirm resume", "dismiss", "leave", "open",
+const EVENTS: [&str; 24] = [
+    "new", "edit a2", "close", "close changed", "keep", "discard", "saved", "ask delete a2", "confirm delete", "ask run a2", "pick sample 2", "pick workspace w2", "confirm run", "show output a2", "ask forget w2", "confirm forget", "ask resume a2", "confirm resume", "dismiss", "leave", "open", "describe", "described", "ask try a2",
 ];
 
 #[test]
@@ -88,16 +97,18 @@ fn every_state_meets_every_event() {
     let table = machine_table::matrix(
         &EVENTS,
         &[
-            ("closed", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing"]),
-            ("browsing", &["Editing(new) [OpenEditor(new)]", "Editing(a2) [OpenEditor(a2)]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Deleting(a2)", IGNORED, "Running(a2, 0, w2)", IGNORED, IGNORED, IGNORED, "Output(a2)", "Forgetting(w2)", IGNORED, "Resuming(a2)", IGNORED, IGNORED, "Closed", IGNORED]),
-            ("editing new", &[IGNORED, IGNORED, "Browsing [CloseEditor, Focus automations-new]", "Discarding(new)", IGNORED, IGNORED, "Browsing [CloseEditor, Focus automations-new]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Closed", "Browsing"]),
-            ("editing a1", &[IGNORED, IGNORED, "Browsing [CloseEditor, Focus auto-row-a1]", "Discarding(a1)", IGNORED, IGNORED, "Browsing [CloseEditor, Focus auto-row-a1]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Closed", "Browsing"]),
-            ("discarding a1", &[IGNORED, IGNORED, IGNORED, IGNORED, "Editing(a1)", "Browsing [CloseEditor, Focus auto-row-a1]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Editing(a1)", "Closed", "Browsing"]),
-            ("deleting a1", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Delete a1, Focus auto-list]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing"]),
-            ("running", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Running(a1, 2, w1)", "Running(a1, 1, w2)", "Browsing [RunNow a1 1 w1, Focus auto-row-a1]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing"]),
-            ("output", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing"]),
-            ("forgetting", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Forget w1]", IGNORED, IGNORED, "Browsing", "Closed", "Browsing"]),
-            ("resuming", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Resume a1, Focus auto-row-a1]", "Browsing [Focus auto-row-a1]", "Closed", "Browsing"]),
+            ("closed", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("browsing", &["Editing(new) [OpenEditor(new)]", "Editing(a2) [OpenEditor(a2)]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Deleting(a2)", IGNORED, "Running(a2, 0, w2)", IGNORED, IGNORED, IGNORED, "Output(a2)", "Forgetting(w2)", IGNORED, "Resuming(a2)", IGNORED, IGNORED, "Closed", IGNORED, "Describing", IGNORED, "Trying(a2, 0) [Try a2 0]"]),
+            ("editing new", &[IGNORED, IGNORED, "Browsing [CloseEditor, Focus automations-new]", "Discarding(new)", IGNORED, IGNORED, "Browsing [CloseEditor, Focus automations-new]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("editing a1", &[IGNORED, IGNORED, "Browsing [CloseEditor, Focus auto-row-a1]", "Discarding(a1)", IGNORED, IGNORED, "Browsing [CloseEditor, Focus auto-row-a1]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("discarding a1", &[IGNORED, IGNORED, IGNORED, IGNORED, "Editing(a1)", "Browsing [CloseEditor, Focus auto-row-a1]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Editing(a1)", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("deleting a1", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Delete a1, Focus auto-list]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("running", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Running(a1, 2, w1)", "Running(a1, 1, w2)", "Browsing [RunNow a1 1 w1, Focus auto-row-a1]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("output", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("forgetting", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Forget w1]", IGNORED, IGNORED, "Browsing", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("resuming", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Resume a1, Focus auto-row-a1]", "Browsing [Focus auto-row-a1]", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("trying", &[IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Trying(a1, 2) [Try a1 2]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus auto-row-a1]", "Closed", "Browsing", IGNORED, IGNORED, IGNORED]),
+            ("describing", &["Editing(new) [OpenEditor(new)]", IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, IGNORED, "Browsing [Focus automations-new]", "Closed", "Browsing", IGNORED, "Browsing [AskAgent, Focus automations-new]", IGNORED]),
         ],
     );
     machine_table::check(Spec {
@@ -113,6 +124,8 @@ fn every_state_meets_every_event() {
             ("output", State::Output { id: "a1".into() }),
             ("forgetting", State::Forgetting { workspace: "w1".into() }),
             ("resuming", State::Resuming { id: "a1".into() }),
+            ("trying", State::Trying { id: "a1".into(), sample: 1 }),
+            ("describing", State::Describing),
         ],
         events: vec![
             ("new", Event::New),
@@ -136,12 +149,15 @@ fn every_state_meets_every_event() {
             ("dismiss", Event::Dismiss),
             ("leave", Event::Leave),
             ("open", Event::Open),
+            ("describe", Event::Describe),
+            ("described", Event::Described),
+            ("ask try a2", Event::AskTry { id: "a2".into() }),
         ],
         state_variant: variant,
         event_variant,
-        state_variants: &["Closed", "Browsing", "Editing", "Discarding", "Deleting", "Running", "Output", "Forgetting", "Resuming"],
+        state_variants: &["Closed", "Browsing", "Editing", "Discarding", "Deleting", "Running", "Output", "Forgetting", "Resuming", "Trying", "Describing"],
         event_variants: &[
-            "New", "Edit", "Close", "Keep", "Discard", "Saved", "AskDelete", "ConfirmDelete", "AskRun", "PickSample", "PickWorkspace", "ConfirmRun", "ShowOutput", "AskForget", "ConfirmForget", "AskResume", "ConfirmResume", "Dismiss", "Leave", "Open",
+            "New", "Edit", "Close", "Keep", "Discard", "Saved", "AskDelete", "ConfirmDelete", "AskRun", "PickSample", "PickWorkspace", "ConfirmRun", "ShowOutput", "AskForget", "ConfirmForget", "AskResume", "ConfirmResume", "Dismiss", "Leave", "Open", "Describe", "Described", "AskTry",
         ],
         run,
         table: &table,

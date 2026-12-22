@@ -74,6 +74,7 @@ fn stub(name: &str, dot: Dot, status: &str, reason: Option<&str>, trigger: &str,
         off: false,
         customised: false,
         workspaces: Vec::new(),
+        example: false,
     }
 }
 

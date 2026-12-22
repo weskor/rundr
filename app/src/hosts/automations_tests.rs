@@ -133,6 +133,38 @@ fn an_empty_page_offers_the_shipped_automations_which_arrive_paused() {
     assert!(!has(&rt, "autos-none"));
 }
 
+/// The harm: an automation of the person's filed with the untouched examples, where the page does not count it as theirs. Turning one on, and pausing it again, makes it theirs for good.
+#[test]
+fn a_shipped_automation_is_an_example_only_until_the_person_first_turns_it_on() {
+    let (mut rt, _home) = window("automations-defaults", (1280.0, 800.0));
+    let example = |rt: &Runtime<Rundr>, id: &str| rundr_feature_automations_ui::autos_groups(&rt.state).iter().flat_map(|g| g.rows.clone()).find(|r| r.id == id).expect("listed").example;
+    let id = rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions()[0].id.clone();
+    assert!(example(&rt, &id));
+    let at = rundr_feature_automations_ui::autos_now(&rt.state) + 1_000;
+    engine(&mut rt.state).resume(&id, None, at).unwrap();
+    assert!(!example(&rt, &id), "it is on");
+    engine(&mut rt.state).pause(&id, None, at + 1_000).unwrap();
+    assert!(!example(&rt, &id), "it is paused, and still theirs");
+}
+
+/// "Try it" shows and does nothing: no run is counted, nothing is sent or held, and the automation stays paused.
+#[test]
+fn trying_an_automation_sends_nothing_counts_nothing_and_leaves_it_paused() {
+    let (mut rt, _home) = window("automations-defaults", (1280.0, 800.0));
+    for id in rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().iter().map(|d| d.id.clone()).collect::<Vec<_>>() {
+        rt.update(|s, tx| rundr_feature_automations_ui::autos_event(s, rundr_feature_automations_ui::mode::Event::AskTry { id: id.clone() }, tx));
+        frames(&mut rt, 3);
+        assert!(matches!(&rt.state.autos.mode, State::Trying { id: tried, .. } if *tried == id));
+        assert!(rt.state.autos.test.result.is_some(), "{id}: it says what it would do");
+        tap(&mut rt, "try-close");
+        assert_eq!(status_of(&rt.state, &id), Status::Paused);
+    }
+    let rows: Vec<_> = rundr_feature_automations_ui::autos_groups(&rt.state).iter().flat_map(|g| g.rows.clone()).collect();
+    assert!(rows.iter().all(|r| r.runs == 0 && r.last.is_none() && r.example), "nothing ran");
+    assert_eq!(held_count(&rt.state), 0);
+    assert!(rt.state.delivery.sent.last("sp2").is_none() && rt.state.delivery.sent.last("sp1").is_none(), "nothing sent");
+}
+
 // ---- the safety rules ---------------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -395,9 +427,11 @@ fn simple_conditions_write_the_script_and_the_script_editor_says_where_it_is_wro
 fn closing_a_changed_form_asks_first_and_keyboard_only_use_gets_back_where_it_was() {
     let (mut rt, _home) = window("automations", (1280.0, 4500.0));
     tap(&mut rt, "automations-new");
+    tap(&mut rt, "describe-by-hand");
     assert!(matches!(rt.state.autos.mode, State::Editing { id: None }) && has(&rt, "editor"));
     assert!(key(&mut rt, Key::Escape) && matches!(rt.state.autos.mode, State::Browsing), "an untouched form closes at once");
     tap(&mut rt, "automations-new");
+    tap(&mut rt, "describe-by-hand");
     rt.update(|s, _| {
         s.autos.draft.as_deref_mut().unwrap().name = rune::TextEdit::new("half");
         rundr_feature_automations_ui::autos_recheck(s);
@@ -418,6 +452,7 @@ fn the_keyboard_alone_reaches_and_ticks_i_approve_this_exact_command_and_an_unap
     let (mut rt, _home) = window("automations", (1280.0, 4500.0));
     let before = rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().definitions().len();
     tap(&mut rt, "automations-new");
+    tap(&mut rt, "describe-by-hand");
     rt.update(|s, _| {
         let d = s.autos.draft.as_deref_mut().unwrap();
         (d.name, d.kind, d.shell, d.instruction) = (rune::TextEdit::new("Test it"), rundr_feature_automations_ui::draft::Kind::Shell, rune::TextEdit::new("make test"), rune::TextEdit::new("x"));

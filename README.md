@@ -684,6 +684,8 @@ An automation is a trigger and an action: **when** something happens (or at a ti
 reviewer comments; an agent has been idle for an hour; every weekday at nine a notification asks for a summary. Open the page from **Automations** in the sidebar's footer, the key (Ctrl+Shift+A, ⌘⇧A on macOS), the palette
 ("Automations"), a workspace's right-click menu or the Changes Overview's `⋯` menu ("Automations for this workspace…"; the page then shows that workspace's own layer). `docs/automations.md` is the reference.
 
+rundr ships nine examples, all off: pick one, press **Try it** to see what it would do (nothing is sent), and turn it on with its switch. **New automation** asks an agent of the space to make one from your words; it arrives paused for you to read and turn on. **Set up by hand** is the form.
+
 **They run without the window.** The engine is its own process (`rundr automation serve`, a terminal in herdr-core named `rundr-automations`, started by the window at launch, never starting herdr-core itself): timers, forge polls, sends and held messages keep going with the window closed. The page says first whether it runs; `rundr automation engine status|stop|restart` and `rundr automation serve --ensure` are its commands; Settings › Automations › "Keep automations running when rundr is closed" (on) decides whether quitting leaves it. `docs/automations.md`, "Runs without the window", has the details and what is not covered.
 
 **The trust model, in plain words.**

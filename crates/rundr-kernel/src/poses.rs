@@ -433,13 +433,21 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("settings-shortcuts-reset", "opens", &[]),
     Pose::new("settings-shortcuts-reset", "after-tab", &[Tab(1)]),
     // automations: the page is a region; its rows are a list (one stop, the arrows inside); the inspector's buttons are the next stops; a row's quick action, its menu, a destroying confirm.
-    Pose::new("automations", "row-hover", &[Hover("auto-quick")]),
+    Pose::new("automations", "row-hover", &[Hover("auto-on")]),
     // A row's key carries the automation's id, which a scene makes anew each run: the rows are counted, header's search and "New automation" first.
     Pose::new("automations", "row-focus", &[Region("page"), Tab(3)]),
     Pose::new("automations", "row-arrows", &[Region("page"), Tab(3), Key("Down")]),
     Pose::new("automations", "detail-menu-open", &[Tap("auto-detail-more")]),
     Pose::new("automations", "pause-focus", &[Region("page"), Focus("auto-pause-resume")]),
     Pose::new("automations", "edit-focus", &[Region("page"), Focus("auto-edit")]),
+    Pose::new("automations", "details-open", &[Tap("auto-details")]),
+    Pose::new("automations", "try-open", &[Tap("auto-try")]),
+    Pose::new("automations-defaults", "row-focus", &[Region("page"), Tab(3)]),
+    // A shipped automation's id is its own in every run, so its row can be named.
+    Pose::new("automations-defaults", "example", &[Tap("auto-row-aut_default-pipeline-failed")]),
+    Pose::new("automations-defaults", "example-try", &[Tap("auto-row-aut_default-pipeline-failed"), Tap("auto-try")]),
+    Pose::new("automations-defaults", "describe", &[Tap("automations-new")]),
+    Pose::new("automations-defaults", "describe-idea", &[Tap("automations-new"), Tap("describe-idea-0")]),
     Pose::new("automations-delete", "opens", &[]),
     Pose::new("automations-delete", "after-tab", &[Tab(1)]),
     Pose::new("automations-forget", "opens", &[]),

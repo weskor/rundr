@@ -93,11 +93,11 @@ impl FilesHost for Rundr {
     }
 
     fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx) {
-        Rundr::ask_deliver(self, space, agent, text, payload, tx);
+        self.ask_deliver_as(space, agent, text, payload, "question copied", tx);
     }
 
     fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx) {
-        Rundr::ask_unreachable(self, choice, text, tx);
+        self.ask_unreachable_as(choice, text, "question copied", tx);
     }
 
     fn program_icon(&self, name: &str, tint: bool, size: f32, color: rune::Color) -> El {

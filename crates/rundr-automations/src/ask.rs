@@ -97,6 +97,15 @@ pub fn choose(mut agents: Vec<Agent>) -> Choice {
     }
 }
 
+/// The one of `agents` a text goes to where no one is asked: the workspace's own, else the most recently focused.
+pub fn first(agents: Vec<Agent>) -> Option<Agent> {
+    match choose(agents) {
+        Choice::None => None,
+        Choice::One(agent) => Some(agent),
+        Choice::Many(agents) => agents.into_iter().next(),
+    }
+}
+
 /// What a text waits for while the person picks the terminal it goes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {

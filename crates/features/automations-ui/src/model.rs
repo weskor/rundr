@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rundr_automations::client::Client;
 use rundr_automations::engine::Engine;
 use rundr_automations::listening::{self, Facts, Listens, Not};
-use rundr_automations::model::{Action, Definition, Info, Mode, Ms, Outcome, Override, Paused, Run, Scope, Status, Target};
+use rundr_automations::model::{Action, Definition, Info, Mode, Ms, Outcome, Override, Paused, Run, Scope, Source, Status, Target};
 use rundr_automations::workspace::Workspace;
 
 use super::words;
@@ -104,6 +104,8 @@ pub struct Row {
     pub customised: bool,
     /// The workspaces a global automation is in.
     pub workspaces: Vec<WsLine>,
+    /// A shipped automation the person has not turned on, changed or run: it is listed under Examples and is not counted as one of theirs.
+    pub example: bool,
 }
 
 impl Row {
@@ -120,6 +122,17 @@ impl Row {
         matches!(self.dot, Dot::Done | Dot::Expired)
     }
 
+    /// Whether it needs the person before it can work: made by an agent, changed outside rundr, or stopped by itself.
+    pub fn needs_you(&self) -> bool {
+        matches!(self.dot, Dot::Waiting | Dot::Failed)
+    }
+
+    /// The second line of a row: when it starts, in words, and the space it belongs to when it is one space's own.
+    pub fn starts(&self) -> String {
+        let trigger = words::capital(&self.trigger);
+        if self.is_global() { trigger } else { format!("{trigger} \u{b7} {}", self.scope) }
+    }
+
     /// Everything a query looks in.
     fn haystack(&self) -> String {
         format!("{} {} {} {} {}", self.name, self.trigger, self.scope, self.delivery, self.status).to_lowercase()
@@ -130,7 +143,21 @@ impl Row {
 pub struct Group {
     pub key: String,
     pub title: String,
+    /// Its heading folds it (Completed, which rests folded, and Examples, which rests open).
+    pub fold: Option<Fold>,
     pub rows: Vec<Row>,
+}
+
+/// The groups whose heading folds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fold {
+    Completed,
+    Examples,
+}
+
+/// Whether `def` is a shipped automation as it arrived: paused, never changed (every change of a definition moves its `updated`), and with nothing done or decided in any workspace.
+fn is_example(def: &Definition, dot: Dot, lines: &[WsLine]) -> bool {
+    matches!(def.source, Source::Default { .. }) && dot == Dot::Paused && def.time.updated == def.time.created && lines.iter().all(|l| l.runs == 0 && !l.off && !l.customised)
 }
 
 /// What the page is looking at.
@@ -293,6 +320,7 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
             listens: listens_of(client, def, dot, &shown),
             off: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.off),
             customised: seen_from.is_some() && lines.iter().any(|l| seen_from == Some(l.key.as_str()) && l.customised),
+            example: is_example(def, dot, &lines),
             workspaces: lines,
         };
         if !query.is_empty() && !row.haystack().contains(&query) {
@@ -302,34 +330,29 @@ pub fn groups(client: &Client, filter: &Filter) -> Vec<Group> {
     }
     rows.sort_by(|a, b| rank(a.dot).cmp(&rank(b.dot)).then_with(|| a.def.time.created.cmp(&b.def.time.created)).then_with(|| a.name.cmp(&b.name)).then_with(|| a.id.cmp(&b.id)));
     // Each row is in one group, so the rows move into theirs (a row is a definition with its words: 300 of them were cloned again at every frame the page was built).
+    let (examples, rows): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| r.example);
+    let (finished, rows): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(Row::finished);
     let mut out: Vec<Group> = Vec::new();
-    let (global, local): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(Row::is_global);
-    if !global.is_empty() {
-        out.push(Group { key: "global".to_owned(), title: if seen_from.is_some() { "Global automations".to_owned() } else { "Global".to_owned() }, rows: global });
-    }
-    let mut folders: Vec<(String, Vec<Row>)> = Vec::new();
-    for r in &local {
-        let dir = r.def.directory.clone().unwrap_or_default();
-        if !folders.iter().any(|(f, _)| same_folder(f, &dir)) {
-            folders.push((dir, Vec::new()));
+    let mut put = |key: &str, title: &str, fold: Option<Fold>, rows: Vec<Row>| {
+        if !rows.is_empty() {
+            out.push(Group { key: key.to_owned(), title: title.to_owned(), fold, rows });
         }
+    };
+    if let Some(ws) = seen_ws {
+        // One workspace's own view: what every space has (with its switch here), then what only this one has.
+        let (global, local): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(Row::is_global);
+        put("global", "Global automations", None, global);
+        put("space", &format!("This space \u{b7} {}", ws.name), None, local);
+    } else {
+        // Every space: by what each is doing, what needs the person first.
+        let (needs, rows): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(Row::needs_you);
+        let (active, paused): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| r.dot == Dot::Active);
+        put("needs-you", "Needs you", None, needs);
+        put("active", "Active", None, active);
+        put("paused", "Paused", None, paused);
     }
-    // A workspace-scoped row with no folder is in no group (it has none to be listed under).
-    for r in local {
-        if let Some(d) = r.def.directory.as_deref()
-            && let Some(at) = folders.iter().position(|(f, _)| same_folder(d, f))
-        {
-            folders[at].1.push(r);
-        }
-    }
-    for (dir, rows) in folders {
-        let title = match workspaces.iter().find(|w| same_folder(&w.directory, &dir)) {
-            Some(w) if seen_from.is_some() => format!("This space \u{b7} {}", w.name),
-            Some(w) => w.name.clone(),
-            None => format!("{} (not open)", folder_name(&dir)),
-        };
-        out.push(Group { key: format!("ws:{dir}"), title, rows });
-    }
+    put("completed", "Completed", Some(Fold::Completed), finished);
+    put("examples", "Examples", Some(Fold::Examples), examples);
     out
 }
 

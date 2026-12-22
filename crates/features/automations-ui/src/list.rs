@@ -1,32 +1,32 @@
-//! The list beside the inspector (`packages/app/src/automations/{route,view}.tsx`): Global first, then each workspace's own, each group with a quiet heading; Completed ones fold behind a
-//! disclosure. A row is a status dot, the name, what it does in one sentence ("When a pipeline fails, sends to the agent in each workspace") and the one state it is in ("Active · fired 26m ago", "Waiting: …", "Held for you: 1 message"); on hover the row offers
-//! Pause or Resume, and its `⋯` menu has pause or resume, run now, duplicate, edit and delete. In a workspace's own view each global automation has its switch.
+//! The list beside the inspector, as OpenCode's: what needs the person first, then Active, Paused, Completed (folded) and the Examples rundr ships that were never turned on. A row is two lines: what it is
+//! made of (an icon: a message, a script, a command) with its status dot, its name and its switch; then when it starts and when it last did. What waits (a held message, a question, a delivery) says so
+//! under them. The rest is in the inspector and in the `⋯` menu. In a workspace's own view the switch of a global automation is that workspace's.
 
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
-use rune::{Anim, Color, Direction, El, Tx, col, icon, row, text};
+use rune::{Anim, Color, Direction, El, Tx, col, el, icon, row, text};
 use rundr_ui::tokens::border::Borders as _;
 use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
 use rundr_automations::gate::Cause;
+use rundr_automations::model::{Action, Target};
 use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use super::mode;
-use super::model::{Dot, Group, Held, Row, Waiting};
+use super::model::{Dot, Fold, Group, Held, Row, Waiting};
 use rundr_automations::engine::HeldPhase;
 use super::parts::{GROUP, GROUP_NAME, ROW_SUB, ROW_SUB_NAME, ROW_TITLE, Reach as _, more_button, row_dot, row_dot_words};
 use super::words;
 
 use crate::*;
 
-/// One line of the list: a group's heading, one of its rows (by position in the group), the fold of its finished ones, or the workspace's "Forget" block.
+/// One line of the list: a group's heading (which may fold it), one of its rows (by position in the group), or the workspace's "Forget" block.
 #[derive(Clone, Copy)]
 enum Line {
     Heading(usize),
     Row(usize, usize),
-    Done(usize, usize, bool),
     Forget,
 }
 
@@ -36,15 +36,9 @@ pub fn pane<H: AutosView>(s: &H, p: &'static Pal, groups: &Rc<Vec<Group>>, selec
     let now = autos_now(s);
     let mut lines: Vec<Line> = Vec::new();
     for (g, group) in groups.iter().enumerate() {
-        let (open, hidden): (Vec<usize>, Vec<usize>) = (0..group.rows.len()).partition(|&r| !group.rows[r].finished());
         lines.push(Line::Heading(g));
-        lines.extend(open.into_iter().map(|r| Line::Row(g, r)));
-        if !hidden.is_empty() {
-            let shown = s.autos().show_done || query;
-            lines.push(Line::Done(g, hidden.len(), shown));
-            if shown {
-                lines.extend(hidden.into_iter().map(|r| Line::Row(g, r)));
-            }
+        if query || unfolded(s, group.fold) {
+            lines.extend((0..group.rows.len()).map(|r| Line::Row(g, r)));
         }
     }
     let forget_key = s.autos().workspace.clone().filter(|_| workspace_view);
@@ -59,30 +53,31 @@ pub fn pane<H: AutosView>(s: &H, p: &'static Pal, groups: &Rc<Vec<Group>>, selec
         let key_of = move |i: usize| match key_lines[i] {
             Line::Heading(g) => format!("auto-line-heading-{}", key_groups[g].key),
             Line::Row(g, r) => format!("auto-line-{}", key_groups[g].rows[r].id),
-            Line::Done(g, ..) => format!("auto-line-done-{}", key_groups[g].key),
             Line::Forget => "auto-line-forget".to_owned(),
         };
         let key_for_build = key_of.clone();
         let (groups, selected, count) = (groups.clone(), selected.map(str::to_owned), lines.len());
-        let version = lines.iter().map(|l| match l { Line::Heading(g) => (0, *g, 0), Line::Row(g, r) => (1, *g, *r), Line::Done(g, n, _) => (2, *g, *n), Line::Forget => (3, 0, 0) }).fold(0u64, |h, (a, b, c)| h.wrapping_mul(1_000_003).wrapping_add((a * 7919 + b * 104_729 + c) as u64));
+        let version = lines.iter().map(|l| match l { Line::Heading(g) => (0, *g, 0), Line::Row(g, r) => (1, *g, *r), Line::Forget => (3, 0, 0) }).fold(0u64, |h, (a, b, c)| h.wrapping_mul(1_000_003).wrapping_add((a * 7919 + b * 104_729 + c) as u64));
         rundr_ui::roving::list(col()
             .key("auto-list")
             .w_full()
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
                 count,
-                76.0,
+                44.0,
                 move |_: &H, i| std::borrow::Cow::Owned(key_of(i)),
                 move |s: &H, i| {
                     // The gaps of the column of sections it was: 16 above a group, 4 between the lines of one.
-                    let top = if i == 0 { 0.0 } else if matches!(lines[i], Line::Heading(_)) { 16.0 } else { 4.0 };
+                    let top = if i == 0 { 0.0 } else if matches!(lines[i], Line::Heading(_)) { 16.0 } else { 2.0 };
                     let line = match lines[i] {
-                        Line::Heading(g) => heading(p, &groups[g].key, &groups[g].title, groups[g].rows.len()),
+                        Line::Heading(g) => match groups[g].fold {
+                            Some(fold) => fold_heading::<H>(p, &groups[g], fold, query || unfolded(s, Some(fold))),
+                            None => heading(p, &groups[g].key, &groups[g].title, groups[g].rows.len()),
+                        },
                         Line::Row(g, r) => {
                             let row = &groups[g].rows[r];
                             list_row(s, p, row, selected.as_deref() == Some(row.id.as_str()), workspace_view, now)
                         }
-                        Line::Done(g, n, shown) => done_toggle::<H>(p, &groups[g].key, n, shown),
                         Line::Forget => forget_block::<H>(p, forget_key.clone().unwrap_or_default()),
                     };
                     col().key(key_for_build(i)).w_full().pt(top).child(line)
@@ -91,6 +86,15 @@ pub fn pane<H: AutosView>(s: &H, p: &'static Pal, groups: &Rc<Vec<Group>>, selec
             .virtual_rows_version(version), "Automations")
     };
     rundr_ui::scrolls::area(p, "auto-list-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), content)
+}
+
+/// Whether the rows of a group with this fold are shown: Completed rests folded, Examples open.
+fn unfolded(s: &dyn AutosHost, fold: Option<Fold>) -> bool {
+    match fold {
+        None => true,
+        Some(Fold::Completed) => s.autos().show_done,
+        Some(Fold::Examples) => !s.autos().hide_examples,
+    }
 }
 
 /// "Forget this workspace's automations…": what a workspace's own view ends with.
@@ -124,14 +128,13 @@ fn heading(p: &Pal, key: &str, title: &str, count: usize) -> El {
         .child(text(count.to_string()).font(GROUP).color(p.faint))
 }
 
-/// "Completed 1 ▸": the finished ones, folded.
-fn done_toggle<H: AutosView>(p: &Pal, group: &str, count: usize, open: bool) -> El {
-    let group = group.to_owned();
+/// The heading of a group that folds: "Completed 1 ▸", "Examples 9 ▾".
+fn fold_heading<H: AutosView>(p: &Pal, group: &Group, fold: Fold, open: bool) -> El {
     row()
-        .key(format!("auto-done-{group}"))
+        .key(format!("auto-fold-{}", group.key))
         .role("button")
         .reach()
-        .label("Completed")
+        .label(group.title.clone())
         .expanded(open)
         .w_full()
         .h(rundr_ui::tokens::space::H_CONTROL)
@@ -141,49 +144,79 @@ fn done_toggle<H: AutosView>(p: &Pal, group: &str, count: usize, open: bool) -> 
         .hover(p.hover)
         .on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
-            s.autos_mut().show_done = !s.autos().show_done;
+            match fold {
+                Fold::Completed => s.autos_mut().show_done = !s.autos().show_done,
+                Fold::Examples => s.autos_mut().hide_examples = !s.autos().hide_examples,
+            }
         })
-        .child(text("Completed").font(GROUP).color(p.muted))
-        .child(text(count.to_string()).font(GROUP).color(p.faint))
+        .focus_inset(p)
+        .child(text(group.title.clone()).font(GROUP).color(p.muted))
+        .child(text(group.rows.len().to_string()).font(GROUP).color(p.faint))
         .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
 }
 
-/// The status line of a row, the one state it is in: "Active · fired 4 min ago", "Paused · never fired", and for a timer "· next in 2 h" (`rundr_ui::when`). A message that is held or waits says that
-/// instead ([`held_line`], [`waiting_line`]). It is information, so it is `muted`, never `faint`.
-fn status_line(p: &Pal, r: &Row, now: i64) -> El {
-    let font = ROW_SUB;
-    let ink = match r.dot {
-        Dot::Active => p.muted,
-        Dot::Failed => parts::danger(p),
-        _ => p.muted,
-    };
-    let mut line = row().key("auto-status").gap(0.0).center_y().min_w(0.0).child(text(r.status.clone()).font(font).color(ink)).child(text(" \u{b7} ").font(font).color(p.muted));
-    line = match r.last {
-        Some(at) => line.child(text("fired ").font(font).color(p.muted)).child(rundr_ui::when::stamp(font, p.muted, at, now).key("auto-last")),
-        None => line.child(text("never fired").font(font).color(p.muted)),
-    };
-    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
-        line = line.child(text(" \u{b7} next ").font(font).color(p.muted)).child(rundr_ui::when::stamp_until(font, p.muted, at, now).key("auto-next"));
+/// What an automation is made of, as its row's icon: a command, a script, a notification, or a message to an agent.
+fn glyph_of(r: &Row) -> &'static rune::Icon {
+    match &r.def.action {
+        Action::Shell { .. } => &ic::TERMINAL,
+        Action::Code { .. } => &ic::CODE,
+        Action::Prompt { to: Some(Target::Notify { .. }), .. } => &rundr_ui::icons::SPEAKER,
+        Action::Prompt { .. } => &ic::COMMENT,
     }
-    line
+}
+
+/// The row's icon with its status dot at the corner. A paused one has no dot: its group and its switch say it.
+fn mark(p: &Pal, r: &Row) -> El {
+    let mut e = el().key("auto-dot").size(16.0, 16.0).help(row_dot_words(r.dot, &r.listens)).child(icon(glyph_of(r), 16.0).color(if r.dot == Dot::Active { p.icon } else { p.icon_muted }).a11y_hidden());
+    if r.dot != Dot::Paused {
+        e = e.child(row_dot(p, r.dot, &r.listens).size(6.0, 6.0).pin(None, Some(-3.0), Some(-3.0), None));
+    }
+    e
+}
+
+/// A row's second line: when it starts, and the one time worth knowing (a timer's next run, else when it last fired), which stays whole while the words before it fade. One that stopped by itself says why
+/// in the danger ink, and one that waits for the person's review says that.
+fn second_line(p: &Pal, r: &Row, now: i64) -> El {
+    let words = |t: String, ink| text(t).key("auto-status").font(ROW_SUB_NAME).color(ink).shrink().min_w(0.0).truncate_fade().dir(Direction::Auto);
+    let line = row().w_full().gap(0.0).center_y();
+    match r.dot {
+        Dot::Failed => return line.child(words(words::capital(r.reason.as_deref().unwrap_or(&r.status)), parts::danger(p))),
+        Dot::Waiting => return line.child(words(r.status.clone(), p.muted)),
+        _ => {}
+    }
+    let line = line.child(words(r.starts(), p.muted));
+    let dot = || text(" \u{b7} ").font(ROW_SUB).color(p.muted);
+    if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
+        line.child(dot()).child(text("next ").font(ROW_SUB).color(p.muted)).child(rundr_ui::when::stamp_until(ROW_SUB, p.muted, at, now).key("auto-next"))
+    } else if let Some(at) = r.last {
+        line.child(dot()).child(rundr_ui::when::stamp(ROW_SUB, p.muted, at, now).key("auto-last"))
+    } else {
+        line
+    }
 }
 
 /// The `⋯` menu of an automation. A row's has everything; the inspector's (`bar`) leaves out Pause or Resume and Edit, which sit beside its trigger as buttons.
 pub fn menu_of(r: &Row, bar: bool) -> Menu {
     let mut menu = Menu::new("Automation").align(Align::End).min_width(220.0);
     if !bar {
-        menu = menu.item(if r.paused() { Item::new("resume", "Resume") } else { Item::new("pause", "Pause").enabled(!r.finished()) });
+        menu = menu.item(if r.paused() { Item::new("resume", detail::turn_on(r)) } else { Item::new("pause", "Pause").enabled(!r.finished()) });
     }
     menu = menu.item(if r.finished() {
         rundr_ui::menu::off("run", "Run now\u{2026}", "It has finished")
     } else if r.paused() {
-        rundr_ui::menu::off("run", "Run now\u{2026}", "Resume it first")
+        rundr_ui::menu::off("run", "Run now\u{2026}", "Turn it on first")
     } else {
         Item::new("run", "Run now\u{2026}")
     });
+    if !bar && trial::offered(r) {
+        menu = menu.item(Item::new("try", "Try it\u{2026}"));
+    }
     menu = menu.item(Item::new("duplicate", "Duplicate"));
     if !bar {
         menu = menu.item(Item::new("edit", "Edit\u{2026}"));
+    }
+    if r.dot == Dot::Failed || r.last_outcome == Some(rundr_automations::model::Outcome::Failed) {
+        menu = menu.item(Item::new("fix", "Fix with agent"));
     }
     if r.paused() && r.last_output.is_some() {
         menu = menu.item(Item::new("output", "Show last output"));
@@ -204,6 +237,8 @@ pub fn act(s: &mut dyn AutosHost, r: &Row, picked: &str, tx: &mut Tx) {
         "pause" => autos_pause(s, id),
         "resume" => autos_resume_ask(s, id, tx),
         "run" => autos_ask_run(s, id, tx),
+        "try" => autos_event(s, mode::Event::AskTry { id: id.to_owned() }, tx),
+        "fix" => describe::fix_with_agent(s, r, tx),
         "duplicate" => autos_duplicate(s, id, tx),
         "edit" => autos_event(s, mode::Event::Edit { id: id.to_owned() }, tx),
         "output" => autos_event(s, mode::Event::ShowOutput { id: id.to_owned() }, tx),
@@ -215,13 +250,10 @@ pub fn act(s: &mut dyn AutosHost, r: &Row, picked: &str, tx: &mut Tx) {
 pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace_view: bool, now: i64) -> El {
     let id = r.id.clone();
     let name_ink = if selected { p.text } else { p.muted };
-    let sub_ink = if selected { p.muted } else { p.faint };
-    let tip = row_dot_words(r.dot, &r.listens);
-    let glyph = row().key("auto-dot").size(16.0, 16.0).center().help(tip).child(row_dot(p, r.dot, &r.listens));
     let anchor = format!("auto-menu-{}", r.id);
     let menu_row = r.clone();
     let open = s.menu_open_at(&anchor);
-    // A row's own `⋯` and Pause are a pointer's way: the inspector beside it has the same two for the selected row, and Enter on the row selects it. What sends or destroys is reached from the keyboard.
+    // A row's own `⋯` and switch are a pointer's way: the inspector beside it has the same two for the selected row, and Enter on the row selects it. What sends or destroys is reached from the keyboard.
     let more = more_button(p, &anchor, open).focusable(false).menu_button(anchor.clone(), {
         move |s: &mut H, tx: &mut Tx| {
             let (menu, row) = (menu_of(&menu_row, false), menu_row.clone());
@@ -232,44 +264,23 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
             }));
         }
     });
-    let quick = {
-        let (id, resume) = (id.clone(), r.paused());
-        let calls = &s.autos().calls;
-        let label = if calls.pending_with(&format!("pause:{id}:")) {
-            "Pausing\u{2026}"
-        } else if calls.pending_with(&format!("resume:{id}:")) {
-            "Resuming\u{2026}"
-        } else if resume {
-            "Resume"
-        } else {
-            "Pause"
-        };
-        rundr_ui::tokens::motion::reveal(row()
-            .key("auto-quick")
-            .role("button")
-            .label(label)
-            .h(rundr_ui::tokens::space::H_CONTROL)
-            .px(8.0).radius(rundr_ui::tokens::radius::CONTROL)
-            .center()
-            // A revealed action is a control: `text` ink, the ghost's edge on the row's card, the hover wash under the pointer.
-            .fill(if selected { p.layer3 } else { p.layer1 })
-            .edge(p.border)
-            .hover(p.hover)
-            .press(p.pressed))
-            // Over the end of the name, not beside it: at rest it takes no room, so the name runs up to the ⋯ (`more_button`'s width and the head's gap are what it keeps clear).
-            .pin(None, Some(0.0), Some(rundr_ui::tokens::space::H_CONTROL + 8.0), None)
-            .on_press(move |s: &mut H, tx: &mut Tx| if resume { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
-            .child(text(label).font(ROW_SUB).color(p.text))
-    };
-    let mut head = row().w_full().gap(8.0).center_y().child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(Direction::Auto));
-    if workspace_view && r.is_global() {
+    let here = workspace_view && r.is_global() && !r.example;
+    let mut head = row().w_full().h(20.0).gap(6.0).center_y().child(mark(p, r)).child(text(r.name.clone()).font(ROW_TITLE).color(name_ink).group_color(p.text).ml(2.0).grow(1.0).shrink().min_w(0.0).truncate_fade().dir(Direction::Auto));
+    if here {
         head = head.child(switch(s, r));
     } else {
-        head = head.child(quick).child(more);
+        // Over the end of the name, not beside it: at rest it takes no room.
+        let switched = !r.finished() && r.dot != Dot::Waiting;
+        let beside = if switched { rundr_ui::tokens::space::H_CONTROL + 16.0 } else { 0.0 };
+        head = head.child(rundr_ui::tokens::motion::reveal(more.fill(if selected { p.layer3 } else { p.layer1 })).pin(None, Some(-2.0), Some(beside), None));
+        // One that waits for the person's review is read first (the inspector shows what it does, with its own button), and a finished one has nothing to turn on.
+        if switched {
+            head = head.child(on_switch(s, r));
+        }
     }
-    // The name, then what it does in one sentence, then the one state it is in.
-    let line = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(sub_ink).w_full().wrap().dir(Direction::Auto);
-    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(head).child(line(r.summary.clone(), "auto-summary"));
+    // The name, then when it starts; under them only what waits for something.
+    let under = |t: String, key: &'static str| text(t).key(key).font(ROW_SUB).color(p.muted).w_full().wrap().dir(Direction::Auto);
+    let mut words = col().w_full().pl(24.0).gap(2.0).child(second_line(p, r, now));
     if let Some(title) = &r.asking {
         // A script of it asked a question and the run waits for the answer: the palette has it, and shows it to whichever window is open.
         words = words.child(needs_you(p, text(format!("Waiting for your answer: {title}")).key(format!("auto-asking-{}", r.id)).font(ROW_SUB).color(p.muted).w_full().wrap().dir(Direction::Auto)));
@@ -278,15 +289,17 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
     } else if let Some(w) = &r.waiting {
         words = words.child(waiting_line::<H>(p, r, w));
     } else if let Some(why) = r.unavailable.as_deref().filter(|w| w.starts_with("not available")) {
-        words = words.child(line(words::capital(why), "auto-unavailable"));
-    } else {
-        words = words.child(status_line(p, r, now));
+        words = words.child(under(words::capital(why), "auto-unavailable"));
     }
-    if workspace_view && r.is_global() {
+    if here && !r.off && r.paused() {
+        // The switch here is this space's: on, and still nothing runs while the automation is paused as a whole.
+        words = words.child(under("Paused in every space".to_owned(), "auto-paused-everywhere"));
+    }
+    if here && selected {
         words = words.child(workspace_actions::<H>(p, r));
     }
     let status = format!("{}, {}", r.name, r.status);
-    row()
+    col()
         .key(format!("auto-row-{}", r.id))
         .role("button")
         .reach()
@@ -296,9 +309,8 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .w_full()
         .px(6.0)
         .py(6.0)
-        .gap(8.0)
-        .items_start().radius(rundr_ui::tokens::radius::CONTROL)
-        // Only the pointer reveals Pause over the name: the keyboard cannot reach it (the inspector's does the same), so a row it is on shows nothing it cannot give.
+        .gap(1.0).radius(rundr_ui::tokens::radius::CONTROL)
+        // Only the pointer reveals the menu: the keyboard cannot reach it (the inspector's is the same one), so a row it is on shows nothing it cannot give.
         .hover_group_pointer()
         .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
         .hover(if selected { Color::TRANSPARENT } else { p.layer1 })
@@ -307,7 +319,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
             s.autos_mut().selected = Some(id.clone());
             s.autos_mut().show_detail = true;
         })
-        .child(glyph)
+        .child(head)
         .child(words)
 }
 
@@ -379,6 +391,15 @@ fn held_line<H: AutosView>(s: &H, p: &Pal, r: &Row, h: &Held) -> El {
     buttons = buttons.child(pill(format!("auto-held-edit-{}", r.id), "Edit", "Opens the message in a small dialog first".to_owned()).on_press(move |s: &mut H, tx: &mut Tx| autos_held_edit(s, &edit.0, &edit.1, Some(&edit.2), tx)));
     buttons = buttons.child(pill(format!("auto-held-discard-{}", r.id), "Discard", "Drops it: the history says it was discarded".to_owned()).on_press(move |s: &mut H, tx: &mut Tx| autos_held_discard_ask(s, &discard.0, &discard.1, &discard.2, tx)));
     words.child(buttons)
+}
+
+/// The switch of a row: on while the automation is active. Off pauses it; on is "Turn on" as the inspector's button is (one that sends asks first). Both wait for the engine's answer, so it is inert while one is out.
+fn on_switch<H: AutosView>(s: &H, r: &Row) -> El {
+    let (id, paused) = (r.id.clone(), r.paused());
+    let calls = &s.autos().calls;
+    let waits = calls.pending_with(&format!("pause:{id}:")) || calls.pending_with(&format!("resume:{id}:"));
+    let press = move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) };
+    rundr_ui::switch::build(rundr_ui::theme::kit(s.dark()), Switch::new(!paused).label(format!("{} is on", r.name)).hide_label().disabled(waits).on_toggle_tx(press)).focusable(false).key("auto-on")
 }
 
 /// The switch of a global automation in a workspace's own view: on while it works here.

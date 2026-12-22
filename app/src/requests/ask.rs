@@ -17,9 +17,6 @@ use rundr_core::model::Tab;
 use rune::Tx;
 use serde_json::Value;
 
-/// The toast's words for a text that went to the clipboard.
-const COPIED: &str = "question copied";
-
 impl Rundr {
     /// The agents of `space`, most recently focused first: the tab in front, then the others in the strip's order, each with its focused pane
     /// first and then the panes it left.
@@ -60,12 +57,7 @@ impl Rundr {
     }
 
     /// Sends `text` to `agent`'s terminal for `space`, or copies it, or asks. A toast says what happened: "Sent to <agent>" with "Show terminal", or why the text is on the clipboard. `payload`: what the
-    /// text is about, for the send's record.
-    pub fn ask_deliver(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, tx: &mut Tx) {
-        self.ask_deliver_as(space, agent, text, payload, COPIED, tx);
-    }
-
-    /// [`Rundr::ask_deliver`] with the words for what was copied; the notes in the payload are stamped once it was sent ([`Rundr::send_to_agent`]).
+    /// text is about, for the send's record; the notes in it are stamped once it was sent ([`Rundr::send_to_agent`]). `copied`: what the toast says was copied.
     pub fn ask_deliver_as(&mut self, space: &str, agent: &Agent, text: String, payload: Payload, copied: &str, tx: &mut Tx) {
         self.send_to_agent(space, agent, text, copied, payload, tx);
     }
@@ -76,12 +68,7 @@ impl Rundr {
         self.toast(title, "", false, None);
     }
 
-    /// A choice of [`Choice::None`]: the text is copied and the toast says why.
-    pub fn ask_unreachable(&mut self, choice: &Choice, text: String, tx: &mut Tx) {
-        self.ask_unreachable_as(choice, text, COPIED, tx);
-    }
-
-    /// [`Rundr::ask_unreachable`] with the words for what was copied ("question copied", "notes copied").
+    /// A choice of [`Choice::None`]: the text is copied and the toast says why, with the words for what was copied ("question copied", "notes copied").
     pub fn ask_unreachable_as(&mut self, _choice: &Choice, text: String, copied: &str, tx: &mut Tx) {
         let title = format!("No agent in this space \u{b7} {copied}");
         self.ask_copy(text, title, tx);

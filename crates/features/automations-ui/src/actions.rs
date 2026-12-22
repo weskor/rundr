@@ -91,7 +91,7 @@ fn autos_done(s: &mut dyn AutosHost, key: &str, reply: Reply, tx: &mut Tx) {
         }
         ("delete", _) => {
             if s.autos().selected.as_deref() == Some(rest) {
-                s.autos_mut().selected = autos_groups(s).first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
+                s.autos_mut().selected = None;
             }
         }
         ("forget", _) => s.autos_mut().selected = None,
@@ -125,10 +125,10 @@ pub fn autos_selected_row(s: &dyn AutosHost) -> Option<model::Row> {
     selected_in(s, &autos_groups(s))
 }
 
-/// The row the inspector shows among `groups`: the selected one, else the first listed.
+/// The row the inspector shows among `groups`: the selected one, else the first that is the person's own (an example is shown only once it is chosen).
 pub fn selected_in(s: &dyn AutosHost, groups: &[model::Group]) -> Option<model::Row> {
     let all = groups.iter().flat_map(|g| g.rows.iter());
-    s.autos().selected.as_ref().and_then(|id| all.clone().find(|r| &r.id == id)).or_else(|| all.clone().next()).cloned()
+    s.autos().selected.as_ref().and_then(|id| all.clone().find(|r| &r.id == id)).or_else(|| all.clone().find(|r| !r.example)).cloned()
 }
 
 /// The workspaces the engine knows, `(key, name)`, the one in front first.
@@ -176,7 +176,8 @@ pub fn open_autos(s: &mut dyn AutosHost, workspace: Option<String>) {
     s.autos_mut().notice = None;
     s.autos_mut().draft = None;
     s.autos_mut().customising = None;
-    s.autos_mut().selected = autos_groups(s).first().and_then(|g| g.rows.first()).map(|r| r.id.clone());
+    s.autos_mut().selected = None;
+    s.autos_mut().selected = autos_selected_row(s).map(|r| r.id);
 }
 
 /// Back to the app.
@@ -208,6 +209,8 @@ pub fn autos_event(s: &mut dyn AutosHost, event: mode::Event, tx: &mut Tx) {
                 s.autos_mut().draft = None;
                 s.autos_mut().customising = None;
             }
+            Effect::AskAgent => describe::send(s, tx),
+            Effect::Try { id, sample } => trial::work_out(s, &id, sample),
             Effect::Delete(id) => autos_delete(s, &id),
             Effect::RunNow { id, sample, workspace } => autos_run_now(s, &id, sample, workspace),
             Effect::Forget(workspace) => autos_forget(s, &workspace),
