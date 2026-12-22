@@ -69,7 +69,7 @@ fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, activity: &Activity) -> (
 /// shows the agent's terminal as its row does. Its lead is a neutral speech bubble in `icon_faint`, not the state again: the state is on the row above.
 fn last_line(k: &Kit, address: &str, pane: &str, line: &str, since: Option<u64>) -> El {
     let pane = pane.to_owned();
-    let mut r = Row::new(format!("act-{address}"), line.to_owned()).small().quiet(true).ground(Ground::Layer1).lead(el().key(format!("act-lead-{address}")).size(space::ICON, space::ICON).center().a11y_hidden().child(rune::icon(&ic::SPEECH_BUBBLE, space::ICON_ROW).color(tokens::colors(k.dark).icon_faint)));
+    let mut r = Row::new(format!("act-{address}"), line.to_owned()).small().quiet(true).ground(Ground::Layer1).lead(el().key(format!("act-lead-{address}")).size(space::ICON, space::ICON).center().a11y_hidden().child(rune::icon(&ic::COMMENT, space::ICON_ROW).color(tokens::colors(k.dark).icon_faint)));
     if let Some(ms) = since {
         r = r.mark(Mark::Time(rundr_ui::when::short(ms))).mark_key(format!("act-time-{address}"));
     }

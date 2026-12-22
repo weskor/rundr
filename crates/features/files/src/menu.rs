@@ -28,11 +28,11 @@ pub fn tab(s: &mut dyn FilesHost, space: &str, path: &str, at: [f32; 2], tx: &mu
     let (pinned, only, can_reopen) = (pane.tabs.list[i].pinned, pane.tabs.list.len() == 1, pane.tabs.can_reopen());
     let mut menu = Menu::new("Tab").min_width(260.0);
     if !pinned {
-        menu = menu.item(Item::new("pin", "Keep open").icon(&ic::OPEN_FILE));
+        menu = menu.item(Item::new("pin", "Keep open").icon(&ic::OUTLINE_SQUARE_ARROW));
     }
     menu = menu
-        .item(Item::new("close", "Close").icon(&ic::OUTLINE_XMARK))
-        .item(Item::new("others", "Close others").icon(&ic::OUTLINE_XMARK).enabled(!only))
+        .item(Item::new("close", "Close").icon(&ic::XMARK_SMALL))
+        .item(Item::new("others", "Close others").icon(&ic::XMARK_SMALL).enabled(!only))
         .item(Item::new("reopen", "Reopen closed tab").icon(&ic::OUTLINE_UNDO).enabled(can_reopen))
         .separator()
         .item(Item::new("copy-path", "Copy path").icon(&ic::COPY))
@@ -76,7 +76,7 @@ pub fn tree_row(s: &mut dyn FilesHost, path: &str, at: [f32; 2], tx: &mut Tx) {
         let open = pane.tree.expanded.contains(path);
         menu = menu.item(Item::new("toggle", if open { "Collapse" } else { "Expand" }).icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }));
     } else {
-        menu = menu.item(Item::new("open", "Open as preview").icon(&ic::OPEN_FILE)).item(Item::new("keep", "Open").icon(&ic::OPEN_FILE));
+        menu = menu.item(Item::new("open", "Open as preview").icon(&ic::OUTLINE_SQUARE_ARROW)).item(Item::new("keep", "Open").icon(&ic::OUTLINE_SQUARE_ARROW));
     }
     menu = menu.separator().item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("copy-full", "Copy full path").icon(&ic::COPY));
     let target = if dir {
@@ -132,7 +132,7 @@ pub fn file_under(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     if source {
         menu = menu.item(rundr_ui::menu::toggle_among_icons("wrap", "Wrap long lines", wrap)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
     }
-    menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("open", "Open in editor").icon(&ic::OPEN_FILE));
+    menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("open", "Open in editor").icon(&ic::OUTLINE_SQUARE_ARROW));
     if source {
         menu = menu.item(Item::new("ask", "Ask the agent about the selection\u{2026}").icon(&ic::TERMINAL));
     }

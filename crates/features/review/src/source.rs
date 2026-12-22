@@ -67,7 +67,7 @@ pub fn popover<H: ReviewHost>(s: &H, v: &CV<H>, layer: &mut Vec<El>, anchor: &st
 fn tick(p: &Pal, e: &Entry) -> El {
     let slot = el().key("tick-slot").size(16.0, 16.0).center().a11y_hidden();
     if e.done {
-        slot.child(icon(&ic::CHECK_SMALL, 16.0).color(p.accent).key("tick"))
+        slot.child(icon(&ic::CHECK, 16.0).color(p.accent).key("tick"))
     } else if e.half {
         slot.child(icon(&ic::MINUS, 14.0).color(p.accent).key("tick-half").help(FOOTER))
     } else {

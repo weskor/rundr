@@ -100,7 +100,7 @@ fn check_badge(k: &Kit) -> El {
         .center()
         .fill(c.layer_01)
         .a11y_hidden()
-        .child(el().size(16.0, 16.0).radius(rundr_ui::tokens::radius::round(16.0)).center().fill(c.bg_contrast).child(icon(&rune_theme_opencode::icons::CHECK_SMALL, 16.0).color(c.text_contrast)))
+        .child(el().size(16.0, 16.0).radius(rundr_ui::tokens::radius::round(16.0)).center().fill(c.bg_contrast).child(icon(&rune_theme_opencode::icons::CHECK, 16.0).color(c.text_contrast)))
 }
 
 /// The picture: colour gives the structure, the window on `layer_01`, its bars and columns on `layer_02`, the lines on `layer_04`, the diff's rows in the added and

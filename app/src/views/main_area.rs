@@ -65,7 +65,7 @@ fn empty(s: &Rundr, k: &Kit) -> El {
         return rundr_ui::empty::card(k, "No spaces yet", "A space holds work on one machine, usually in one repo.", vec![space, machine, automations]);
     }
     let terminal = launch("launch-terminal", &ic::TERMINAL, "New terminal", "A tab with a shell in this space", "tab.new");
-    let changes = launch("launch-changes", &rundr_ui::icons::CHANGES, "Open changes", "Diff against the base branch", "change.open");
+    let changes = launch("launch-changes", &ic::REVIEW, "Open changes", "Diff against the base branch", "change.open");
     let files = launch("launch-files", &ic::FILETREE, "Open files", "Browse the files of this space", "files.open");
     rundr_ui::empty::card(k, "Nothing open here", "This space has no tab yet.", vec![terminal, changes, files, space, automations])
 }

@@ -67,7 +67,7 @@ fn details_section<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool, 
             }
         })
         .child(text("Details").font(BODY_MED).color(p.muted))
-        .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(rune::Anim::INSTANT));
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(rune::Anim::INSTANT));
     let mut out = col().key("auto-section-details").w_full().gap(16.0).child(rundr_ui::tokens::border::rule_h(p.border)).child(toggle);
     if open {
         out = out.child(footer(p, r, now));

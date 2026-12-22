@@ -4,16 +4,6 @@
 use rune::{Color, Icon};
 use rune_theme_opencode::icons as ic;
 
-/// The titlebar's Changes button (herdr-app's `changes.svg`: a node at the top left and one at the bottom right, a line from the first
-/// turning a corner towards the second, ending in an arrowhead that touches its ring), drawn on the 14 units it is shown at: circles of radius 1 on
-/// pixel centres, the vertical on a pixel column, the horizontal on a pixel row and the head's two runs at 45 degrees through pixel
-/// centres.
-pub static CHANGES: Icon = Icon {
-    name: "rundr-changes",
-    view: 14.0,
-    body: r#"<circle cx="3.5" cy="3.5" r="1" stroke="currentColor" fill="none"/><circle cx="10.5" cy="10.5" r="1" stroke="currentColor" fill="none"/><path d="M3.5 4.5V8C3.5 9.4 4.6 10.5 6 10.5H8.5M6.5 8.5L8.5 10.5L6.5 12.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
-
 /// The agents list's priority sort (Lucide's `clock`, drawn on the 16 unit grid with its strokes on pixel columns).
 pub static CLOCK: Icon = Icon {
     name: "rundr-clock",
@@ -133,11 +123,11 @@ pub static FLOAT: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M6.5 3.5H3.5V12.5H12.5V9.5M8 8L12.5 3.5M9 3.5H12.5V7" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
-/// Its "dock back" (an arrow going into the bottom left of a pane).
+/// Its "dock back": the same pane with the arrow coming in.
 pub static DOCK: Icon = Icon {
     name: "rundr-dock",
     view: 16.0,
-    body: r#"<path d="M9.5 3.5H12.5V12.5H3.5V9.5M3.5 3.5L8 8M3.5 6.5V9.5H6.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    body: r#"<path d="M6.5 3.5H3.5V12.5H12.5V9.5M12.5 3.5L8 8M8 4.5V8H11.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 /// Its "minimise to a capsule" (a rule along the bottom).
 pub static MINIMISE: Icon = Icon {

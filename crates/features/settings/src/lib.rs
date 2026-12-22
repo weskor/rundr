@@ -184,13 +184,13 @@ impl Section {
             Section::Terminal => &ic::TERMINAL,
             Section::Changes => &ic::REVIEW,
             Section::Files => &ic::FILETREE,
-            Section::Requests => &ic::LINK,
+            Section::Requests => &ic::BRANCH,
             Section::Walkthrough => &ic::MODELS,
             Section::Notifications => &ic::NOTIFICATIONS,
             Section::Automations => &rundr_ui::icons::CLOCK,
             Section::Shortcuts => &ic::KEYBOARD,
             Section::Machines => &ic::SERVER,
-            Section::Developer => &ic::CODE_SLASH,
+            Section::Developer => &ic::CODE,
         }
     }
 

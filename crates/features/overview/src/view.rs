@@ -286,7 +286,7 @@ fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, ru
             }
             sub = sub.child(said);
         }
-        let bubble = el().key("mark").size(16.0, 16.0).center().label(state).help(state).child(icon(&ic::SPEECH_BUBBLE, 16.0).color(if e.is_resolved() { p.icon_faint } else { p.icon }));
+        let bubble = el().key("mark").size(16.0, 16.0).center().label(state).help(state).child(icon(&ic::COMMENT, 16.0).color(if e.is_resolved() { p.icon_faint } else { p.icon }));
         // Line one: the author in the medium weight, the words after them in the plain one.
         let title = row().key("title").w_full().gap(6.0).center_y().child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author")).child(text(body).font(UI).color(p.muted).truncate_fade().key("body").shrink().min_w(0.0));
         let lines = col().key("words").grow(1.0).min_w(0.0).child(title).child(sub);
@@ -356,7 +356,7 @@ fn description<H: OverviewHost>(p: &'static Pal, space: &str, body: El, measured
 fn commit_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, e: &Entry, slotted: bool, cursor: bool) -> El {
     let slot = el().key("tick-slot").size(16.0, 16.0).center().a11y_hidden();
     let tick = if e.done {
-        Some(slot.child(icon(&ic::CHECK_SMALL, 16.0).color(p.accent).key("tick").help("Every line of this commit that counts is seen")))
+        Some(slot.child(icon(&ic::CHECK, 16.0).color(p.accent).key("tick").help("Every line of this commit that counts is seen")))
     } else if e.half {
         Some(slot.child(icon(&ic::MINUS, 14.0).color(p.accent).key("tick-half").help(rundr_change::commitpick::FOOTER)))
     } else {

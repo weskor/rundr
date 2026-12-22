@@ -75,7 +75,7 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
                     pressable(p, r, "Open this check").on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(at), tx))
                 }
                 Need::Threads(count) => {
-                    let r = line("threads", glyph(&ic::SPEECH_BUBBLE, p.warning), needs::thread_words(count), None).label(needs::thread_words(count));
+                    let r = line("threads", glyph(&ic::COMMENT, p.warning), needs::thread_words(count), None).label(needs::thread_words(count));
                     pressable(p, r, "Show the first one in Review").on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(0), tx))
                 }
                 Need::Agent { record, words, needs_you, changes } => {
@@ -238,7 +238,7 @@ pub fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState, words: bool)
         return chip.child(text(said).font(opencode_ui::style::UI_SMALL).color(p.muted).single_line().key("state"));
     }
     let mark = match state {
-        ReviewState::Approved => Some(icon(&ic::CHECK_SMALL, 14.0).color(p.icon_muted)),
+        ReviewState::Approved => Some(icon(&ic::CHECK, 14.0).color(p.icon_muted)),
         ReviewState::ChangesRequested => Some(icon(&ic::OUTLINE_UNDO, 12.0).color(p.icon_muted)),
         ReviewState::Commented => Some(icon(&ic::COMMENT, 12.0).color(p.icon_muted)),
         ReviewState::Pending => None,

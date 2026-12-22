@@ -18,11 +18,11 @@ pub(crate) fn describe(s: &Rundr, panel: Panel, space: &str) -> TabDesc {
             let count = files.as_ref().and_then(|c| c.tab());
             let tip = files.and_then(|c| c.tab_tip()).map_or(tip.clone(), |n| format!("{tip}\n{n}"));
             // A dot while an agent answered a note or a question and nothing has looked at the answer yet.
-            TabDesc { panel, label, count, tip, command: "change.open", glyph: &rundr_ui::icons::CHANGES, dot: s.sends.any_unseen() }
+            TabDesc { panel, label, count, tip, command: "change.open", glyph: &rune_theme_opencode::icons::REVIEW, dot: s.sends.any_unseen() }
         }
         Panel::Files => TabDesc { panel, label: "Files".to_owned(), count: None, tip: "The files of this space".to_owned(), command: "files.open", glyph: &rune_theme_opencode::icons::FILETREE, dot: false },
         // The dot: something an agent showed that nobody looked at (the panel never opens by itself).
-        Panel::Agent => TabDesc { panel, label: "Agent".to_owned(), count: None, tip: "What the agents of this space show and ask".to_owned(), command: "agent.open", glyph: &rune_theme_opencode::icons::SPEECH_BUBBLE, dot: rundr_feature_agent_panel::unread(s, space) },
+        Panel::Agent => TabDesc { panel, label: "Agent".to_owned(), count: None, tip: "What the agents of this space show and ask".to_owned(), command: "agent.open", glyph: &rune_theme_opencode::icons::COMMENT, dot: rundr_feature_agent_panel::unread(s, space) },
     }
 }
 

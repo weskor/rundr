@@ -34,10 +34,10 @@ fn open_menu(s: &mut Rundr) {
         .group("rundr \u{b7} main")
         .item(Item::new("files", "Open files").icon(&ic::FILETREE).keycaps(vec!["Ctrl".into(), "Shift".into(), "G".into()]))
         .item(Item::new("worktree", "New worktree\u{2026}").icon(&ic::FORK))
-        .submenu_icon("open-in", "Open in", &ic::OPEN_FILE, sub)
+        .submenu_icon("open-in", "Open in", &ic::OUTLINE_SQUARE_ARROW, sub)
         .item(Item::new("checked", "Tell the agent").checked(true))
         .separator()
-        .item(Item::new("rename", "Rename").icon(&ic::PENCIL_LINE))
+        .item(Item::new("rename", "Rename").icon(&ic::EDIT))
         .item(Item::new("off", "Only for spaces on this computer").enabled(false))
         .item(Item::new("close", "Close space").danger(true));
     s.context_menu(menu, AT, &mut Tx::default(), |_s: &mut Rundr, _picked, _tx: &mut Tx| {});

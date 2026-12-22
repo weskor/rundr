@@ -202,7 +202,7 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
         Entry::Figure(t) => format!("Open changes \u{b7} {} of {} files viewed \u{b7} {} of {} lines seen", t.files_viewed, t.files_total, t.lines_seen, t.lines_total),
         Entry::Review => "Open changes".to_owned(),
     };
-    let chip = small_action(k, &rundr_ui::icons::CHANGES, &tip.replacen(" \u{b7}", ",", 1), &format!("change-chip-{id}"), move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
+    let chip = small_action(k, &ic::REVIEW, &tip.replacen(" \u{b7}", ",", 1), &format!("change-chip-{id}"), move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     rundr_ui::widgets::tip(chip, &tip)
 }
 

@@ -130,7 +130,7 @@ pub fn add(s: &dyn OpenInHost, menu: Menu, place: &Place) -> Menu {
             if custom_ok {
                 sub = sub.item(Item::new(CUSTOM, "Custom command").icon(&ic::CODE).checked(choice == Choice::Custom));
             }
-            menu = if on { menu.submenu_icon(SUBMENU, "Open in", &ic::OPEN_FILE, sub) } else { menu.submenu_enabled(SUBMENU, "Open in", false, sub) };
+            menu = if on { menu.submenu_icon(SUBMENU, "Open in", &ic::OUTLINE_SQUARE_ARROW, sub) } else { menu.submenu_enabled(SUBMENU, "Open in", false, sub) };
         }
     }
     let files = Item::new(FILES, format!("Show in {}", Platform::current().file_manager())).app_icon(FILE_MANAGER_ICON).enabled(on);

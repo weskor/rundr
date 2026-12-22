@@ -152,7 +152,7 @@ fn fold_heading<H: AutosView>(p: &Pal, group: &Group, fold: Fold, open: bool) ->
         .focus_inset(p)
         .child(text(group.title.clone()).font(GROUP).color(p.muted))
         .child(text(group.rows.len().to_string()).font(GROUP).color(p.faint))
-        .child(icon(&ic::FILL_TRIANGLE_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted).rotate(if open { 0.0 } else { -FRAC_PI_2 }).rotate_motion(Anim::INSTANT))
 }
 
 /// What an automation is made of, as its row's icon: a command, a script, a notification, or a message to an agent.

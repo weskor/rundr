@@ -233,7 +233,7 @@ fn allowlist(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
     let mut chips = row().key("allowlist-chips").w_full().gap(6.0).flex_wrap();
     for (i, login) in list.iter().enumerate() {
         // 20 pt drawn, 24 pt to hit (`slot_button`): the chip is 24 high.
-        let remove = rundr_ui::widgets::slot_button(k, &ic::CLOSE)
+        let remove = rundr_ui::widgets::slot_button(k, &ic::XMARK_SMALL)
             .key(format!("allowlist-remove-{i}"))
             .focusable(true)
             .label(format!("Remove {login}"))

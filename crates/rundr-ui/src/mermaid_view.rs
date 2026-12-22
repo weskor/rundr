@@ -331,7 +331,7 @@ impl Site<'_> {
                 .child(button(&ic::OUTLINE_MAGNIFIER_PLUS, "Zoom in", "Zoom in".to_owned(), "zoom-in", zoom >= ZOOM_MAX, act(Zoom::By(STEP))))
                 .child(button(&crate::icons::RECENTRE, "Fit to the column", "Fit to the column".to_owned(), "fit", false, act(Zoom::Fit)))
                 .child(button(
-                    &ic::OUTLINE_COPY,
+                    &ic::COPY,
                     "Copy source",
                     format!("Copy source ({tip_kind})"),
                     "copy",

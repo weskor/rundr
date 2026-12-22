@@ -170,7 +170,7 @@ fn strip<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, na
     let jump = rundr_settings::keys::tip_keys(s.keymap(), jump, "Go to file", Some("change.files"));
     let mut bar = row().key("files-strip").w_full().h(BAR_H).px(8.0).gap(8.0).center_y().fill(p.bg_base).child(toggle).child(tabs).child(jump);
     if let Some(tab) = pane.tabs.shown() {
-        bar = bar.children(file_tools(s, pane, p, space, tab, wide));
+        bar = bar.children(file_tools(s, pane, p, space, tab));
     }
     bar
 }
@@ -211,7 +211,7 @@ fn tab<H: FilesView>(s: &H, p: &'static Pal, space: &str, i: usize, t: &Tab, act
     }
     // A file that changed on disk while another tab is shown: the row's triangle after its name (the shown tab has the notice row under the bar, which says it).
     if changed && !active {
-        label = label.child(icon(&ic::WARNING, 14.0).key("files-tab-changed").color(p.warning).help("Changed on disk"));
+        label = label.child(icon(&ic::CIRCLE_EXCLAMATION, 14.0).key("files-tab-changed").color(p.warning).help("Changed on disk"));
     }
     let e = row()
         .key(key)
@@ -319,7 +319,7 @@ fn switch<H: FilesView>(s: &H, _pane: &FilesPane, p: &'static Pal, space: &str, 
 }
 
 /// The file's part of the bar, at its right: the lines selected, Source | Preview, Find in the file, and the `⋯` menu (wrap, go to line, copy the path, open in the editor, ask the agent).
-fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab, wide: bool) -> Vec<El> {
+fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &str, tab: &Tab) -> Vec<El> {
     let mut out = Vec::new();
     if let Some(sel) = tab.doc.selection().filter(|_| tab.is_source()) {
         let (a, b) = sel.ordered();
@@ -328,7 +328,7 @@ fn file_tools<H: FilesView>(s: &H, pane: &FilesPane, p: &'static Pal, space: &st
     }
     out.extend(switch(s, pane, p, space, tab));
     if tab.is_source() {
-        let find = tool_wide(p, "files-find", if wide { &ic::MAGNIFYING_GLASS_MENU } else { &ic::WINDOW_CURSOR }, "Find in the file", tab.doc.find_open());
+        let find = tool_wide(p, "files-find", &ic::MAGNIFYING_GLASS, "Find in the file", tab.doc.find_open());
         let sp = space.to_owned();
         out.push(rundr_settings::keys::tip_keys(s.keymap(), find.on_press(move |s: &mut H, tx: &mut Tx| files_find_open(s, &sp, tx)), "Find in the file", Some("change.search:begin")));
     }
@@ -377,7 +377,7 @@ fn notice<H: FilesView>(p: &'static Pal, space: &str, tab: &Tab) -> Option<El> {
     };
     let sp = space.to_owned();
     let path = tab.path.clone();
-    let mut line = row().key("files-notice").w_full().h(32.0).px(12.0).gap(6.0).center_y().role("status").label(words).child(icon(&ic::WARNING, 13.0).color(p.warning).key("files-notice-icon")).child(text(words).key("files-notice-text").font(UI).color(p.muted).single_line());
+    let mut line = row().key("files-notice").w_full().h(32.0).px(12.0).gap(6.0).center_y().role("status").label(words).child(icon(&ic::CIRCLE_EXCLAMATION, 13.0).color(p.warning).key("files-notice-icon")).child(text(words).key("files-notice-text").font(UI).color(p.muted).single_line());
     if reload {
         line = line.child(
             rundr_ui::buttons::leaves_keys(row().key("files-reload").h(24.0).px(8.0).radius(rundr_ui::tokens::radius::SMALL).center().hover(p.hover).hover_motion(INSTANT, INSTANT).role("button").label("Reload").child(text("Reload").font(UI_MED).color(p.text)))

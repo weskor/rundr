@@ -404,7 +404,7 @@ fn questions<H: WalkHost>(v: &CV<H>, p: &Pal, step: &Step, cursor: Option<Stop>)
             .hover_motion(INSTANT, INSTANT)
             .role("button")
             .label("Ask about this step")
-            .child(icon(&ic::SPEECH_BUBBLE, 16.0).color(p.icon_muted).a11y_hidden())
+            .child(icon(&ic::COMMENT, 16.0).color(p.icon_muted).a11y_hidden())
             .child(text("Ask about this step").font(UI_MED).color(p.text).single_line()),
     )
     .on_press(|s: &mut H, tx: &mut Tx| {
