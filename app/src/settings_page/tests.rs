@@ -126,8 +126,8 @@ fn every_row_of_the_page_is_in_the_palette_as_settings_and_its_name_and_opens_it
         let found = all.iter().find(|a| a.pick == action).unwrap_or_else(|| panic!("no palette entry opens {}", e.key));
         assert!(found.title.starts_with(&format!("Settings: {}", e.title)) && found.kind == "Setting", "{}", found.title);
     }
-    assert!(visible(&all, "", &[]).iter().all(|r| all[r.entry].kind != "Setting"), "an empty palette lists commands, not forty rows of the page");
-    let typed = visible(&all, "wrap long lines", &[]);
+    assert!(visible(&all, "", &[], "").iter().all(|r| all[r.entry].kind != "Setting"), "an empty palette lists commands, not forty rows of the page");
+    let typed = visible(&all, "wrap long lines", &[], "");
     let titles: Vec<&str> = typed.iter().filter(|r| r.group == "Settings").map(|r| all[r.entry].title.as_str()).collect();
     assert!(titles.contains(&"Settings: Wrap long lines (Changes)") && titles.contains(&"Settings: Wrap long lines (Files)"), "typing a row's name finds it, the two of one name by their section: {titles:?}");
 }

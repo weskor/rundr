@@ -33,8 +33,8 @@ pub(super) struct Ctx<'a> {
     requests: &'a HashMap<String, Request>,
     /// The most urgent state of each space's agents, by space id.
     space_status: &'a HashMap<String, &'static str>,
-    /// The column: what is under the top strip and over the footer. The spaces take as much as their rows need up to 45 % of it (`spaces_cap`); the agents are a block at its bottom, 46 % of it
-    /// (180 to 560 pt), taller when their rows need it and the spaces leave the room.
+    /// The column: what is under the top strip and over the footer. The spaces take as much as their rows need up to 45 % of it (`spaces_cap`); the agents stand right under them and
+    /// have the rest.
     column: f32,
     spaces_cap: f32,
     /// What tells two spaces of one name apart (`rundr_core::spaces::twin_notes`), by space id.
@@ -69,7 +69,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
         vec![spaces::rail_head(&cx, lights > 0.0), spaces::rail_list(&cx), footer::footer(&cx, true)]
     } else {
         let (list, h) = spaces::list(&cx);
-        vec![spaces::head(&cx), list, el().key("sidebar-gap").grow(1.0).min_h(0.0), agents::section(&cx, space::H_CONTROL + h), footer::footer(&cx, false)]
+        vec![spaces::head(&cx), list, agents::section(&cx, space::H_CONTROL + h), footer::footer(&cx, false)]
     };
     let content = col().key("sidebar-content").w_full().h_full().min_h(0.0).child(top).children(body);
     col().key("sidebar").w(width).h_full().min_h(0.0).fill(tokens::colors(k.dark).deep).child(content)

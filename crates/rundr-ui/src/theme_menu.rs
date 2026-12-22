@@ -1,7 +1,7 @@
 //! The colour theme picker: `opencode-ui`'s searchable drawn menu over OpenCode's 47 themes, a swatch (the theme's accent) and a check on the current one,
 //! the list scrolled to it. Moving through it, by the keys or the pointer, shows each theme on the whole window as it is lit (`theme::preview_color_theme`: the
 //! window, its menus and its terminals take the colours at once); Escape, or a press outside, puts the saved theme back; Enter or a press on a row saves it
-//! (`settings.json`'s `color_theme`). The window's `Theme…` opens it (`app/src/theme_picker.rs`); the Settings page has its own cards for the themes.
+//! (`settings.json`'s `color_theme`). The window's `Theme…` opens it (`app/src/theme_picker.rs`), and so does the Settings page's theme row.
 
 use crate::theme;
 use opencode_ui::popup::{self, Item, Menu, PopupHost};

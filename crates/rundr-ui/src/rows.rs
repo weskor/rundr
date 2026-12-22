@@ -89,8 +89,7 @@ pub struct Row {
     mark: Mark,
     mark_key: Option<String>,
     action: Option<El>,
-    /// The action is a time: the slot is the 40 pt column of a [`Mark::Time`], with the mark at its end, so the revealed time never runs past the row's padding.
-    wide: bool,
+    two_lines: bool,
     chevron: Option<(El, bool)>,
     lead_action: Option<El>,
     ground: Ground,
@@ -99,7 +98,7 @@ pub struct Row {
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, lead_action: None, ground: Ground::Deep, under: None }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, two_lines: false, chevron: None, lead_action: None, ground: Ground::Deep, under: None }
     }
 
     /// A second line under the name (its dot under the lead, its words under the name), `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
@@ -169,11 +168,9 @@ impl Row {
         self
     }
 
-    /// [`Row::action`] that is a time (an agent's age): the row's end is the 40 pt column of a time, in which the mark stays at the end and the time is right-aligned, so on hover and focus the title gives way
-    /// (it fades at its cut) and the time stays whole inside the row's padding.
-    pub fn action_time(mut self, e: El) -> Row {
-        self.action = Some(e);
-        self.wide = true;
+    /// The name takes a second line where one is too short for it (a row that waits for the person says what it is about), and ends in an ellipsis after that.
+    pub fn two_lines(mut self) -> Row {
+        self.two_lines = true;
         self
     }
 
@@ -200,8 +197,10 @@ impl Row {
         let dim = if self.selected { c.muted_on(Surface::Pressed, self.ground) } else if self.ground == Ground::Layer1 { c.dim(On::LAYER1) } else { c.faint };
         let ink = if self.quiet && !self.selected { quiet_ink } else { c.text };
         let name = fade(&self.name, self.detail.as_deref(), font, ink, dim);
+        let name = if self.two_lines { name.max_lines(2) } else { name };
         let start = space::S4 + f32::from(self.depth) * space::INDENT;
-        let mut r = row().w_full().h(h).pl(start).pr(space::S2).gap(space::S4).center_y();
+        let r = if self.two_lines { row().min_h(h).py(space::S2) } else { row().h(h) };
+        let mut r = r.w_full().pl(start).pr(space::S2).gap(space::S4).center_y();
         // A row with a second line is a column of the two lines under one wash, one focus ring and one hover; the first line is the row it was.
         if self.under.is_none() && self.selected {
             r = r.child(wash(c));
@@ -220,7 +219,7 @@ impl Row {
         if let Some((chevron, open)) = self.chevron {
             r = r.child(if open { chevron } else { motion::reveal(chevron) });
         }
-        r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action, self.wide));
+        r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action));
         let mut shell = match self.under {
             None => r,
             Some(under) => {
@@ -292,15 +291,13 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
 
 /// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover. The action's 24 pt hit box ([`crate::widgets::hit_box`]) is 2 pt wider on each side than the 20 pt it takes in
 /// the row, so a slot with an action is 24 wide with a margin of those 2 pt (the row has the padding for it): the row lays out as before and no box is wider than its parent.
-fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>, wide: bool) -> El {
+fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>) -> El {
     let shown = mark_el(k, &format!("{key}-mark"), mark, dim).map(|e| match mark_key {
         Some(key) => e.key(key),
         None => e,
     });
     let mut slot = row().key("mark").h(space::H_SLOT).center_y().a11y_hidden();
-    slot = if wide {
-        slot.min_w(TIME_W).justify_end()
-    } else if action.is_some() {
+    slot = if action.is_some() {
         slot.min_w(space::HIT).mx((space::H_SLOT - space::HIT) / 2.0).center()
     } else {
         slot.min_w(space::H_SLOT).center()
@@ -309,8 +306,7 @@ fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, ac
         slot = slot.child(if action.is_some() { motion::conceal(mark) } else { mark });
     }
     if let Some(action) = action {
-        let place = if wide { row().justify_end().center_y() } else { row().center() };
-        slot = slot.child(place.key("action").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(motion::reveal(action)));
+        slot = slot.child(row().center().key("action").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(motion::reveal(action)));
     }
     slot
 }

@@ -198,7 +198,7 @@ fn second_line(p: &Pal, r: &Row, now: i64) -> El {
 /// The `⋯` menu of an automation. A row's has everything; the inspector's (`bar`) leaves out Pause or Resume and Edit, which sit beside its trigger as buttons.
 pub fn menu_of(r: &Row, bar: bool) -> Menu {
     let mut menu = Menu::new("Automation").align(Align::End).min_width(220.0);
-    if !bar {
+    if !bar || !(r.paused() || r.finished()) {
         menu = menu.item(if r.paused() { Item::new("resume", detail::turn_on(r)) } else { Item::new("pause", "Pause").enabled(!r.finished()) });
     }
     menu = menu.item(if r.finished() {

@@ -101,7 +101,7 @@ window, as in OpenCode: it replaces the panes under the tab strip (the sidebar f
 Changes, Requests, Walkthrough, Notifications, Shortcuts, Machines) with a search that finds rows across all of them, each section a column of titled cards
 of rows (the words at the left, the control at the right). Escape (the search first), **Back to app**, or any tab, space or pane command returns. Every row
 edits `settings.json` at once and every field of it has a row (a test holds that); there is no separate Settings page. **Appearance** has the 47 colour
-themes as cards (searchable, with System/Light/Dark), the accent (the theme's own, or one of eight, which tints links, focus rings, selection and the primary
+themes in a menu (searchable, each shown on the whole window as it is lit; System/Light/Dark beside it), the accent (the theme's own, or one of eight, which tints links, focus rings, selection and the primary
 button), zoom, the code colours (Pierre's, or the theme's own), the code font, the terminal font and size and coloured file icons. **Shortcuts** lists every command with
 its keys, records a key when you press a row's key and then the new one (Escape cancels, Backspace takes a key off; a Changes-view sequence such as `space f`
 or `] l` is recorded key by key), says which command has a key you press and offers to reassign it, resets one command or all of them, and refuses a key that
@@ -114,7 +114,7 @@ notification it would have sent, take back or ask for. A notification of an agen
 has a notification of its own, which goes when you look at its Agent panel or its showing is answered, cleared, replaced or ended, and not when you look at the terminal; a "finished" notice is left to the desktop; notifications of a space share its group (not on Linux, where the desktop would replace one with the next); one that waits for you (an agent blocked
 or asking) is time-sensitive, and while rundr is not the window in front it also asks the window manager for attention, once and only if that kind's notification is on.
 
-**The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
+**The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Needs you, Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
 keys as caps at the end, and the commands last run first (`recent` in `ui.json`) before anything is typed. It ranks with `opencode-search`'s `fuzzysort`
 (fuzzysort 3.0.2, the matcher OpenCode's own lists use), so a query finds and orders what OpenCode's does. The keys help, machines, add machine, walkthrough
 instructions dialogs use OpenCode's dialog and sheet presets.
@@ -447,7 +447,7 @@ The Changes view is drawn on [OpenCode (Rune)](https://github.com/anomalyco/open
 - The tabs `Review 4`, `Walkthrough 2/4 done` and `Overview` are in the side panel's strip; under it is one 48 pt row of the view's own controls, with what fails in the request (a press shows the checks) and at the right the notices that
   apply, the spinner while something runs and `⋯`. There is no key-hint footer. `⋯` is a menu with the keys as keycaps: Compare against…, Regenerate walkthrough…, Walkthrough instructions…, Walkthrough model…, Refresh request, Diff options ▸ (hide whitespace changes, hide test files, wrap, show discussion, unified, split), Automations for this workspace… and Keyboard shortcuts.
 - Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, expand and collapse all, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
-  only for added, deleted and renamed; a viewed file is faint with a check; the funnel at the filter's end lists Changed files / All files and the kinds), and a unified or split diff with one number column and no hunk header rows: a hunk's
+  only for added, deleted and renamed; a viewed file is faint with a check; the funnel at the filter's end lists Changed files / All files and the kinds), and a unified or split diff with the old and the new number in the unified one and no hunk header rows: a hunk's
   signature is the faint text of the "N unmodified lines" row above it, and `]c` and `[c` stop at a hunk's first line. A file is ticked (viewed) from its sticky header, the toolbar or `M`, and only then; lines that were read keep a dimmer bar. Notes,
   drafts and threads are cards under their line, and a `+` in the gutter starts a note; a saved note has a `⋯` menu (Edit, Delete, Copy reference). `/` opens a floating find bar.
 - Walkthrough is the lesson as OpenCode draws a session: the step list, Read (a page of at most 696) and Play (the stage, the narration and a transport capsule beside the step's code), with its states.
@@ -614,7 +614,7 @@ A right-click opens the space's menu; a double press renames it.
 
 **Agents** (`agents.rs`, from herdr-app's `defaults/mods/agents`). Rows are the agents with a pane, grouped Needs you, Done,
 Working, Idle, each with its count, or (the toggle) grouped by space. A row: the program's icon, the space's name, the dim
-` · <program> > <title>`, how long ago it changed (`<1m`, `16h`, `3d`) and its mark: a dot for done, a ring for idle, the
+` · <program> > <title>`, and its mark (how long it has been so is in the tooltip): a dot for done, a ring for idle, the
 working spinner, a `!` pill for a blocked agent. A done agent you are looking at stays under Done until you leave it, as in herdr-app.
 A row focuses its terminal; right-click for peek, pin to the top, end the terminal; sub-agents hang under their parent (pressing one peeks;
 **Keep as tab** is in its menu), and a parent takes its most urgent sub-agent's place. The choice of sort is saved in `agents.json`.

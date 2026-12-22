@@ -23,6 +23,8 @@ pub(super) fn search_field<S: PopupHost + 'static>(s: &S, p: &Pal, placeholder: 
     let typed = !edit.text.is_empty();
     let input = crate::style::field(edit, INPUT)
         .key("popup-search-input")
+        // rundr's patch: the field has a name in the accessibility tree, its placeholder (a placeholder alone is not one).
+        .label(placeholder.to_owned())
         .single_line()
         .grow(1.0)
         .shrink()

@@ -1,4 +1,4 @@
-//! Settings › Appearance: the theme (its 47 pictures to choose from, with a search and the light, dark or system appearance), the accent, the zoom, the code
+//! Settings › Appearance: the theme (a menu with a search, and the light, dark or system appearance), the accent, the zoom, the code
 //! font, the terminal's font and its size, reduce motion and coloured file icons.
 
 use rundr_settings::rows::{CONTROL_W, line, stacked};
@@ -186,8 +186,8 @@ fn code_colors<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
             .px(12.0)
             .gap(12.0)
             .fill(fill)
-            .child(text(number.0).font(rundr_ui::tokens::ty::CODE).color(number.1))
-            .child(rich(shown, spans).font(rundr_ui::tokens::ty::CODE).single_line().grow(1.0).min_w(0.0))
+            .child(text(number.0).font(rundr_ui::tokens::ty::MONO).color(number.1))
+            .child(rich(shown, spans).font(rundr_ui::tokens::ty::MONO).color(plain).single_line().grow(1.0).min_w(0.0))
     };
     let c = &p.syntax;
     let sample = col()

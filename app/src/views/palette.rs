@@ -3,7 +3,7 @@
 //! the Changes view's file palette. Type to filter, arrows to choose, Return to run, Escape to close.
 //!
 //! The ranking is OpenCode's: `opencode-search`'s `fuzzysort` (fuzzysort 3.0.2, the matcher Desktop's lists filter with, ported line for line), so a query finds
-//! what OpenCode's finds and ranks it the same. Before anything is typed the commands last run come first, under "Recent".
+//! what OpenCode's finds and ranks it the same. Before anything is typed the agents that need you come first, then the commands last run ("Recent"), then those of the panel in front.
 
 use crate::agents;
 use rundr_ui::widgets::{KeySize, KeyTone, key_caps, key_hint};
@@ -51,6 +51,18 @@ fn by_hand_entries(s: &Rundr) -> Vec<Entry> {
         .filter(|i| i.trigger == rundr_automations::model::Trigger::Manual && i.status == rundr_automations::model::Status::Active && i.approval.is_none() && i.unavailable.is_none())
         .map(|i| Entry { title: format!("Run: {}", i.name), kind: "Automations", about: "", pick: Pick::Action(format!("automation.run:{}", i.id)) })
         .collect()
+}
+
+/// The start of the actions of the panel in front, whose commands are listed first while nothing is typed; empty while no panel is.
+fn place_of(s: &Rundr) -> &'static str {
+    use rundr_ui::window::Panel;
+    if s.side_front(Panel::Changes).is_some() {
+        "change."
+    } else if s.side_front(Panel::Files).is_some() {
+        "files."
+    } else {
+        ""
+    }
 }
 
 /// How many commands the palette remembers as recent.
@@ -153,7 +165,7 @@ impl Rundr {
         if self.palette.edit.is_composing() {
             return false;
         }
-        let rows = rows_for(entries(self), &self.palette.edit.text, &self.ui.recent);
+        let rows = rows_for(entries(self), &self.palette.edit.text, &self.ui.recent, place_of(self));
         let shown = &rows.shown;
         let active = self.palette.active.min(shown.len().saturating_sub(1));
         let lit = shown.get(active).map(|r| &rows.all[r.entry]);
@@ -235,7 +247,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         return rundr_feature_automations_ui::ask::build(s, k.dark, layer);
     }
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
-    let rows = rows_for(entries(s), &s.palette.edit.text, &s.ui.recent);
+    let rows = rows_for(entries(s), &s.palette.edit.text, &s.ui.recent, place_of(s));
     let field = popover::search_field(p, "palette-input", &s.palette.edit, "Search commands, spaces and agents\u{2026}")
         .label("Command palette")
         .on_edit(|s: &mut Rundr| &mut s.palette.edit)
@@ -418,10 +430,10 @@ mod tests {
             assert_eq!(titles(&after), titles(&fresh), "{what}: the list is what a fresh one is");
             assert!(std::rc::Rc::ptr_eq(&after, &entries(&s)), "{what}: a second frame has the same list");
             // The rows drawn are of that list, and a row's entry is the one listed in it: what is run is what was shown.
-            let rows = rows_for(after.clone(), "go to", &s.ui.recent);
+            let rows = rows_for(after.clone(), "go to", &s.ui.recent, "");
             assert!(std::rc::Rc::ptr_eq(&rows.all, &after), "{what}: the rows are of the list");
             let drawn: Vec<(String, Pick)> = rows.shown.iter().map(|r| (rows.all[r.entry].title.clone(), rows.all[r.entry].pick.clone())).collect();
-            let expected: Vec<(String, Pick)> = visible(&fresh, "go to", &s.ui.recent).iter().map(|r| (fresh[r.entry].title.clone(), fresh[r.entry].pick.clone())).collect();
+            let expected: Vec<(String, Pick)> = visible(&fresh, "go to", &s.ui.recent, "").iter().map(|r| (fresh[r.entry].title.clone(), fresh[r.entry].pick.clone())).collect();
             assert_eq!(drawn, expected, "{what}: the rows");
         }
     }

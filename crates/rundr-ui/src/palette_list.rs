@@ -3,6 +3,7 @@
 //! commands are the same). The window makes the entries (`app/src/views/palette.rs`) and draws the rows.
 
 use opencode_search::fuzzysort::{self, Target};
+use crate::agent_mark::AgentState;
 use opencode_ui::popover::{self, LIST};
 
 /// What choosing an entry does.
@@ -137,24 +138,42 @@ pub struct Shown {
     pub entry: usize,
 }
 
-/// The rows as listed. Typed: the matches, best first, grouped by the group of the best match of each and ranked within it. Empty: "Recent" (the commands last
-/// run, newest first, that are still commands), then each group in the table's order.
-pub fn visible(entries: &List, query: &str, recent: &[String]) -> Vec<Shown> {
+/// Commands that end, rename or reorder something: found by typing, and listed after the others while nothing is typed.
+const LAST: [&str; 9] = ["space.close", "space.rename", "space.shift:up", "space.shift:down", "tab.close", "tab.rename", "tab.settle", "tab.unsettle", "pane.close"];
+
+/// Where a command stands while nothing is typed: those of the panel in front (`place`, the start of their actions: `change.`) first, then the table's, then [`LAST`].
+fn standing(entry: &Entry, place: &str) -> u8 {
+    match &entry.pick {
+        Pick::Action(a) if entry.kind == "Command" && !place.is_empty() && a.starts_with(place) => 0,
+        Pick::Action(a) if LAST.contains(&a.as_str()) => 2,
+        _ => 1,
+    }
+}
+
+/// The rows as listed. Typed: the matches, best first, grouped by the group of the best match of each and ranked within it. Empty: the agents that wait for the person ("Needs you"),
+/// "Recent" (the commands last run, newest first, that are still commands), then each group in the table's order, the commands by [`standing`].
+pub fn visible(entries: &List, query: &str, recent: &[String], place: &str) -> Vec<Shown> {
     let typed = !query.trim().is_empty();
     let mut rows: Vec<Shown> = Vec::new();
     if !typed {
+        let blocked = AgentState::NeedsYou.words();
+        rows.extend((0..entries.len()).filter(|i| entries[*i].kind == "Agent" && entries[*i].about == blocked).map(|entry| Shown { group: "Needs you", entry }));
         for action in recent {
             if let Some(entry) = entries.iter().position(|e| matches!(&e.pick, Pick::Action(a) if a == action)) {
                 rows.push(Shown { group: "Recent", entry });
             }
         }
     }
-    for entry in entries.filter(query) {
+    let mut found = entries.filter(query);
+    if !typed {
+        found.sort_by_key(|i| standing(&entries[*i], place));
+    }
+    for entry in found {
         // The settings' rows are found by typing; an empty palette lists the commands, not forty rows of the page.
         if !typed && entries[entry].kind == "Setting" {
             continue;
         }
-        let kept = !typed && rows.iter().any(|r| r.group == "Recent" && r.entry == entry);
+        let kept = !typed && rows.iter().any(|r| matches!(r.group, "Recent" | "Needs you") && r.entry == entry);
         if !kept {
             rows.push(Shown { group: group_of(entries[entry].kind), entry });
         }
@@ -177,7 +196,7 @@ pub enum Line {
     Row(usize),
 }
 
-/// What the palette lists for a query: the entries, the rows as listed and the lines they make, found once and kept while none of the three (the entries, the query, the recent commands) changes.
+/// What the palette lists for a query: the entries, the rows as listed and the lines they make, found once and kept while none of the four (the entries, the query, the recent commands, the panel in front) changes.
 /// Ranking every entry takes a few milliseconds when there are thousands, and nothing about a frame (a toast, a status, a hover) changes the answer. The entries are the list the rows were
 /// made from (`all`, the one `entries` keeps): a row's index is an index into it, the pick of the row that is run is read from it, and it is what the cache is compared to by identity.
 pub struct Rows {
@@ -185,6 +204,7 @@ pub struct Rows {
     /// The trimmed query and the recent commands the rows were made for.
     query: String,
     recent: Vec<String>,
+    place: &'static str,
     pub shown: Vec<Shown>,
     pub lines: Vec<Line>,
     /// The height of the list with every line in.
@@ -198,12 +218,12 @@ thread_local! {
     static ROWS_MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-pub fn rows_for(all: std::rc::Rc<List>, query: &str, recent: &[String]) -> std::rc::Rc<Rows> {
+pub fn rows_for(all: std::rc::Rc<List>, query: &str, recent: &[String], place: &'static str) -> std::rc::Rc<Rows> {
     let query = query.trim();
-    if let Some(kept) = ROWS.with_borrow(|r| r.as_ref().filter(|k| std::rc::Rc::ptr_eq(&k.all, &all) && k.query == query && k.recent == recent).cloned()) {
+    if let Some(kept) = ROWS.with_borrow(|r| r.as_ref().filter(|k| std::rc::Rc::ptr_eq(&k.all, &all) && k.query == query && k.recent == recent && k.place == place).cloned()) {
         return kept;
     }
-    let shown = visible(&all, query, recent);
+    let shown = visible(&all, query, recent, place);
     let mut lines = Vec::with_capacity(shown.len() + 4);
     let mut group = "";
     let mut height = 2.0 * LIST.inset;
@@ -218,7 +238,7 @@ pub fn rows_for(all: std::rc::Rc<List>, query: &str, recent: &[String]) -> std::
         lines.push(Line::Row(n));
     }
     let version = ROWS_MADE.replace(ROWS_MADE.get() + 1);
-    let rows = std::rc::Rc::new(Rows { all, query: query.to_owned(), recent: recent.to_vec(), shown, lines, height, version });
+    let rows = std::rc::Rc::new(Rows { all, query: query.to_owned(), recent: recent.to_vec(), place, shown, lines, height, version });
     ROWS.with_borrow_mut(|r| *r = Some(rows.clone()));
     rows
 }

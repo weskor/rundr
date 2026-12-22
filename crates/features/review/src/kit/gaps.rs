@@ -15,6 +15,17 @@ use rundr_change::{Open, Want};
 use rune::Tx;
 use rune_kit::diff::{DiffState, EXPAND_STEP, Expand};
 
+/// The signature over a hunk in the room of `chars` characters: whole where it fits, else up to its arguments ("pub fn read_header"), which says what it is without a cut in the middle of a type.
+pub fn signature_in(signature: &str, chars: usize) -> &str {
+    if signature.chars().count() <= chars {
+        return signature;
+    }
+    match signature.find(['(', '{', '<']) {
+        Some(at) if at > 0 => signature[..at].trim_end(),
+        _ => signature,
+    }
+}
+
 /// The lines the kit shows at the top and at the bottom of the range before hunk `gap` of file `f`: what `Reveals` records of what was opened.
 pub fn opened(diff: &DiffState, f: usize, gap: usize) -> (u32, u32) {
     let Some(file) = diff.files().get(f) else { return (0, 0) };

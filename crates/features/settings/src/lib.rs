@@ -250,7 +250,6 @@ pub struct Page<A> {
     pub render_box: rune_kit::ComboboxState,
     /// The person's own kind rules, a line each.
     pub kinds: TextEdit,
-    pub theme_search: TextEdit,
     pub shortcuts: shortcuts::State,
     /// The row a search or the palette opened, while it is lit and fading (`lit`), and the scroll the page owes it (`scroll`).
     pub lit: lit::State,
@@ -271,7 +270,6 @@ impl<A: Default> Default for Page<A> {
             code_font: TextEdit::new(""),
             render_box: rune_kit::ComboboxState::default(),
             kinds: TextEdit::new(""),
-            theme_search: TextEdit::new(""),
             shortcuts: shortcuts::State::default(),
             lit: lit::State::Idle,
             scroll: scroll::State::None,

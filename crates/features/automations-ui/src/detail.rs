@@ -4,7 +4,6 @@
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
 use opencode_ui::widgets::{BODY, BODY_MED, button};
-use rundr_automations::listening::Listens;
 use rundr_automations::model::{Action, Mode, Outcome, Source, Status, Target, Trigger};
 use rune::{Direction, El, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
@@ -102,14 +101,15 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         };
         let id = id.clone();
         actions = actions.children(failed::glyph(rundr_ui::theme::kit(s.dark()), &format!("pause:{id}"), waiting.is_some()));
-        actions = actions.child(
+        // An active one is paused by its switch in the list and from the menu; the button is for turning it on again (the banner of one that failed or waits for a review has its own), and says what is being done.
+        actions = actions.children(((paused && !matches!(r.dot, Dot::Failed | Dot::Waiting)) || waiting.is_some()).then(|| {
             button(label, ButtonVariant::Neutral)
                 .control_size(ControlSize::Regular)
                 .disabled(waiting.is_some())
                 .on_press(move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) })
                 .build(rundr_ui::theme::kit(s.dark()))
-                .key("auto-pause-resume"),
-        );
+                .key("auto-pause-resume")
+        }));
     }
     if trial::offered(r) {
         let id = id.clone();
@@ -186,21 +186,15 @@ fn notice<H: AutosView>(p: &Pal, k: &Kit, r: &Row) -> Option<El> {
     }
 }
 
-/// What the automation does, in one sentence, and under it a timer's next run or whether it is listening.
+/// What the automation does, in one sentence, and under it a timer's next run or why it is not listening.
 fn summary_block(p: &Pal, r: &Row, now: i64) -> El {
     let mut lines = col().key("auto-summary-block").w_full().gap(4.0).child(text(format!("{}.", r.summary.trim_end_matches('.'))).key("auto-detail-summary").font(BODY).color(p.text).wrap().dir(Direction::Auto));
     if let Some(at) = r.next.filter(|_| r.dot == Dot::Active && r.listens.is_yes()) {
         lines = lines.child(text(format!("Next run {} \u{b7} {}", when::until(at, now), words::clock(at, &r.def.tz))).font(META).color(p.muted));
     }
-    // Only the one answer says "listening" ([`rundr_automations::listening`]): an engine that is down, older, handing over or without its source says why it does not.
-    match (&r.listens, r.listens.words()) {
-        (Listens::Yes, _) if matches!(r.def.trigger, Trigger::Event { .. }) => {
-            lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).fill(p.icon).a11y_hidden()).child(text("Live: it is listening").font(META).color(p.muted)));
-        }
-        (_, Some(why)) => {
-            lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).ring(p.warning).a11y_hidden()).child(text(why).font(META).color(warn(p)).wrap()));
-        }
-        _ => {}
+    // Listening is what "Active" means, so it is said only when it is not so ([`rundr_automations::listening`]): an engine that is down, older, handing over or without its source says why.
+    if let Some(why) = r.listens.words() {
+        lines = lines.child(row().key("auto-listening").gap(6.0).center_y().child(el().size(6.0, 6.0).radius(rundr_ui::tokens::radius::round(6.0)).ring(p.warning).a11y_hidden()).child(text(why).font(META).color(warn(p)).wrap()));
     }
     lines
 }
@@ -219,9 +213,13 @@ fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         words_col = words_col.child(text("This space has its own version: the global automation stays as it is.").font(META).color(p.muted).wrap().key("auto-customised"));
     }
     if let Some((name, says)) = how {
-        // A caveat, not a call for the person: quiet words, led by the info mark when the message goes without them.
-        let line = text(format!("{name}: {says}")).key("auto-delivery").font(META).color(p.muted).wrap().grow(1.0).shrink().min_w(0.0);
-        words_col = words_col.child(if r.def.mode == Mode::Send { row().w_full().gap(6.0).items_start().child(el().pt(1.0).child(icon(&ic::INFO, 14.0).color(p.icon_muted).a11y_hidden())).child(line) } else { line });
+        // A message that is held is a name, its meaning in the tooltip. One that goes without the person is a caveat: said in full, led by the info mark.
+        let line = |words: String| text(words).key("auto-delivery").font(META).color(p.muted);
+        words_col = words_col.child(if r.def.mode == Mode::Send {
+            row().w_full().gap(6.0).items_start().child(el().pt(1.0).child(icon(&ic::INFO, 14.0).color(p.icon_muted).a11y_hidden())).child(line(format!("{name}: {says}")).wrap().grow(1.0).shrink().min_w(0.0))
+        } else {
+            row().child(line(name.to_owned()).help(words::capital(says)))
+        });
     }
     let slot = format!("{}/action", r.id);
     let mut content = col().w_full().gap(10.0);
@@ -230,10 +228,6 @@ fn message_section<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
         Action::Code { code, .. } => code_card(s, p, &slot, code, CODE),
         Action::Shell { command } => code_card(s, p, &slot, command, CODE),
     });
-    if matches!(r.def.trigger, Trigger::Event { .. }) && !matches!(r.def.action, Action::Shell { .. }) && !matches!(to, Some(Target::Notify { .. })) {
-        // One quiet line; the two disclaimers it stands for are in its tooltip and in the editor's Test panel.
-        content = content.child(text("Event data is passed as untrusted").font(META).color(p.faint).key("auto-untrusted-note").help(words::UNTRUSTED));
-    }
     if let Action::Shell { command } = &r.def.action {
         let approved = r.def.shell_approved.as_deref() == Some(command.as_str());
         let allowed = autos_settings(s).allow_shell;
@@ -277,7 +271,7 @@ fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> Option<E
         content = content.child(block);
     }
     content = content.child(history::list(s, p, "auto-history", &lines, history::Of::Automation, s.autos().history_shown));
-    Some(section("auto-section-history", p, "What happened", Some(text("Each run, newest first: the exact text sent or held, or why nothing was.").font(BODY).color(p.muted).wrap()), content))
+    Some(section("auto-section-history", p, "What happened", None, content))
 }
 
 /// A global automation's workspaces: where it works, where it is off, where it has its own version.
@@ -342,6 +336,10 @@ fn footer(p: &Pal, r: &Row, now: i64) -> El {
         _ => ("Time zone", r.def.tz.clone()),
     };
     rows = rows.child(field(p, "auto-meta-trigger", label, value(starts)));
+    // What the forge says is data to the agent, never an instruction: the two disclaimers are in the tooltip and in the editor's Test panel.
+    if matches!(r.def.trigger, Trigger::Event { .. }) && !matches!(r.def.action, Action::Shell { .. }) && !matches!(r.def.action.to(), Some(Target::Notify { .. })) {
+        rows = rows.child(field(p, "auto-meta-data", "Event data", row().child(value("passed as untrusted".to_owned()).key("auto-untrusted-note").help(words::UNTRUSTED))));
+    }
     rows = rows.child(field(p, "auto-meta-runs", "Last run", match r.last {
         Some(at) => value(format!("{} \u{b7} {}", when::ago(at, now), words::runs(r.runs))),
         None => value(format!("Not yet \u{b7} {}", words::runs(r.runs))),
