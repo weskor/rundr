@@ -272,7 +272,7 @@ pub fn engine_old(s: &mut Rundr) {
 pub fn since_last(s: &mut Rundr) {
     held_row(s);
     rundr_feature_automations_ui::close_autos(s);
-    s.autos.last_here = now() - 5 * HOUR;
+    s.autos.restore(now() - 5 * HOUR, Default::default(), now() - 5 * HOUR);
     page(s);
 }
 
@@ -305,7 +305,7 @@ pub fn workspace_view(s: &mut Rundr) {
 
 pub fn workspace_history(s: &mut Rundr) {
     workspace_view(s);
-    s.autos.tab = Tab::History;
+    s.autos.tab = Tab::Activity;
 }
 
 // ---- the editor -------------------------------------------------------------------------------------------------------------------------
@@ -780,7 +780,7 @@ pub fn stress_history(s: &mut Rundr) {
     stress(s);
     let (key, ..) = workspace(s, 0);
     rundr_feature_automations_ui::open_autos(s, Some(key));
-    s.autos.tab = Tab::History;
+    s.autos.tab = Tab::Activity;
 }
 
 // ---- a command the engine has not answered, and one it would not take --------------------------------------------------------------------------------------------------

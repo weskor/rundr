@@ -18,10 +18,7 @@ impl RewindHost for Rundr {
 
     fn send_to_agent(&mut self, text: String, tx: &mut Tx) {
         match self.model.active.clone() {
-            Some(space) => {
-                let agent = first(self.ask_agents(&space));
-                self.tell_agent(&space, agent.as_ref(), text, tx);
-            }
+            Some(space) => self.tell_agent(&space, first(self.ask_agents(&space)).as_ref(), text, tx),
             None => self.ask_copy(text, "No space to type into \u{b7} the path was copied".to_owned(), tx),
         }
     }

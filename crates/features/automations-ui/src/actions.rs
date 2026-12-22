@@ -493,6 +493,7 @@ fn autos_run(s: &mut dyn AutosHost, id: &str, ws: String, event: Option<Event>) 
 
 /// A workspace's overrides, own automations, state and history are deleted.
 pub fn autos_forget(s: &mut dyn AutosHost, workspace: &str) {
+    s.autos_mut().traces.seen.remove(workspace);
     autos_send(s, calls::keys::forget(workspace), Command::ForgetWorkspace { workspace: workspace.to_owned() });
 }
 
@@ -625,8 +626,10 @@ pub(crate) fn autos_front_words(s: &dyn AutosHost) -> (String, String, String) {
 /// When the times the list shows next read differently (`rundr_ui::when::soonest_change`: the minute a "just now" turns, the hour a "3 h ago" does): the poll draws the page again at that instant and not before.
 pub(crate) fn autos_times_due(s: &dyn AutosHost) -> Ms {
     let now = autos_now(s);
-    let groups = autos_groups(s);
-    let times = groups.iter().flat_map(|g| g.rows.iter()).flat_map(|r| [r.last, r.next]).flatten();
+    let mut times = trace::times(s);
+    if s.autos().is_open() {
+        times.extend(autos_groups(s).iter().flat_map(|g| g.rows.iter()).flat_map(|r| [r.last, r.next]).flatten());
+    }
     rundr_ui::when::soonest_change(times, now).map_or(Ms::MAX, |wait| now.saturating_add(wait.as_millis() as Ms))
 }
 
@@ -649,9 +652,7 @@ pub fn autos_tick(s: &mut dyn AutosHost) -> bool {
         autos_unavailable_notice(s, &id, &name);
         marks = true;
     }
-    if !s.autos().is_open() {
-        return marks;
-    }
+    trace::saw(s);
     let due = autos_times_due(s);
     let changed = autos_now(s) >= s.autos().seen;
     s.autos_mut().seen = due;

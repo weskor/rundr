@@ -27,6 +27,7 @@ pub mod start;
 pub mod stories;
 pub mod detail;
 pub mod testpanel;
+pub mod trace;
 pub mod trial;
 pub mod view;
 pub mod words;
@@ -145,11 +146,11 @@ pub trait AutosView: AutosHost + PopupHost + 'static {}
 
 impl<T: AutosHost + PopupHost + 'static> AutosView for T {}
 
-/// What the workspace's own view shows: its automations, or its history.
+/// What the page shows, of every space or of one: the automations, or what they did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Automations,
-    History,
+    Activity,
 }
 
 /// What the form's last check found: the request it makes, or every problem with it; whether the script reads; the next runs of a timer.
@@ -203,6 +204,8 @@ pub struct Page {
     pub query: TextEdit,
     /// One workspace's own view (its key), else every workspace.
     pub workspace: Option<String>,
+    /// What was seen of the runs, for the lines under the spaces in the sidebar.
+    pub traces: trace::Traces,
     /// The automation the inspector shows.
     pub selected: Option<String>,
     pub show_done: bool,
@@ -261,6 +264,7 @@ impl Default for Page {
             mode: mode::State::Closed,
             query: TextEdit::new(""),
             workspace: None,
+            traces: trace::Traces::default(),
             selected: None,
             show_done: false,
             hide_examples: false,

@@ -25,15 +25,26 @@ fn note(outcome: Outcome) -> Option<&'static str> {
     }
 }
 
-/// The history as a column. `named`: each line says which automation it is (a workspace's list).
-pub fn list<H: AutosView>(s: &H, p: &Pal, key: &'static str, lines: &[Line], named: bool, limit: usize) -> El {
+/// What each line of a history names, by whose history it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Of {
+    /// One automation's: the space it ran in.
+    Automation,
+    /// One space's: the automation.
+    Space,
+    /// Every space's: both.
+    All,
+}
+
+/// The history as a column.
+pub fn list<H: AutosView>(s: &H, p: &Pal, key: &'static str, lines: &[Line], of: Of, limit: usize) -> El {
     let now = autos_now(s);
     let mut out = col().key(key).w_full().gap(2.0);
     if lines.is_empty() {
-        return out.child(text("Nothing yet: it has not run.").font(BODY).color(p.faint).key(format!("{key}-none")));
+        return out.child(text(if of == Of::Automation { "Nothing yet: it has not run." } else { "Nothing has run yet." }).font(BODY).color(p.faint).key(format!("{key}-none")));
     }
     for (i, line) in lines.iter().take(limit).enumerate() {
-        out = out.child(entry(s, p, key, i, line, named, now));
+        out = out.child(entry(s, p, key, i, line, of, now));
     }
     if lines.len() > limit {
         let more = lines.len() - limit;
@@ -57,7 +68,7 @@ pub fn list<H: AutosView>(s: &H, p: &Pal, key: &'static str, lines: &[Line], nam
     out
 }
 
-fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: bool, now: i64) -> El {
+fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, of: Of, now: i64) -> El {
     let slot = format!("{key}/{i}/{}", line.at);
     let open = s.autos().open_folds.contains(&slot);
     let failed = line.outcome == Outcome::Failed;
@@ -67,9 +78,10 @@ fn entry<H: AutosView>(s: &H, p: &Pal, key: &str, i: usize, line: &Line, named: 
         head = head.child(row().gap(4.0).center_y().child(dot(p, if failed { super::model::Dot::Failed } else if line.outcome == Outcome::Fired { super::model::Dot::Active } else { super::model::Dot::Paused })).child(text(n).font(super::parts::META_MED).color(if failed { parts::danger(p) } else { p.text })));
     }
     head = head.child(text(when::ago(line.at, now)).font(META).color(p.muted).help(when::full(line.at)));
-    if named {
+    if of != Of::Automation {
         head = head.child(text(line.name.clone()).font(META).color(p.text).truncate_fade().max_w(220.0));
-    } else if !line.workspace.is_empty() {
+    }
+    if of != Of::Space && !line.workspace.is_empty() {
         head = head.child(text(line.workspace.clone()).font(META).color(p.muted).truncate_fade().max_w(160.0));
     }
     if line.replayed {

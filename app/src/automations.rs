@@ -123,7 +123,7 @@ impl Rundr {
         }
         let call = client.call();
         self.automations = Some(Automations::new(client));
-        self.autos.last_here = self.ui.autos_seen;
+        self.autos.restore(self.ui.autos_seen, self.ui.autos_traces.clone(), now);
         if !crate::scenes::requested() {
             self.host.spawn("rundr-automations-seed", move |host| {
                 let seeded = call.seed_defaults(now);

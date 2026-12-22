@@ -4,7 +4,9 @@
 
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{BODY, button};
-use rune::{Cx, El, Tx, col, el, row, text};
+use rune::{Cx, El, Tx, col, el, icon, row, text};
+use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
+use rune_theme_opencode::icons as ic;
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl};
 use rundr_ui::card;
 use rundr_ui::page::{self, Side};
@@ -43,7 +45,11 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     }
     page = page.children(failed::of_page(s, k));
     if let Some(since) = s.autos().since {
-        page = page.child(row().key("autos-since").w_full().px(16.0).pb(8.0).child(text(format!("Since you were last here: {}", autos_since_words(since))).font(parts::META).color(p.muted)));
+        let see = Button::new(format!("Since you were last here: {}", autos_since_words(since))).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(|s: &mut H| {
+            s.autos_mut().tab = Tab::Activity;
+            trace::saw(s);
+        });
+        page = page.child(row().key("autos-since-row").w_full().px(8.0).pt(6.0).child(see.build(k).key("autos-since")));
     }
     if let Some(error) = engine_error {
         page = page.child(page::banner_row(page::banner(k, "autos-error", page::Tone::Failed, "Automations cannot read their files", &error, Vec::new())));
@@ -58,7 +64,7 @@ pub fn build<H: AutosView>(s: &H, cx: &mut Cx<H>, k: &Kit, layer: &mut Vec<El>) 
     }
     let body = match &s.autos().mode {
         State::Editing { .. } | State::Discarding { .. } => editor::form(s, cx, k, s.is_narrow()),
-        _ if s.autos().workspace.is_some() && s.autos().tab == Tab::History => workspace_history(s, p),
+        _ if s.autos().tab == Tab::Activity => activity(s, p),
         _ if groups.is_empty() && s.autos().query.text.trim().is_empty() => empty::<H>(k),
         _ => split(s, p, k, &groups),
     };
@@ -116,16 +122,44 @@ fn header<H: AutosView>(s: &H, k: &Kit) -> El {
         bar = bar.primary(page::primary("New automation").on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Describe, tx)).build(k).key("automations-new"));
     }
     let head = col().w_full().child(bar.build(k));
-    if workspace.is_some() && !editing {
-        let tab = match s.autos().tab {
-            Tab::Automations => 0,
-            Tab::History => 1,
-        };
-        let tabs = SegmentedControl::new(&["Automations", "History"], Some(tab)).label("What this space shows").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| s.autos_mut().tab = if i == 0 { Tab::Automations } else { Tab::History }).build(k).key("autos-tabs");
-        let all = button("All spaces", ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut H| open_autos(s, None)).build(k).key("autos-all");
-        return head.child(row().key("autos-ws-strip").w_full().px(16.0).py(8.0).gap(8.0).center_y().child(tabs).child(el().grow(1.0)).child(all));
+    if editing {
+        return head;
     }
-    head
+    let tab = match s.autos().tab {
+        Tab::Automations => 0,
+        Tab::Activity => 1,
+    };
+    let tabs = SegmentedControl::new(&["Automations", "Activity"], Some(tab)).label("What the page shows").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| {
+        s.autos_mut().tab = if i == 0 { Tab::Automations } else { Tab::Activity };
+        trace::saw(s);
+    }).build(k).key("autos-tabs");
+    // Every space's automations need no choice of space (and the keyboard no stop on the way to them); what ran does.
+    let pick = (workspace.is_some() || s.autos().tab == Tab::Activity).then(|| scope::<H>(k, workspace.as_ref().map(|(_, name)| name.as_str())));
+    head.child(row().key("autos-strip").w_full().px(16.0).py(8.0).gap(8.0).center_y().child(tabs).child(el().grow(1.0)).children(pick))
+}
+
+/// Whose automations and activity the page shows: every space's, or one's. The tab stays as it is.
+fn scope<H: AutosView>(k: &Kit, name: Option<&str>) -> El {
+    const ANCHOR: &str = "autos-scope";
+    let label = name.unwrap_or("All spaces");
+    Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).trailing_with(|ink| icon(&ic::CHEVRON_DOWN, 14.0).color(ink)).build(k).key(ANCHOR).label(format!("Show: {label}")).menu_button(ANCHOR, |s: &mut H, tx: &mut Tx| {
+        let (now, list) = (s.autos().workspace.clone(), autos_workspaces(s));
+        let mut menu = Menu::new("Show").align(Align::End).min_width(200.0).item(Item::new("all", "All spaces").checked(now.is_none())).separator();
+        for (n, (key, name)) in list.iter().enumerate() {
+            menu = menu.item(Item::new(format!("w{n}"), name.clone()).checked(now.as_ref() == Some(key)));
+        }
+        s.show_menu(menu, ANCHOR, tx, Box::new(move |s: &mut dyn AutosHost, picked: Option<&str>, _tx: &mut Tx| {
+            let workspace = match picked {
+                None => return,
+                Some("all") => None,
+                Some(one) => match one.strip_prefix('w').and_then(|n| n.parse::<usize>().ok()).and_then(|n| list.get(n)) {
+                    Some((key, _)) => Some(key.clone()),
+                    None => return,
+                },
+            };
+            if s.autos().tab == Tab::Activity { trace::autos_activity(s, workspace) } else { open_autos(s, workspace) }
+        }));
+    })
 }
 
 /// The empty state: nothing listed and nothing searched for. The window's empty composition: the page's own mark, a title, one sentence, and the one thing the header does not offer (the header has "New automation").
@@ -153,15 +187,26 @@ fn none_yet(k: &Kit) -> El {
     rundr_ui::empty::column(k, &rundr_ui::icons::CLOCK, "No automations yet", "Nothing runs in the background. Describe one with \u{201c}New automation\u{201d}, or pick an example: Try it shows what it would do, and sends nothing.", Vec::new())
 }
 
-/// A workspace's history: every automation's runs in it, newest first.
-fn workspace_history<H: AutosView>(s: &H, p: &Pal) -> El {
-    let lines = match (autos_engine(s), s.autos().workspace.as_ref()) {
-        (Some(engine), Some(key)) => {
-            let names = autos_workspaces(s).into_iter().filter(|(k, _)| k == key).collect::<Vec<_>>();
+/// What the automations did, newest first: in every space, or in the one the page is about; of what the search names.
+fn activity<H: AutosView>(s: &H, p: &Pal) -> El {
+    let of = s.autos().workspace.as_ref();
+    let mut lines = match autos_engine(s) {
+        Some(engine) => {
+            let names = autos_workspaces(s).into_iter().filter(|(k, _)| of.is_none_or(|w| w == k)).collect::<Vec<_>>();
             model::history(engine, &names, None)
         }
-        _ => Default::default(),
+        None => Default::default(),
     };
-    let content = col().key("autos-ws-history").w_full().gap(12.0).child(text("History").font(opencode_ui::widgets::LABEL).color(p.text)).child(text("Everything the automations did in this space, newest first: the exact text sent and where, or why nothing was.").font(BODY).color(p.muted).wrap()).child(history::list(s, p, "auto-ws-hist", &lines, true, s.autos().history_shown));
-    rundr_ui::scrolls::area(p, "autos-history-scroll", rundr_ui::scrolls::Cue::Body, col().grow(1.0).shrink().min_w(0.0).h_full().min_h(0.0), col().w_full().max_w(rundr_ui::page::DETAIL_W).px(24.0).pt(24.0).pb(48.0).child(content))
+    let query = s.autos().query.text.trim().to_lowercase();
+    if !query.is_empty() {
+        lines = std::rc::Rc::new(lines.iter().filter(|l| [&l.name, &l.workspace, &l.event, &l.output].iter().any(|t| t.to_lowercase().contains(&query))).cloned().collect());
+    }
+    let words = if of.is_some() { "Everything the automations did in this space, newest first: the exact text sent and where, or why nothing was." } else { "Everything the automations did in your open spaces, newest first: the exact text sent and where, or why nothing was." };
+    let list = if lines.is_empty() && !query.is_empty() {
+        text("No run matches your search.").font(BODY).color(p.faint)
+    } else {
+        history::list(s, p, "autos-activity-list", &lines, if of.is_some() { history::Of::Space } else { history::Of::All }, s.autos().history_shown)
+    };
+    let content = col().key("autos-activity").w_full().gap(12.0).child(text(words).font(BODY).color(p.muted).wrap()).child(list);
+    rundr_ui::scrolls::area(p, "autos-history-scroll", rundr_ui::scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_w(0.0).min_h(0.0), col().w_full().max_w(rundr_ui::page::DETAIL_W).px(24.0).pt(16.0).pb(48.0).child(content))
 }

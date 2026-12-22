@@ -165,6 +165,30 @@ fn trying_an_automation_sends_nothing_counts_nothing_and_leaves_it_paused() {
     assert!(rt.state.delivery.sent.last("sp2").is_none() && rt.state.delivery.sent.last("sp1").is_none(), "nothing sent");
 }
 
+/// The harm: a run nobody looked at that the sidebar takes for seen. Only listing a space's runs clears its line, and only that space's; what the window keeps is not wiped by a save before it was read.
+#[test]
+fn a_spaces_line_goes_only_when_its_runs_were_listed_and_the_other_spaces_stay() {
+    use rundr_feature_automations_ui::trace::{Traces, autos_activity, autos_trace};
+    let (mut rt, _home) = window("automations", (1280.0, 800.0));
+    rt.state.autos.restore(0, Traces::default(), 1);
+    let lines = |rt: &Runtime<Rundr>| ["sp1", "sp2"].map(|sp| autos_trace(&rt.state, sp).map(|t| t.standing));
+    let both = lines(&rt);
+    assert!(both.iter().all(Option::is_some) && both.contains(&Some(rundr_ui::rows::Standing::Blocked)), "both spaces had runs, one failed: {both:?}");
+    // The list of automations was open, and closed again: nothing was listed.
+    rt.update(|s, _| rundr_feature_automations_ui::close_autos(s));
+    frames(&mut rt, 3);
+    assert_eq!(lines(&rt), both);
+    let key = rundr_feature_automations_ui::autos_key_of_space(&rt.state, "sp1");
+    rt.update(|s, _| autos_activity(s, key));
+    assert_eq!(lines(&rt), [None, both[1]], "sp1's runs were listed, sp2's were not");
+    rt.update(|s, _| autos_activity(s, None));
+    assert_eq!(lines(&rt), [None, None]);
+    let kept = Traces { from: 5, seen: [("w".to_owned(), 9)].into() };
+    let (mut here, mut traces) = (7, kept.clone());
+    rundr_feature_automations_ui::Page::default().keep(&mut here, &mut traces);
+    assert_eq!((here, traces), (7, kept), "a page that was never given what is kept does not overwrite it");
+}
+
 // ---- the safety rules ---------------------------------------------------------------------------------------------------------------------
 
 #[test]

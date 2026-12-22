@@ -129,7 +129,8 @@ fn header<H: AutosView>(s: &H, p: &Pal, r: &Row) -> El {
             }
         }));
     });
-    actions = actions.child(more);
+    // One stop of Tab, the arrows inside.
+    let actions = rundr_ui::roving::toolbar(actions.child(more), "Actions");
     col().key("auto-detail-head").w_full().gap(24.0).child(row().w_full().gap(24.0).items_start().child(col().grow(1.0).shrink().min_w(0.0).child(text(r.name.clone()).key("auto-detail-name").font(TITLE).color(p.text).truncate_fade().dir(Direction::Auto)).child(sub)).child(actions)).child(rundr_ui::tokens::border::rule_h(p.border))
 }
 
@@ -275,7 +276,7 @@ fn happened_section<H: AutosView>(s: &H, p: &Pal, r: &Row, now: i64) -> Option<E
         }
         content = content.child(block);
     }
-    content = content.child(history::list(s, p, "auto-history", &lines, false, s.autos().history_shown));
+    content = content.child(history::list(s, p, "auto-history", &lines, history::Of::Automation, s.autos().history_shown));
     Some(section("auto-section-history", p, "What happened", Some(text("Each run, newest first: the exact text sent or held, or why nothing was.").font(BODY).color(p.muted).wrap()), content))
 }
 

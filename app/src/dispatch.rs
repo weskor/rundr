@@ -1049,11 +1049,12 @@ impl Rundr {
             "automations.open" => {
                 let space = arg(a, "space").map(str::to_owned);
                 // The key and the sidebar's row open the page, and press again to go back; a space asked for opens on its own layer.
-                if self.autos.is_open() && space.is_none() {
+                let activity = arg(a, "tab") == Some("activity");
+                if self.autos.is_open() && space.is_none() && !activity {
                     rundr_feature_automations_ui::close_autos(self);
                 } else {
                     let workspace = space.as_deref().and_then(|sp| rundr_feature_automations_ui::autos_key_of_space(self, sp));
-                    rundr_feature_automations_ui::open_autos(self, workspace);
+                    if activity { rundr_feature_automations_ui::trace::autos_activity(self, workspace) } else { rundr_feature_automations_ui::open_autos(self, workspace) }
                 }
                 return;
             }

@@ -112,6 +112,8 @@ pub struct Ui {
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
     /// When the Automations page was last in front, in ms: "Since you were last here" counts from it. 0: never.
     pub autos_seen: i64,
+    /// What was seen of the automations' runs, for the lines under the spaces.
+    pub autos_traces: rundr_feature_automations_ui::trace::Traces,
     /// Where the one-time notice that automations keep running when the window is closed is (`automations::keep`).
     pub keep_notice: rundr_feature_automations_ui::notice::State,
     /// The sidebar while a Changes view is in front: it is a rail unless the person opened it there, and the person's last
@@ -145,7 +147,7 @@ impl Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, autos_traces: Default::default(), keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -493,9 +495,7 @@ impl Rundr {
     }
 
     pub fn save_ui(&mut self) {
-        if self.autos.last_here > 0 {
-            self.ui.autos_seen = self.autos.last_here;
-        }
+        self.autos.keep(&mut self.ui.autos_seen, &mut self.ui.autos_traces);
         let text = serde_json::to_string_pretty(&self.ui).unwrap_or_default() + "\n";
         if text != self.ui_written && rundr_settings::write_atomic(&rundr_settings::file("ui.json"), &text) {
             self.ui_written = text;

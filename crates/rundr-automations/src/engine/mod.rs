@@ -479,6 +479,14 @@ impl Engine {
         self.store.load_history(workspace, "").map(|h| h.runs).unwrap_or_default()
     }
 
+    /// The last run of `workspace` after `after` that did something or failed (a skipped or refused one did nothing), as when, its automation's name and whether it failed. In a window's copy this reads no file and copies no run: the sidebar
+    /// asks it for every space at every frame.
+    pub fn latest_run(&self, workspace: &str, after: Ms) -> Option<(Ms, String, bool)> {
+        use crate::model::Outcome;
+        let find = |runs: &[Run]| runs.iter().rev().take_while(|r| r.at > after).find(|r| matches!(r.outcome, Outcome::Fired | Outcome::Late | Outcome::Failed)).map(|r| (r.at, r.name.clone(), r.outcome == Outcome::Failed));
+        if self.reader { self.histories.get(workspace).and_then(|h| find(&h.1)) } else { find(&self.history(workspace)) }
+    }
+
     /// What the app should wake the engine at: the next timer slot, retry, give-up or delivery wake. `None`: nothing waits (an idle app draws no frames for the engine).
     pub fn next_wake(&self) -> Option<Ms> {
         let mut at: Option<Ms> = None;

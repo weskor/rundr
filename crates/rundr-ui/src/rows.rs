@@ -101,7 +101,7 @@ impl Row {
         Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, wide: false, chevron: None, ground: Ground::Deep, under: None }
     }
 
-    /// A second line under the name, from the name's left edge, `H_UNDER` high in all: a request's dot and words (`!561 checks failing`), in one line that ends in an ellipsis where it is too long.
+    /// A second line under the name, from the name's left edge, `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
     /// It is a button of its own named `label`, with a tooltip of its own (`tip`: the words in full, since the line may be cut, and what a press does), and `press` is what it does; a press of
     /// the rest of the row, and a drag that starts on the line, are the row's.
     pub fn under<S: 'static>(mut self, words: impl Into<String>, standing: Standing, label: impl Into<String>, tip: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {

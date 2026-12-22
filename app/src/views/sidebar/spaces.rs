@@ -7,6 +7,7 @@
 
 use super::{Ctx, small_action};
 use rundr_change::Entry;
+use rundr_feature_automations_ui::trace::{Trace, autos_trace};
 use rundr_settings::space_colors;
 use rundr_explain::forge::space_requests::Request;
 use rundr_core::machine_state::Reach;
@@ -107,8 +108,10 @@ fn group_rows(cx: &Ctx, placed: &[Placed], out: &mut Vec<El>) -> f32 {
     for p in placed {
         let (up, down) = spaces::can_shift(&items, placed, p.item);
         let request = request_of(cx, &cx.s.model.spaces[p.item]);
-        height += if request.is_some() { rundr_ui::rows::H_UNDER } else { space::H_CONTROL };
-        out.push(space_row(cx, &items, *p, request, up || down, lifted.contains(&cx.s.model.spaces[p.item].id)));
+        // What an automation did there and the person has not seen takes the row's one line; the request has it back after the look (and is in the tooltip meanwhile).
+        let trace = autos_trace(cx.s, &cx.s.model.spaces[p.item].id);
+        height += if request.is_some() || trace.is_some() { rundr_ui::rows::H_UNDER } else { space::H_CONTROL };
+        out.push(space_row(cx, &items, *p, request, trace, up || down, lifted.contains(&cx.s.model.spaces[p.item].id)));
     }
     height
 }
@@ -129,7 +132,7 @@ fn counts(tail: &Tail) -> Mark {
 }
 
 /// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
-fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Request>, movable: bool, lifted: bool) -> El {
+fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Request>, trace: Option<Trace>, movable: bool, lifted: bool) -> El {
     let (s, k) = (cx.s, cx.k);
     let sp = &s.model.spaces[p.item];
     let name = s.model.space_name(sp, cx.home);
@@ -163,7 +166,10 @@ fn space_row(cx: &Ctx, items: &[spaces::Item], p: Placed, request: Option<&Reque
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
     }
-    if let Some(request) = request {
+    if let Some(trace) = trace {
+        let (space, tip) = (id.clone(), format!("Open Activity \u{b7} {}", trace.words));
+        r = r.under(trace.words, trace.standing, format!("{name}: {tip}"), tip, move |s: &mut Rundr, tx: &mut Tx| s.run("automations.open", json!({ "space": space, "tab": "activity" }), tx));
+    } else if let Some(request) = request {
         let space = id.clone();
         r = r.under(request.summary.clone(), Standing::of(&request.status), format!("{name}: {}. Open its Overview", request.tip()), format!("Open Overview \u{b7} {}", request.tip()), move |s: &mut Rundr, tx: &mut Tx| {
             s.run("change.open", json!({ "space": space }), tx);
