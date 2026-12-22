@@ -28,5 +28,8 @@ pub const POSES: &[Pose] = &[
     Pose::new("agent-diagram", "tool-hover", &[Hover("diagram-agent-text-0-zoom-in")]),
     Pose::new("agent-diagram", "tools-focus", &[Region("side"), Tap("diagram-agent-text-0-drawing"), Key("shift+Tab"), Expect("diagram-agent-text-0-zoom-out")]),
     // The tab's dot, with the pointer on the tab.
+    // The region closed with something unread: the dot is on the titlebar's button, and pressing it again opens the Agent panel.
+    Pose::new("agent-unread", "closed", &[Tap("titlebar-side")]),
+    Pose::new("agent-unread", "opened-on-it", &[Tap("titlebar-side"), Wait(400), Tap("titlebar-side")]),
     Pose::new("agent-unread", "tab-hover", &[Hover("side-tab-agent")]),
 ];

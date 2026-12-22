@@ -40,7 +40,7 @@ pub(crate) fn items(s: &Rundr, space: &str) -> Vec<ViewTab> {
     vec![
         item(Mode::Review, "review", "Review", left.and_then(|c| c.tab()), &ic::REVIEW, review_tip),
         item(Mode::Walkthrough, "walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, walk_tip.to_owned()),
-        item(Mode::Overview, "overview", "Overview", s.request_info(space).map(rundr_explain::forge::reference), &ic::BULLET_LIST, request::said(s, space, "Overview (3)")),
+        item(Mode::Overview, "overview", "Overview", None, &ic::BULLET_LIST, request::said(s, space, "Overview (3)")),
     ]
 }
 
@@ -132,7 +132,7 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
     bar = bar.child(el().key("space").grow(1.0).min_w(0.0).a11y_hidden());
     // What stands after the space is one roving toolbar (one Tab stop, ← and → between its controls): the mode's right-hand controls, the request, the notices and the menu.
     let mut tail = row().key("change-tail").gap(GAP).center_y().min_w(0.0).shrink().children(trail);
-    // What fails in the request (the strip's Overview has its number): pressing it is the Overview at the checks.
+    // What fails in the request (the Overview's own bar has its number): pressing it is the Overview at the checks.
     if mode != Mode::Overview && plan.shown(Id::Request) {
         tail = tail.children(request::failing(s, space, k));
     }

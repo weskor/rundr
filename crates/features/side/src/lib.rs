@@ -28,8 +28,6 @@ pub trait SideHost: 'static {
     fn side_select(&mut self, panel: rundr_ui::window::Panel, tx: &mut Tx);
     /// The cross of a tab.
     fn side_close_tab(&mut self, panel: rundr_ui::window::Panel, tx: &mut Tx);
-    /// The close button at the strip's end: the whole region.
-    fn side_close(&mut self, tx: &mut Tx);
     /// The maximise button, or a double press on the strip's empty part: maximised or restored, as it is now.
     fn side_maximise(&mut self, tx: &mut Tx);
     /// A press anywhere in the card: the keyboard is the panel's.

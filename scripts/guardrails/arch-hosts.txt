@@ -47,7 +47,7 @@ rundr-feature-review::TreeExt | 1
 rundr-feature-rewind::RewindHost | 3
 rundr-feature-settings::PageHost | 16
 rundr-feature-settings::PageView | 1
-rundr-feature-side::SideHost | 8
+rundr-feature-side::SideHost | 7
 rundr-feature-spaces::SpacesHost | 5
 rundr-feature-terminal-safety::SafetyHost | 11
 rundr-feature-tips::TipsHost | 7

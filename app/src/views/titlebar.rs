@@ -1,11 +1,11 @@
-//! The titlebar: the space's tabs (herdr-app's tabs mod) with a new-tab button, and at the end the Changes and Files buttons, which toggle those panels of the side region beside the terminals: 28 pt
-//! icon buttons on the 28 pt grid, each named by its tooltip (label and key).
+//! The titlebar: the space's tabs (herdr-app's tabs mod) with a new-tab button, and at the end the one button of the side region beside the terminals, with the
+//! files left to view before it while the region is closed: 28 pt on the 28 pt grid, each named by its tooltip (label and key).
 //! As in herdr-app it is the strip over the panes, right of the sidebar, which runs the window's whole height (its own top strip, with the sidebar toggle, is `sidebar::top`). The empty
 //! stretch of the strip drags the window and double-clicking it zooms it, as the sidebar's top strip does.
 //!
 //! Tabs are the kit's (OpenCode's title-bar tab: 28 pt, the avatar and the title that fades at its cut, the status mark that gives its place to the close button on hover, 1.5 pt
 //! separators); each is as wide as its title needs (`TabStrip::intrinsic_widths`) between [`TAB_MIN`] and 224 pt, and when the strip is full they shrink together towards [`TAB_MIN`] and then the strip scrolls, 24 pt fades at both edges.
-//! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. At 1100 pt and over the Changes and Files buttons say their words. OpenCode has no menu of the tabs that did not fit: while the strip
+//! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
 use rundr_core::view_data::{self as data, TabInfo};
@@ -17,7 +17,6 @@ use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabOverflow, TabSt
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
-use rundr_ui::window::Panel;
 use rundr_ui::tokens::{self, radius, space};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -31,8 +30,6 @@ const TAB_GAP: f32 = 6.0;
 /// "Fix the fail" of a longer title. Narrower, a title is cut to "Fix t", which tells nothing; a title short enough to need less (a "main" is 89) is as wide as this. `TAB_MAX` is the most: a longer title is cut there.
 const TAB_MIN: f32 = 128.0;
 const TAB_MAX: f32 = 224.0;
-/// The window width from which the Changes and Files buttons say their words (OpenCode's titlebar does).
-const WORDS_FROM: f32 = 1100.0;
 const END_GAP: f32 = space::S1;
 /// The kit's end slot of a tab (20 wide, 4 from the tab's end): the mark is centred in it.
 const TAB_SLOT: f32 = 20.0;
@@ -141,28 +138,28 @@ fn end_button_open(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label
     rundr_ui::menu::trigger(built, tokens::colors(k.dark), open)
 }
 
-/// The Changes and Files toggles: the icon and, from [`WORDS_FROM`] points of window, the label beside it (`UI`, `muted`; 28 pt, the ghost button's hover wash), as OpenCode's titlebar has them; the same fill while on.
-fn panel_toggle(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    if s.narrow.width() < WORDS_FROM {
-        return end_button(k, key, glyph, label, on, press);
-    }
+/// The files left to review, while the side region is closed: the icon and the figure, and pressing it opens Review. Not there when nothing is left.
+fn left_button(s: &Rundr, k: &Kit, space: &str) -> Option<El> {
+    let count = rundr_change::count::FileCount::of_tally(&s.change_figure(space)?);
+    let (words, tip) = (count.tab()?, count.tab_tip()?);
     let c = tokens::colors(k.dark);
-    let built = row()
-        .key(key)
+    let button = row()
+        .key("titlebar-changes")
         .role("button")
-        .label(label)
-        .focusable(true).press_on_return().preserve_focus_on_press(true)
+        .label(format!("Review: {tip}"))
         .h(space::H_CONTROL)
         .px(space::S4)
         .gap(space::S3)
         .center_y()
         .radius(radius::CONTROL)
         .hover(c.hover)
-        .focus_inset(rundr_ui::theme::pal(k.dark))
-        .child(icon(glyph, space::ICON).color(c.icon_muted).a11y_hidden())
-        .child(rune::text(label).font(tokens::ty::UI).color(c.muted).single_line())
-        .on_press(press);
-    if on { built.fill(c.layer2) } else { built }
+        .child(icon(&ic::REVIEW, space::ICON).color(c.icon_muted).a11y_hidden())
+        .child(rune::text(words).font(tokens::ty::COUNT).color(c.muted).single_line())
+        .on_press(|s: &mut Rundr, tx: &mut Tx| {
+            s.run("change.open", Value::Null, tx);
+            s.run("change.mode", json!({ "mode": "review" }), tx);
+        });
+    Some(rundr_settings::keys::tip_keys(&s.keymap, rundr_ui::buttons::member(button, rundr_ui::theme::pal(k.dark)), &format!("Review: {tip}"), Some("change.open")))
 }
 
 /// [`end_button`] that runs `command`, with its tooltip's label and key.
@@ -171,32 +168,16 @@ fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::I
     rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command))
 }
 
-/// A panel's toggle at the trailing end of the titlebar: off while its panel is not in the side region (pressing it opens the panel, with the keyboard), on while it is. Pressing it while it is in front closes
-/// the region; while the other panel is in front it brings this one forward. Its tooltip says which, with the key of the command that opens the panel.
-fn panel_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, panel: Panel, labels: [&'static str; 3], command: &'static str) -> El {
-    let state = s.side_state();
-    let on = state.has(panel);
-    let label = if !on { labels[0] } else if state.front() == Some(panel) { labels[1] } else { labels[2] };
-    let button = panel_toggle(s, k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run("side.toggle", json!({ "panel": panel.word() }), tx));
-    // From `WORDS_FROM` the button says its words and its tooltip is its keys alone; narrower it is an icon, and the tooltip names it.
-    if s.narrow.width() >= WORDS_FROM { rundr_settings::keys::tip_keys_only(&s.keymap, button, Some(command), false) } else { rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command)) }
-}
-
-/// The trailing "Files" toggle, beside "Changes", always there. For a space on another machine it is there and off, and says why in its tooltip (the folder is on that machine, which this one does not read).
-fn files_button(s: &Rundr, k: &Kit) -> El {
-    if !s.model.active.as_deref().is_some_and(|id| s.change_is_remote(id)) {
-        return panel_button(s, k, "titlebar-files", &ic::FILETREE, Panel::Files, ["Open files", "Hide files", "Show files"], "files.open");
-    }
-    let mark = icon(&ic::FILETREE, space::ICON).color(tokens::colors(k.dark).icon_faint).a11y_hidden();
-    let button = row().key("titlebar-files").role("button").label("Open files (not available: files are read on this computer only)").size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).child(mark);
-    rundr_ui::widgets::tip(button, rundr_feature_files::REMOTE)
-}
-
-/// The Agent toggle, there while an agent of the space shows something; a dot on it while nothing of it was looked at (the panel never opens by itself).
-fn agent_button(s: &Rundr, k: &Kit) -> Option<El> {
-    let space = s.model.active.as_deref().filter(|id| rundr_feature_agent_panel::available(s, id))?;
-    let (button, accent) = (panel_button(s, k, "titlebar-agent", &ic::COMMENT, Panel::Agent, ["Open agent", "Hide agent", "Show agent"], "agent.open"), tokens::colors(k.dark).accent);
-    Some(if rundr_feature_agent_panel::unread(s, space) { button.child(el().key("titlebar-agent-dot").size(7.0, 7.0).radius(radius::round(7.0)).fill(accent).a11y_hidden()) } else { button })
+/// The one button of the side region, in the window's corner: it opens the region as it was, or closes it. A dot on it while the region is closed and an agent shows something nobody looked at
+/// (the panel never opens by itself): pressing it then opens that.
+fn side_button(s: &Rundr, k: &Kit, space: &str) -> El {
+    let open = s.side_state().tabs().is_some();
+    let unread = !open && rundr_feature_agent_panel::unread(s, space);
+    let label = if open { "Close the side panel" } else if unread { "Open the side panel: an agent shows something new" } else { "Open the side panel" };
+    let button = command_button(s, k, "titlebar-side", &rundr_ui::icons::PANEL_RIGHT, label, open, "side.toggle");
+    let accent = tokens::colors(k.dark).accent;
+    let dot = unread.then(|| el().key("titlebar-side-dot").pin(None, Some(space::S1), Some(space::S1), None).size(7.0, 7.0).radius(radius::round(7.0)).fill(accent).inert().a11y_hidden());
+    button.children(dot)
 }
 
 impl Rundr {
@@ -264,12 +245,14 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let count = infos.len();
     let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
     let scrolls = room.is_some_and(|room| rundr_ui::tab_width::overflows(count, room, TAB_MIN, TAB_GAP));
-    // The buttons are not drawn on the empty window (nothing to review, no view to open). Each is always there otherwise and is on, as a toggled panel button is, while its view is in front: pressing it then
-    // shows that view's tab again, as it does while the view is open behind another tab.
+    // The buttons are not drawn on the empty window (nothing to review, no panel to open).
     let all = scrolls.then(|| rundr_ui::widgets::tip(end_button_open(k, "tabs-all", &ic::MENU, "All tabs", false, s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));
-    let buttons: Vec<El> = [all, Some(panel_button(s, k, "titlebar-changes", &ic::REVIEW, Panel::Changes, ["Open changes", "Hide changes", "Show changes"], "change.open")), Some(files_button(s, k)), agent_button(s, k)].into_iter().flatten().collect();
     let built = match s.model.active_space() {
-        Some(_) => bar.trailing(rundr_ui::roving::toolbar(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons), "Views")).build(k),
+        Some(sp) => {
+            let left = if s.side_state().tabs().is_none() { left_button(s, k, &sp.id) } else { None };
+            let buttons = [all, left, Some(side_button(s, k, &sp.id))].into_iter().flatten();
+            bar.trailing(rundr_ui::roving::toolbar(row().key("titlebar-views").gap(END_GAP).center_y().children(buttons), "Views")).build(k)
+        }
         _ => bar.build(k),
     };
     // The band is where a tab or a pane header dragged onto it lands among the tabs (`drag`).

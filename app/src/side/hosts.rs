@@ -54,10 +54,6 @@ impl SideHost for Rundr {
         self.side_event(Event::CloseTab { panel }, tx);
     }
 
-    fn side_close(&mut self, tx: &mut Tx) {
-        self.side_event(Event::Close, tx);
-    }
-
     fn side_maximise(&mut self, tx: &mut Tx) {
         self.side_maximise_toggle(tx);
     }

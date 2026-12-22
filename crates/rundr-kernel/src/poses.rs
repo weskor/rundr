@@ -362,13 +362,16 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("split", "new-tab-hover", &[Hover("new-tab")]),
     Pose::new("split", "new-tab-focus", &[Region("titlebar"), Focus("new-tab")]),
     Pose::new("split", "new-tab-pressed", &[Press("new-tab")]),
-    Pose::new("split", "open-changes-hover", &[Hover("titlebar-changes")]),
-    Pose::new("split", "open-changes-focus", &[Region("titlebar"), Focus("titlebar-changes")]),
-    Pose::new("split", "open-files-hover", &[Hover("titlebar-files")]),
-    // The titlebar's buttons are one row, one Tab stop.
-    Pose::new("split", "open-files-focus", &[Region("titlebar"), Focus("titlebar-changes"), Key("Right"), Expect("titlebar-files")]),
-    // A key after the tooltip of the first button has opened: it closes, and the next button's waits for its own turn (look at it as a film: `scripts/look.sh --film split@open-files-focus-after-wait`).
-    Pose::new("split", "open-files-focus-after-wait", &[Region("titlebar"), Focus("titlebar-changes"), Wait(1500), Key("Right"), Expect("titlebar-files")]),
+    // The side region's button in the corner, and the files left to review beside it while the region is closed. They are one row, one Tab stop.
+    Pose::new("side-closed", "side-button-hover", &[Hover("titlebar-side")]),
+    Pose::new("side-closed", "left-hover", &[Hover("titlebar-changes")]),
+    Pose::new("side-closed", "left-focus", &[Region("titlebar"), Focus("titlebar-changes")]),
+    Pose::new("side-closed", "side-button-focus", &[Region("titlebar"), Focus("titlebar-changes"), Key("Right"), Expect("titlebar-side")]),
+    // A key after the tooltip of the first button has opened: it closes, and the next button's waits for its own turn (look at it as a film: `scripts/look.sh --film side-closed@side-button-focus-after-wait`).
+    Pose::new("side-closed", "side-button-focus-after-wait", &[Region("titlebar"), Focus("titlebar-changes"), Wait(1500), Key("Right"), Expect("titlebar-side")]),
+    // Closed and opened again: the tabs it held, the same one in front.
+    Pose::new("side-both-files", "closed", &[Tap("titlebar-side")]),
+    Pose::new("side-both-files", "opened-again", &[Tap("titlebar-side"), Wait(400), Tap("titlebar-side")]),
     Pose::new("split", "footer-settings-hover", &[Hover("footer-settings")]),
     Pose::new("split", "footer-automations-focus", &[Focus("footer-automations")]),
     Pose::new("split", "footer-arrows", &[Focus("footer-automations"), Key("Down"), Key("Down"), Expect("footer-add-machine")]),

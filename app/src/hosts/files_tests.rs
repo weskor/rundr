@@ -300,8 +300,6 @@ fn the_pane_is_off_for_a_space_on_another_machine_and_says_why() {
     let answer = run(&mut rt.state, "files.open", json!({ "space": "sp2" }));
     assert_eq!(answer["error"], REMOTE);
     assert!(!rt.state.files.panes.contains_key("sp2"));
-    let button = find(&rt, "titlebar-files");
-    assert!(button.label.as_deref().is_some_and(|l| l.contains("not available")), "{:?}", button.label);
     // The space's menu has the row, off, with the reason beside it.
     let mut rt = window("files-remote-menu");
     frames(&mut rt, 30);

@@ -686,7 +686,7 @@ fn change_space(s: &mut Rundr, ahead: u32) {
     s.model.active = Some("sp1".into());
     // The Changes view alone over the main area, as it was when it was a tab: what these scenes are about is its content (the `side-*` scenes show it beside the terminals).
     s.ui.change.insert("sp1".into(), rundr_change::ChangeUi::default());
-    s.ui.side.insert("sp1".into(), rundr_feature_side::SideUi { state: rundr_feature_side::State::Maximised { tabs: rundr_feature_side::Tabs::one(rundr_ui::window::Panel::Changes), by: rundr_feature_side::By::Person }, terminal_width: None });
+    s.ui.side.insert("sp1".into(), rundr_feature_side::SideUi { state: rundr_feature_side::State::Maximised { tabs: rundr_feature_side::Tabs::one(rundr_ui::window::Panel::Changes), by: rundr_feature_side::By::Person }, terminal_width: None, last: None });
 }
 
 /// Where a scene's sessions live: under the scene's own `RUNDR_HOME`, as the app's do.

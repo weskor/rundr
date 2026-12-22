@@ -92,14 +92,14 @@ impl Rundr {
         }
         let before = self.side_state();
         // A region that is not there changes only by being asked for a panel: nothing else makes an entry for the space.
-        if before == State::Closed && !matches!(event, Event::Show { .. } | Event::Toggle { .. }) {
+        if before == State::Closed && !matches!(event, Event::Show { .. } | Event::Toggle { .. } | Event::Open { .. }) {
             return false;
         }
         let entry = self.ui.side.entry(space.clone()).or_default();
         let effects = step(&mut entry.state, event);
         let after = entry.state;
-        if after == State::Closed && entry.terminal_width.is_none() {
-            self.ui.side.remove(&space);
+        if after == State::Closed {
+            entry.last = before.tabs().or(entry.last);
         }
         self.side_applied(&space, before, after, effects, tx);
         before != after
@@ -208,7 +208,7 @@ impl Rundr {
 impl Rundr {
     /// Puts `space`'s region in `state` without the machine's events: what a scene (or a test) says the window was left in.
     pub(crate) fn side_put(&mut self, space: &str, state: State) {
-        self.ui.side.insert(space.to_owned(), rundr_feature_side::SideUi { state, terminal_width: None });
+        self.ui.side.insert(space.to_owned(), rundr_feature_side::SideUi { state, terminal_width: None, last: None });
     }
 }
 

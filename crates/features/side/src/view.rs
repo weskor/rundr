@@ -187,7 +187,7 @@ fn view<H: SideHost>(p: &'static Pal, s: &Strip<H>, v: &ViewTab, f: &Face) -> El
     if v.enabled { rundr_ui::buttons::member(tab.on_press(move |h: &mut H, tx: &mut Tx| press(h, mode, tx)), p) } else { tab.inert() }
 }
 
-/// The strip: 48 pt, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end the maximise or restore button and the close button.
+/// The strip: 48 pt, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end the maximise or restore button.
 pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
     let open: Vec<&TabDesc> = s.tabs.iter().filter(|d| d.panel != Panel::Changes && (s.open.has(d.panel) || (s.agent && d.panel == Panel::Agent))).collect();
     let views: &[ViewTab] = if s.open.has(Panel::Changes) { &s.views.items } else { &[] };
@@ -201,7 +201,7 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
         Face { name: &d.label, count: d.count.as_deref().filter(|_| f.counts), glyph: d.glyph, dot: d.dot, front: s.open.front == d.panel, icon: f.others, enabled: true }
     };
     // The insets, and the buttons after the tabs with the gap before each (the empty part between them has one too).
-    let buttons = 1 + usize::from(s.add.is_some()) + usize::from(s.maximised != Some(By::Narrow));
+    let buttons = usize::from(s.add.is_some()) + usize::from(s.maximised != Some(By::Narrow));
     let fixed = 2.0 * space::S5 + buttons as f32 * (space::H_CONTROL + space::S4) + space::S4;
     let form = if s.width <= 0.0 {
         FORMS[0]
@@ -227,8 +227,8 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
         let button = ghost(p, "side-maximise", glyph, label).on_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx));
         bar = bar.child(tip_keys(s.keymap, button, label, Some("side.maximize")));
     }
-    let close = ghost(p, "side-close", &rundr_ui::icons::PANEL_RIGHT, "Close the side panel").on_press(|h: &mut H, tx: &mut Tx| h.side_close(tx));
-    bar.child(tip_keys(s.keymap, close, "Close the side panel", Some("side.close")))
+    // Closing the region is the titlebar's: the one button that opens it, in the same corner.
+    bar
 }
 
 /// The card: the strip over a hairline over the panel's content. It draws no ring of its own, as OpenCode's `#review-panel` does not: its content takes the focus itself (the diff's cursor row, a

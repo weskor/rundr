@@ -122,7 +122,7 @@ typed is refused, and so is an answer to a showing that has been replaced since.
 ## The panel
 
 - **Where:** a tab "Agent" in the space's side region, beside Changes and Files. A space has the tab while one of its terminals shows something. `agent.open` and `agent.close` are in the palette
-  and the shortcut editor, and the titlebar has an Agent button while the space has content.
+  and the shortcut editor, and the titlebar's side panel button has a dot, and opens this panel, while the region is closed and something here was not looked at.
 - **It never opens the region and never takes the keyboard.** Opening the region narrows the terminals, and an agent's program redraws when its terminal is resized. The tab and the titlebar's
   button carry a dot while there is something unread. A spec that asks, shown in the last two minutes while the panel is not in front, is said once as an agent that needs you is (the notification
   names the agent, the tab and the space, and holds nothing the agent wrote).

@@ -1,5 +1,5 @@
 //! The Change view: what a worktree space has done (`merge-base(target, HEAD)..HEAD`, committed work only), read in the window. It is a panel of the space's side region, beside the terminals
-//! (`crate::side`; the titlebar's Changes button is its toggle), drawn by rundr and not part of the layout the core syncs. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for its
+//! (`crate::side`; the titlebar's one button opens and closes it), drawn by rundr and not part of the layout the core syncs. It is app-local state (`Rundr.changes`, and `Ui.change` in ui.json for its
 //! mode and its cursor; whether it is open, in front or maximised is the region's: `Ui.side`), never part of the layout the core syncs, so no other client sees it.
 //!
 //! What is here is the composition of the three modes into one view; each mode is a feature crate (`docs/architecture.md`, "Crate map"):

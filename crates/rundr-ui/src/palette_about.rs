@@ -51,7 +51,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("side.focus", "Move the keyboard between the terminals and the side panel"),
     ("side.maximize", "Give the side panel the whole window, or put the terminals back beside it"),
     ("side.close", "Close the side panel"),
-    ("side.toggle", "Open, bring forward or close a panel of the side region"),
+    ("side.toggle", "The side panel as you left it, or out of the way"),
     ("change.close", "Close the Changes panel"),
     ("change.instructions", "What walkthroughs should stress here"),
     ("change.generate", "Have an agent write the walkthrough"),

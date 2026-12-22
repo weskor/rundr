@@ -13,6 +13,9 @@ pub struct SideUi {
     /// The width the person dragged the terminals to; none: the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_width: Option<f32>,
+    /// The panels a closed region held when it was closed: what its button opens it with. None before it was ever open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<Tabs>,
 }
 
 /// An older `ui.json` (before the side region) kept, for each space, whether its Changes tab and its Files tab were open and which was selected. The panel whose tab was selected opens in the
@@ -52,7 +55,7 @@ pub fn migrate(ui: &mut Value) {
             ((open, _), (true, true)) => Tabs { front: Panel::Files, behind: open.then_some(Panel::Changes), last: None },
             _ => continue,
         };
-        let entry = SideUi { state: State::Open { tabs, focus: Focus::Terminal }, terminal_width: None };
+        let entry = SideUi { state: State::Open { tabs, focus: Focus::Terminal }, terminal_width: None, last: None };
         side.insert(space, serde_json::to_value(entry).unwrap_or_default());
     }
 }
@@ -72,7 +75,7 @@ mod tests {
             "files": { "a": { "open": true, "front": false, "tree_width": 300.0 }, "b": { "open": true, "front": true }, "c": { "open": false, "front": false } },
         });
         migrate(&mut ui);
-        let open = |tabs| Some(SideUi { state: State::Open { tabs, focus: Focus::Terminal }, terminal_width: None });
+        let open = |tabs| Some(SideUi { state: State::Open { tabs, focus: Focus::Terminal }, terminal_width: None, last: None });
         assert_eq!(side_of(&ui, "a"), open(Tabs { front: Panel::Changes, behind: Some(Panel::Files), last: None }));
         assert_eq!(side_of(&ui, "b"), open(Tabs { front: Panel::Files, behind: Some(Panel::Changes), last: None }));
         // A space whose selected tab was a terminal's gets no region.
@@ -86,7 +89,7 @@ mod tests {
     fn a_region_the_person_already_has_is_never_overwritten_and_a_new_file_migrates_to_nothing() {
         let mut ui = json!({ "change": { "a": { "open": true, "front": true } }, "side": { "a": { "state": "Closed", "terminal_width": 700.0 } } });
         migrate(&mut ui);
-        assert_eq!(side_of(&ui, "a"), Some(SideUi { state: State::Closed, terminal_width: Some(700.0) }));
+        assert_eq!(side_of(&ui, "a"), Some(SideUi { state: State::Closed, terminal_width: Some(700.0), last: None }));
         let mut fresh = json!({});
         migrate(&mut fresh);
         assert_eq!(fresh, json!({ "side": {} }));

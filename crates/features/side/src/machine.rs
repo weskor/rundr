@@ -140,13 +140,15 @@ impl State {
 pub enum Event {
     /// A command, a jump or a button asks for `panel`: the region opens with it, or `panel` comes to the front, and it has the keyboard. `fits`: the terminals keep their columns beside it.
     Show { panel: Panel, fits: bool },
-    /// The titlebar's button of `panel`: off opens it, on and in front closes the region, on and behind brings it forward.
+    /// `side.toggle` of `panel`: off opens it, on and in front closes the region, on and behind brings it forward.
     Toggle { panel: Panel, fits: bool },
+    /// The region's own button while it is closed: it opens with the panels it is given (what it held when it was closed), and has the keyboard. Nothing while it is open.
+    Open { tabs: Tabs, fits: bool },
     /// The strip's tab of `panel` was pressed.
     Select { panel: Panel },
     /// The cross of `panel`'s tab (or the command that closes it).
     CloseTab { panel: Panel },
-    /// The region's close button, or `side.close`: every panel goes.
+    /// The region's own button while it is open, or `side.close`: every panel goes.
     Close,
     /// The maximise button, its key, a double press on the strip's empty part.
     Maximise,
@@ -201,6 +203,7 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let (next, effects) = match (*state, event) {
         // ---- asking for a panel
         (State::Closed, Event::Show { panel, fits } | Event::Toggle { panel, fits }) => opened(Tabs::one(panel), fits),
+        (State::Closed, Event::Open { tabs, fits }) => opened(tabs, fits),
         (State::Open { tabs, .. }, Event::Show { panel, .. }) => (State::Open { tabs: tabs.bring(panel), focus: Focus::Panel }, vec![Save, FocusPanel]),
         (State::Maximised { tabs, by }, Event::Show { panel, .. }) => (State::Maximised { tabs: tabs.bring(panel), by }, vec![Save, FocusPanel]),
         (State::Open { tabs, focus }, Event::Toggle { panel, .. }) if tabs.front == panel => (State::Closed, closing(match focus {

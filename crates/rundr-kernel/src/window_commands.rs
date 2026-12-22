@@ -76,7 +76,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("change.close", &[], "Close the Change view of the selected space: its tab leaves the side panel, which shows the Files pane or closes.").keeping(),
     cmd("change.mode", &[req("mode")], "In the Change view: show the \"overview\" (the request's description, reviewers and checks, and the commits), the \"walkthrough\" or the \"review\"."),
     // The side panel (`side`): the Changes view and the Files pane beside the terminals.
-    cmd("side.toggle", &[req("panel")], "Toggle a panel of the side region, \"changes\" or \"files\": off, it opens beside the terminals with the keyboard; on and in front, the region closes; on behind the other, it comes forward."),
+    cmd("side.toggle", &[opt("panel")], "Open the side region as it was when it was closed, or close it; with a panel, \"changes\", \"files\" or \"agent\", toggle that one: off, it opens beside the terminals with the keyboard; on and in front, the region closes; on behind the other, it comes forward."),
     cmd("side.focus", &[], "Move the keyboard between the terminals, the side panel and the floating pane: to the panel while a terminal has it, to the floating pane (when one is on screen) while the panel has it, back to the terminals from there (Escape at the top level of the panel does the same). The panel stays open."),
     cmd("side.maximize", &[], "Maximize the side panel over the terminals (they stay alive, hidden), or restore it beside them at the width the person gave them."),
     cmd("side.close", &[], "Close the side region: every panel in it.").keeping(),
@@ -176,6 +176,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Close changes", "change.close");
     add("Focus terminal / side panel / floating pane", "side.focus");
     add("Maximize or restore the side panel", "side.maximize");
+    add("Open or close the side panel", "side.toggle");
     add("Close the side panel", "side.close");
     add("Toggle the changes panel", "side.toggle:changes");
     add("Toggle the files panel", "side.toggle:files");
