@@ -13,6 +13,7 @@
 //! | `CHEVRON` | tween 0.15 `(0.4,0,0.2,1)` | a disclosure chevron turning |
 //! | `PEEK_DELAY`, `PEEK_IN`, `PEEK_OUT` | 0.08 s, 0.18, 0.13 | the sidebar peeking from a collapsed rail |
 //! | `TAB_PULSE` | tween 0.18 ease-out | a busy tab |
+//! | `BUSY_TURN` | a turn in 0.9 s, linear | the arc of the busy ring, the one loop there is |
 //! | `LOADING_DELAY`, `LOADING_HOLD` | 0.25 s, then a fade of 0.15 s; once shown it stays 0.3 s | a loading indicator (a spinner, skeleton rows, a "Reading…" line) shows only for work that is not done by then |
 //! | `TAB_PREVIEW_DELAY`, `TAB_PREVIEW_SKIP` | 0.75 s, 0.5 s (counts) | a tab's hover card: the rest before it shows, the streak after one closes |
 
@@ -63,6 +64,9 @@ pub const TAB_PREVIEW_SKIP: f64 = 0.5;
 
 /// A busy tab's pulse (`rune-kit` `tab.rs`).
 pub const TAB_PULSE: Anim = Anim::new(Curve::tween(0.18, Easing::EASE_OUT));
+
+/// The busy arc's turn: the kit's `Loader`'s 0.9 s.
+pub const BUSY_TURN: rune::LoopSpec = rune::LoopSpec::rotation(0.9).fps(60.0);
 
 /// A loading indicator waits this long before it shows (OpenCode waits 0.25 s before a placeholder, `session/inbox/branches.rs` `CHECKOUT_PLACEHOLDER_DELAY`: "so fast loads paint the
 /// content directly"), then fades in over [`LOADING_FADE`]. Work that is done by then shows nothing at all.

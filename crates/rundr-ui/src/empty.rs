@@ -88,7 +88,7 @@ pub fn state(p: &Pal, key: &'static str, title: &str, detail: &str, busy: bool, 
     let k = crate::theme::kit(p.dark);
     let mut children = vec![crate::problem::words(k, title, detail, crate::tokens::On::Card)];
     if busy {
-        children.push(opencode_ui::style::activity_ring(p));
+        children.push(crate::widgets::spinner(k, 14.0));
     }
     children.extend(action.map(|a| row().center().child(a)));
     crate::problem::placed(k, key, None, children)

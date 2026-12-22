@@ -7,7 +7,7 @@ use crate::story::{Ctx, Registry, Story, states};
 use crate::tokens::{self, On, border::Borders as _, radius, space, ty};
 use crate::{buttons, card, command, page, problem, when, widgets};
 use opencode_ui::odometer::odometer;
-use opencode_ui::style::{UI, activity_ring_sized};
+use opencode_ui::style::UI;
 use opencode_ui::widgets::status_dot;
 use rune::{Color, El, col, el, row, text};
 use rune_theme_opencode::icons as ic;
@@ -16,9 +16,8 @@ use rune_theme_opencode::icons as ic;
 pub fn register<H: 'static>(r: &mut Registry<H>) {
     for story in [
         Story::new("status-dots", "Status", "widgets::status_dot: failed, connected, needs sign-in, done and the rest", status_dots::<H>),
-        Story::new("spinner", "Status", "The one ring spinner, at the sizes the window draws it", spinner::<H>),
+        Story::new("spinner", "Status", "The one busy form, at the sizes the window draws it", spinner::<H>),
         Story::new("odometer", "Status", "The odometer: digits that roll (a change\u{2019}s added and removed lines, a count)", odometer_story::<H>),
-        Story::new("activity-ring", "Status", "The activity ring and the progress ring of a space: none, part way, done", rings::<H>),
         Story::new("avatars", "Status", "A space\u{2019}s avatar: the theme\u{2019}s tiles with a letter", avatars::<H>),
         Story::new("empty-state", "Status", "An empty state: a title, a line, one action", empty::<H>),
         Story::new("failed-state", "Status", "The earlier failed state of the empty card: why, in words, and a way to try again (see problem-failed)", failed::<H>),
@@ -59,15 +58,6 @@ fn odometer_story<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
             ("steps", counter("story-odo-steps", 12.0, p.text)),
             ("a time", row().gap(2.0).child(counter("story-odo-min", 4.0, p.muted)).child(text("m").font(font).color(p.muted))),
         ],
-    )
-}
-
-fn rings<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
-    let p = ctx.p;
-    states(
-        ctx,
-        "story-rings",
-        vec![("activity", activity_ring_sized(p, 16.0))],
     )
 }
 

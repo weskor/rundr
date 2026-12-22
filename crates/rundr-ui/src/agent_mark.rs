@@ -5,7 +5,7 @@
 //!
 //! | State | Shape | Ink | Moves |
 //! |---|---|---|---|
-//! | [`AgentState::Working`] | a 3×3 dot grid whose lit head turns (the kit's radar at 24 pt) | `icon` | yes: the only one |
+//! | [`AgentState::Working`] | a short arc that turns on a faint ring | `icon` | yes: the only one |
 //! | [`AgentState::Idle`] | a hollow ring | `icon_faint` | no |
 //! | [`AgentState::Done`] | a check: **done, of an agent or of reading, is this mark and no other** (`success` is "passed") | `accent` | no |
 //! | [`AgentState::NeedsYou`] | a solid triangle | `warning` | no |
@@ -13,10 +13,10 @@
 //!
 //! A program that is *starting* is Working, with "Starting" as the tooltip and in the row's words; an agent *waiting on another* is Idle, with "Waiting on #8" as words ([`AgentState::from_word`]
 //! gives the state and [`status_words`] the tooltip). The solid disc is the unread dot and nothing else. `warning` is only ever "you are needed" and `danger` only ever "it failed".
-//! A saved window (`stale`) draws the mark at 45 % and still: Working is then a still grid, never a ring (a ring is Idle). The caller's key says where the mark stands (`agent_mark(k, key, state, size)`); the state is the key's suffix.
+//! A saved window (`stale`) draws the mark at 45 % and still: Working is then the ring with its arc still, never a bare ring (that is Idle). The caller's key says where the mark stands (`agent_mark(k, key, state, size)`); the state is the key's suffix.
 
 use crate::tokens::{self, border::Borders as _, radius};
-use rune::{Color, Cycle, El, Shape, canvas, el};
+use rune::{Color, El, Icon, Shape, canvas, el, icon};
 use rune_kit::Kit;
 
 /// What an agent is doing, in the words the window uses for it.
@@ -87,9 +87,9 @@ pub fn status_words(word: &str) -> Option<&'static str> {
 pub enum MarkSize {
     /// 7 pt: where only a dot fits (a tab's end slot, the rail's corner, a head's end).
     Dot,
-    /// 14 pt: a row's end slot, an activity row, the peek, a toast's lead (the shape is 10 pt in a 14 pt box; the busy grid is the whole box).
+    /// 14 pt: a row's end slot, an activity row, the peek, a toast's lead (the shape is 10 pt in a 14 pt box).
     Glyph,
-    /// 24 pt, ringed in the state's ink (the busy grid is not ringed): the mark of a composition ([`crate::problem`]).
+    /// 24 pt, ringed in the state's ink (the busy ring is not ringed again): the mark of a composition ([`crate::problem`]).
     Badge,
 }
 
@@ -112,47 +112,46 @@ impl MarkSize {
     }
 }
 
-/// How long the grid's loop is, in seconds: the kit's radar spinner's, so the dot and the ring turn together.
-const LOOP: f32 = 1.8;
-/// A grid dot's opacity through the loop: lit as the head passes, then a fade to a level the eye still sees, then back.
-const TRAIL: [(f32, f32); 5] = [(0.0, 1.0), (0.12, 1.0), (0.7, 0.35), (0.88, 0.35), (1.0, 1.0)];
+/// The track's strength under the arc.
+const TRACK: f32 = 0.25;
 
-/// The 3×3 busy grid in `ink`, `e` square: eight dots round a steady one. Live, each dot of the ring carries the shared loop (all of them on screen turn in phase); not live (a saved window, or
-/// Reduce motion's own pose) it is still, the head at twelve o'clock and fading clockwise.
-pub(crate) fn grid(ink: Color, e: f32, live: bool) -> El {
-    let side = (e * 0.26).max(1.5);
-    let pitch = (e - side) / 2.0;
-    let mut grid = el().size(e, e).pixel_snap(false).a11y_hidden();
-    for i in 0..9 {
-        let (gx, gy) = ((i % 3) as f32 - 1.0, (i / 3) as f32 - 1.0);
-        let at = (gx.atan2(-gy) / std::f32::consts::TAU).rem_euclid(1.0);
-        let (still, steady) = if (gx, gy) == (0.0, 0.0) { (0.8, true) } else { (0.35 + 0.65 * (1.0 - at), false) };
-        let dot = el().absolute((gx + 1.0) * pitch, (gy + 1.0) * pitch).size(side, side).radius(side * 0.3).fill(ink);
-        grid = grid.child(if live && !steady { dot.cycle(Cycle { period: LOOP, phase: at, stops: &TRAIL, still, fps: 60.0 }) } else { dot.opacity(still) });
-    }
-    grid
+/// The busy ring's track and its arc (100 degrees from twelve o'clock, round caps), as two icons of one view.
+struct Ring {
+    track: Icon,
+    arc: Icon,
 }
 
-/// The extent of the busy grid inside a `size` box: the shape a mark has at that size (the whole box at 7 pt, 10 of 14, 16 of 24 and over).
+/// A stroke of 15 % of the ring: 1.5 pt on the 10 pt ring of a row.
+static RING: Ring = Ring {
+    track: Icon { name: "rundr-busy-track", view: 20.0, body: r#"<circle cx="10" cy="10" r="8.5" stroke="currentColor" stroke-width="3" fill="none"/>"# },
+    arc: Icon { name: "rundr-busy-arc", view: 20.0, body: r#"<path d="M10 1.5A8.5 8.5 0 0 1 18.371 11.476" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>"# },
+};
+/// The same at the size of a dot, where it is heavier for its size: 1.5 pt on 7, or the arc is lost.
+static RING_DOT: Ring = Ring {
+    track: Icon { name: "rundr-busy-track-dot", view: 14.0, body: r#"<circle cx="7" cy="7" r="5.5" stroke="currentColor" stroke-width="3" fill="none"/>"# },
+    arc: Icon { name: "rundr-busy-arc-dot", view: 14.0, body: r#"<path d="M7 1.5A5.5 5.5 0 0 1 12.416 7.955" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>"# },
+};
+
+/// The extent of the busy ring inside a `size` box: the shape a mark has at that size (the whole box at 7 pt, 10 of 14, 18 of 24).
 fn extent(size: f32) -> f32 {
     if size <= MarkSize::Dot.boxed() {
         size
     } else if size < MarkSize::Badge.boxed() {
         size * MarkSize::Glyph.shape() / MarkSize::Glyph.boxed()
     } else {
-        16.0
+        size * 0.75
     }
 }
 
-/// The one busy form, `size` square, in `ink`: the 3×3 grid whose lit head turns under 24 pt (the kit's radar is a 5×5 of dots under a pixel across at that size, and fainter than Idle), the kit's radar
-/// from 24. A saved window (`stale`) is a still grid at every size, never a ring (a ring is Idle). [`agent_mark`] draws Working with it in `icon`, [`crate::widgets::spinner`] in `icon_muted`: **there is
-/// one form per size**, whoever asks.
-pub(crate) fn busy(k: &Kit, size: f32, ink: Color) -> El {
-    let stale = crate::stale::is();
-    if size >= MarkSize::Badge.boxed() && !stale {
-        return rune_kit::Spinner::new().size(size).color(ink).build(k);
-    }
-    el().size(size, size).center().role("progressbar").label("Working").child(grid(ink, extent(size), !stale))
+/// The one busy form, `size` square, in `ink`: a short arc that turns on a faint ring. A saved window (`stale`) and Reduce motion hold it with the arc at twelve o'clock: the arc and the heavier stroke tell it from Idle's
+/// thin ring. [`agent_mark`] draws Working with it in `icon`, [`crate::widgets::spinner`] in `icon_muted`: **there is one form**, whoever asks.
+pub(crate) fn busy(size: f32, ink: Color) -> El {
+    let e = extent(size);
+    let ring = if size <= MarkSize::Dot.boxed() { &RING_DOT } else { &RING };
+    let arc = icon(&ring.arc, e).absolute(0.0, 0.0).color(ink);
+    let arc = if crate::stale::is() { arc } else { crate::motion::turning(arc) };
+    let ring = el().size(e, e).pixel_snap(false).a11y_hidden().child(icon(&ring.track, e).absolute(0.0, 0.0).color(ink).opacity(TRACK)).child(arc);
+    el().size(size, size).center().role("progressbar").label("Working").child(ring)
 }
 
 /// The mark of `state` at `size`: a `size`-square element, keyed `<key>-<state>` (`key` is where the caller puts it, so two marks of one state among siblings never collide), named for its state
@@ -164,7 +163,7 @@ pub fn agent_mark(k: &Kit, key: &str, state: AgentState, size: MarkSize) -> El {
     let frame = || el().key(format!("{key}-{}", state.suffix())).size(boxed, boxed).center().role("img").label(state.words());
     let mark = if state == AgentState::Working {
         // In `icon`, so it is the strongest of the five at rest.
-        frame().child(busy(k, boxed, c.icon).a11y_hidden())
+        frame().child(busy(boxed, c.icon).a11y_hidden())
     } else {
         let ink = match state {
             AgentState::Idle => c.icon_faint,

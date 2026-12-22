@@ -211,10 +211,14 @@ pub fn tooltips<S: 'static>(cx: &mut Cx<S>, k: &Kit) {
     cx.help_look(look);
 }
 
-/// The one busy form of the app, in the kit's muted icon ink: the working mark's (`agent_mark::busy`), so a loading row and a row whose agent works look alike at one size: the grid under 24 pt, the
-/// kit's radar from 24. Every row, card and dialog that works draws this.
+/// The one busy form of the app, in the kit's muted icon ink: the working mark's (`agent_mark::busy`), so a loading row and a row whose agent works look alike. Every row, card and dialog that works draws this.
 pub fn spinner(k: &Kit, size: f32) -> El {
-    let busy = crate::agent_mark::busy(k, size, tokens::colors(k.dark).icon_muted);
+    spinner_in(size, tokens::colors(k.dark).icon_muted)
+}
+
+/// [`spinner`] in an ink of its own: on a filled button.
+pub fn spinner_in(size: f32, ink: rune::Color) -> El {
+    let busy = crate::agent_mark::busy(size, ink);
     if crate::stale::is() { busy.opacity(crate::stale::FAINT) } else { busy }
 }
 

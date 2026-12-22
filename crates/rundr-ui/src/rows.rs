@@ -19,7 +19,7 @@ use rune_theme_opencode::icons as ic;
 pub enum Mark {
     #[default]
     None,
-    /// An agent's state: [`agent_mark`], the one drawing of a state (the busy grid, the idle ring, the check, the triangle, the cross), 14 pt in the slot.
+    /// An agent's state: [`agent_mark`], the one drawing of a state (the busy ring, the idle ring, the check, the triangle, the cross), 14 pt in the slot.
     State(AgentState),
     /// An agent's state at dot size (7 pt, [`MarkSize::Dot`]): a row that only summarises agents listed elsewhere (a space's), so the Agents section stays the loud one.
     Dot(AgentState),

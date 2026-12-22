@@ -312,7 +312,7 @@ fn failure<H: WorktreeHost>(p: &'static Pal, failed: &model::Failed, v: &Verdict
 /// "Create worktree": the one filled button; off until the form is valid; "Creating…" with the ring while git runs.
 fn create_button<H: WorktreeHost>(p: &'static Pal, creating: bool, valid: bool) -> El {
     if creating {
-        let spinner = rune_kit::Spinner::new().size(14.0).color(p.q.contrast_text).build(kit(p)).key("ring");
+        let spinner = rundr_ui::widgets::spinner_in(14.0, p.q.contrast_text).key("ring");
         return row()
             .key("worktree-create")
             .h(CONTROL_H)

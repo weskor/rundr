@@ -470,13 +470,13 @@ shell/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses
 shell/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 shell/small-hit-boxes | 8 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 shell/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
-shell/text-runs:dark | 2394 | text runs measured: a floor, it may not fall without --update
-shell/text-runs:light | 2394 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:dark | 2390 | text runs measured: a floor, it may not fall without --update
+shell/text-runs:light | 2390 | text runs measured: a floor, it may not fall without --update
 shell/text-under-3:dark | 7 | text runs under 3:1
 shell/text-under-3:light | 15 | text runs under 3:1
 shell/text-under-4.5:dark | 22 | text runs under 4.5:1 on what is under them
 shell/text-under-4.5:light | 18 | text runs under 4.5:1 on what is under them
-shell/trees | 188 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+shell/trees | 186 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 shell/type-styles | 19 | distinct type styles of the scenes' text
 shell/type-weights | 3 | distinct weights of the scenes' text
 shell/unnamed-controls | 2 | pressable or editable controls with no accessible name
