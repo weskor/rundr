@@ -142,7 +142,7 @@ pub fn words(p: &Pal, title: String, title_font: rune::TextStyle, description: O
 }
 
 pub fn plain(p: &Pal, key: &'static str, words: impl Into<String>) -> El {
-    row().key(key).w_full().px(16.0).py(12.0).child(muted(p, "words", words))
+    row().key(key).w_full().px(16.0).py(12.0).child(muted(p, "words", words).grow(1.0).min_w(0.0))
 }
 
 /// A row that opens and closes the rest of its card: a muted line of words (`1 failing · 5 passing`, `4 resolved`) with what pressing does, and a chevron.

@@ -48,7 +48,8 @@ const MENUS: &[Menu] = &[
     ("agents-open", "rundr-term-1", "ag-t1", "ag-t1", true, None),
     ("tabs-many", "space-sp1", "tabs-all", "tabs-all", false, None),
     ("files-tabs", "space-sp1", "files-more", "files-more", false, Some("popup-item-wrap")),
-    ("change-review", "space-sp1", "change-menu", "change-menu", false, Some("popup-item-expand")),
+    // Beside the terminals: the bar has no room for "Expand all" there, so the menu has it.
+    ("change-side", "space-sp1", "change-menu", "change-menu", false, Some("popup-item-expand")),
     ("change-review", "space-sp1", "change-tree-funnel", "change-tree-funnel", false, Some("popup-item-kind-source")),
     ("settings-terminal", "settings-nav-terminal", "colours-menu", "colours-menu", false, None),
 ];

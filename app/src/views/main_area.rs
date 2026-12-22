@@ -298,7 +298,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     let alone = crate::narrow::one_pane(s, tab).is_some();
     let zoomed = tab.zoomed.as_deref() == Some(n.id.as_str());
     let (zoom_id, split_id, menu_id, close_id, press_id, drag_id, context_id, hover_id, focus_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
-    let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &ic::COLLAPSE) } else { ("Zoom pane", &ic::EXPAND) };
+    let (zoom_label, zoom_icon) = if zoomed { ("Show all panes", &rundr_ui::icons::RESTORE) } else { ("Zoom pane", &rundr_ui::icons::MAXIMISE) };
     // Every action but close fades in on the pointer or the keyboard (`motion::reveal`); the dictation's mic is one, while no recording is on.
     let mic = rundr_feature_dictation::mic(s, k, focused);
     let has_mic = mic.is_some();

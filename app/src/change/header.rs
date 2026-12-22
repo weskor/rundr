@@ -1,15 +1,15 @@
-//! The Changes view's one bar, 48 pt under the side panel's strip, for all three modes: the mode switch at its left (`rundr_ui::view_bar`: words with counts, words, or three icons),
-//! the mode's own controls after it (Review's, the Walkthrough's: their crates draw them; the Overview's are the request's number and what fails in it), then the notices' chips (the
-//! popover that lists them is `space r`), a spinner while something is read or written, and the `⋯` menu. The change's title is not in it: it is the Overview's page title and the
-//! panel's tab tooltip. What gives way when the panel is narrow, in which order, is `rundr_change::bar`'s: this file measures what each piece takes, asks it what to draw, and
-//! draws that. The bar is the same height and in the same place in every mode, so switching modes does not move it.
+//! The Changes view's one bar, 48 pt under the side panel's strip, for all three modes. The strip above it says which view is shown ([`items`]: Review, Walkthrough, Overview); the bar holds
+//! only what acts on that view: the mode's own controls at its left (Review's, the Walkthrough's: their crates draw them; the Overview's are the request and its checks), then the notices'
+//! chips (the popover that lists them is `space r`), a spinner while something is read or written, and the `⋯` menu. The change's title is not in it: it is the Overview's page title and
+//! that view's tooltip. What gives way when the panel is narrow, in which order, is `rundr_change::bar`'s: this file measures what each piece takes, asks it what to draw, and draws that.
+//! The bar is the same height and in the same place in every mode, so switching modes does not move what is under it.
 
 use super::{ChangeView, request};
 use rundr_change::bar::{self as plan, GAP, Id, PAD, Part, Plan};
 use rundr_change::{Load, Mode};
 use super::frame::busy;
 use rundr_ui::layout::bar::BAR_H;
-use rundr_ui::view_bar::{self, Item};
+use rundr_feature_side::view::ViewTab;
 use rundr_ui::buttons::CONTROL_H;
 use crate::state::Rundr;
 use opencode_ui::palette::Pal;
@@ -17,24 +17,30 @@ use opencode_ui::popup::Align;
 use rundr_ui::tokens::border::line_bottom;
 use rune::{El, col, el, row};
 use rune_theme_opencode::icons as ic;
-use serde_json::json;
 
 /// The `⋯` menu's button and its gap, with the gap before the space that the row has between the controls' run and the tail (every part and the menu carry the gap before them; nothing carries that one), the spinner, and the least the notices take (their warning mark alone, in its chip, with its gap).
 const MENU_W: f32 = 2.0 * GAP + 28.0;
 const BUSY_W: f32 = GAP + CONTROL_H;
 const CHIPS_MIN: f32 = GAP + 30.0;
 
-/// The three modes as the switch shows them, with what follows each name.
-pub(crate) fn items(v: Option<&ChangeView>, mode: Mode) -> Vec<Item> {
+/// The three modes as the panel's strip shows them (`rundr_feature_side::view`), with what follows each name. A view that cannot be used says why in its tooltip.
+pub(crate) fn items(s: &Rundr, space: &str) -> Vec<ViewTab> {
+    let v = s.changes.get(space);
+    let mode = v.map_or(Mode::Review, |v| v.mode);
     let empty = v.is_some_and(|v| matches!(v.all_ref().subject.load, Load::Empty));
     let left = v.filter(|v| v.ready_to_read()).map(|v| v.file_count());
     let (walk_name, walk) = rundr_feature_walkthrough::states::tab(v);
-    let item = |mode_name: &'static str, name: &str, count: Option<String>, glyph, tip, active, enabled| Item { mode: mode_name, name: name.to_owned(), count, glyph, tip, active, enabled };
-    // A tab that cannot be used says why in its tooltip.
+    let review_tip = match left.as_ref().and_then(|c| c.tab_tip()) {
+        _ if empty => "Review (1): there is nothing to review".to_owned(),
+        Some(counts) => format!("Review (1)\n{counts}"),
+        None => "Review (1)".to_owned(),
+    };
+    let walk_tip = if empty { "Walkthrough (2): there is nothing to walk through" } else { "Walkthrough (2)" };
+    let item = |of: Mode, key: &'static str, name: &str, count: Option<String>, glyph, tip: String| ViewTab { mode: key, name: name.to_owned(), count, glyph, tip, dot: of == Mode::Review && s.sends.any_unseen(), active: mode == of, enabled: !empty || of == Mode::Overview };
     vec![
-        item("review", "Review", left.as_ref().and_then(|c| c.tab()), &ic::REVIEW, if empty { "Review (1): there is nothing to review" } else { "Review (1)" }, mode == Mode::Review, !empty),
-        item("walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, if empty { "Walkthrough (2): there is nothing to walk through" } else { "Walkthrough (2)" }, mode == Mode::Walkthrough, !empty),
-        item("overview", "Overview", None, &ic::BULLET_LIST, "Overview (3)", mode == Mode::Overview, true),
+        item(Mode::Review, "review", "Review", left.and_then(|c| c.tab()), &ic::REVIEW, review_tip),
+        item(Mode::Walkthrough, "walkthrough", walk_name, walk, &rundr_ui::icons::PLAY, walk_tip.to_owned()),
+        item(Mode::Overview, "overview", "Overview", s.request_info(space).map(rundr_explain::forge::reference), &ic::BULLET_LIST, request::said(s, space, "Overview (3)")),
     ]
 }
 
@@ -46,10 +52,8 @@ pub fn plan_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> (Plan, f32) {
 /// [`plan_of`] for a bar `avail` points wide (the stories draw the bar at each width).
 fn plan_at(s: &Rundr, v: Option<&ChangeView>, space: &str, avail: f32) -> (Plan, f32) {
     let mode = v.map_or(Mode::Review, |v| v.mode);
-    // The switch's form is the width's (the same in every mode); what its form takes is spent before the mode's controls.
-    let form = plan::switch_form(avail);
     let mut parts = Vec::new();
-    let mut fixed = 2.0 * PAD + MENU_W + view_bar::widths(&items(v, mode))[usize::from(form)];
+    let mut fixed = 2.0 * PAD + MENU_W;
     if let Some(v) = v.filter(|v| v.ready_to_read()) {
         let (mine, kept) = match mode {
             Mode::Review => rundr_feature_review::review::parts(s, v),
@@ -60,13 +64,13 @@ fn plan_at(s: &Rundr, v: Option<&ChangeView>, space: &str, avail: f32) -> (Plan,
         fixed += kept;
     }
     let k = rundr_ui::theme::kit(s.dark());
-    if let Some(w) = request::width(s, space, k, rundr_change::request::say(mode)).filter(|w| *w > 0.0) {
+    if let Some(w) = request::failing_w(s, space, k).filter(|_| mode != Mode::Overview) {
         parts.push(Part::new(Id::Request, &[GAP + w, 0.0]));
     }
     let notes = v.map(|v| super::notices::list(s, v, space)).unwrap_or_default();
     let notices = !notes.is_empty();
     let kept = fixed + if notices { CHIPS_MIN } else { 0.0 } + if busy(v) && !s.change_is_remote(space) { BUSY_W } else { 0.0 };
-    let mut plan = plan::fit(avail, kept, &parts, plan::order(mode)).with(Id::Switch, form);
+    let mut plan = plan::fit(avail, kept, &parts, plan::order(mode));
     let room = |plan: &Plan| {
         let used: f32 = kept - if notices { CHIPS_MIN } else { 0.0 } + parts.iter().map(|p| p.widths.get(usize::from(plan.level(p.id))).or(p.widths.last()).copied().unwrap_or(0.0)).sum::<f32>();
         (avail - used - GAP).max(0.0)
@@ -94,7 +98,7 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
     }
     Some(chips)
 }
-/// The bar: the switch, the mode's controls, and at the right the notices, the spinner and the menu. `layer` takes the popovers of all of them.
+/// The bar: the mode's controls, and at the right the notices, the spinner and the menu. `layer` takes the popovers of all of them.
 pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> El {
     build_at(s, v, space, layer, v.map_or(0.0, |v| v.browse.tree.card_w))
 }
@@ -106,7 +110,6 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
     let mode = v.map_or(Mode::Review, |v| v.mode);
     let (plan, room) = plan_at(s, v, space, avail);
     let mut bar = line_bottom(row().key("change-header").w_full().h(BAR_H).px(PAD).gap(GAP).center_y(), p.border);
-    bar = bar.child(view_bar::switch::<Rundr>(p, items(v, mode), plan.level(Id::Switch), |s, mode, tx| s.run("change.mode", json!({ "mode": mode }), tx)));
     let mut trail = Vec::new();
     if let Some(v) = v.filter(|v| v.ready_to_read()) {
         match mode {
@@ -123,12 +126,15 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
             _ => {}
         }
     }
+    if mode == Mode::Overview {
+        bar = bar.children(request::state(s, space, k));
+    }
     bar = bar.child(el().key("space").grow(1.0).min_w(0.0).a11y_hidden());
     // What stands after the space is one roving toolbar (one Tab stop, ← and → between its controls): the mode's right-hand controls, the request, the notices and the menu.
     let mut tail = row().key("change-tail").gap(GAP).center_y().min_w(0.0).shrink().children(trail);
-    // The request's number where the panel's tab does not say it, and what fails in it: pressing that is the Overview at the checks (`request::say`: the Overview has the page).
-    if plan.shown(Id::Request) {
-        tail = tail.children(request::link(s, space, rundr_ui::theme::kit(p.dark), rundr_change::request::say(mode)));
+    // What fails in the request (the strip's Overview has its number): pressing it is the Overview at the checks.
+    if mode != Mode::Overview && plan.shown(Id::Request) {
+        tail = tail.children(request::failing(s, space, k));
     }
     if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, room)) {
         tail = tail.child(chips);

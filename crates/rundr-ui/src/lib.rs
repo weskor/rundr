@@ -3,7 +3,6 @@
 //! - [`theme`]: the colour themes' tokens (`pal`, `kit`, the accent, the status colours, the space tiles) for the theme in force on the thread.
 //! - [`tokens`]: every value a design chose, named as OpenCode names it: colours, borders, elevation, radii, spacing, type and motion; no view writes one of its own.
 //! - [`fonts`]: which cut of a bundled font a weight asks for (OpenMono's Regular below 600, Bold from 600).
-//! - [`view_bar`]: the mode switch of the Changes view's one bar, in its three forms.
 //! - [`card`]: the raised card on the deep ground every surface of the window is, and the header rule under its bar.
 //! - [`scrolls`]: the scroller (gutter, pill, cue) every scrolling surface is built with.
 //! - [`progress_row`]: the one row a fraction is shown with.
@@ -81,7 +80,6 @@ pub mod tab_width;
 pub mod theme;
 pub mod theme_menu;
 pub mod tokens;
-pub mod view_bar;
 pub mod when;
 pub mod widgets;
 pub mod window;

@@ -79,7 +79,7 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
         layer.extend(rundr_feature_review::askview::agents(s, v, p));
         // The source control is Review's toolbar's; where there is none, "Compare against…" opens the same picker under the tabs.
         if v.mode != Mode::Review && s.changes.review.commits_pick.is_open() {
-            rundr_feature_review::commitpick::popover_under(s, v, k, layer, "view-switch");
+            rundr_feature_review::commitpick::popover_under(s, v, k, layer, "change-header");
         }
         // The file jump (`space f`) is OpenCode's quick open, over whichever mode is in front.
         if s.changes.review.picker.is_open() {

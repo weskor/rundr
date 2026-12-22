@@ -2,23 +2,23 @@
 
 use crate::state::Rundr;
 use rundr_feature_side::machine::{By, State};
-use rundr_feature_side::view::{self as region, Strip, TabDesc};
+use rundr_feature_side::view::{self as region, Strip, TabDesc, Views};
 use rundr_ui::tokens::{motion, space};
 use rundr_ui::window::Panel;
 use rune::{Cx, El, Transition, SpringPair};
 use rune_kit::Kit;
 
-/// What a panel's tab and its titlebar button say of it: Changes carries the request's number where the space has one and the count of its files left to view; Files its name.
+/// What a panel's tab and its titlebar button say of it: Changes carries the count of its files left to view and has the request in its tooltip; Files its name.
 pub(crate) fn describe(s: &Rundr, panel: Panel, space: &str) -> TabDesc {
     match panel {
         Panel::Changes => {
-            let (label, tip) = crate::change::request::tab_words(s, space);
+            let tip = crate::change::request::said(s, space, "Changes");
             // The files left to view: the count is the review's own measure, and the tooltip says what it counts.
             let files = s.change_figure(space).map(|t| rundr_change::count::FileCount::of_tally(&t));
             let count = files.as_ref().and_then(|c| c.tab());
             let tip = files.and_then(|c| c.tab_tip()).map_or(tip.clone(), |n| format!("{tip}\n{n}"));
             // A dot while an agent answered a note or a question and nothing has looked at the answer yet.
-            TabDesc { panel, label, count, tip, command: "change.open", glyph: &rune_theme_opencode::icons::REVIEW, dot: s.sends.any_unseen() }
+            TabDesc { panel, label: "Changes".to_owned(), count, tip, command: "change.open", glyph: &rune_theme_opencode::icons::REVIEW, dot: s.sends.any_unseen() }
         }
         Panel::Files => TabDesc { panel, label: "Files".to_owned(), count: None, tip: "The files of this space".to_owned(), command: "files.open", glyph: &rune_theme_opencode::icons::FILETREE, dot: false },
         // The dot: something an agent showed that nobody looked at (the panel never opens by itself).
@@ -43,7 +43,13 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
     };
     let remote = s.change_is_remote(space);
     let add = tabs.closed().filter(|panel| !(*panel == Panel::Files && remote)).map(|panel| &descs[Panel::ALL.iter().position(|p| *p == panel).unwrap_or(0)]);
-    let strip = region::strip::<Rundr>(p, &Strip { tabs: &descs, open: tabs, owner: state.owner(), add, agent: rundr_feature_agent_panel::available(s, space), maximised, keymap: &s.keymap });
+    // A view pressed while another tab is in front brings Changes in front with it.
+    let press = |s: &mut Rundr, mode: &'static str, tx: &mut rune::Tx| {
+        rundr_feature_side::SideHost::side_select(s, Panel::Changes, tx);
+        s.run("change.mode", serde_json::json!({ "mode": mode }), tx);
+    };
+    let views = Views { items: crate::change::header::items(s, space), press };
+    let strip = region::strip::<Rundr>(p, &Strip { width: s.side.panel_w, views, tabs: &descs, open: tabs, owner: state.owner(), add, agent: rundr_feature_agent_panel::available(s, space), maximised, keymap: &s.keymap });
     let card = rundr_ui::region::wrap("side", rundr_ui::region::Fill::Grow, region::card_of::<Rundr>(p, strip, content));
     if matches!(maximised, Some(By::Person | By::Narrow)) {
         return region::maximised(p, card);

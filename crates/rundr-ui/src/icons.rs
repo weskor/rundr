@@ -4,6 +4,18 @@
 use rune::{Color, Icon};
 use rune_theme_opencode::icons as ic;
 
+/// A pane or the side panel over the whole main area (Lucide's `maximize-2`, drawn on the 16 unit grid): two arrows out of the middle. OpenCode's up and down pair is "expand all" here.
+pub static MAXIMISE: Icon = Icon {
+    name: "rundr-maximise",
+    view: 16.0,
+    body: r#"<path d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9.5 6.5M2.5 13.5L6.5 9.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+/// Back from [`MAXIMISE`] (Lucide's `minimize-2`): the two arrows into the middle.
+pub static RESTORE: Icon = Icon {
+    name: "rundr-restore",
+    view: 16.0,
+    body: r#"<path d="M13.5 6.5H9.5V2.5M2.5 9.5H6.5V13.5M9.5 6.5L13.5 2.5M6.5 9.5L2.5 13.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 /// The agents list's priority sort (Lucide's `clock`, drawn on the 16 unit grid with its strokes on pixel columns).
 pub static CLOCK: Icon = Icon {
     name: "rundr-clock",

@@ -86,7 +86,7 @@ fn the_tabs_the_bar_the_summary_and_your_review_cannot_disagree_on_how_many_file
             assert_eq!((count.viewed, v.hidden_files().len()), (viewed, if hide { 2 } else { 0 }), "hide {hide}");
             assert_eq!(rundr_feature_review::review::Bits::of(v).viewed_words(), count.viewed_words(), "hide {hide}: the bar");
             assert_eq!(rundr_feature_review::summary::rows(v)[0].figure, count.figure(), "hide {hide}: the Summary");
-            let review_tab = crate::change::header::items(Some(v), rundr_change::Mode::Review).remove(0).count;
+            let review_tab = crate::change::header::items(&s, "sp1").remove(0).count;
             assert_eq!(review_tab, count.tab(), "hide {hide}: the Review tab");
             let panel_tab = crate::side::view::describe(&s, rundr_ui::window::Panel::Changes, "sp1").count;
             assert_eq!(panel_tab, count.tab(), "hide {hide}: the panel's tab");

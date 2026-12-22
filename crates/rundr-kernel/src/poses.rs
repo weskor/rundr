@@ -390,6 +390,11 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("split", "tooltip-with-keycap", &[Hover("sidebar-toggle")]),
     Pose::new("split", "tooltip-on-header-button", &[Hover("header-p2"), Hover("menu-p2")]),
     // The spaces menu: a row lit, a submenu open.
+    // A view of Changes pressed while Files is in front brings Changes in front, on that view.
+    Pose::new("side-both-files", "view-press", &[Tap("tab-overview")]),
+    Pose::new("side-both-files", "view-hover", &[Hover("tab-walkthrough")]),
+    // The source picker has no control of its own on the Overview: it opens under the bar.
+    Pose::new("side-overview", "compare", &[Tap("change-menu"), Key("Down"), Key("Enter")]),
     Pose::new("spaces-menu", "menu-row-lit", &[Hover("popup-item-rename")]),
     Pose::new("spaces-menu", "menu-row-pressed", &[Press("popup-item-rename")]),
     Pose::new("spaces-menu", "submenu-open", &[Hover("popup-item-open-in")]),

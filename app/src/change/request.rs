@@ -1,8 +1,8 @@
-//! What the Change view says of the space's request (found by `requests::Watcher`): its number in the header as a quiet link that opens it
-//! in the browser, its title, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
+//! What the Change view says of the space's request (found by `requests::Watcher`): its number in the Overview's bar as a quiet link that opens it
+//! in the browser, what fails in it, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
 //! The view itself still compares with what `rundr_explain::change::for_space` says; this only tells.
 
-use rundr_change::request::{Say, targets_elsewhere};
+use rundr_change::request::targets_elsewhere;
 use crate::state::Rundr;
 use rundr_ui::layout::{control, space};
 use rune::{Cursor, El, Tx, el, row, text};
@@ -10,28 +10,20 @@ use rune_kit::Kit;
 use rundr_explain::forge::{self, RequestInfo};
 use serde_json::json;
 
-/// The request's number (`!565`, `#12`): a link where the address may be opened (`https://` on the origin's own host), plain text where it may not. With failing checks a neutral chip
-/// follows it (a danger dot and `1 failing`, "failing" before the checks were read), pressable: it opens the Overview at the checks. The link's tooltip names the request's state and adds
-/// the checks' figures. What of the two is drawn is `say`'s.
-pub fn link(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<El> {
+/// What the Overview's bar says of the request: its number (`!565`, `#12`), a link where the address may be opened (`https://` on the origin's own host) and plain text where it may not, then
+/// what fails in it as the chip the other views have, or how its checks stand. The link's tooltip names the request's state and adds the checks' figures.
+pub fn state(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
     let info = s.request_info(space)?;
     let c = &k.c;
-    let failing = say.failing().then(|| failing_words(s, space, info)).flatten();
-    if !say.number() {
-        return failing.map(|said| chip(k, said));
-    }
     let words = forge::reference(info);
+    let checks = rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space));
     let label = text(words.clone()).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden();
+    let number = row().key("change-request").h(rundr_ui::tokens::space::HIT).px(space::XS).center();
     let number = if info.openable_url().is_none() {
-        row().key("change-request").h(control::SMALL).px(space::XS).ml(-space::XS).center().child(label)
+        number.child(label)
     } else {
         let opening = space.to_owned();
-        let link = row()
-            .key("change-request")
-            .h(control::SMALL)
-            .px(space::XS)
-            .ml(-space::XS)
-            .center()
+        let link = number
             .radius(k.radius.sm)
             .hover(c.hover)
             .cursor(Cursor::Pointer)
@@ -39,14 +31,26 @@ pub fn link(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<El> {
             .label(format!("Open {words} in the browser"))
             .child(label)
             .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
-        let tip = request_tip(info, rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space)).as_deref());
+        let tip = request_tip(info, checks.as_deref());
         rundr_ui::widgets::tip(link, &match freshness(s, space) {
             Some(line) => format!("{tip}\n{line}"),
             None => tip,
         })
     };
-    let Some(said) = failing else { return Some(number) };
-    Some(row().key("change-request-group").center_y().child(number).child(text("\u{b7}").font(k.ty.small_medium).color(c.text_faint).single_line().a11y_hidden()).child(chip(k, said)))
+    let quiet = |words: String| text(words).font(k.ty.small_medium).color(c.text_muted).single_line();
+    let after = failing(s, space, k).or_else(|| checks.map(|words| quiet(words).truncate_fade().shrink().min_w(0.0)));
+    Some(row().key("change-request-group").gap(space::XS).center_y().min_w(0.0).shrink().child(number).children(after))
+}
+
+/// The chip of what fails in the space's request, or none where no check does. Pressing it opens the Overview at the checks.
+pub fn failing(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
+    failing_words(s, space, s.request_info(space)?).map(|said| chip(k, said))
+}
+
+/// How wide [`failing`] is.
+pub fn failing_w(s: &Rundr, space: &str, k: &Kit) -> Option<f32> {
+    let said = failing_words(s, space, s.request_info(space)?)?;
+    Some(6.0 + 6.0 + rune::text::measure(&said, &[], k.ty.small_medium, None).0 + 2.0 * space::XS)
 }
 
 /// The chip of what fails: neutral words with the danger hue as a dot (status is never a header's text).
@@ -64,20 +68,6 @@ fn chip(k: &Kit, said: String) -> El {
     rundr_ui::buttons::leaves_keys(rundr_ui::widgets::tip(chip, "Show the failing checks"))
 }
 
-/// How wide [`link`] is (the number, and the chip after it where checks fail), or none where the space has no request.
-pub fn width(s: &Rundr, space: &str, k: &Kit, say: Say) -> Option<f32> {
-    let info = s.request_info(space)?;
-    let said = |words: &str| rune::text::measure(words, &[], k.ty.small_medium, None).0;
-    let failing = say.failing().then(|| failing_words(s, space, info)).flatten();
-    let chip = |failing: &str| 6.0 + 6.0 + said(failing) + 2.0 * space::XS;
-    match (say.number(), failing) {
-        (true, Some(failing)) => Some(said(&forge::reference(info)) + space::XS + said("\u{b7}") + chip(&failing)),
-        (true, None) => Some(said(&forge::reference(info)) + space::XS),
-        (false, Some(failing)) => Some(chip(&failing)),
-        (false, None) => None,
-    }
-}
-
 /// What the chip says (`1 failing`, "Failing" before the checks were read), or none where no check fails.
 fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
     let failing = match s.request_details_of(space) {
@@ -87,17 +77,10 @@ fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
     (failing > 0).then(|| if s.request_details_of(space).is_some() { format!("{failing} failing") } else { "Failing".to_owned() })
 }
 
-/// The words of the Changes panel's tab in the side region's strip: its label, the request's number (`!565`, `#12`) where the space has a request and
-/// "Changes" where it has none, and its tooltip, which says "Changes" and, for a request, its number and title.
-pub fn tab_words(s: &Rundr, space: &str) -> (String, String) {
-    match s.request_info(space) {
-        Some(info) => {
-            let number = forge::reference(info);
-            let tip = if info.title.is_empty() { format!("Changes \u{b7} {number}") } else { format!("Changes \u{b7} {number} \u{b7} {}", info.title) };
-            (number, tip)
-        }
-        None => ("Changes".to_owned(), "Changes".to_owned()),
-    }
+/// `name` (a tab's tooltip) with the space's request after it, where it has one: "Changes \u{b7} !565 \u{b7} Its title".
+pub fn said(s: &Rundr, space: &str, name: &str) -> String {
+    let Some(info) = s.request_info(space) else { return name.to_owned() };
+    [name, &forge::reference(info), &info.title].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 fn request_tip(info: &RequestInfo, checks: Option<&str>) -> String {

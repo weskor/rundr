@@ -20,7 +20,7 @@ pub const POSES: &[Pose] = &[
     // where the row shows (the census's `pose-covered-controls` reads a control as far as an opaque header lets it show: scripts/census-cover.mjs).
     Pose::new("change-review", "scrolled", &[Tap("change-tree-filter-field"), Key("Escape"), Key("ctrl+d"), Key("ctrl+d")]),
     Pose::new("change-review", "diff-range-drag", &[Drag("df0.c14/gutter", "df0.c16/gutter")]),
-    // The bar: the switch, the toolbar after it (the source, the arrows, the counts), the fold pair, the layout pair and the viewed toggle are groups of their own.
+    // The strip's views are one group; in the bar the toolbar at its left (the tree toggle, the source, the arrows, the counts), the fold pair, the layout pair and the viewed toggle are groups of their own.
     Pose::new("change-review", "view-switch-focus", &[Tap("change-tree-filter-field"), Key("shift+Tab"), Key("shift+Tab"), Key("shift+Tab"), Expect("tab-review")]),
     Pose::new("change-review", "toolbar-focus", &[Tap("change-tree-filter-field"), Key("shift+Tab"), Key("shift+Tab"), Expect("change-tree-toggle")]),
     Pose::new("change-review", "toolbar-arrows", &[Tap("change-tree-filter-field"), Key("shift+Tab"), Key("shift+Tab"), Key("Right"), Key("Right"), Key("Right"), Expect("file-next")]),

@@ -5,12 +5,10 @@ use super::*;
 use crate::Mode;
 
 const MENU: f32 = 36.0; // `⋯` and the gap before it
-/// The switch in its three forms: with counts, in words, as icons.
-const SWITCH: [f32; 3] = [340.0, 262.0, 96.0];
 
-/// What does not give way at a panel `width`: the insets, the menu, the switch in the form that width gives it, and the mode's own (`kept`).
-fn fixed(width: f32, kept: f32) -> f32 {
-    2.0 * PAD + MENU + SWITCH[usize::from(switch_form(width))] + kept
+/// What does not give way: the insets, the menu, and the mode's own (`kept`).
+fn fixed(kept: f32) -> f32 {
+    2.0 * PAD + MENU + kept
 }
 
 fn review() -> (Vec<Part>, f32) {
@@ -42,11 +40,10 @@ fn walkthrough() -> (Vec<Part>, f32) {
 }
 
 fn overview() -> (Vec<Part>, f32) {
-    (vec![Part::new(Id::Request, &[8.0 + 120.0, 0.0])], 0.0)
+    (Vec::new(), 0.0)
 }
 
-const ALL: [Id; 17] = [
-    Id::Switch,
+const ALL: [Id; 16] = [
     Id::Counts,
     Id::Index,
     Id::Totals,
@@ -73,43 +70,26 @@ fn drawn(plan: Plan) -> String {
 
 fn at(mode: Mode, mode_parts: &(Vec<Part>, f32), width: f32) -> String {
     let (parts, kept) = mode_parts;
-    drawn(fit(width, fixed(width, *kept), parts, order(mode)).with(Id::Switch, switch_form(width)))
-}
-
-#[test]
-fn the_switch_is_a_function_of_the_width_alone_so_a_mode_never_moves_it() {
-    for (width, form) in [(0.0, 0), (1920.0, 0), (1280.0, 0), (840.0, 0), (839.0, 1), (700.0, 1), (640.0, 1), (639.0, 2), (480.0, 2), (352.0, 2), (320.0, 2)] {
-        assert_eq!(switch_form(width), form, "at {width}");
-    }
-    // Whatever the mode asks of the rest of the bar, the switch is what the width says.
-    for width in [320.0, 352.0, 480.0, 640.0, 840.0, 1280.0] {
-        for (mode, mode_parts) in [(Mode::Review, review()), (Mode::Walkthrough, walkthrough()), (Mode::Overview, overview())] {
-            let (parts, kept) = &mode_parts;
-            let plan = fit(width, fixed(width, *kept), parts, order(mode)).with(Id::Switch, switch_form(width));
-            assert_eq!(plan.level(Id::Switch), switch_form(width), "{mode:?} at {width}");
-        }
-    }
+    drawn(fit(width, fixed(*kept), parts, order(mode)))
 }
 
 #[test]
 fn review_gives_the_info_first_then_the_controls_in_the_stated_order() {
     let parts = review();
-    // `Switch:n` is the switch's form, which is the width's (above); the rest is what the order has given up to fit what is left.
     for (width, want) in [
-        (1600.0, "everything"),
-        (1500.0, "Fold:1"),
-        (1400.0, "Fold:1 Layout:1"),
-        (1280.0, "Fold:1 Layout:1 Viewed:1 Request:1"),
-        (1200.0, "Counts:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (1000.0, "Counts:1 Index:1 Totals:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (900.0, "Counts:1 Index:1 Totals:1 Fold:2 Layout:1 Viewed:1 Request:1"),
-        (760.0, "Switch:1 Counts:1 Index:1 Totals:1 Fold:2 Layout:2 Viewed:1 Request:1"),
-        (640.0, "Switch:1 Counts:1 Index:1 Totals:1 Source:1 Fold:2 Layout:2 Viewed:1 Request:1"),
-        (480.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Fold:2 Layout:2 Viewed:1 Request:1"),
-        (400.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
-        (336.0, "Switch:2 Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
+        (1260.0, "everything"),
+        (1160.0, "Fold:1"),
+        (1060.0, "Fold:1 Layout:1"),
+        (940.0, "Fold:1 Layout:1 Viewed:1 Request:1"),
+        (860.0, "Counts:1 Fold:1 Layout:1 Viewed:1 Request:1"),
+        (660.0, "Counts:1 Index:1 Totals:1 Fold:1 Layout:1 Viewed:1 Request:1"),
+        (560.0, "Counts:1 Index:1 Totals:1 Fold:2 Layout:1 Viewed:1 Request:1"),
+        (498.0, "Counts:1 Index:1 Totals:1 Fold:2 Layout:2 Viewed:1 Request:1"),
+        (384.0, "Counts:1 Index:1 Totals:1 Source:1 Fold:2 Layout:2 Viewed:1 Request:1"),
+        (304.0, "Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
+        (240.0, "Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
         // The last step: the viewed figure is only its count.
-        (320.0, "Switch:2 Counts:1 Index:2 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
+        (224.0, "Counts:1 Index:2 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
     ] {
         assert_eq!(at(Mode::Review, &parts, width), want, "review at {width}");
     }
@@ -119,18 +99,18 @@ fn review_gives_the_info_first_then_the_controls_in_the_stated_order() {
 fn walkthrough_and_overview_give_way_in_their_own_order() {
     let parts = walkthrough();
     for (width, want) in [
-        (1000.0, "everything"),
-        (840.0, "Request:1"),
-        (700.0, "Switch:1 Open:1 Request:1"),
-        (480.0, "Switch:2 Speak:1 Open:1 Request:1"),
-        (352.0, "Switch:2 Steps:1 Arrows:1 Speak:1 Open:1 Request:1"),
-        (320.0, "Switch:2 Steps:1 Arrows:1 Speak:1 Open:2 Request:1"),
+        (660.0, "everything"),
+        (500.0, "Request:1"),
+        (438.0, "Open:1 Request:1"),
+        (384.0, "Speak:1 Open:1 Request:1"),
+        (256.0, "Steps:1 Arrows:1 Speak:1 Open:1 Request:1"),
+        (224.0, "Steps:1 Arrows:1 Speak:1 Open:2 Request:1"),
     ] {
         assert_eq!(at(Mode::Walkthrough, &parts, width), want, "walkthrough at {width}");
     }
     let parts = overview();
-    for (width, want) in [(1280.0, "everything"), (840.0, "everything"), (700.0, "Switch:1"), (320.0, "Switch:2")] {
-        assert_eq!(at(Mode::Overview, &parts, width), want, "overview at {width}");
+    for width in [1280.0, 320.0] {
+        assert_eq!(at(Mode::Overview, &parts, width), "everything", "overview at {width}");
     }
 }
 
@@ -138,24 +118,20 @@ fn walkthrough_and_overview_give_way_in_their_own_order() {
 fn a_narrower_bar_never_draws_more_than_a_wider_one_and_never_draws_what_does_not_fit_while_it_can_give_something_up() {
     for (mode, mode_parts) in [(Mode::Review, review()), (Mode::Walkthrough, walkthrough()), (Mode::Overview, overview())] {
         let (parts, kept) = &mode_parts;
-        // The switch changes form at its own widths, which moves what is left for the rest: the rest is compared between the same two forms.
-        let mut last: Option<(Plan, u8)> = None;
+        let mut last: Option<Plan> = None;
         let mut width = 2000.0;
         while width >= 280.0 {
-            let form = switch_form(width);
-            let plan = fit(width, fixed(width, *kept), parts, order(mode)).with(Id::Switch, form);
-            if let Some((before, last_form)) = last
-                && last_form == form
-            {
+            let plan = fit(width, fixed(*kept), parts, order(mode));
+            if let Some(before) = last {
                 for p in parts {
                     assert!(plan.level(p.id) >= before.level(p.id), "{mode:?} at {width}: {:?} came back", p.id);
                 }
             }
-            let need = fixed(width, *kept) + parts.iter().map(|p| p.width(plan.level(p.id))).sum::<f32>();
-            let leanest = fit(1.0, fixed(width, *kept), parts, order(mode)).with(Id::Switch, form);
+            let need = fixed(*kept) + parts.iter().map(|p| p.width(plan.level(p.id))).sum::<f32>();
+            let leanest = fit(1.0, fixed(*kept), parts, order(mode));
             // Either it fits, or it is the leanest the mode's order goes.
             assert!(need <= width || plan == leanest, "{mode:?} at {width}: needs {need}");
-            last = Some((plan, form));
+            last = Some(plan);
             width -= 8.0;
         }
     }
@@ -164,10 +140,10 @@ fn a_narrower_bar_never_draws_more_than_a_wider_one_and_never_draws_what_does_no
 #[test]
 fn before_the_card_is_laid_out_everything_is_drawn_and_a_piece_the_bar_lacks_is_never_touched() {
     let (parts, kept) = review();
-    assert_eq!(drawn(fit(0.0, fixed(0.0, kept), &parts, order(Mode::Review))), "everything");
+    assert_eq!(drawn(fit(0.0, fixed(kept), &parts, order(Mode::Review))), "everything");
     // A Review bar with no viewed toggle (no file under the cursor) and no counts: the steps that name them change nothing.
     let lean: Vec<Part> = parts.into_iter().filter(|p| !matches!(p.id, Id::Viewed | Id::Counts)).collect();
-    let plan = fit(352.0, fixed(352.0, kept), &lean, order(Mode::Review));
+    let plan = fit(352.0, fixed(kept), &lean, order(Mode::Review));
     assert_eq!(plan.level(Id::Viewed), 0);
     assert_eq!(plan.level(Id::Counts), 0);
 }

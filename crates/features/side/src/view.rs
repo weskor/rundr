@@ -7,10 +7,9 @@ use crate::resize;
 use crate::width::Widths;
 use crate::SideHost;
 use opencode_ui::palette::Pal;
-use opencode_ui::focus::FocusExt as _;
 use opencode_ui::style::INSTANT;
 use rundr_settings::keys::{Keymap, tip_keys};
-use rundr_ui::tokens::{border, motion, radius, space, ty};
+use rundr_ui::tokens::{border, radius, space, ty};
 use rundr_ui::window::Panel;
 use rundr_ui::{card, pane};
 use rune::{Color, Drag, El, Icon, Phase, Transition, Tx, col, el, icon, row, text};
@@ -33,8 +32,35 @@ pub struct TabDesc {
     pub dot: bool,
 }
 
+/// One view of the change: Review, Walkthrough or Overview. Each is a tab of the strip while the region holds Changes, whichever tab is in front.
+pub struct ViewTab {
+    /// What a press names, and the element's key (`tab-<name>`).
+    pub mode: &'static str,
+    pub name: String,
+    /// What follows the name when the strip has the room: `2/4`, `7`, `!565`.
+    pub count: Option<String>,
+    pub glyph: &'static Icon,
+    /// The tooltip, with the key: `Review (1)`.
+    pub tip: String,
+    /// Something here was not looked at yet.
+    pub dot: bool,
+    /// It is the view Changes shows (and the tab in front, while Changes is).
+    pub active: bool,
+    pub enabled: bool,
+}
+
+/// The views of Changes and what a press on one does.
+pub struct Views<H> {
+    pub items: Vec<ViewTab>,
+    pub press: fn(&mut H, &'static str, &mut Tx),
+}
+
 /// Everything the strip is drawn from.
-pub struct Strip<'a> {
+pub struct Strip<'a, H> {
+    /// How wide the card is (0: not laid out yet).
+    pub width: f32,
+    /// What stands for Changes in the strip.
+    pub views: Views<H>,
     pub tabs: &'a [TabDesc],
     pub open: Tabs,
     /// Who has the keyboard: the front tab's label is in the base ink while the panel has it, muted while it does not (OpenCode's resting label).
@@ -63,55 +89,131 @@ fn ghost(p: &'static Pal, key: &str, glyph: &'static Icon, label: &str) -> El {
     rundr_ui::buttons::leaves_keys(b)
 }
 
-fn tab<H: SideHost>(p: &'static Pal, s: &Strip, d: &TabDesc) -> El {
-    let front = s.open.front == d.panel;
-    let lit = front && s.owner == Owner::Panel;
-    let panel = d.panel;
-    // 20 pt drawn, 24 pt to hit (`slot_button`).
-    let close = rundr_ui::widgets::slot_button(rundr_ui::theme::kit(p.dark), &rune_theme_opencode::icons::XMARK_SMALL)
-        .key(format!("side-tab-close-{}", d.panel.word()))
-        .label(format!("Close {}", d.label))
-        .on_press(move |h: &mut H, tx: &mut Tx| h.side_close_tab(panel, tx));
-    let close = rundr_ui::buttons::leaves_keys(close);
-    // The front tab always carries its cross; another's shows on hover.
-    let close = if front { close } else { motion::reveal(close) };
-    let mut label = row().key(format!("side-tab-label-{}", d.panel.word())).gap(space::S3).center_y().min_w(0.0).shrink().child(icon(d.glyph, space::ICON).color(if front { p.icon } else { p.icon_muted }).a11y_hidden()).child(
-        text(d.label.clone()).font(ty::UI_MED).color(if lit { p.text } else { p.muted }).single_line().truncate_fade().shrink().min_w(0.0),
-    );
-    if let Some(count) = &d.count {
-        label = label.child(text(count.clone()).font(ty::COUNT).color(p.muted).single_line());
-    }
-    if d.dot {
-        label = label.child(el().key(format!("side-tab-dot-{}", d.panel.word())).size(7.0, 7.0).radius(radius::round(7.0)).fill(p.accent).a11y_hidden());
-    }
-    let tab = row()
-        .key(format!("side-tab-{}", d.panel.word()))
+/// How the strip gives way as the card narrows, the richest first: whether the counts are shown, whether the views are icons, whether the other tabs are. The views' names go last: they are
+/// what the panel shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Form {
+    counts: bool,
+    views: bool,
+    others: bool,
+}
+
+const FORMS: [Form; 4] = [
+    Form { counts: true, views: false, others: false },
+    Form { counts: false, views: false, others: false },
+    Form { counts: false, views: false, others: true },
+    Form { counts: false, views: true, others: true },
+];
+
+/// The first of [`FORMS`] whose tabs, as wide as `need` says, fit `room`; the leanest where none does.
+fn form(room: f32, need: impl Fn(Form) -> f32) -> Form {
+    FORMS.into_iter().find(|f| need(*f) <= room).unwrap_or(FORMS[FORMS.len() - 1])
+}
+
+/// What a tab says, and whether it is on: the anatomy every tab of the strip shares.
+struct Face<'a> {
+    name: &'a str,
+    count: Option<&'a str>,
+    glyph: &'static Icon,
+    dot: bool,
+    front: bool,
+    /// Its name is not drawn: the icon stands for it.
+    icon: bool,
+    enabled: bool,
+}
+
+const TAB_PAD: f32 = 10.0;
+const DOT: f32 = 7.0;
+
+/// How wide a tab is: `cross` of its own or not. Every name is in the one weight, so a tab is as wide on as off.
+fn face_w(f: &Face, cross: bool) -> f32 {
+    let words = |style, w: &str| rune::text::measure(w, &[], style, None).0;
+    let mut w = 2.0 * TAB_PAD + if f.icon { space::ICON } else { words(ty::UI_MED, f.name) };
+    w += f.count.map_or(0.0, |c| space::S3 + words(ty::COUNT, c));
+    w += if f.dot { space::S3 + DOT } else { 0.0 };
+    // The cross brings its own inset to the tab's end.
+    w + if cross { space::S3 + space::HIT + space::S2 - TAB_PAD } else { 0.0 }
+}
+
+fn face(p: &'static Pal, f: &Face, lit: bool, cross: Option<El>) -> El {
+    let ink = if !f.enabled && !f.front { p.faint } else if f.front && lit { p.text } else { p.muted };
+    let mut tab = row()
         .h(space::H_CONTROL)
-        .pl(space::S4)
-        .pr(space::S2)
+        .pl(TAB_PAD)
+        .pr(if cross.is_some() { space::S2 } else { TAB_PAD })
         .gap(space::S3)
         .center_y()
-        .shrink()
         .radius(radius::CONTROL)
-        .hover_group()
-        .fill(if front { p.layer2 } else { Color::TRANSPARENT })
-        .hover(if front { p.layer2 } else { p.hover })
+        .fill(if f.front { p.layer2 } else { Color::TRANSPARENT })
+        .hover(if f.front { p.layer2 } else { p.hover })
         .hover_motion(INSTANT, INSTANT)
         .role("tab")
-        .focus_selected(front)
-        .focus_inset(p)
-        .on_press(move |h: &mut H, tx: &mut Tx| h.side_select(panel, tx))
-        .child(label)
-        .child(close);
+        .label(f.name.to_owned())
+        .focus_selected(f.front);
+    tab = if f.icon {
+        tab.child(icon(f.glyph, space::ICON).color(if f.front { p.icon } else if f.enabled { p.icon_muted } else { p.faint }).a11y_hidden())
+    } else {
+        tab.child(text(f.name.to_owned()).font(ty::UI_MED).color(ink).single_line().key("name"))
+    };
+    if let Some(count) = f.count {
+        tab = tab.child(text(count.to_owned()).font(ty::COUNT).color(p.muted).single_line().key("count"));
+    }
+    if f.dot {
+        tab = tab.child(el().key("dot").size(DOT, DOT).radius(radius::round(DOT)).fill(p.accent).a11y_hidden());
+    }
+    tab.children(cross)
+}
+
+/// Files or Agent in the strip. Only the tab in front has a cross: the views of Changes have none, being three tabs of one panel.
+fn tab<H: SideHost>(p: &'static Pal, s: &Strip<H>, d: &TabDesc, f: &Face) -> El {
+    let panel = d.panel;
+    // 20 pt drawn, 24 pt to hit (`slot_button`).
+    let cross = f.front.then(|| {
+        let close = rundr_ui::widgets::slot_button(rundr_ui::theme::kit(p.dark), &rune_theme_opencode::icons::XMARK_SMALL)
+            .key(format!("side-tab-close-{}", panel.word()))
+            .label(format!("Close {}", d.label))
+            .on_press(move |h: &mut H, tx: &mut Tx| h.side_close_tab(panel, tx));
+        rundr_ui::buttons::leaves_keys(close)
+    });
+    let tab = face(p, f, s.owner == Owner::Panel, cross).key(format!("side-tab-{}", panel.word())).on_press(move |h: &mut H, tx: &mut Tx| h.side_select(panel, tx));
+    let tab = rundr_ui::buttons::member(tab, p);
     tip_keys(s.keymap, tab, &d.tip, Some(d.command))
 }
 
-/// The strip: 48 pt, 12 in from each side, the tabs, `+`, and at the end the maximise or restore button and the close button.
-pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip) -> El {
-    let mut tabs = row().key("side-tabs").gap(space::S2).center_y().min_w(0.0).shrink();
-    for d in s.tabs.iter().filter(|d| s.open.has(d.panel) || (s.agent && d.panel == Panel::Agent)) {
-        tabs = tabs.child(tab::<H>(p, s, d));
-    }
+/// A view of Changes in the strip. One that cannot be used says why in its tooltip.
+fn view<H: SideHost>(p: &'static Pal, s: &Strip<H>, v: &ViewTab, f: &Face) -> El {
+    let (mode, press) = (v.mode, s.views.press);
+    let tab = face(p, f, s.owner == Owner::Panel, None).key(format!("tab-{mode}")).help(v.tip.clone());
+    if v.enabled { rundr_ui::buttons::member(tab.on_press(move |h: &mut H, tx: &mut Tx| press(h, mode, tx)), p) } else { tab.inert() }
+}
+
+/// The strip: 48 pt, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end the maximise or restore button and the close button.
+pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
+    let open: Vec<&TabDesc> = s.tabs.iter().filter(|d| d.panel != Panel::Changes && (s.open.has(d.panel) || (s.agent && d.panel == Panel::Agent))).collect();
+    let views: &[ViewTab] = if s.open.has(Panel::Changes) { &s.views.items } else { &[] };
+    let in_front = s.open.front == Panel::Changes;
+    let of_view = |v, f: Form| {
+        let v: &ViewTab = v;
+        Face { name: &v.name, count: v.count.as_deref().filter(|_| f.counts), glyph: v.glyph, dot: v.dot, front: in_front && v.active, icon: f.views, enabled: v.enabled }
+    };
+    let of_tab = |d, f: Form| {
+        let d: &TabDesc = d;
+        Face { name: &d.label, count: d.count.as_deref().filter(|_| f.counts), glyph: d.glyph, dot: d.dot, front: s.open.front == d.panel, icon: f.others, enabled: true }
+    };
+    // The insets, and the buttons after the tabs with the gap before each (the empty part between them has one too).
+    let buttons = 1 + usize::from(s.add.is_some()) + usize::from(s.maximised != Some(By::Narrow));
+    let fixed = 2.0 * space::S5 + buttons as f32 * (space::H_CONTROL + space::S4) + space::S4;
+    let form = if s.width <= 0.0 {
+        FORMS[0]
+    } else {
+        form(s.width - fixed, |f| {
+            let tabs = views.iter().map(|v| face_w(&of_view(v, f), false)).chain(open.iter().map(|d| of_tab(d, f)).map(|t| face_w(&t, t.front)));
+            tabs.map(|w| w + space::S2).sum::<f32>()
+        })
+    };
+    let tabs = row().key("side-tabs").gap(space::S2).center_y();
+    let tabs = tabs.children(views.iter().map(|v| view(p, s, v, &of_view(v, form)))).children(open.iter().map(|d| tab(p, s, d, &of_tab(d, form))));
+    let tabs = rundr_ui::roving::tabs(tabs, "Side panel");
     let mut bar = row().key("side-strip").w_full().h(space::H_BAR).pl(space::S5).pr(space::S5).gap(space::S4).center_y().child(tabs);
     if let Some(add) = s.add {
         let panel = add.panel;
@@ -121,7 +223,7 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip) -> El {
     // A double press on the strip's empty part maximises or restores, as a double press on a header does in other apps; the tabs and buttons take their own presses.
     bar = bar.child(el().key("side-strip-space").grow(1.0).h_full().on_background_press(|h: &mut H, tx: &mut Tx| h.side_pressed(tx)).on_double_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx)));
     if s.maximised != Some(By::Narrow) {
-        let (glyph, label) = if s.maximised.is_some() { (&rune_theme_opencode::icons::COLLAPSE, "Restore the terminals beside the panel") } else { (&rune_theme_opencode::icons::EXPAND, "Maximize the panel") };
+        let (glyph, label) = if s.maximised.is_some() { (&rundr_ui::icons::RESTORE, "Restore the terminals beside the panel") } else { (&rundr_ui::icons::MAXIMISE, "Maximize the panel") };
         let button = ghost(p, "side-maximise", glyph, label).on_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx));
         bar = bar.child(tip_keys(s.keymap, button, label, Some("side.maximize")));
     }
@@ -180,4 +282,18 @@ pub fn row_of<H: SideHost>(p: &'static Pal, motion_in: Transition, terminal: El,
     let terminals = col().key("side-terminals").w(widths.terminal + space::INSET).h_full().min_w(0.0).child(terminal);
     let panel = col().key("side-slot").grow(1.0).min_w(0.0).h_full().pr(space::INSET).pb(space::INSET).child(rundr_ui::motion::animated(card.transition(motion_in), rundr_ui::motion::Reason::SidePanel));
     row().key("side-row").w_full().grow(1.0).h_full().min_w(0.0).min_h(0.0).child(terminals).child(divider::<H>(p, widths, stored, dragging)).child(panel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::form;
+
+    #[test]
+    fn the_strip_gives_up_counts_then_the_other_tabs_words_then_the_views_words() {
+        let at = |room| {
+            let f = form(room, |f| if f.views { 96.0 } else { 240.0 } + if f.counts { 60.0 } else { 0.0 } + if f.others { 40.0 } else { 100.0 });
+            (f.counts, f.others, f.views)
+        };
+        assert_eq!([400.0, 399.0, 340.0, 339.0, 280.0, 279.0, 0.0].map(at), [(true, false, false), (false, false, false), (false, false, false), (false, true, false), (false, true, false), (false, true, true), (false, true, true)]);
+    }
 }
