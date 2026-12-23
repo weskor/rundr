@@ -7,11 +7,10 @@ use rundr_settings::alerts::{Kind, sample, words};
 use rundr_ui::agent_mark::AgentState;
 use rundr_core::listing;
 use rundr_core::model::{Alert, Posted};
-use std::sync::Mutex;
-use std::time::Duration;
-
-/// How long a notification that waits for nobody stays in a list that would keep it for ever (the system's own on a Mac; not on Linux, where this is how long the banner shows).
-const GOES_BY: Duration = Duration::from_secs(60 * 60);
+use rundr_feature_agent_panel::{self as agent_panel, AgentPanelHost as _};
+use rundr_service::notify::{Goes, Notice};
+use rune::Tx;
+use serde_json::json;
 
 /// What went out, as a test or a scene sees it (`RUNDR_NOTIFY_LOG`): nothing real is posted, removed, played or asked for then.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,23 +76,23 @@ pub fn play(alert: Alert) {
     });
 }
 
-/// A system notification: the OS's own where the app can post (a bundled app on macOS, a registered one on Windows), else a plain `osascript` banner on macOS. One that is `urgent` waits for
-/// the person (time-sensitive: it breaks through Focus on a Mac; on Linux the server's critical, which has no timeout) and every other one goes by itself after an hour where the system would keep it.
-pub fn notify(id: &str, title: &str, body: &str, agent: &str, group: &str, urgent: bool) {
+/// A system notification (`rundr_service::notify::post`), whose press goes to `goes`.
+pub fn notify(id: &str, title: &str, body: &str, goes: Goes, group: &str, urgent: bool) {
     if seam(Sent::Notification { id: id.to_owned(), title: title.to_owned(), body: body.to_owned(), group: group.to_owned(), urgent }) || quiet() {
         return;
     }
-    if rune_notify::available() {
-        let n = rune_notify::Notification::new(id, title).body(body).info("agent", agent).group(group);
-        let n = match (urgent, cfg!(target_os = "linux")) {
-            (true, _) => n.urgency(rune_notify::Urgency::TimeSensitive),
-            (false, true) => n,
-            (false, false) => n.expires_after(GOES_BY),
-        };
-        rune_notify::post(&n);
-    } else if cfg!(target_os = "macos") {
-        let _ = rundr_service::notify::osascript(title, body);
+    rundr_service::notify::post(&Notice { id, title, body, goes, group, urgent });
+}
+
+/// A press on a notification, from now on: the window comes to the front, at what the notice was about. Never in a scene.
+pub fn listen(host: crate::state::Host) {
+    if quiet() {
+        return;
     }
+    rundr_service::notify::on_click(move |goes, token| {
+        token.map_or_else(|| host.handle.open(), |token| host.handle.activate(token));
+        host.post(move |s, tx| s.pressed_notice(goes, tx));
+    });
 }
 
 /// Takes the notification `id` off the system's list (the crate hands it to its own worker where it would wait for the desktop).
@@ -101,21 +100,7 @@ fn remove(id: &str) {
     if seam(Sent::Removed(id.to_owned())) || quiet() {
         return;
     }
-    rune_notify::remove(&[id]);
-}
-
-/// The window the person is in, to ask for its attention from any thread (`window_is`). One handle is enough: rundr has one native window (every space, tab and float lives inside it), and Rune calls `on_window`
-/// again for the same window after a Wayland close or a GPU release, `window_gone` before each teardown.
-static WINDOW: Mutex<Option<rune::WindowHandle>> = Mutex::new(None);
-
-/// The native window exists (again): where the attention requests go.
-pub fn window_is(window: &rune::WindowHandle) {
-    *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(window.clone());
-}
-
-/// The native window is about to be destroyed or released: no request goes to a handle that is dead.
-pub fn window_gone(_: &rune::WindowHandle) {
-    *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    rundr_service::notify::remove(id);
 }
 
 /// Asks the platform to mark the window: once, the platform clears it when the window is focused (the Dock icon bounces once on a Mac; Hyprland marks the window urgent). Never in a scene.
@@ -123,9 +108,7 @@ fn attention() {
     if seam(Sent::Attention) || quiet() || crate::scenes::requested() {
         return;
     }
-    if let Some(window) = WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        window.request_attention(Some(rune::Attention::Informational));
-    }
+    rundr_ui::attention::ask();
 }
 
 impl Rundr {
@@ -157,13 +140,30 @@ impl Rundr {
         let (title, _) = words(alert, &name);
         let (body, notification, space) = place.unwrap_or_default();
         if self.settings.notifications && choice.notify {
-            notify(&posted.id(addr), &title, &notification, addr, &listing::space_group(&space), alert == Alert::Blocked);
+            let goes = if posted == Posted::Ask { Goes::Ask } else { Goes::Agent };
+            notify(&posted.id(addr), &title, &notification, goes(addr.to_owned()), &listing::space_group(&space), alert == Alert::Blocked);
             self.model.note_posted(addr, posted);
             if alert == Alert::Blocked && !self.window_active {
                 attention();
             }
         }
         self.toast_agent(title, body, addr.to_owned(), if alert == Alert::Blocked { AgentState::NeedsYou } else { AgentState::Done });
+    }
+
+    /// The person pressed a notification: what it was about is shown, as a toast's button shows it. A terminal or a space that is gone meanwhile leaves the window as it is.
+    pub fn pressed_notice(&mut self, goes: Goes, tx: &mut Tx) {
+        match goes {
+            Goes::Agent(t) | Goes::Ask(t) if !self.live.contains_key(&t) => {}
+            Goes::Agent(t) => self.run("agent.focus", json!({ "terminal": t }), tx),
+            Goes::Ask(t) => {
+                self.run("agent.focus", json!({ "terminal": t }), tx);
+                let Some(space) = self.terminal_space(&t).map(str::to_owned).filter(|space| agent_panel::available(self, space)) else { return };
+                agent_panel::choose(self, &space, &t);
+                self.run("agent.open", json!({}), tx);
+            }
+            Goes::Space(id) if self.model.space(&id).is_some() => self.run("space.select", json!({ "id": id }), tx),
+            Goes::Space(_) | Goes::Window => {}
+        }
     }
 
     /// The person has come to the terminals `looking` (the ones on screen in the window they are at) and, for an ask, to the Agent panel's content `in_panel`: what the system's list holds
@@ -209,7 +209,7 @@ impl Rundr {
         if let Some(sound) = kind.sound() {
             play(sound);
         }
-        notify(&format!("test-{}", kind.id()), &title, &body, "", "", false);
+        notify(&format!("test-{}", kind.id()), &title, &body, Goes::Window, "", false);
         self.toast(format!("Test sent: {}", kind.title()), "A notification and its sound, as this kind sends them.", false, None);
     }
 }

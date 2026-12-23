@@ -1039,7 +1039,9 @@ sequencer reads its table from the keymap (`change::keys::use_table`), so a pers
 unchanged); the master `sounds` and `notifications` switches stay and are checked first. Only "needs you" and "finished" have a sound, rundr's own
 `request.mp3` and `done.mp3`; the others are notifications. Each row's **Test** goes through `alerts::seam` (the one place a notification is sent and a sound
 played, which a test replaces and a scene logs to `RUNDR_NOTIFY_LOG`), ignores the row's own switches (it is how you hear what they would do) and still obeys
-`RUNDR_NO_NOTIFY` and `RUNDR_NO_SOUND`.
+`RUNDR_NO_NOTIFY` and `RUNDR_NO_SOUND`. Posting and hearing a press are `rundr_service::notify` (`post`, `on_click`): each notice carries where it goes
+(`Goes`: an agent, an ask, a space, or only the window), and `Rundr::pressed_notice` goes there with the commands a toast's button runs; a terminal or a space that is gone meanwhile leaves the window
+as it is. On a Mac this needs the app bundle `scripts/install-app.sh` makes.
 
 **The focus ring.** One style for every control: 2 points of `border-focus`, 2 out from the control (`opencode_ui::focus`). The window sets it as the view's
 default (`Cx::focus_ring` in `views::view`), so a control that sets nothing has it; rows, tabs and controls flush with an edge that clips use

@@ -16,6 +16,8 @@ serde.workspace = true
 libc = "0.2"
 serde_json.workspace = true
 async-channel.workspace = true
+# System notifications: no window and no `rune` runtime comes with it (its one Rune crate is `rune-core`).
+rune-notify.workspace = true
 
 [dev-dependencies]
 rundr-core = { workspace = true, features = ["fake"] }

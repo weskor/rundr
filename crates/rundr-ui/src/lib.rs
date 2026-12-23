@@ -31,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agent_mark;
+pub mod attention;
 pub mod buttons;
 pub mod caveat;
 pub mod command;

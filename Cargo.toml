@@ -86,6 +86,7 @@ opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "0
 rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "015fd9139798e77a7f8a1de9cf5e7d4be256acb8" }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
 rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
 anyhow = "1"
 async-channel = "2"
 serde = { version = "1", features = ["derive"] }

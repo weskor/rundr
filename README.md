@@ -19,6 +19,15 @@ scripts/lint.sh               # clippy over every target of every crate, warning
 
 Dependencies are optimised in the dev and test profile (`[profile.dev.package."*"] opt-level = 2`, line-table debug info): a clean build takes minutes longer, every build after it is faster, and the in-process window tests run several times faster. Your own crates stay unoptimised.
 
+### Installing it
+
+```sh
+scripts/install-app.sh        # builds a release and installs it with its name and icon: ~/Applications/rundr.app on a Mac, an entry in the launcher on Linux
+```
+
+On a Mac, open rundr that way: macOS lets only an app bundle post notifications of its own. Started as a bare binary (`cargo run`, `target/release/rundr`), its notifications are Script Editor's, and a press on one opens Script Editor.
+The first notification asks whether rundr may send them. The bundle is signed for the computer it was made on only. The icon is `app/assets/app-icon/rundr.svg`; `scripts/app-icon.sh` draws the other sizes from it.
+
 ### Checking a change
 
 rundr is checked the way OpenCode (Rune) is: by running the app headless and looking at it, and by guardrails; it has no tests of how the window looks. Change something, then:
@@ -113,6 +122,7 @@ review, conflicts, merged or closed) and a **Test** button for each that sends t
 notification it would have sent, take back or ask for. A notification of an agent is taken off the system's list when you look at that terminal, or when it stops being true (the agent goes on by itself, its terminal ends, rundr quits); an agent's ask
 has a notification of its own, which goes when you look at its Agent panel or its showing is answered, cleared, replaced or ended, and not when you look at the terminal; a "finished" notice is left to the desktop; notifications of a space share its group (not on Linux, where the desktop would replace one with the next); one that waits for you (an agent blocked
 or asking) is time-sensitive, and while rundr is not the window in front it also asks the window manager for attention, once and only if that kind's notification is on.
+A press on a notification brings the window to the front at what it was about: the agent's terminal, for an ask also its Agent panel, for a request its space.
 
 **The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Needs you, Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
 keys as caps at the end, and the commands last run first (`recent` in `ui.json`) before anything is typed. It ranks with `opencode-search`'s `fuzzysort`

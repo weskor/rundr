@@ -65,7 +65,7 @@ fn init() -> Rundr {
         s.connect(0.0);
         s.automations_open();
         s.skills_follow();
-        if std::env::var_os("RUNDR_NO_NOTIFY").is_none() { rune_notify::prepare() } // the desktop's notification probe starts now: until it has answered, `available()` is false and the first notice would be dropped
+        alerts::listen(s.host.clone());
     } else if scenes::seam("RUNDR_AUTOMATIONS").is_some() {
         // A scene that proves Automations opens the engine under its own (temporary) config folder.
         s.automations_open();
@@ -244,8 +244,8 @@ fn main() {
         .on_ime(on_ime)
         .on_focus(on_focus)
         .on_visibility(on_visibility)
-        .on_window(alerts::window_is)
-        .on_window_released(alerts::window_gone)
+        .on_window(rundr_ui::attention::window_is)
+        .on_window_released(rundr_ui::attention::window_gone)
         // Tab visits every control, buttons included, whatever macOS's keyboard navigation setting says: the note composer's Tab
         // goes field, Add note, Cancel (Windows and Linux always do).
         .tab_visits_controls(true)

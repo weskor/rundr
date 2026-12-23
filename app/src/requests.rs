@@ -154,7 +154,7 @@ impl Rundr {
                         _ => rundr_automations::text::clean(&info.title, 200),
                     };
                     if self.settings.notifications && self.settings.alert_choice(rundr_settings::alerts::Kind::of_event(&event).id()).notify {
-                        crate::alerts::notify(&format!("request-{}", info.number), &title, &body, "", &rundr_core::listing::space_group(&space), false);
+                        crate::alerts::notify(&format!("request-{}", info.number), &title, &body, rundr_service::notify::Goes::Space(space.clone()), &rundr_core::listing::space_group(&space), false);
                     }
                     self.toast(title, body, event.is_bad(), None);
                 }

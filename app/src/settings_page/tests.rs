@@ -538,6 +538,31 @@ fn looking_takes_back_that_terminals_notification_and_attention_is_asked_for_a_w
     });
 }
 
+/// A press on a notification shows the terminal it was about, over the page that was in front; a terminal or a space that is gone meanwhile moves nothing and says nothing.
+#[test]
+fn a_pressed_notification_shows_its_own_terminal_and_a_gone_one_moves_nothing() {
+    use rundr_service::notify::Goes;
+    let (mut rt, _home) = window("pressed", Section::Notifications);
+    rt.update(|s, tx| {
+        crate::scenes::shell::tabs_many(s);
+        let shown = |s: &crate::state::Rundr| s.model.focused_pane().and_then(|p| s.model.address_of(&p));
+        s.live = (1..=12).map(|n| (format!("t{n}"), serde_json::json!({}))).collect();
+        assert_eq!(shown(s).as_deref(), Some("t4"));
+        for goes in [Goes::Agent("t99".into()), Goes::Ask("t99".into()), Goes::Space("gone".into()), Goes::Window] {
+            s.pressed_notice(goes, tx);
+            assert_eq!(shown(s).as_deref(), Some("t4"));
+        }
+        assert!(s.toasts.take_queue().is_empty(), "nothing failed in front of the person");
+        s.pressed_notice(Goes::Agent("t5".into()), tx);
+        assert_eq!(shown(s).as_deref(), Some("t5"));
+        assert!(!s.page_front(), "Settings gave way");
+        // An ask whose panel holds nothing any more still shows its terminal.
+        s.pressed_notice(Goes::Ask("t8".into()), tx);
+        assert_eq!(shown(s).as_deref(), Some("t8"));
+        assert!(s.toasts.take_queue().is_empty());
+    });
+}
+
 /// What the core lists in the `tabs_many` scene's window when `states` say what t1..t12 report (every other terminal is a shell).
 fn listed_with(states: &[(usize, &str)]) -> serde_json::Value {
     let one = |n: usize| match states.iter().find(|(i, _)| *i == n) {
