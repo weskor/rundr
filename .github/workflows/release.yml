@@ -1,0 +1,129 @@
+# A tag `vX.Y.Z` builds the downloads (`scripts/package.sh` on each system) and puts them in a **draft** release with the version's part of CHANGELOG.md: nobody sees it until the owner presses
+# Publish. Started by hand from the Actions tab it does the same builds and leaves them as the run's artifacts, with no release: the way to try it.
+#
+# It was written without being run: expect to fix the first run (system packages, Zig, the certificate).
+#
+# Secrets, for the Mac's signature (Settings > Secrets and variables > Actions). A tag without them fails; a run by hand makes an unsigned image and says so.
+#   APPLE_CERTIFICATE           the "Developer ID Application" certificate with its key, exported as .p12, in base64
+#   APPLE_CERTIFICATE_PASSWORD  the password of that .p12
+#   APPLE_API_KEY               an App Store Connect API key (.p8, its text), role Developer
+#   APPLE_API_KEY_ID, APPLE_API_ISSUER
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "5"
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -1)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, but app/Cargo.toml says $version"; exit 1; }
+
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang libclang-dev zstd \
+            libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rust (the channel in rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: The certificate and Apple's key
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then
+            [ "$GITHUB_REF_TYPE" != tag ] || { echo "a release needs the APPLE_ secrets (see the top of release.yml)"; exit 1; }
+            echo "::warning::no APPLE_CERTIFICATE: the image is not signed"
+            exit 0
+          fi
+          umask 077
+          keychain=$RUNNER_TEMP/sign.keychain-db
+          secret=$(openssl rand -hex 24)
+          printf '%s' "$CERTIFICATE" | base64 --decode >"$RUNNER_TEMP/cert.p12"
+          printf '%s\n' "$API_KEY" >"$RUNNER_TEMP/key.p8"
+          security create-keychain -p "$secret" "$keychain"
+          security set-keychain-settings -lut 14400 "$keychain"
+          security unlock-keychain -p "$secret" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$secret" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          xcrun notarytool store-credentials rundr --key "$RUNNER_TEMP/key.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER" --keychain "$keychain"
+          id=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          rm "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/key.p8"
+          [ -n "$id" ] || { echo "the certificate is not a Developer ID Application one"; exit 1; }
+          echo "RUNDR_SIGN_ID=$id" >>"$GITHUB_ENV"
+          echo "RUNDR_NOTARY_PROFILE=rundr" >>"$GITHUB_ENV"
+          echo "RUNDR_NOTARY_KEYCHAIN=$keychain" >>"$GITHUB_ENV"
+
+      - name: Package
+        run: scripts/package.sh
+
+      - name: Forget the certificate
+        if: always() && runner.os == 'macOS'
+        run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rundr-${{ runner.os }}
+          path: dist/rundr-*
+          if-no-files-found: error
+
+  draft:
+    needs: package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: A draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum rundr-* >SHA256SUMS)
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = ($2 == v); next} on' CHANGELOG.md >notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "rundr ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*

@@ -9,7 +9,7 @@ pub const OWN: &[&str] = &[
     "--print-workload", "--measure", "--measure-out", "--measure-startup", "--per-frame", "--connect-delay",
 ];
 
-/// Why the window does not start with `argv` (the arguments after the binary's name, once the command lines `explain`, `automations`, `show`, `skill` have left): its first
+/// Why the window does not start with `argv` (the arguments after the binary's name, once `--version` and the command lines `explain`, `automations`, `show`, `skill` have left): its first
 /// word is not an option, so it was meant as a command and is none; or an option is neither rundr's ([`OWN`]) nor one of Rune's (`rune`, the names with their `--`).
 /// `--name=value` is asked as `--name`; a single dash (`-h`, a negative number) and the values of options are not looked at.
 pub fn refusal<'a>(argv: &[String], rune: impl IntoIterator<Item = &'a str>) -> Option<String> {
@@ -54,7 +54,7 @@ mod tests {
     /// The start that must never happen by a slip: every line that names something nobody reads is refused, and every line a script of the repository uses starts.
     #[test]
     fn a_word_or_an_option_nobody_reads_starts_nothing() {
-        for line in ["--scenes", "--list", "--scene split --snapp out.png", "--version", "serve", "automatoin serve", "--scene split --tree=out.json --verbose"] {
+        for line in ["--scenes", "--list", "--scene split --snapp out.png", "--scene split --version", "serve", "automatoin serve", "--scene split --tree=out.json --verbose"] {
             assert!(asked(line).is_some(), "{line:?} must be refused");
         }
         for line in [

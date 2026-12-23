@@ -28,6 +28,14 @@ scripts/install-app.sh        # builds a release and installs it with its name a
 On a Mac, open rundr that way: macOS lets only an app bundle post notifications of its own. Started as a bare binary (`cargo run`, `target/release/rundr`), its notifications are Script Editor's, and a press on one opens Script Editor.
 The first notification asks whether rundr may send them. The bundle is signed for the computer it was made on only. The icon is `app/assets/app-icon/rundr.svg`; `scripts/app-icon.sh` draws the other sizes from it.
 
+### Making a release
+
+1. Set `version` in `app/Cargo.toml` and write its section in `CHANGELOG.md` (it is also the release's text).
+2. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` runs `scripts/package.sh` on Linux and on a Mac and puts the downloads, with their checksums, in a draft release. The secrets the Mac's signature needs are named at the top of that file.
+3. Try the downloads, then press Publish.
+
+`scripts/package.sh` makes this computer's download, in a folder dist. On Linux it refuses a binary that needs a newer glibc than Ubuntu 24.04's. Each download has the licences of everything built into it (`scripts/third-party.mjs`). `rundr --version` says which version runs.
+
 ### Checking a change
 
 rundr is checked the way OpenCode (Rune) is: by running the app headless and looking at it, and by guardrails; it has no tests of how the window looks. Change something, then:
@@ -862,3 +870,7 @@ scripts/test.sh gate [cargo args]   # `full` once with TMPDIR at a fresh folder 
 The gate checks it on the run it already makes; run it after adding a test that makes folders (use the guard, not `std::env::temp_dir()` directly) or starts a process. A scene makes no folder of its own in the temp folder: what it needs
 (the Automations scenes' scratch store) is inside its `RUNDR_HOME`, which the caller's scratch folder or a test's guard removes, so a headless `--scene` run leaves no `rundr-*` in `/tmp`.
 A scene or proof script of your own should do the same: `mktemp -d` under `/var/tmp` and an `EXIT` trap that removes it (see `.desk/proof/*/commands.sh`).
+
+## Licence
+
+MIT, see `LICENSE`. What rundr takes from others is in `THIRD_PARTY_NOTICES.md`.

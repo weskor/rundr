@@ -50,6 +50,7 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/look.sh <area>` | renders an area's scenes and poses (hover, focus, open states, the pointer drawn) dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
 | `scripts/install-app.sh` | nothing: builds a release and installs it as an app with its icon (`rundr.app` on a Mac, a launcher entry on Linux); the person's to run. `scripts/app-icon.sh` redraws the icon files from the SVG | a release build |
+| `scripts/package.sh` | nothing: makes this system's download, in a folder dist; a tag's are made by `.github/workflows/release.yml` (README, "Making a release") | a release build |
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |
 | `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days, and older builds of each binary beyond the newest three (dry run; `--yes` removes it) | ~15 s |
 

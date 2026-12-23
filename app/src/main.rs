@@ -160,10 +160,10 @@ fn main() {
     dev::begin(rundr_settings::file("boot.json").exists());
     // A scene is a fixture: it never writes a person's files.
     rundr_settings::set_fixture(scenes::requested());
-    // `rundr explain …` is a command line, not a window: run it and leave before anything else (no GPU, no core
-    // connection, no settings read).
+    // `rundr explain …` is a command line, not a window: run it and leave before anything else (no GPU, no core connection, no settings read).
     let mut args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
     match args.next().as_deref() {
+        Some("--version" | "-V") => return println!("rundr {}", env!("CARGO_PKG_VERSION")),
         Some("explain") => {
             let rest: Vec<String> = args.collect();
             let mut io = rundr_explain::cli::Io::from_process();
