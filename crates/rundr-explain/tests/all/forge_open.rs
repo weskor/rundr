@@ -4,6 +4,7 @@ use crate::common;
 
 use common::shim::begin;
 use common::{Temp, commit_all, git, make_repo, write};
+use rundr_explain::forge::merged_requests::merged_requests;
 use rundr_explain::forge::open_requests::{Listed, OpenRequest, open_requests};
 use rundr_explain::forge::{Checks, ForgeError, Review};
 use serde_json::{Value, json};
@@ -138,4 +139,44 @@ fn a_repository_with_no_forge_asks_nothing() {
     let (w, _g) = begin();
     assert_eq!(open_requests(&repo(None).path, T), Ok(None));
     assert!(w.calls().is_empty());
+}
+
+/// 2026-07-01T00:00:00Z.
+const SINCE: i64 = 1_782_864_000_000;
+
+#[test]
+fn what_was_merged_is_one_read_newest_first_and_nothing_older_than_asked() {
+    let (w, _g) = begin();
+    let github = repo(Some("git@github.com:acme/app.git"));
+    let row = |n: u64, login: &str, at: &str| json!({ "number": n, "title": "Fix it", "url": format!("https://github.com/acme/app/pull/{n}"), "author": { "login": login }, "mergedAt": at });
+    let list = json!([row(1, "sam", "2026-07-01T10:00:00Z"), row(2, "app/dependabot", "2026-07-02T10:00:00Z"), row(3, "sam", "2026-06-30T10:00:00Z")]);
+    w.says("gh_list", &list.to_string());
+    let got = merged_requests(&github.path, SINCE, T).expect("a read").expect("a forge");
+    assert_eq!(got.requests.iter().map(|m| (m.number, m.author.as_str(), m.bot, m.at)).collect::<Vec<_>>(), [(2, "dependabot", true, 1_782_986_400_000), (1, "sam", false, 1_782_900_000_000)]);
+    let calls = w.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].args[..2], ["pr", "list"]);
+    assert!(calls[0].args.iter().any(|a| a.starts_with("merged:>=2026-07-01T00:00:00Z")), "{calls:?}");
+}
+
+#[test]
+fn what_was_merged_on_gitlab_is_a_query_and_a_host_that_refuses_it_is_still_held_to_the_merge_time() {
+    let (w, _g) = begin();
+    let repo = repo(Some("git@gitlab.com:acme/app.git"));
+    let node = json!({ "iid": "565", "title": "Fix it", "webUrl": "https://gitlab.com/acme/app/-/merge_requests/565", "mergedAt": "2026-07-02T10:00:00Z", "author": { "username": "sam" } });
+    w.says("glab_graphql", &json!({ "data": { "project": { "mergeRequests": { "nodes": [node], "pageInfo": { "hasNextPage": true } } } } }).to_string());
+    let got = merged_requests(&repo.path, SINCE, T).expect("a read").expect("a forge");
+    assert_eq!((got.requests[0].number, got.requests[0].at, got.more), (565, 1_782_986_400_000, true));
+    assert!(got.requests[0].url.is_some());
+    let calls = w.calls();
+    let sent: Value = serde_json::from_str(&calls[0].input).unwrap();
+    assert!(calls.len() == 1 && !sent["query"].as_str().unwrap().contains("mutation"), "one read");
+    assert_eq!(sent["variables"], json!({ "fullPath": "acme/app", "since": "2026-07-01T00:00:00Z" }));
+
+    // The REST list is by the last change: an old one that got a comment today was not merged today.
+    w.says("glab_graphql", r#"{ "errors": [{ "message": "Field 'mergedAfter' doesn't exist" }] }"#);
+    let row = |n: u64, at: &str| json!({ "iid": n, "title": "Fix it", "web_url": "https://gitlab.com/acme/app/-/merge_requests/1", "merged_at": at, "author": { "username": "sam" } });
+    w.says("glab_api", &json!([row(1, "2026-05-01T10:00:00Z"), row(2, "2026-07-02T10:00:00Z")]).to_string());
+    let got = merged_requests(&repo.path, SINCE, T).expect("a read").expect("a forge");
+    assert_eq!(got.requests.iter().map(|m| m.number).collect::<Vec<_>>(), [2]);
 }

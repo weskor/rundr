@@ -38,6 +38,7 @@ pub mod space_requests;
 mod details;
 mod discussions;
 mod joblog;
+pub mod merged_requests;
 pub mod open_requests;
 pub mod watch;
 pub use details::*;

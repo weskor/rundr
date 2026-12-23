@@ -27,7 +27,8 @@ mod model_tests;
 
 use model::{Place, Problem, Read};
 use rundr_core::model::FolderInfo;
-use rundr_explain::forge::open_requests::{OpenRequest, open_requests};
+use rundr_explain::forge::merged_requests::{Merged, merged_requests};
+use rundr_explain::forge::open_requests::{Listed, OpenRequest, open_requests};
 use rundr_explain::forge::{ForgeError, TIMEOUT, reference};
 use rundr_kernel::command::cmd;
 use rundr_kernel::host::{Opener, SceneHost, ShellHost};
@@ -38,6 +39,9 @@ use rune::{Key, KeyEvent, Mods, TextEdit, Tx};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+/// How far back "merged" goes: three days, in ms.
+pub const MERGED_WITHIN: i64 = 3 * 24 * 3_600_000;
 
 /// How many repositories are read at a time.
 const AT_ONCE: usize = 4;
@@ -76,17 +80,36 @@ pub struct Repositories {
     pub query: TextEdit,
     /// The repositories whose drafts and automatic updates are unfolded.
     unfolded: HashSet<String>,
+    /// The repositories whose merged requests are unfolded.
+    merged_open: HashSet<String>,
+    /// When the page was last left, in ms (the window keeps it in `ui.json`); 0: never. What was merged since is new.
+    seen: i64,
 }
 
 impl Default for Repositories {
     fn default() -> Self {
-        Repositories { poll: poll::State::Away { due: poll::START }, making: making::State::default(), read: HashMap::new(), limited: false, query: TextEdit::new(String::new()), unfolded: HashSet::new() }
+        Repositories { poll: poll::State::Away { due: poll::START }, making: making::State::default(), read: HashMap::new(), limited: false, query: TextEdit::new(String::new()), unfolded: HashSet::new(), merged_open: HashSet::new(), seen: 0 }
     }
 }
 
 impl Repositories {
     pub fn is_open(&self) -> bool {
         self.poll.front()
+    }
+
+    /// The page as `ui.json` kept it: when it was last left.
+    pub fn since(seen: i64) -> Repositories {
+        Repositories { seen, ..Repositories::default() }
+    }
+
+    /// When the page was last left, for `ui.json`.
+    pub fn seen(&self) -> i64 {
+        self.seen
+    }
+
+    /// Whether what was merged at `at` came after the last visit; on the first one nothing is called new.
+    pub fn is_new(&self, at: i64) -> bool {
+        self.seen > 0 && at > self.seen
     }
 
     /// The first request listed for the repository `repo`.
@@ -110,9 +133,15 @@ pub fn toggle<H: RepositoriesHost>(s: &mut H) {
 }
 
 pub fn close<H: RepositoriesHost>(s: &mut H) {
+    if !s.repositories().is_open() {
+        return;
+    }
     let page = s.repositories_mut();
     poll::step(&mut page.poll, poll::Event::Left);
     page.query = TextEdit::new(String::new());
+    // Only what was on the page counts as seen: from the oldest of the reads it showed, so what was merged after one is still new next time.
+    let shown = page.read.values().filter(|r| r.merged.is_some()).map(|r| r.merged_at).min();
+    page.seen = page.seen.max(shown.unwrap_or(0));
 }
 
 /// A key while the page is open and no menu has the keys: Escape clears the search, then leaves.
@@ -147,14 +176,18 @@ pub fn poll<H: RepositoriesHost>(s: &mut H, tx: &mut Tx) -> bool {
     if repos.is_empty() {
         return false;
     }
-    // A repository that came since the last round does not wait for the next; the first round is not brought forward.
-    if !page.read.is_empty() && repos.iter().any(|p| !page.read.contains_key(&p.repo)) {
+    // A repository that came since the last round does not wait for the next, nor does what was merged when the page opened during a round without it; the first round is not brought forward.
+    let front = page.is_open();
+    let unread = |p: &Place| page.read.get(&p.repo).is_none_or(|r| front && r.listed.is_some() && r.merged.is_none() && r.merged_problem.is_none());
+    if !page.read.is_empty() && repos.iter().any(unread) {
         poll::step(&mut page.poll, poll::Event::Refresh);
     }
     if poll::step(&mut page.poll, poll::Event::Tick { now: tx.clock() }).is_empty() {
         return false;
     }
     page.limited = false;
+    // What was merged is only on the page: a round for the count alone does not ask.
+    let began = front.then(|| s.repositories_now());
     s.spawn(
         "rundr-repositories",
         Box::new(move |post| {
@@ -165,7 +198,8 @@ pub fn poll<H: RepositoriesHost>(s: &mut H, tx: &mut Tx) -> bool {
                         scope.spawn(move || {
                             let answer = open_requests(Path::new(&place.top), TIMEOUT);
                             let repo = place.repo.clone();
-                            post(Box::new(move |s: &mut H, _: &mut Tx| answered(s.repositories_mut(), repo, answer)));
+                            let merged = began.filter(|_| matches!(answer, Ok(Some(_)))).map(|at| (at, merged_requests(Path::new(&place.top), at - MERGED_WITHIN, TIMEOUT)));
+                            post(Box::new(move |s: &mut H, _: &mut Tx| answered(s.repositories_mut(), repo, answer, merged)));
                         });
                     }
                 });
@@ -180,22 +214,37 @@ pub fn poll<H: RepositoriesHost>(s: &mut H, tx: &mut Tx) -> bool {
     true
 }
 
-fn answered(page: &mut Repositories, repo: String, answer: Result<Option<rundr_explain::forge::open_requests::Listed>, ForgeError>) {
+fn answered(page: &mut Repositories, repo: String, answer: Result<Option<Listed>, ForgeError>, merged: Option<(i64, Result<Option<Merged>, ForgeError>)>) {
     let read = page.read.entry(repo).or_default();
     match answer {
-        Ok(Some(listed)) => *read = Read { listed: Some(listed), problem: None },
-        Ok(None) => *read = Read { listed: None, problem: Some(Problem::NoForge) },
+        Ok(Some(listed)) => (read.listed, read.problem) = (Some(listed), None),
+        Ok(None) => *read = Read { problem: Some(Problem::NoForge), ..Read::default() },
         Err(error) => {
             page.limited |= matches!(error, ForgeError::RateLimited(_));
             read.problem = Some(Problem::Failed(error.to_string().replace('`', "")));
         }
     }
+    match merged {
+        // The remote went between the two reads: the next round says so.
+        Some((_, Ok(None))) => read.merged_problem = Some("the repository has no forge any more".into()),
+        Some((at, Ok(merged))) => (read.merged, read.merged_problem, read.merged_at) = (merged, None, at),
+        Some((_, Err(error))) => {
+            page.limited |= matches!(error, ForgeError::RateLimited(_));
+            read.merged_problem = Some(error.to_string().replace('`', ""));
+        }
+        None => {}
+    }
 }
 
 /// Opens a request in the browser.
 pub fn browse<H: RepositoriesHost>(s: &mut H, q: &OpenRequest) {
-    match q.info.openable_url().map(str::to_owned) {
-        Some(url) => s.open_url(&url),
+    browse_url(s, q.info.openable_url());
+}
+
+/// Opens a request's page: none where its address is not one that may be opened.
+pub fn browse_url<H: RepositoriesHost>(s: &mut H, url: Option<&str>) {
+    match url {
+        Some(url) => s.open_url(url),
         None => s.toast("The request was not opened", "Its address is not on the repository's own host.", true),
     }
 }
@@ -252,6 +301,7 @@ pub fn register<H: RepositoriesHost + SceneHost>(r: &mut Registry<H>) {
     r.palette("Repositories", "repositories.open", Some("app.settings"));
     r.scene("repositories", scenes::page::<H>);
     r.scene("repositories-unfolded", scenes::unfolded::<H>);
+    r.scene("repositories-merged", scenes::merged::<H>);
     r.scene("repositories-making", scenes::making::<H>);
     r.scene("repositories-reading", scenes::reading::<H>);
     r.scene("repositories-search", scenes::search::<H>);

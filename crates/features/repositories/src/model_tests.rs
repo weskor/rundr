@@ -32,7 +32,7 @@ fn every_request_is_listed_once_with_the_space_of_its_own_repository_and_branch(
     let places = [place("a", "one", "main"), place("b", "one", "branch-2"), place("c", "two", "branch-1")];
     let fork = OpenRequest { fork: true, ..request(2, "", "sam") };
     let requests = vec![request(1, "", "sam"), OpenRequest { asked: true, ..request(2, "", "sam") }, OpenRequest { branch: "branch-2".into(), ..fork }, request(4, "", "renovate")];
-    let read = Read { listed: Some(Listed { forge: Forge::Github, requests, more: false }), problem: None };
+    let read = Read { listed: Some(Listed { forge: Forge::Github, requests, more: false }), ..Read::default() };
     let page = page(&places, |repo| (repo == "one").then_some(&read), "");
     assert_eq!(page.repos.iter().map(|s| s.repo.repo.as_str()).collect::<Vec<_>>(), ["one", "two"], "two spaces of one repository are one section");
     let one = &page.repos[0];

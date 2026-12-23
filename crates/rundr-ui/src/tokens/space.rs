@@ -33,6 +33,16 @@ pub const H_BAR: f32 = 48.0;
 pub const W_SIDEBAR: f32 = 240.0;
 pub const W_SIDEBAR_MIN: f32 = 136.0;
 pub const W_SIDEBAR_MAX: f32 = 640.0;
+/// The sidebar as a rail.
+pub const W_RAIL: f32 = 52.0;
+/// Clear room between the traffic lights and a rail's edge.
+const LIGHTS_GAP: f32 = 4.0;
+
+/// The collapsed sidebar's width when the window's controls take `lights` points at the leading edge.
+pub fn rail_width(lights: f32) -> f32 {
+    if lights > 0.0 { W_RAIL.max(lights + LIGHTS_GAP) } else { W_RAIL }
+}
+
 /// Prose, an empty state and a settings column.
 pub const W_COLUMN: f32 = 696.0;
 /// A glyph in a 28 pt slot (inset 6); 14 for the lead of a row.

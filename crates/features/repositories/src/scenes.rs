@@ -3,6 +3,7 @@
 use crate::model::{Problem, Read};
 use crate::{RepositoriesHost, poll, toggle};
 use rundr_core::model::Tab;
+use rundr_explain::forge::merged_requests::{Merged, MergedRequest};
 use rundr_explain::forge::open_requests::{Listed, OpenRequest};
 use rundr_explain::forge::{Checks, RequestInfo, Review};
 use rundr_explain::model::Forge;
@@ -83,17 +84,33 @@ fn read<H: RepositoriesHost>(s: &mut H) {
     let mut core = hub.request(88, "Attach credits to a terminal", "milan", (230, 41), 20);
     core.asked = true;
     let core = vec![core, hub.request(91, "Name the socket after the user", "milan", (18, 6), 2)];
-    let listed = |forge, requests| Read { listed: Some(Listed { forge, requests, more: false }), problem: None };
+    let listed = |forge, requests| Read { listed: Some(Listed { forge, requests, more: false }), ..Read::default() };
     let failed = "glab is not signed in to gitlab.example.com (run glab auth login --hostname gitlab.example.com)";
     let all = [
         ("gateway", listed(Forge::Gitlab, gateway)),
         ("herdr-core", listed(Forge::Github, core)),
         ("rundr", listed(Forge::Github, Vec::new())),
-        ("shop-app", Read { listed: None, problem: Some(Problem::Failed(failed.into())) }),
-        ("dotfiles", Read { listed: None, problem: Some(Problem::NoForge) }),
+        ("shop-app", Read { problem: Some(Problem::Failed(failed.into())), ..Read::default() }),
+        ("dotfiles", Read { problem: Some(Problem::NoForge), ..Read::default() }),
     ];
     let keys: Vec<(String, String)> = s.repository_places().into_iter().map(|p| (p.name, p.repo)).collect();
-    for (name, read) in all {
+    let landed = |forge, rows: &[(u64, &str, &str, i64)]| {
+        let request = |(number, title, author, hours): &(u64, &str, &str, i64)| MergedRequest { number: *number, title: (*title).into(), author: (*author).into(), bot: *author == "renovate", at: now - hours * HOUR, url: None };
+        Some(Merged { forge, requests: rows.iter().map(request).collect(), more: false })
+    };
+    let gateway = [
+        (566, "Count returned items in the sales report", "noor", 7),
+        (567, "Update rustls to 0.24.2", "renovate", 9),
+        (564, "Refuse an order with no address", "sam", 22),
+        (563, "Keep the audit log for 90 days", "wes", 28),
+        (562, "Update clap to 4.6.1", "renovate", 40),
+        (561, "Faster cold start: one connection pool", "milan", 51),
+    ];
+    let merged = [("gateway", landed(Forge::Gitlab, &gateway)), ("herdr-core", landed(Forge::Github, &[(90, "Hold terminals when the core restarts", "milan", 30)])), ("rundr", landed(Forge::Github, &[]))];
+    // The last visit was yesterday.
+    s.repositories_mut().seen = now - 24 * HOUR;
+    for (name, mut read) in all {
+        read.merged = merged.iter().find(|(n, _)| *n == name).and_then(|(_, m)| m.clone());
         let repo = keys.iter().find(|(n, _)| n == name).map(|(_, repo)| repo.clone()).unwrap_or_else(|| panic!("the scene has no repository {name}"));
         s.repositories_mut().read.insert(repo, read);
     }
@@ -110,6 +127,19 @@ pub fn unfolded<H: RepositoriesHost + SceneHost>(s: &mut H) {
     page(s);
     let all = s.repository_places().into_iter().map(|p| p.repo).collect();
     s.repositories_mut().unfolded = all;
+}
+
+/// What was merged, unfolded, with what is new since the last visit; one repository whose merged list could not be read.
+pub fn merged<H: RepositoriesHost + SceneHost>(s: &mut H) {
+    page(s);
+    let places = s.repository_places();
+    let page = s.repositories_mut();
+    page.merged_open = places.iter().map(|p| p.repo.clone()).collect();
+    if let Some(read) = places.iter().find(|p| p.name == "herdr-core").and_then(|p| page.read.get_mut(&p.repo)) {
+        (read.merged, read.merged_problem) = (None, Some("gh did not answer in time".into()));
+    }
+    // The cards with a merged list are what the picture is of.
+    page.read.values_mut().filter_map(|r| r.listed.as_mut()).for_each(|l| l.requests.truncate(3));
 }
 
 /// `!565` is fetched and checked out.

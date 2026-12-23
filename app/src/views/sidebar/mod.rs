@@ -12,7 +12,7 @@ mod spaces;
 
 use crate::agents::{Agent, Kid};
 use rundr_explain::forge::space_requests::Request;
-use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MAX, SIDEBAR_MIN};
+use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MIN};
 use rundr_settings::space_colors;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row};
 use rundr_ui::tokens::{self, space};
@@ -118,7 +118,7 @@ pub fn resize_handle(s: &Rundr) -> El {
             Phase::Down => s.drag.sidebar_from = Some(s.sidebar_width()),
             Phase::Move => {
                 if let Some(from) = s.drag.sidebar_from {
-                    let w = (from + d.dx).clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+                    let w = (from + d.dx).clamp(SIDEBAR_MIN, space::W_SIDEBAR_MAX);
                     // Narrower than the threshold it's the rail, whatever the pointer says.
                     s.set_sidebar_width(if w < RAIL_BELOW { w.min(RAIL_BELOW - 1.0) } else { w });
                 }

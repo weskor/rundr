@@ -8,6 +8,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use rune_theme_opencode::icons as ic;
 use rundr_explain::forge::open_requests::LIMIT;
 use rundr_explain::forge::reference;
+use rundr_explain::forge::merged_requests::MergedRequest;
+use rundr_explain::model::Forge;
 use rundr_settings::rows::card;
 use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use rundr_ui::page::{Header, Search, Status, StatusKind, back};
@@ -43,6 +45,8 @@ struct Look<'a> {
     k: &'a Kit,
     now: i64,
     making: &'a making::State,
+    page: &'a crate::Repositories,
+    searched: bool,
     width: f32,
     reading: bool,
 }
@@ -62,7 +66,7 @@ pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
     if state.poll.reading() {
         header = header.status(Status::new(StatusKind::Working, "Reading"));
     }
-    let look = Look { k, now: s.repositories_now(), making: &state.making, width, reading: state.poll.reading() };
+    let look = Look { k, now: s.repositories_now(), making: &state.making, page: state, searched: !query.is_empty(), width, reading: state.poll.reading() };
     let body = if places.is_empty() {
         rundr_ui::empty::state(p, "repositories-empty", "No repositories", "Open a space in a git repository, and its open requests are listed here.", false, None)
     } else if !query.is_empty() && listed.count == 0 {
@@ -137,7 +141,71 @@ fn repository<H: RepositoriesHost>(look: &Look, s: &Section, unfolded: bool) -> 
             rows.push(line(k, slot(), &format!("Only the {LIMIT} that changed last are listed")));
         }
     }
+    rows.extend(s.read.and_then(|r| merged::<H>(look, repo, &s.repo.repo, r)));
     section(k, repo, &s.repo.name, None, card(k, format!("repositories-card-{repo}"), rows))
+}
+
+/// What was merged in the last three days: one row that unfolds, with how much of it is new since the last visit. A search is of the open requests only.
+fn merged<H: RepositoriesHost>(look: &Look, key: &str, repo: &str, read: &crate::model::Read) -> Option<El> {
+    let k = look.k;
+    if look.searched {
+        return None;
+    }
+    let Some(merged) = read.merged.as_ref() else {
+        return read.merged_problem.as_ref().map(|why| line(k, slot(), &format!("What was merged could not be read: {why}")));
+    };
+    let (updates, people): (Vec<_>, Vec<_>) = merged.requests.iter().partition(|m| m.bot);
+    if merged.requests.is_empty() {
+        return None;
+    }
+    let new = people.iter().filter(|m| look.page.is_new(m.at)).count();
+    let count = format!("{}{}", merged.requests.len(), if merged.more { "+" } else { "" });
+    let said = format!("{count} merged in the last 3 days{}", if new > 0 { format!(" \u{b7} {new} new") } else { String::new() });
+    let (open, id) = (look.page.merged_open.contains(repo), repo.to_owned());
+    let head = fold(k, format!("repositories-merged-{key}"), &said, open).on_press(move |s: &mut H, _: &mut Tx| {
+        let open = &mut s.repositories_mut().merged_open;
+        if !open.remove(&id) {
+            open.insert(id.clone());
+        }
+    });
+    let mut all = col().key(format!("repositories-merged-all-{key}")).w_full().child(head);
+    if open {
+        let mut list = col().w_full().pb(space::S4).children(people.iter().map(|m| merged_row::<H>(look, key, merged.forge, m)));
+        if !updates.is_empty() {
+            let words = format!("{} automatic update{}", updates.len(), if updates.len() == 1 { "" } else { "s" });
+            list = list.child(row().w_full().h(space::H_CONTROL).px(space::S6).gap(space::S5).center_y().child(slot()).child(text(words).font(ty::UI_SMALL_TNUM).color(tokens::colors(k.dark).dim(On::LAYER1)).single_line()));
+        }
+        all = all.child(list);
+    }
+    Some(all)
+}
+
+/// One merged request: its title, which opens it in the browser, and who and when.
+fn merged_row<H: RepositoriesHost>(look: &Look, key: &str, forge: Forge, m: &MergedRequest) -> El {
+    let k = look.k;
+    let c = tokens::colors(k.dark);
+    let new = look.page.is_new(m.at);
+    let sigil = if forge == Forge::Gitlab { '!' } else { '#' };
+    let about = format!("{}{sigil}{} \u{b7} {} \u{b7} {}", if new { "New \u{b7} " } else { "" }, m.number, m.author, when::ago(m.at, look.now));
+    let (url, title) = (m.url.clone(), m.title.clone());
+    row()
+        .key(format!("repositories-landed-{key}-{}", m.number))
+        .role("link")
+        .focusable(true)
+        .radius(radius::CONTROL)
+        .focus_inset(rundr_ui::theme::pal(k.dark))
+        .label(format!("{title}, {about}: open in the browser"))
+        .help(format!("{title}\nOpen in the browser"))
+        .w_full()
+        .h(space::H_CONTROL)
+        .px(space::S6)
+        .gap(space::S5)
+        .center_y()
+        .hover(c.hover)
+        .child(slot())
+        .child(text(m.title.clone()).font(if new { ty::UI_MED } else { ty::UI }).color(c.text).truncate_fade().grow(1.0).min_w(0.0))
+        .child(text(about).font(ty::UI_SMALL_TNUM).color(c.dim(On::LAYER1)).single_line())
+        .on_press(move |s: &mut H, _: &mut Tx| crate::browse_url(s, url.as_deref()))
 }
 
 /// "1 draft and 2 automatic updates".

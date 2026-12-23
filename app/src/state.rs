@@ -113,6 +113,8 @@ pub struct Ui {
     pub tell: BTreeMap<String, crate::requests::tell::Setting>,
     /// When the Automations page was last in front, in ms: "Since you were last here" counts from it. 0: never.
     pub autos_seen: i64,
+    /// When the Repositories page was last left, in ms: what was merged since is new. 0: never.
+    pub repositories_seen: i64,
     /// What was seen of the automations' runs, for the lines under the spaces.
     pub autos_traces: rundr_feature_automations_ui::trace::Traces,
     /// Where the one-time notice that automations keep running when the window is closed is (`automations::keep`).
@@ -148,7 +150,7 @@ impl Ui {
 
 impl Default for Ui {
     fn default() -> Self {
-        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), folders: Default::default(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, autos_traces: Default::default(), keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
+        Ui { sidebar_width: space::W_SIDEBAR, wide_width: space::W_SIDEBAR, tree_width: rundr_change::tree::DEFAULT_W, walk_split: None, folded: Vec::new(), folders: Default::default(), change: BTreeMap::new(), files: BTreeMap::new(), side: BTreeMap::new(), float: Default::default(), tell: BTreeMap::new(), autos_seen: 0, repositories_seen: 0, autos_traces: Default::default(), keep_notice: Default::default(), changes_sidebar: None, recent: Vec::new(), agents_open: Vec::new() }
     }
 }
 
@@ -156,16 +158,7 @@ impl Default for Ui {
 pub const RAIL_BELOW: f32 = space::W_SIDEBAR_MIN;
 /// A page (Settings, Automations) in a window narrower than this has the sidebar as a rail.
 const PAGE_RAIL_BELOW: f32 = 1000.0;
-pub const RAIL_WIDTH: f32 = 52.0;
-/// Clear room between the traffic lights and a rail's edge.
-const LIGHTS_GAP: f32 = 4.0;
 pub const SIDEBAR_MIN: f32 = 44.0;
-pub const SIDEBAR_MAX: f32 = space::W_SIDEBAR_MAX;
-
-/// The collapsed sidebar's width when the window's controls take `lights` points at the leading edge.
-pub fn rail_width(lights: f32) -> f32 {
-    if lights > 0.0 { RAIL_WIDTH.max(lights + LIGHTS_GAP) } else { RAIL_WIDTH }
-}
 
 pub struct Rundr {
     pub host: Host,
@@ -319,6 +312,7 @@ impl Rundr {
         rundr_settings::seq::use_table(keymap.sequences.clone());
         let read = |name: &str| std::fs::read_to_string(rundr_settings::file(name)).ok();
         let mut ui = Ui::load();
+        let toolbox = crate::toolbox::Toolbox { repositories: rundr_feature_repositories::Repositories::since(ui.repositories_seen), ..Default::default() };
         ui.folded.retain(|id| ["machine:", "folder:", "space:"].iter().any(|kind| id.starts_with(kind)));
         // A restart restores each region with the keyboard in the terminals.
         for entry in ui.side.values_mut() {
@@ -388,7 +382,7 @@ impl Rundr {
             tracker,
             tracker_written: String::new(),
             safety: Default::default(),
-            toolbox: Default::default(),
+            toolbox,
             terms: HashMap::new(),
             swapped: HashMap::new(),
             overlays: Default::default(),
@@ -432,7 +426,7 @@ impl Rundr {
             return crate::narrow::DRAWER_W;
         }
         if self.rail() {
-            rail_width(self.lights.get())
+            space::rail_width(self.lights.get())
         } else if self.ui.sidebar_width < RAIL_BELOW {
             // Opened over the rail's width by the person (while a Changes view is in front): it opens to the width it had.
             self.ui.wide_width
@@ -484,7 +478,7 @@ impl Rundr {
     }
 
     pub fn set_sidebar_width(&mut self, width: f32) {
-        self.ui.sidebar_width = width.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+        self.ui.sidebar_width = width.clamp(SIDEBAR_MIN, space::W_SIDEBAR_MAX);
     }
 
     /// A resize drag ended: a width wider than the rail is the one the rail opens back to.
@@ -497,6 +491,7 @@ impl Rundr {
 
     pub fn save_ui(&mut self) {
         self.autos.keep(&mut self.ui.autos_seen, &mut self.ui.autos_traces);
+        self.ui.repositories_seen = self.toolbox.repositories.seen();
         let text = serde_json::to_string_pretty(&self.ui).unwrap_or_default() + "\n";
         if text != self.ui_written && rundr_settings::write_atomic(&rundr_settings::file("ui.json"), &text) {
             self.ui_written = text;

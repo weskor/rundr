@@ -2,6 +2,7 @@
 
 use crate::checkout::local_branch;
 use rundr_core::model::Model;
+use rundr_explain::forge::merged_requests::Merged;
 use rundr_explain::forge::open_requests::{Listed, OpenRequest};
 use rundr_explain::forge::{Checks, Review, reference};
 
@@ -77,6 +78,12 @@ pub struct Read {
     pub listed: Option<Listed>,
     /// Why the last read gave nothing.
     pub problem: Option<Problem>,
+    /// What was merged lately; none until the page was in front for a round.
+    pub merged: Option<Merged>,
+    /// Why the last read of that gave nothing.
+    pub merged_problem: Option<String>,
+    /// When the read of it began, in ms.
+    pub merged_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

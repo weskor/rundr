@@ -75,7 +75,7 @@ pub fn open_requests(root: &Path, timeout: Duration) -> Result<Option<Listed>, F
 }
 
 /// Whether a login is a program's: `renovate[bot]`, `app/dependabot`, `project_12_bot_ab34`.
-fn is_bot(login: &str) -> bool {
+pub(super) fn is_bot(login: &str) -> bool {
     let login = login.to_ascii_lowercase();
     let token = (login.starts_with("project_") || login.starts_with("group_")) && login.contains("_bot");
     token || login.starts_with("app/") || login.ends_with("[bot]") || login.ends_with("-bot") || login.starts_with("renovate") || login.starts_with("dependabot")
@@ -85,7 +85,7 @@ fn same(login: &str, me: Option<&str>) -> bool {
     !login.is_empty() && me.is_some_and(|me| me.eq_ignore_ascii_case(login))
 }
 
-fn nodes<'a>(v: &'a Value, at: &str) -> &'a [Value] {
+pub(super) fn nodes<'a>(v: &'a Value, at: &str) -> &'a [Value] {
     v.pointer(at).and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
