@@ -1,7 +1,6 @@
 //! rundr: a desktop client for herdr-core, written with the rune UI framework.
 //!
-//! It is just another client of the core: the same protocol and layout documents as
-//! herdr-app, so both can share a core. See the crate README in `docs/` for what's here.
+//! It is just another client of the core: the same protocol and layout documents as herdr-app, so both can share a core. `docs/architecture.md` says what is where.
 
 mod activity;
 mod alerts;

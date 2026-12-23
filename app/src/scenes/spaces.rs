@@ -41,7 +41,7 @@ pub fn sidebar_local(s: &mut Rundr) {
             claude("t2", "Add the staging deploy step", "blocked"),
             claude("t3", "Join the refund tables", "working"),
             shell("t4", "holiday-banner"),
-            claude("t5", "Wire the order task events", "idle"),
+            claude("t5", "Wire the order events", "idle"),
             shell("t6", "rundr"),
             claude("t7", "Move the sidebar to herdr's layout", "idle"),
             claude("t8", "Write the changelog", "working"),
@@ -51,9 +51,9 @@ pub fn sidebar_local(s: &mut Rundr) {
     let spaces = [
         ("sp1", "Office", "/work/office", "/work/office", "main", 0, 71),
         ("sp2", "Payments API", "/work/payments-api", "/work/payments-api", "main", 0, 0),
-        ("sp3", "refunds-as-a-joined-table", "/work/payments-api-costs", "/work/payments-api", "refunds-as-a-joined-table", 0, 0),
-        ("sp4", "holiday-banner", "/work/payments-api-egg", "/work/payments-api", "holiday-banner", 3, 0),
-        ("sp5", "Shop App", "/work/shop-app", "/work/storefront-app", "task/emit-events", 0, 2),
+        ("sp3", "refunds-as-a-joined-table", "/work/payments-api-refunds", "/work/payments-api", "refunds-as-a-joined-table", 0, 0),
+        ("sp4", "holiday-banner", "/work/payments-api-banner", "/work/payments-api", "holiday-banner", 3, 0),
+        ("sp5", "Shop App", "/work/shop-app", "/work/storefront-app", "task/order-events", 0, 2),
         ("sp6", "rundr", "/work/rundr", "/work/rundr", "main", 0, 0)
     ];
     for (n, (id, name, folder, main, branch, ahead, behind)) in spaces.iter().enumerate() {

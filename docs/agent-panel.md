@@ -11,7 +11,7 @@ choice between three options), and printed in the terminal it scrolls away under
 
 ## The idea
 
-A third panel in a space's side region, beside **Changes** and **Files** (`crates/features/side`, README "The side panel"): **Agent**. An agent describes what it wants shown as **JSON held to a catalog
+A third panel in a space's side region, beside **Changes** and **Files** (`crates/features/side`, `docs/guide.md` "The side panel"): **Agent**. An agent describes what it wants shown as **JSON held to a catalog
 of components rundr owns**; rundr checks it against the catalog and draws it with its own views. The agent never runs code in the window and never draws pixels: it picks components and fills their
 props. A press, a pick or typed text goes back to the agent as one answer.
 
@@ -191,7 +191,7 @@ flowchart LR
 
 1. **Answers typed into the agent's pane** (a panel that stays up while the agent goes on). It needs a rule first: the value is the agent's and the label is all the person sees, so a pane whose
    program is no longer a known agent (the agent ended, a shell is there) must take nothing, and the panel must show the text it will send. It goes through "Send to agent"'s one call and its
-   refusals (README "Reading and sending").
+   refusals (`docs/guide.md` "Reading and sending").
 2. **Streaming** (`--stream`, JSONL patches by element key: the reason for the flat `elements` map).
 3. **More components**, each when an agent needs it: a list with states, a table with a row to pick, key and value, progress, code with a path.
 4. **A setting** to turn the panel off for an agent kind.

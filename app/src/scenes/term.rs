@@ -94,7 +94,7 @@ pub fn link_both(s: &mut Rundr) {
 
 /// An editor link whose text is its target: asked all the same, in another app's words.
 pub fn link_editor(s: &mut Rundr) {
-    let target = "vscode://file/home/wes/work/rundr/crates/rundr-term/src/links.rs:77:5";
+    let target = "vscode://file/home/me/work/rundr/crates/rundr-term/src/links.rs:77:5";
     link_dialog(s, target, Some(target), Doubt { text_differs: false, odd_scheme: true });
 }
 

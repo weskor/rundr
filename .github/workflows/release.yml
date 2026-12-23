@@ -1,7 +1,10 @@
-# A tag `vX.Y.Z` builds the downloads (`scripts/package.sh` on each system) and puts them in a **draft** release with the version's part of CHANGELOG.md: nobody sees it until the owner presses
-# Publish. Started by hand from the Actions tab it does the same builds and leaves them as the run's artifacts, with no release: the way to try it.
+# Started by hand from the Actions tab: builds the downloads (`scripts/package.sh` on each system) and leaves them as the run's artifacts. Started on a tag `vX.Y.Z` it also puts them in a **draft** release
+# with the version's part of CHANGELOG.md: nobody sees it until the owner presses Publish.
 #
-# It was written without being run: expect to fix the first run (system packages, Zig, the certificate).
+# A pushed tag starts nothing: the Linux build took 37 minutes, a private repository pays for them, and ten times as much for a Mac's. The downloads can be made at home (docs/development.md, "Making a
+# release"). In a public repository the minutes are free: add `push: { tags: ["v*"] }` under `on:` then.
+#
+# The Linux half has run; the Mac half has not yet: expect to fix its first run.
 #
 # Secrets, for the Mac's signature (Settings > Secrets and variables > Actions). A tag without them fails; a run by hand makes an unsigned image and says so.
 #   APPLE_CERTIFICATE           the "Developer ID Application" certificate with its key, exported as .p12, in base64
@@ -11,8 +14,6 @@
 name: release
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +31,7 @@ jobs:
   package:
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     steps:

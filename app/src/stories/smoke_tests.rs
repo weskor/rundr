@@ -1,5 +1,5 @@
 //! The one smoke test (`stories/smoke_tests.rs`): every registered scene (`scenes::table()`) and every story (`stories::all`) is built and drawn in the dark and the light theme, in this process (no
-//! window, no GPU, no spawn), and a panic or an empty frame fails. How the window looks is checked by looking at it (`scripts/look.sh`, `README.md` "Checking a change"); this only says
+//! window, no GPU, no spawn), and a panic or an empty frame fails. How the window looks is checked by looking at it (`scripts/look.sh`, `docs/development.md` "Checking a change"); this only says
 //! that nothing of what can be looked at is broken beyond drawing. The items are dealt over `SHARDS` tests so they run on every core; they are in the `slow` module, which the
 //! `fast` tier of `scripts/test.sh` skips (`--skip slow::`). `scripts/guardrails/tables-check.mjs` counts this test as drawing every scene: it needs `scenes::table()`, `SHARDS` and one
 //! `smoke_scenes_<k>` test for each shard.

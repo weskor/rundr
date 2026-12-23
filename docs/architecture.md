@@ -257,7 +257,7 @@ rundr follows OpenCode (Rune) here: its position is that the app is checked by r
 - *One rule of motion*: an idle window draws no frames, and a terminal's grid changes size once per layout change (`app/tests/all/slow/idle.rs`; the GPU's frame statistics need a real process).
 
 **What is checked by looking.** How the window looks and how a key journey feels: `scripts/look.sh <area>|--all|--changed` renders the scenes and stories of an area (the table in `app/src/scenes/areas.rs`),
-dark and light, headless, into a folder under `/var/tmp`; `rundr --story NAME` draws a component alone. This is how a UI change is verified (README, "Checking a change"). The risks that moved from tests to
+dark and light, headless, into a folder under `/var/tmp`; `rundr --story NAME` draws a component alone. This is how a UI change is verified (`docs/development.md`, "Checking a change"). The risks that moved from tests to
 looking are the ones the removed tests used to catch: a dialog that stops giving the keyboard back, a row that overflows, a theme with unreadable text (the contrast guardrail has that one), a key journey in the Changes view, Reduce Motion; `scripts/look.sh` on the area shows each.
 
 **Poses.** The states that only exist under the pointer or the keyboard (hover, focus, pressed, a menu open with a row lit) are looked at and measured as poses: a scene plus a short script of input by element key, named `scene@label`,

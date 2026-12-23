@@ -23,6 +23,11 @@ pub fn refusal<'a>(argv: &[String], rune: impl IntoIterator<Item = &'a str>) -> 
     Some(format!("rundr: no option is called {stray}; nothing was started (a scene is `--scene NAME` with `--snap FILE` or `--tree FILE`; `--help` lists Rune's options)"))
 }
 
+/// The width of the window this run draws (`--size`), for a scene that places something by it.
+pub fn window_width() -> f32 {
+    std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.split('x').next().and_then(|w| w.parse::<f32>().ok())).unwrap_or(1280.0)
+}
+
 /// The arguments of a headless picture of a scene (`--scene`, once a story or a pose is rewritten into one; with `--snap` or `--tree`, and no `--at`, `--script`, `--measure`, `--measure-startup`, `--print-workload` or `--frames`): the run's own plus `--settle`. A window lays its
 /// cards out and then draws what the width they got asks for (the Changes bar's plan is made from its card's width, which a layout callback delivers). A frame drawn before that is the window's first, where
 /// no card has a width yet, every control of the bar is in its richest form and the narrow bars overlap; `--settle` runs the zero-time passes that deliver the widths before the picture is taken, so a bare

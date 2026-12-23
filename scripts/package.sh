@@ -4,7 +4,7 @@
 #   scripts/package.sh [--binary PATH] [--any-glibc]
 #
 # Linux: rundr-VERSION-linux-ARCH.tar.zst, laid out as a prefix (bin, share): `tar -xf FILE -C ~/.local --strip-components=1` installs it. It is refused when the binary asks for a newer glibc than Ubuntu
-#        24.04's (2.39), because it would not start on most computers: build it there. --any-glibc makes it all the same, to look at.
+#        24.04's (2.39), because it would not start on most computers: build it with scripts/package-linux.sh. --any-glibc makes it all the same, to look at.
 # macOS: rundr-VERSION-macos-ARCH.dmg. With RUNDR_SIGN_ID (a "Developer ID Application" certificate in the keychain) app and image are signed with it, and with RUNDR_NOTARY_PROFILE too (a profile of
 #        `xcrun notarytool store-credentials`; RUNDR_NOTARY_KEYCHAIN when it is not in the login keychain) Apple checks them and its ticket is stapled on. Without the two, the image is for looking at only: macOS stops others from opening it.
 #
@@ -38,7 +38,7 @@ arch=$(uname -m)
 
 if [ "$(uname -s)" = Linux ]; then
     needs=$(objdump -T "$binary" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
-    if [ "$(printf '%s\n' GLIBC_2.39 "$needs" | sort -V | tail -1)" != GLIBC_2.39 ] && [ "$any_glibc" = 0 ]; then die "the binary needs $needs, newer than Ubuntu 24.04's 2.39: build it there"; fi
+    if [ "$(printf '%s\n' GLIBC_2.39 "$needs" | sort -V | tail -1)" != GLIBC_2.39 ] && [ "$any_glibc" = 0 ]; then die "the binary needs $needs, newer than Ubuntu 24.04's 2.39: build it with scripts/package-linux.sh"; fi
     name=rundr-$version-linux-$arch
     top=$work/$name
     mkdir -p "$top/bin" "$top/share/licenses/rundr"

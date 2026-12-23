@@ -528,7 +528,7 @@ fn requests_native(s: &mut Rundr) {
     use rundr_explain::model::Forge;
     sidebar_local(s);
     found(s, "sp3", request(Forge::Gitlab, 561, "Make the refund tables joinable", "acme/payments-api", Checks::Failing, Review::Pending, "main"));
-    found(s, "sp5", request(Forge::Github, 212, "Emit the order task events", "acme/storefront-app", Checks::Passing, Review::Approved, "main"));
+    found(s, "sp5", request(Forge::Github, 212, "Emit the order events", "acme/storefront-app", Checks::Passing, Review::Approved, "main"));
 }
 
 /// `change-review` for a worktree whose merge request is aimed at `develop`, not `origin/main` (what the view compares with): the request's

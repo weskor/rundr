@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders what an area of the window looks like, headless, so a UI change is checked by looking at it. This is the documented way to check one (README.md, "Checking a change").
+# Renders what an area of the window looks like, headless, so a UI change is checked by looking at it. This is the documented way to check one (docs/development.md, "Checking a change").
 # The scenes, poses and stories of an area (`rundr --list-areas`, the tables in app/src/scenes/areas.rs and crates/rundr-kernel/src/areas.rs) are drawn dark and light at 1280x800 into a folder under /var/tmp, with an
 # index.md that lists every image; the path of the folder is the last line printed.
 #   scripts/look.sh --watch <area>          (or --all, --changed) renders once, then again each time a file of the working tree changes (`git diff` and untracked files, polled each second, a

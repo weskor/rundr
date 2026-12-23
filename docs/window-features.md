@@ -320,7 +320,7 @@ after one that worked keeps what was read. No request: the section is not there.
 shows in Review, a thread shows in Review); `Escape` (`change.peel`) lets go of the cursor first; `o` is `request.open` (the only place `o` means anything); `1`, `2` and `3` are the modes; `space r` opens the notices; the player's other keys, Review's marks, notes, search and selection do nothing here. Tab is never taken; no key starts a generation. The scroll is the viewport's (`Tx::scroll_to_y`; `on_scroll_offset` reports where it is and `drawn_rect_into` where each section is, so a jump needs one frame in which
 the page was drawn and `change.overview`, which `request::link`'s failing count runs from any mode, waits for the layout to stop moving before it jumps).
 
-**Reading the details** (`crates/rundr-change/src/watcher/details.rs`, in the watcher): see "Requests, found by rundr" below and the README. Scenes: `change-overview`, `change-overview-none` and `change-overview-passing` (the same request with every check passed: the summary row alone); `scripts/look.sh overview` draws them in both themes, at the window's size (`--size WxH`: the panel is the window less 68 wide, the side panel's 480 is `side-overview`).
+**Reading the details** (`crates/rundr-change/src/watcher/details.rs`, in the watcher): see "Requests, found by rundr" below and `docs/guide.md`. Scenes: `change-overview`, `change-overview-none` and `change-overview-passing` (the same request with every check passed: the summary row alone); `scripts/look.sh overview` draws them in both themes, at the window's size (`--size WxH`: the panel is the window less 68 wide, the side panel's 480 is `side-overview`).
 
 ### The request's discussion
 

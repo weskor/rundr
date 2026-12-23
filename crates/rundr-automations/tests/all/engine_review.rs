@@ -415,11 +415,11 @@ fn the_shipped_defaults_come_back_paused_and_what_is_there_is_left_as_it_is() {
     assert!(h.engine.restore_defaults(h.now).unwrap().is_empty(), "nothing is missing: nothing changes");
 }
 
-// ---- the README's examples -----------------------------------------------------------------------------------------------------------------------
+// ---- the guide's examples -----------------------------------------------------------------------------------------------------------------------
 
-/// The fenced `js` blocks of the README's "Automations" section.
+/// The fenced `js` blocks of the guide's "Automations" section.
 fn readme_scripts() -> Vec<String> {
-    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).expect("the README");
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide.md")).expect("the guide");
     let section = readme.split("\n## Automations\n").nth(1).expect("an Automations section").split("\n## ").next().unwrap();
     let mut out = Vec::new();
     let mut open: Option<String> = None;

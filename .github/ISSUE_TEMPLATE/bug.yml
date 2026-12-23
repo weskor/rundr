@@ -1,0 +1,31 @@
+name: Something is broken
+description: rundr does something wrong, or stops working
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. A screenshot helps; check it for private code or names first.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: What `rundr --version` and `hc --version` print.
+      placeholder: rundr 0.1.0, hc 0.1.22
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: macOS 26, or Ubuntu 24.04 with GNOME on Wayland
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Which agent was running, or what a terminal printed when you start `rundr` from it.

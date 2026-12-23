@@ -2,7 +2,7 @@
 
 rundr is a desktop client, in Rust with the rune UI framework, for herdr-core (`hc`): it shows the spaces, tabs, split panes of live terminals and the agents running in them, and the terminals
 keep running in the core when the window closes. Its Changes view is where a person reads and reviews what an agent changed (diff, notes, threads, a generated walkthrough, the request on the forge).
-Automations run without the window: `rundr automation serve` is the same binary as a process of its own. `README.md` is the product and the build; this file is the shortest road into the code.
+Automations run without the window: `rundr automation serve` is the same binary as a process of its own. `README.md` is the product, `docs/guide.md` what it does in detail, `docs/development.md` the build; this file is the shortest road into the code.
 
 Read this file, then only the section of a long doc your task names: `docs/architecture.md` ("Explicit state machines", "Crate map", "Which crate do I touch", "Testing") and `docs/design-system.md`
 ("Tokens", "Rules", "Verification"). Do not read either end to end.
@@ -50,7 +50,7 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/look.sh <area>` | renders an area's scenes and poses (hover, focus, open states, the pointer drawn) dark and light, headless, to a folder under /var/tmp: how a UI change is checked. `--changed`, `--all`, `--areas`; `--watch <area>` re-renders on each save | seconds |
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
 | `scripts/install-app.sh` | nothing: builds a release and installs it as an app with its icon (`rundr.app` on a Mac, a launcher entry on Linux); the person's to run. `scripts/app-icon.sh` redraws the icon files from the SVG | a release build |
-| `scripts/package.sh` | nothing: makes this system's download, in a folder dist; a tag's are made by `.github/workflows/release.yml` (README, "Making a release") | a release build |
+| `scripts/package.sh` | nothing: makes this system's download, in a folder dist; Linux's for others in a container by `scripts/package-linux.sh` (`docs/development.md`, "Making a release") | a release build |
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |
 | `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days, and older builds of each binary beyond the newest three (dry run; `--yes` removes it) | ~15 s |
 
@@ -80,7 +80,7 @@ First build is several minutes (`cargo build -p rundr --features dev`); a rebuil
 A scene is a synthetic state drawn without a core. A feature's scene: write the builder in the feature's `scenes.rs` and list it in the feature's `register` with `r.scene("name", scenes::my_scene::<H>)`
 (example: `crates/features/tips/src/lib.rs`). A **pose** (a scene plus input by element key: hover, focus, pressed, a menu open; `split@header-hover`) is declared beside the scenes: a feature's in its `poses.rs` (`crates/features/tips/src/poses.rs`), the window's in `crates/rundr-kernel/src/poses.rs`; a new hover-revealed or focusable piece gets one (`docs/architecture.md`, "Testing"). A scene that needs the window's state goes in `app/src/scenes.rs` (`SCENES`). Then name it in an area of `app/src/scenes/areas.rs` (a feature's own
 `r.area(..)` or the window's; a test holds every scene to an area). Check it: `scripts/look.sh <area>`, open the PNGs in the folder it prints (`index.md` lists them), dark and light; or one by hand,
-`target/debug/rundr --scene NAME --theme light --size 1280x800 --snap out.png` with the three environment variables above. Details: `README.md`, "Checking a change", and `docs/design-system.md`, "Verification".
+`target/debug/rundr --scene NAME --theme light --size 1280x800 --snap out.png` with the three environment variables above. Details: `docs/development.md`, "Checking a change", and `docs/design-system.md`, "Verification".
 
 ## Where things go
 

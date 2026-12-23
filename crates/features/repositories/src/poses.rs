@@ -2,11 +2,11 @@
 
 use rundr_kernel::poses::{Pose, Step::*};
 
-const TITLE: &str = "repositories-title-:work:gateway:.git-565";
-const REVIEW: &str = "repositories-review-:work:gateway:.git-565";
-const MINOR: &str = "repositories-minor-:work:gateway:.git";
-const MERGED: &str = "repositories-merged-:work:gateway:.git";
-const LANDED: &str = "repositories-landed-:work:gateway:.git-566";
+const TITLE: &str = "repositories-title-:work:webshop:.git-565";
+const REVIEW: &str = "repositories-review-:work:webshop:.git-565";
+const MINOR: &str = "repositories-minor-:work:webshop:.git";
+const MERGED: &str = "repositories-merged-:work:webshop:.git";
+const LANDED: &str = "repositories-landed-:work:webshop:.git-566";
 
 pub const POSES: &[Pose] = &[
     Pose::new("repositories", "row-hover", &[Hover(TITLE)]),
