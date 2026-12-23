@@ -65,6 +65,8 @@ When a pipeline fails, tell the agent that owns the branch. Every weekday at nin
 curl -fsSL https://releases.herdr.dev/core/install.sh | sh
 ```
 
+> The first release is on its way. Until it is on the releases page, build rundr yourself (below).
+
 **2. Install rundr** from the [releases page](https://github.com/weskor/rundr/releases):
 
 - **macOS** (Apple silicon): open the `.dmg` and drag rundr to Applications.
