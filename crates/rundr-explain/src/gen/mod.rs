@@ -16,6 +16,7 @@
 pub mod env;
 pub mod catalogue;
 pub mod custom;
+pub mod digest;
 pub mod fallback;
 pub mod llm;
 pub mod loopback;
@@ -115,6 +116,11 @@ pub struct GenOpts {
     pub rich_blocks: bool,
 }
 
+/// This process's environment, as the calls take it.
+pub fn process_env() -> Vec<(String, String)> {
+    std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
+}
+
 impl GenOpts {
     /// Defaults for `change`: no force, 300 s per attempt, this process's environment and data home.
     pub fn new(change: ResolvedChange) -> Self {
@@ -126,7 +132,7 @@ impl GenOpts {
             cli: CliChoice::Auto,
             timeout: DEFAULT_TIMEOUT,
             cancel: Cancel::new(),
-            env: std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect(),
+            env: process_env(),
             home: data_home(),
             tmp: std::env::temp_dir(),
             explain_env: Vec::new(),

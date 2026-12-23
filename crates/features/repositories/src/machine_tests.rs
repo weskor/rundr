@@ -1,4 +1,4 @@
-//! Both machines, every state against every event; then that a round is never doubled and that leaving the page keeps to the slow pace.
+//! The three machines, every state against every event; then that a round is never doubled and that leaving the page keeps to the slow pace.
 
 use crate::{making, poll};
 use rundr_testkit::machine_table::{self, Spec, outcome};
@@ -112,6 +112,38 @@ mod checkout {
                 let before = label(&s);
                 let effects = making::step(&mut s, e);
                 outcome(&before, &label(&s), &effects.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>())
+            },
+            table: &table,
+        });
+    }
+}
+
+mod summaries {
+    use super::*;
+    use crate::summing::{Event, State, step};
+
+    #[test]
+    fn every_state_meets_every_event() {
+        let table = machine_table::matrix(&["pressed", "ended"], &[("idle", &["Asking [Ask]", I]), ("asking", &["Stopping [Stop]", "Idle"]), ("stopping", &[I, "Idle"])]);
+        machine_table::check(Spec {
+            what: "the model asked for summaries",
+            states: vec![("idle", State::Idle), ("asking", State::Asking), ("stopping", State::Stopping)],
+            events: vec![("pressed", Event::Pressed), ("ended", Event::Ended)],
+            state_variant: |s| match s {
+                State::Idle => "Idle",
+                State::Asking => "Asking",
+                State::Stopping => "Stopping",
+            },
+            event_variant: |e| match e {
+                Event::Pressed => "Pressed",
+                Event::Ended => "Ended",
+            },
+            state_variants: &["Idle", "Asking", "Stopping"],
+            event_variants: &["Pressed", "Ended"],
+            run: |mut s, e| {
+                let before = format!("{s:?}");
+                let effects = step(&mut s, e);
+                outcome(&before, &format!("{s:?}"), &effects.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>())
             },
             table: &table,
         });

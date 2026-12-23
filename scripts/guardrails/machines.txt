@@ -51,4 +51,5 @@ crates/rundr-ui/src/pane_lit.rs | crates/rundr-ui/src/pane_lit_tests.rs | which 
 crates/features/agent-panel/src/machine.rs | crates/features/agent-panel/src/machine_tests.rs | the Agent panel's form for the terminal in view: filling in, sent and waiting for the engine, refused (its words shown, the controls live again), answered, ended, and what a send, a refusal, the snapshot and a new showing do to each
 crates/features/review/src/kit/rail/mod.rs | crates/features/review/src/kit/rail/table_tests.rs | the hunk rail's pointer: hovering, and scrubbing with a button down
 crates/features/repositories/src/poll.rs | crates/features/repositories/src/machine_tests.rs | when the Repositories page reads the forges: often in front, seldom away, one round at a time
+crates/features/repositories/src/summing.rs | crates/features/repositories/src/machine_tests.rs | the model asked for summaries of what was merged: one call at a time, that can be stopped
 crates/features/repositories/src/making.rs | crates/features/repositories/src/machine_tests.rs | the one checkout being made for a request

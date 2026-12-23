@@ -22,7 +22,7 @@ rundr-feature-overview::OverviewHost | 3
 rundr-feature-overview::OverviewScenes | 1
 rundr-feature-overview::OverviewViews | 3
 rundr-feature-ports::PortsHost | 5
-rundr-feature-repositories::RepositoriesHost | 7
+rundr-feature-repositories::RepositoriesHost | 6
 rundr-feature-review::AskExt | 1
 rundr-feature-review::BufferExt | 1
 rundr-feature-review::CodeviewExt | 4

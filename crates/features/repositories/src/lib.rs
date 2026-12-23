@@ -3,10 +3,11 @@
 //!
 //! - [`model`]: what is listed, in what order, and what "needs you" means.
 //! - [`poll`] and [`making`]: when the forges are read, and the one checkout being made (state machines).
+//! - [`summary`] and [`summing`]: what was merged in a sentence or two, by a small model when the person asks for it.
 //! - [`checkout`]: a request's branch as a worktree, with git.
 //! - [`view`]: the page, and the sidebar's count.
 //!
-//! The forges are read through `gh` and `glab`, read-only (`rundr_explain::forge::open_requests`), on worker threads. Nothing here approves, comments on or merges anything.
+//! The forges are read through `gh` and `glab`, read-only (`rundr_explain::forge::open_requests`), on worker threads. Nothing here approves, comments on or merges anything, and no model is asked but by a press.
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +17,8 @@ pub mod model;
 pub mod poll;
 mod poses;
 pub mod scenes;
+pub mod summary;
+pub mod summing;
 pub mod view;
 
 #[cfg(test)]
@@ -24,15 +27,19 @@ mod checkout_tests;
 mod machine_tests;
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod summary_tests;
 
 use model::{Place, Problem, Read};
 use rundr_core::model::FolderInfo;
 use rundr_explain::forge::merged_requests::{Merged, merged_requests};
 use rundr_explain::forge::open_requests::{Listed, OpenRequest, open_requests};
 use rundr_explain::forge::{ForgeError, TIMEOUT, reference};
+use rundr_explain::generator::llm::Cancel;
 use rundr_kernel::command::cmd;
 use rundr_kernel::host::{Opener, SceneHost, ShellHost};
 use rundr_kernel::registry::Area;
+use rundr_settings::Settings;
 use rundr_ui::story::Registry;
 use rundr_ui::window::Effects;
 use rune::{Key, KeyEvent, Mods, TextEdit, Tx};
@@ -56,17 +63,24 @@ pub trait RepositoriesHost: Effects + Opener + ShellHost {
     /// The spaces of this computer that are checkouts ([`model::places`]).
     fn repository_places(&self) -> Vec<Place>;
 
-    /// Whether the forges may be asked while the page is not in front: requests are watched, and someone is at the window.
-    fn repositories_watch(&self) -> bool;
-
-    /// The time (ms since the epoch); a scene's stands still.
-    fn repositories_now(&self) -> i64;
+    /// What the page needs to know of the window.
+    fn repositories_facts(&self) -> Facts<'_>;
 
     /// Shuts the other pages: this one comes to the front.
     fn leave_other_pages(&mut self);
 
     /// Makes a space for `folder` and selects it: its id. `info`: what git will say of the folder, where it was just made.
     fn open_checkout(&mut self, folder: &str, info: Option<FolderInfo>, tx: &mut Tx) -> Result<String, String>;
+}
+
+/// See [`RepositoriesHost::repositories_facts`].
+pub struct Facts<'a> {
+    /// Whether the forges may be asked while the page is not in front: requests are watched, and someone is at the window.
+    pub watch: bool,
+    /// The time (ms since the epoch); a scene's stands still.
+    pub now: i64,
+    /// The settings: the model CLI that walkthroughs use.
+    pub settings: &'a Settings,
 }
 
 /// What the window keeps of the page.
@@ -84,11 +98,16 @@ pub struct Repositories {
     merged_open: HashSet<String>,
     /// When the page was last left, in ms (the window keeps it in `ui.json`); 0: never. What was merged since is new.
     seen: i64,
+    summing: summing::State,
+    /// Stops the call that is out.
+    cancel: Cancel,
+    /// What was merged, in words.
+    summaries: summary::Kept,
 }
 
 impl Default for Repositories {
     fn default() -> Self {
-        Repositories { poll: poll::State::Away { due: poll::START }, making: making::State::default(), read: HashMap::new(), limited: false, query: TextEdit::new(String::new()), unfolded: HashSet::new(), merged_open: HashSet::new(), seen: 0 }
+        Repositories { poll: poll::State::Away { due: poll::START }, making: making::State::default(), read: HashMap::new(), limited: false, query: TextEdit::new(String::new()), unfolded: HashSet::new(), merged_open: HashSet::new(), seen: 0, summing: summing::State::default(), cancel: Cancel::new(), summaries: summary::Kept::new() }
     }
 }
 
@@ -165,7 +184,7 @@ pub fn refresh<H: RepositoriesHost>(s: &mut H) {
 /// Every poll of the window, cheap: starts a round when one is due. What it finds is posted, so this itself changes nothing that is drawn but the header's "Reading".
 pub fn poll<H: RepositoriesHost>(s: &mut H, tx: &mut Tx) -> bool {
     // A scene asks no forge.
-    if s.seams_allowed() || !(s.repositories().is_open() || s.repositories_watch()) {
+    if s.seams_allowed() || !(s.repositories().is_open() || s.repositories_facts().watch) {
         return false;
     }
     let mut repos = s.repository_places();
@@ -187,10 +206,19 @@ pub fn poll<H: RepositoriesHost>(s: &mut H, tx: &mut Tx) -> bool {
     }
     page.limited = false;
     // What was merged is only on the page: a round for the count alone does not ask.
-    let began = front.then(|| s.repositories_now());
+    let began = front.then(|| s.repositories_facts().now);
     s.spawn(
         "rundr-repositories",
         Box::new(move |post| {
+            if began.is_some() {
+                let kept = summary::load();
+                post(Box::new(move |s: &mut H, _: &mut Tx| {
+                    let summaries = &mut s.repositories_mut().summaries;
+                    for (repo, summary) in kept {
+                        summaries.entry(repo).or_insert(summary);
+                    }
+                }));
+            }
             for some in repos.chunks(AT_ONCE) {
                 std::thread::scope(|scope| {
                     for place in some {
@@ -302,6 +330,7 @@ pub fn register<H: RepositoriesHost + SceneHost>(r: &mut Registry<H>) {
     r.scene("repositories", scenes::page::<H>);
     r.scene("repositories-unfolded", scenes::unfolded::<H>);
     r.scene("repositories-merged", scenes::merged::<H>);
+    r.scene("repositories-summarising", scenes::summarising::<H>);
     r.scene("repositories-making", scenes::making::<H>);
     r.scene("repositories-reading", scenes::reading::<H>);
     r.scene("repositories-search", scenes::search::<H>);

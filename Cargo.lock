@@ -3471,6 +3471,7 @@ name = "rundr-feature-repositories"
 version = "0.0.0"
 dependencies = [
  "opencode-ui",
+ "rundr-change",
  "rundr-core",
  "rundr-explain",
  "rundr-kernel",
@@ -3480,6 +3481,7 @@ dependencies = [
  "rune",
  "rune-kit-core",
  "rune-theme-opencode",
+ "serde",
  "serde_json",
 ]
 

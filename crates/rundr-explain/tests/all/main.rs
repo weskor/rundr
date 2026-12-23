@@ -27,6 +27,7 @@ mod forge_open;
 mod forge_watch;
 mod gen_catalogue;
 mod gen_custom;
+mod gen_digest;
 mod gen_env;
 mod gen_excerpts;
 mod gen_fallback;

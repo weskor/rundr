@@ -384,25 +384,25 @@ repositories/pose-focus-unseen | 0 | poses (dark and light) in which the keyboar
 repositories/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
 repositories/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 repositories/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-repositories/pose-text-runs:dark | 816 | text runs of the poses measured: a floor, it may not fall without --update
-repositories/pose-text-runs:light | 816 | text runs of the poses measured: a floor, it may not fall without --update
+repositories/pose-text-runs:dark | 968 | text runs of the poses measured: a floor, it may not fall without --update
+repositories/pose-text-runs:light | 968 | text runs of the poses measured: a floor, it may not fall without --update
 repositories/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 repositories/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 repositories/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
 repositories/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
-repositories/pose-trees | 22 | trees of the poses (dark and light): a floor, it may not fall without --update
+repositories/pose-trees | 26 | trees of the poses (dark and light): a floor, it may not fall without --update
 repositories/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
 repositories/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
 repositories/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 repositories/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 repositories/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-repositories/text-runs:dark | 374 | text runs measured: a floor, it may not fall without --update
-repositories/text-runs:light | 374 | text runs measured: a floor, it may not fall without --update
+repositories/text-runs:dark | 451 | text runs measured: a floor, it may not fall without --update
+repositories/text-runs:light | 451 | text runs measured: a floor, it may not fall without --update
 repositories/text-under-3:dark | 0 | text runs under 3:1
 repositories/text-under-3:light | 0 | text runs under 3:1
 repositories/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
 repositories/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
-repositories/trees | 14 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+repositories/trees | 16 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
 repositories/type-styles | 10 | distinct type styles of the scenes' text
 repositories/type-weights | 2 | distinct weights of the scenes' text
 repositories/unnamed-controls | 0 | pressable or editable controls with no accessible name

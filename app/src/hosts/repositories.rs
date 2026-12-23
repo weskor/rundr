@@ -2,7 +2,7 @@
 
 use crate::state::Rundr;
 use rundr_core::model::FolderInfo;
-use rundr_feature_repositories::{Repositories, RepositoriesHost, model};
+use rundr_feature_repositories::{Facts, Repositories, RepositoriesHost, model};
 use rundr_feature_worktree::WorktreeHost;
 use rune::Tx;
 use std::time::Instant;
@@ -20,12 +20,9 @@ impl RepositoriesHost for Rundr {
         model::places(&self.model, |space| !self.change_is_remote(space))
     }
 
-    fn repositories_watch(&self) -> bool {
-        self.settings.watch_requests && self.requests.awake(Instant::now())
-    }
-
-    fn repositories_now(&self) -> i64 {
-        self.activity_clock.now() as i64
+    fn repositories_facts(&self) -> Facts<'_> {
+        let watch = self.settings.watch_requests && self.requests.awake(Instant::now());
+        Facts { watch, now: self.activity_clock.now() as i64, settings: &self.settings }
     }
 
     fn leave_other_pages(&mut self) {

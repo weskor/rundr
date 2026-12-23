@@ -1,7 +1,8 @@
 //! The page over made-up repositories (`--scene repositories…`): no forge is asked and no git is run.
 
 use crate::model::{Problem, Read};
-use crate::{RepositoriesHost, poll, toggle};
+use crate::summary::Summary;
+use crate::{RepositoriesHost, poll, summing, toggle};
 use rundr_core::model::Tab;
 use rundr_explain::forge::merged_requests::{Merged, MergedRequest};
 use rundr_explain::forge::open_requests::{Listed, OpenRequest};
@@ -68,7 +69,7 @@ fn world<H: RepositoriesHost + SceneHost>(s: &mut H) {
 }
 
 fn read<H: RepositoriesHost>(s: &mut H) {
-    let now = s.repositories_now();
+    let now = s.repositories_facts().now;
     let (lab, hub) = (Sample { now, forge: Forge::Gitlab }, Sample { now, forge: Forge::Github });
     let mut asked = lab.request(565, "Retry the deploy when the registry times out", "sam", (120, 34), 3);
     asked.asked = true;
@@ -132,14 +133,24 @@ pub fn unfolded<H: RepositoriesHost + SceneHost>(s: &mut H) {
 /// What was merged, unfolded, with what is new since the last visit; one repository whose merged list could not be read.
 pub fn merged<H: RepositoriesHost + SceneHost>(s: &mut H) {
     page(s);
-    let places = s.repository_places();
+    let (places, now) = (s.repository_places(), s.repositories_facts().now);
     let page = s.repositories_mut();
     page.merged_open = places.iter().map(|p| p.repo.clone()).collect();
     if let Some(read) = places.iter().find(|p| p.name == "herdr-core").and_then(|p| page.read.get_mut(&p.repo)) {
         (read.merged, read.merged_problem) = (None, Some("gh did not answer in time".into()));
     }
+    if let Some(gateway) = places.iter().find(|p| p.name == "gateway") {
+        let text = "Sales reports now count returned items, and orders without an address are refused. Cold starts are faster with one shared connection pool.";
+        page.summaries.insert(gateway.repo.clone(), Summary { text: text.into(), of: vec![564, 563, 561], by: "claude-haiku-5-5".into(), at: now - 20 * HOUR });
+    }
     // The cards with a merged list are what the picture is of.
     page.read.values_mut().filter_map(|r| r.listed.as_mut()).for_each(|l| l.requests.truncate(3));
+}
+
+/// The model is asked again: one summary is of today, one misses what was merged since.
+pub fn summarising<H: RepositoriesHost + SceneHost>(s: &mut H) {
+    merged(s);
+    summing::step(&mut s.repositories_mut().summing, summing::Event::Pressed);
 }
 
 /// `!565` is fetched and checked out.

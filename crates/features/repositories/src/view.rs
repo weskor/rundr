@@ -1,7 +1,7 @@
 //! The page: a header, "Needs you" over every repository, then a card for each repository; and the count the sidebar shows.
 
 use crate::model::{Item, Page, Problem, Section, Standing, page, standing};
-use crate::{RepositoriesHost, browse, close, making, refresh, review};
+use crate::{RepositoriesHost, browse, close, making, refresh, review, summary, summing};
 use opencode_ui::focus::FocusExt;
 use rune::{Cx, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
@@ -63,10 +63,15 @@ pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
         .back(back(k, "repositories-back").on_press(|s: &mut H, _: &mut Tx| close(s)))
         .count(listed.count, "open request", "open requests")
         .search(Search::new("repositories-search", "Search requests", &state.query, |s: &mut H| &mut s.repositories_mut().query));
-    if state.poll.reading() {
+    if state.summing != summing::State::Idle {
+        header = header.status(Status::new(StatusKind::Working, "Summarising"));
+    } else if state.poll.reading() {
         header = header.status(Status::new(StatusKind::Working, "Reading"));
     }
-    let look = Look { k, now: s.repositories_now(), making: &state.making, page: state, searched: !query.is_empty(), width, reading: state.poll.reading() };
+    if let Some(button) = summarise::<H>(k, state) {
+        header = header.primary(button);
+    }
+    let look = Look { k, now: s.repositories_facts().now, making: &state.making, page: state, searched: !query.is_empty(), width, reading: state.poll.reading() };
     let body = if places.is_empty() {
         rundr_ui::empty::state(p, "repositories-empty", "No repositories", "Open a space in a git repository, and its open requests are listed here.", false, None)
     } else if !query.is_empty() && listed.count == 0 {
@@ -77,6 +82,19 @@ pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
         scrolls::area(p, "repositories-scroll", scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), row().w_full().justify_center().child(column))
     };
     col().key("repositories-page").w_full().h_full().min_h(0.0).fill(p.bg_base).child(header.build(k)).child(body)
+}
+
+/// The header's button: there while a repository has something merged that no summary knows of, and while the model is asked.
+fn summarise<H: RepositoriesHost>(k: &Kit, state: &crate::Repositories) -> Option<El> {
+    let due = state.read.iter().filter(|(repo, read)| summary::due(read, state.summaries.get(*repo))).count();
+    let (label, help) = match state.summing {
+        summing::State::Idle if due == 0 => return None,
+        summing::State::Idle => ("Summarise merged", format!("Ask a small model what was merged in {due} {}. It gets the names, titles and authors only", if due == 1 { "repository" } else { "repositories" })),
+        summing::State::Asking => ("Stop", "Stop summarising".to_owned()),
+        summing::State::Stopping => ("Stopping\u{2026}", "The model is being stopped".to_owned()),
+    };
+    let b = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Large).disabled(state.summing == summing::State::Stopping).build(k);
+    Some(b.key("repositories-summarise").help(help).on_press(|s: &mut H, _: &mut Tx| summary::pressed(s)))
 }
 
 fn cards<H: RepositoriesHost>(look: &Look, listed: &Page, state: &crate::Repositories, searched: bool) -> Vec<El> {
@@ -168,7 +186,7 @@ fn merged<H: RepositoriesHost>(look: &Look, key: &str, repo: &str, read: &crate:
             open.insert(id.clone());
         }
     });
-    let mut all = col().key(format!("repositories-merged-all-{key}")).w_full().child(head);
+    let mut all = col().key(format!("repositories-merged-all-{key}")).w_full().children(said_of(look, key, repo, read)).child(head);
     if open {
         let mut list = col().w_full().pb(space::S4).children(people.iter().map(|m| merged_row::<H>(look, key, merged.forge, m)));
         if !updates.is_empty() {
@@ -178,6 +196,20 @@ fn merged<H: RepositoriesHost>(look: &Look, key: &str, repo: &str, read: &crate:
         all = all.child(list);
     }
     Some(all)
+}
+
+/// The repository's summary, over the row it is of; what was merged after it was written is said under it.
+fn said_of(look: &Look, key: &str, repo: &str, read: &crate::model::Read) -> Option<El> {
+    let c = tokens::colors(look.k.dark);
+    let people = summary::people(read);
+    let summary = look.page.summaries.get(repo).filter(|s| summary::speaks(s, &people))?;
+    let behind = summary::behind(summary, &people);
+    let mut said = col().grow(1.0).min_w(0.0).gap(space::S1).child(text(summary.text.clone()).font(ty::UI).color(c.text).wrap());
+    if behind > 0 {
+        said = said.child(text(format!("{behind} merged since this was written")).font(ty::UI_SMALL_TNUM).color(c.dim(On::LAYER1)).single_line());
+    }
+    let about = format!("Written by {} from the titles, {}", summary.by, when::ago(summary.at, look.now));
+    Some(row().key(format!("repositories-summary-{key}")).w_full().px(space::S6).pt(space::S5).pb(space::S3).gap(space::S5).child(slot()).child(said).help(about))
 }
 
 /// One merged request: its title, which opens it in the browser, and who and when.
