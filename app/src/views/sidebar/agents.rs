@@ -1,5 +1,5 @@
-//! The agents under a rule, with a scroll of their own: a head with the sort (shown on hover) and a row each. Those that need you come first under a head of their own, the rest follow without one (their
-//! marks say the state); grouped by space there is a head per space (neutral: its count, and the dot of its most urgent member, only when folded).
+//! The agents under a rule, with a scroll of their own: a head with the sort (shown on hover) and a row each, under a head per state that has any (needs you, done, working, idle: its count, and
+//! folding it) or, grouped by space, per space (neutral: its count, and the dot of its most urgent member, only when folded).
 //!
 //! An agent's row is the space's anatomy: the program's icon, the name (what the agent is doing: its own title, a tab's name only when a person named it, else its program; the space is the faint span after it
 //! unless the row is under that space's head), and at the end its state, always `agent_mark`. An agent that needs you has two lines for its name. How long it has been so is in the tooltip, the chevron shows on hover and
@@ -38,14 +38,11 @@ pub(super) fn section(cx: &Ctx, above: f32) -> El {
     let spaces_and_labels: Vec<(&str, &str)> = arranged.list.iter().zip(&labels).map(|(a, l)| (a.space_name.as_str(), l.as_str())).collect();
     let details = agents::details(&spaces_and_labels);
     let mut rows: Vec<El> = Vec::new();
-    for (n, g) in arranged.groups.iter().enumerate() {
+    for g in &arranged.groups {
         let folded = s.folded_agents.contains(&g.id);
         let members = g.members.iter().map(|i| &arranged.list[*i]);
         let words: Vec<&'static str> = members.map(|a| agents::family_status(&s.tracker, a, cx.kids, &listed)).collect();
-        match g.label.is_empty() {
-            true => rows.extend((n > 0).then(|| moving("agents-rest", el().w_full().h(space::S4), Reason::Status))),
-            false => rows.push(moving(format!("agents-group-{}", g.id), group_header(cx, g, folded, by_priority, &words), Reason::Status)),
-        }
+        rows.push(moving(format!("agents-group-{}", g.id), group_header(cx, g, folded, by_priority, &words), Reason::Status));
         if folded {
             continue;
         }

@@ -281,9 +281,8 @@ pub fn forget_ended(kept: &mut Vec<String>, all: &[Kid]) -> bool {
 /// One group of the list: a header and the agents under it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
-    /// `pinned`, `needs-you`, `rest` (priority) or `sp-<space>` (grouped): what folding is keyed by.
+    /// `pinned`, `needs-you`, `done`, `working`, `idle` (priority) or `sp-<space>` (grouped): what folding is keyed by.
     pub id: String,
-    /// Empty for `rest`, which has no head: a row's mark says what the agent is doing.
     pub label: String,
     /// Indexes into `Arranged::list`.
     pub members: Vec<usize>,
@@ -293,6 +292,17 @@ pub struct Arranged {
     /// Every agent in the order the list shows them (also the order agent.next walks).
     pub list: Vec<Agent>,
     pub groups: Vec<Group>,
+}
+
+/// The state a rank's group is of: its id and its head.
+fn state_group(rank: u8) -> (&'static str, &'static str) {
+    let is = |word| rank == rank_of(word);
+    match rank {
+        _ if is("blocked") => ("needs-you", "Needs you"),
+        _ if is("done") => ("done", "Done"),
+        _ if is("working") => ("working", "Working"),
+        _ => ("idle", "Idle"),
+    }
 }
 
 /// Orders and groups the agents the way herdr-app's list does.
@@ -315,17 +325,18 @@ pub fn arrange(tracker: &Tracker, agents: &[Agent], kids: &[Kid]) -> Arranged {
     let pinned_count = pinned.len();
     let list: Vec<Agent> = pinned.into_iter().chain(rest).collect();
 
-    // Groups in list order: spaces (grouped), or who needs you and then the rest (priority). Agents of a
+    // Groups in list order: spaces (grouped), or the states (priority). Agents of a
     // space are next to each other in the list, so neighbours make a group.
     let mut groups: Vec<Group> = Vec::new();
     if pinned_count > 0 {
         groups.push(Group { id: "pinned".into(), label: "Pinned".into(), members: (0..pinned_count).collect() });
     }
     for (i, a) in list.iter().enumerate().skip(pinned_count) {
-        let (id, label) = match by_priority {
-            true if urgency[&a.address] == rank_of("blocked") => ("needs-you".to_owned(), "Needs you".to_owned()),
-            true => ("rest".to_owned(), String::new()),
-            false => (format!("sp-{}", a.space), a.space_name.clone()),
+        let (id, label) = if by_priority {
+            let (id, label) = state_group(urgency[&a.address]);
+            (id.to_owned(), label.to_owned())
+        } else {
+            (format!("sp-{}", a.space), a.space_name.clone())
         };
         match groups.last_mut() {
             Some(g) if g.id == id => g.members.push(i),
@@ -437,7 +448,7 @@ mod tests {
         let a = arrange(&t, &agents, &[]);
         assert_eq!(ids(&a), ["t3", "t4", "t5", "t2", "t1"]);
         let labels: Vec<_> = a.groups.iter().map(|g| (g.label.as_str(), g.members.len())).collect();
-        assert_eq!(labels, [("Needs you", 1), ("", 4)]);
+        assert_eq!(labels, [("Needs you", 1), ("Done", 1), ("Working", 2), ("Idle", 1)]);
     }
 
     #[test]
