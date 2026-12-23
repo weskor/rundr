@@ -41,3 +41,4 @@ rundr-testkit | testkit | test helpers (scratch folders): a dev-dependency only
 rundr | app | the window and its wiring
 rundr-feature-spaces | feature | The folders of the sidebar's Spaces list and the fold of a checkout's worktrees: their commands, menu rows, heads and scenes
 rundr-feature-repositories | feature | The Repositories page: the open requests of every repository with a space, what needs the person first, and Review, which makes a worktree of a request's branch
+rundr-feature-updates | feature | Updates: the updater (`rune-update` with rundr's key and feed), what it says as phases, the row over the sidebar's footer, the dialog and the version row of Settings

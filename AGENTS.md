@@ -28,6 +28,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the Settings page, the shortcut editor | `crates/features/settings/src/lib.rs` (rows that need the window: `app/src/settings_page/`) |
 | folders in the Spaces list, folding a repository's worktrees (the model: `crates/rundr-core/src/space_folders.rs`) | `crates/features/spaces/src/lib.rs` |
 | the Repositories page: open requests over every repository, Review (a worktree of a request's branch; the forge read: `crates/rundr-explain/src/forge/open_requests.rs`) | `crates/features/repositories/src/lib.rs` |
+| updates: the updater, the sidebar's row, the dialog, Settings › Updates | `crates/features/updates/src/lib.rs` (`engine.rs` does the work) |
 | the side region beside the terminals | `crates/features/side/src/lib.rs` (driver: `app/src/side/`) |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |
@@ -51,6 +52,7 @@ A new command goes in the command table, the palette and the shortcut editor; a 
 | `scripts/guardrails.sh [check]` | the static rules: tokens, layers, sizes, tables, machines, docs paths | ~5 s |
 | `scripts/install-app.sh` | nothing: builds a release and installs it as an app with its icon (`rundr.app` on a Mac, a launcher entry on Linux); the person's to run. `scripts/app-icon.sh` redraws the icon files from the SVG | a release build |
 | `scripts/package.sh` | nothing: makes this system's download, in a folder dist; Linux's for others in a container by `scripts/package-linux.sh` (`docs/development.md`, "Making a release") | a release build |
+| `scripts/sign-release.sh` | nothing: signs the downloads and writes the updater's `latest.json`; the owner's to run, with their key | seconds |
 | `scripts/vendor-opencode.sh --check` | `vendor/opencode/` still equals its pinned revision plus its patches; run when it changed | seconds |
 | `scripts/tidy.sh` | what the build folder holds that no build has used for 7 days, and older builds of each binary beyond the newest three (dry run; `--yes` removes it) | ~15 s |
 

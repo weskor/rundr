@@ -458,8 +458,8 @@ settings/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is
 settings/pose-layout-overflows | 2 | places in the poses' trees where Rune's layout says content is wider than its box
 settings/pose-small-hit-boxes | 1 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
 settings/pose-small-hit-kinds | 1 | kinds of pressable thing of the poses under 24 pt on a side
-settings/pose-text-runs:dark | 797 | text runs of the poses measured: a floor, it may not fall without --update
-settings/pose-text-runs:light | 797 | text runs of the poses measured: a floor, it may not fall without --update
+settings/pose-text-runs:dark | 809 | text runs of the poses measured: a floor, it may not fall without --update
+settings/pose-text-runs:light | 809 | text runs of the poses measured: a floor, it may not fall without --update
 settings/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
 settings/pose-text-under-3:light | 0 | text runs of the poses under 3:1
 settings/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
@@ -470,8 +470,8 @@ settings/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the po
 settings/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
 settings/small-hit-boxes | 1 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
 settings/small-hit-kinds | 1 | kinds of pressable thing under 24 pt on a side
-settings/text-runs:dark | 538 | text runs measured: a floor, it may not fall without --update
-settings/text-runs:light | 538 | text runs measured: a floor, it may not fall without --update
+settings/text-runs:dark | 547 | text runs measured: a floor, it may not fall without --update
+settings/text-runs:light | 547 | text runs measured: a floor, it may not fall without --update
 settings/text-under-3:dark | 0 | text runs under 3:1
 settings/text-under-3:light | 0 | text runs under 3:1
 settings/text-under-4.5:dark | 1 | text runs under 4.5:1 on what is under them
@@ -593,6 +593,43 @@ tips/type-weights | 2 | distinct weights of the scenes' text
 tips/unnamed-controls | 0 | pressable or editable controls with no accessible name
 tips/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
 tips/warnings | 0 | framework warnings (not layout overflows)
+updates/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
+updates/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
+updates/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
+updates/disabled-text:light | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)
+updates/layout-overflows | 0 | places in the scenes' trees where Rune's layout says content is wider than its box (the tree's `overflow:` lines)
+updates/pose-covered-by-floating | 0 | pressable or editable controls of the poses under a toast or the float
+updates/pose-covered-controls | 0 | pressable or editable controls of the poses that a later element of their own layer takes the press from (a revealed control over another)
+updates/pose-far-stops | 0 | poses whose Focus step takes more than 6 Tabs from where it starts (its region's first stop for a Region step, else the window's): a control a keyboard reaches slowly (scripts/pose-tabs.sh)
+updates/pose-focus-clipped | 0 | poses (dark and light) whose focus ring is missing on a side of the element: the pixels along one edge do not change when the window loses the keyboard, as a scroller cuts a ring (scripts/census-focus.mjs)
+updates/pose-focus-unseen | 0 | poses (dark and light) in which the keyboard is on an element that shows no focus indicator: the pixels within 4 pt of it do not change when the window loses the keyboard (scripts/census-focus.mjs)
+updates/pose-layout-overflows | 0 | places in the poses' trees where Rune's layout says content is wider than its box
+updates/pose-small-hit-boxes | 3 | distinct pressable boxes of the poses under 24 pt on a side (a kind and its size; what only exists on hover counts)
+updates/pose-small-hit-kinds | 3 | kinds of pressable thing of the poses under 24 pt on a side
+updates/pose-text-runs:dark | 86 | text runs of the poses measured: a floor, it may not fall without --update
+updates/pose-text-runs:light | 86 | text runs of the poses measured: a floor, it may not fall without --update
+updates/pose-text-under-3:dark | 0 | text runs of the poses under 3:1
+updates/pose-text-under-3:light | 0 | text runs of the poses under 3:1
+updates/pose-text-under-4.5:dark | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
+updates/pose-text-under-4.5:light | 0 | text runs of the POSES (a scene and the input that brings it to a hover, focus or open state) under 4.5:1 on what is under them
+updates/pose-trees | 4 | trees of the poses (dark and light): a floor, it may not fall without --update
+updates/pose-unnamed-controls | 0 | pressable or editable controls of the poses with no accessible name
+updates/pose-unnamed-kinds | 0 | kinds of pressable or editable thing of the poses with no accessible name
+updates/pose-warnings | 0 | framework warnings of the poses (not layout overflows)
+updates/small-hit-boxes | 3 | distinct pressable boxes of the scenes under 24 pt on a side (a kind and its size)
+updates/small-hit-kinds | 3 | kinds of pressable thing under 24 pt on a side
+updates/text-runs:dark | 264 | text runs measured: a floor, it may not fall without --update
+updates/text-runs:light | 264 | text runs measured: a floor, it may not fall without --update
+updates/text-under-3:dark | 0 | text runs under 3:1
+updates/text-under-3:light | 0 | text runs under 3:1
+updates/text-under-4.5:dark | 0 | text runs under 4.5:1 on what is under them
+updates/text-under-4.5:light | 0 | text runs under 4.5:1 on what is under them
+updates/trees | 16 | trees measured (scenes and stories, dark and light): a floor, it may not fall without --update
+updates/type-styles | 13 | distinct type styles of the scenes' text
+updates/type-weights | 2 | distinct weights of the scenes' text
+updates/unnamed-controls | 0 | pressable or editable controls with no accessible name
+updates/unnamed-kinds | 0 | kinds of pressable or editable thing with no accessible name
+updates/warnings | 0 | framework warnings (not layout overflows)
 walkthrough/covered-by-floating | 0 | pressable or editable controls that an element of a toast or of the float (the layers with no scrim) covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 walkthrough/covered-controls | 0 | pressable or editable controls a later element of their own layer that takes input covers by the rule of scripts/census-cover.mjs (its centre, a quarter of its box, or a third of both its width and its height; dark and light at 1280 pt, and 860 pt wide)
 walkthrough/disabled-text:dark | 0 | text runs under a disabled control (WCAG exempts them; counted so they cannot hide)

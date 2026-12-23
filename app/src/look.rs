@@ -32,7 +32,7 @@ pub fn terminal_config(settings: &Settings, dark: bool) -> Config {
     if c.font_family.split(',').any(|f| f.trim().trim_matches(['"', '\'']).eq_ignore_ascii_case(SHIPPED_MONO)) {
         c.extra_fonts.push(shipped_mono().clone());
     }
-    crate::fonts::add_to_terminal(&mut c);
+    rundr_settings::open_mono::add_to_terminal(&mut c);
     c
 }
 

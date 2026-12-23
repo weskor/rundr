@@ -1175,6 +1175,7 @@ dependencies = [
  "rundr-feature-spaces",
  "rundr-feature-terminal-safety",
  "rundr-feature-tips",
+ "rundr-feature-updates",
  "rundr-feature-walkthrough",
  "rundr-feature-worktree",
  "rundr-kernel",
@@ -1539,6 +1540,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rundr-feature-updates"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-skills",
+ "rundr-ui",
+ "rune",
+ "rune-kit-core",
+ "rune-theme-opencode",
+ "rune-update",
+ "serde_json",
+]
+
+[[package]]
 name = "rundr-feature-walkthrough"
 version = "0.0.0"
 dependencies = [
@@ -1626,10 +1643,12 @@ dependencies = [
  "rundr-explain",
  "rundr-kernel",
  "rundr-skills",
+ "rundr-term",
  "rundr-testkit",
  "rundr-ui",
  "rune",
  "rune-kit-core",
+ "rune-theme-opencode",
  "serde",
  "serde_json",
 ]
@@ -1778,6 +1797,11 @@ source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba13867
 
 [[package]]
 name = "rune-audio"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
+
+[[package]]
+name = "rune-base64"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
 
@@ -1982,6 +2006,11 @@ dependencies = [
  "rune-x11",
  "web-sys",
 ]
+
+[[package]]
+name = "rune-http"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
 
 [[package]]
 name = "rune-hunspell"
@@ -2280,6 +2309,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-sha"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
+
+[[package]]
 name = "rune-shape"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
@@ -2466,6 +2500,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-update"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
+dependencies = [
+ "libc",
+ "rune-base64",
+ "rune-core",
+ "rune-http",
+ "rune-json",
+ "rune-objc",
+ "rune-sha",
+ "rune-win32",
+ "rune-zstd",
+]
+
+[[package]]
 name = "rune-vector"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
@@ -2561,6 +2611,11 @@ source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba13867
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "rune-zstd"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
 
 [[package]]
 name = "rustc-hash"

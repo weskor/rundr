@@ -49,6 +49,12 @@ pub fn notifications(s: &mut Rundr) {
     at(s, Section::Notifications);
 }
 
+/// Settings › Updates, as it stands in `state`.
+pub fn updates(s: &mut Rundr, state: &str) {
+    at(s, Section::Updates);
+    rundr_feature_updates::scenes::settings(s, state);
+}
+
 pub fn shortcuts(s: &mut Rundr) {
     at(s, Section::Shortcuts);
 }

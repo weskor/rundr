@@ -488,18 +488,21 @@ pub fn mismatch_failure(m: &Mismatch) -> crate::boot::Failure {
             detail: format!("herdr-core {have} is running; rundr needs {need} or newer."),
             hint: "Update the terminal service, then try again. Your terminals keep running.".into(),
             command: None,
+            old_rundr: false,
         },
         Mismatch::Newer { generation } => crate::boot::Failure {
             title: "rundr is too old for the terminal service".into(),
             detail: format!("The service speaks API generation {generation}; this rundr speaks {}.", GENERATION),
             hint: "Update rundr, then try again.".into(),
             command: None,
+            old_rundr: true,
         },
         Mismatch::Missing(methods) => crate::boot::Failure {
             title: "The terminal service lacks what rundr needs".into(),
             detail: format!("It has no {}.", methods.join(", ")),
             hint: "Update the terminal service to a regular release, then try again.".into(),
             command: None,
+            old_rundr: false,
         },
     }
 }
@@ -517,6 +520,7 @@ pub fn connect_failure(error: &anyhow::Error) -> crate::boot::Failure {
             "Another rundr or an older terminal service may be holding the connection. Run this to check, then try again.".into()
         },
         command: (!missing).then(|| "hc server status".to_owned()),
+        old_rundr: false,
     }
 }
 

@@ -230,8 +230,17 @@ The scenes are the `change-*` ones (and `since-*` and `tell-notes-*`, the notes 
      security find-identity -v -p codesigning        # shows the certificate's name
      RUNDR_SIGN_ID="Developer ID Application: NAME (TEAM)" RUNDR_NOTARY_PROFILE=rundr scripts/package.sh
      ```
-3. Try the downloads, tag the commit `vX.Y.Z` and put them in a GitHub release.
+3. Sign the updates: with every system's download in the folder dist, `scripts/sign-release.sh` writes `latest.json` there. It needs the signing key, `~/.config/rundr-release/update-signing.key` on the owner's computer.
+4. Try the downloads, tag the commit `vX.Y.Z` and put everything in dist in a GitHub release. Publishing it is what offers it to installed copies: they read `latest.json` of the newest release that is not a draft or a pre-release.
+
+**The signing key** is not in the repository and never goes to GitHub. Its public half is in `crates/features/updates/src/engine.rs`, and an installed copy takes nothing the key did not sign. If the key is lost, no installed copy can be updated any more; if it leaks, someone else can make updates. Keep a copy in a password manager. To change it, first release a version that trusts both keys.
+
+A Mac's copy updates itself only when it was made with a certificate (`RUNDR_SIGN_ID`): the new version must carry the same Apple team's signature and Apple's check.
 
 GitHub can do the same: `.github/workflows/release.yml`, started by hand from the Actions tab, runs the same scripts and makes a draft release when it is started on a tag. It needs the secrets named at the top of that file, and minutes: the Linux build took 37 of them, and a private repository pays ten times as much for a Mac's. A public one pays nothing.
 
 `rundr --version` says which version runs.
+
+### Trying an update
+
+A developer build reads two variables a release does not have: `RUNDR_UPDATE_FEED` (the address of a `latest.json`; `http` only for this computer) and `RUNDR_UPDATE_KEY` (the public key to trust, 64 hexadecimal digits). So a whole update, from one version to the next, can be tried with a key and a server of your own: build two versions, lay both out with `scripts/package.sh --binary PATH --any-glibc`, install the older with `--install-linux` under a temporary `HOME`, sign the newer with Rune's tool and serve it. Run the window in a compositor without a screen, never on someone's desktop, and give it the fake core (`crates/rundr-core/examples/fake_hc.rs`, as `hc` in the folder `HERDR_CORE_DIRS` names).

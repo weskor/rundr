@@ -129,6 +129,8 @@ pub static PANEL_RIGHT: Icon = Icon {
     body: r#"<g transform="matrix(-1 0 0 1 20 0)"><path d="M2.917 2.916H7.917V17.083H2.917Z" fill="currentColor"/><path d="M2.917 2.916H17.084V17.083H2.917ZM7.917 2.916V17.083" stroke="currentColor" stroke-linecap="square"/></g>"#,
 };
 
+/// A newer rundr: an arrow down into a tray.
+pub static UPDATE: Icon = Icon { name: "rundr-update", view: 16.0, body: r#"<path d="M8 2.5V9.5M5 6.75L8 9.75L11 6.75M2.5 10.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H12.5C13.05 13.5 13.5 13.05 13.5 12.5V10.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"# };
 /// OpenCode's `ARROW_UP`, the other way.
 pub static ARROW_DOWN: Icon = Icon { name: "rundr-arrow-down", view: 16.0, body: r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"# };
 /// A menu's "Close other tabs": a cross on the tab behind another.

@@ -7,7 +7,7 @@ use rundr_testkit::machine_table::{self, Spec, outcome};
 use serde_json::json;
 
 fn failure() -> Failure {
-    Failure { title: "Can't reach herdr-core".into(), detail: "no socket".into(), hint: "try again".into(), command: None }
+    Failure { title: "Can't reach herdr-core".into(), detail: "no socket".into(), hint: "try again".into(), command: None, old_rundr: false }
 }
 
 fn label(s: &State) -> String {

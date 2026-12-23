@@ -619,4 +619,4 @@ Checks: `scripts/test.sh fast` while working, `scripts/test.sh gate` before a pu
 `vendor/opencode/` changed. Tests are for harm, loss and silent wrong answers (`docs/architecture.md`, "Testing"); the look of a window is looked at.
 
 **Crisp at scale 1.** A Mac without a Retina display draws at scale 1, where a stroke off whole pixels is a soft grey line. Terminal text is thickened like rune's own text (macOS only; `terminal_smoothing`), icons have strokes on half units
-(`app/src/icons.rs` carries the app's own drawing of those rune draws soft), and surfaces the window centres have whole-point margins. Borders under one pixel are drawn as one (`HAIR`).
+(`crates/rundr-ui/src/icons.rs` carries the app's own drawing of those rune draws soft), and surfaces the window centres have whole-point margins. Borders under one pixel are drawn as one (`HAIR`).

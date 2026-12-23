@@ -14,8 +14,6 @@ mod dispatch;
 mod drag;
 mod narrow;
 mod nav;
-mod fonts;
-mod icons;
 mod keys;
 mod machine_add;
 mod boot;
@@ -64,6 +62,8 @@ fn init() -> Rundr {
         s.connect(0.0);
         s.automations_open();
         s.skills_follow();
+        let app = s.host.handle.clone();
+        rundr_feature_updates::engine::start(&mut s, app, env!("CARGO_PKG_VERSION"));
         alerts::listen(s.host.clone());
     } else if scenes::seam("RUNDR_AUTOMATIONS").is_some() {
         // A scene that proves Automations opens the engine under its own (temporary) config folder.
@@ -84,7 +84,7 @@ fn on_key(s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// The app's own clock (what a poll changes: a toast leaving, a step of the player, a request answered) lands at once: rune's commit without an input in its frame applies a change in its final
 /// state, and a poll that means a motion says so where it does (`rundr_ui::motion::animate`).
 fn poll(s: &mut Rundr, t: f64, tx: &mut Tx) -> bool {
-    fonts::apply(&s.settings, tx);
+    rundr_settings::open_mono::apply(&s.settings, tx);
     s.text_rendering_poll(tx);
     // Colours land with the frame as everything else does: a control's fill is the state it is in, not a fade towards it.
     rundr_ui::motion::colours_at_once(tx);
@@ -156,6 +156,11 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
 
 fn main() {
     rundr_skills::exe::init(); // which binary this is, read before anything can replace it: the window, the engine and the command lines all start here
+    // The installer and the updater's helper, which leave here; then the start of a version that is being put in place, which waits for the old window to go before it reads anything.
+    rundr_feature_updates::engine::run_if_asked(env!("CARGO_PKG_VERSION"));
+    let handoff = rune::handoff::Handoff::new().stage_warm_banner(concat!("rundr ", env!("CARGO_PKG_VERSION"), " (stable)"));
+    // SAFETY: nothing has started a thread yet, so no one reads the environment while the updater's variables are taken out of it.
+    unsafe { handoff.init_scrubbing() };
     dev::begin(rundr_settings::file("boot.json").exists());
     // A scene is a fixture: it never writes a person's files.
     rundr_settings::set_fixture(scenes::requested());
@@ -229,7 +234,7 @@ fn main() {
     rundr_ui::icons::install();
     rundr_ui::fonts::install();
     let spec = AppSpec {
-        fonts: &fonts::SPEC_FONTS,
+        fonts: &rundr_settings::open_mono::SPEC_FONTS,
         families: (rune_theme_opencode::FAMILIES.0, rundr_settings::code_font::OPEN_MONO_STACK),
         min_size: Some((720.0, 460.0)),
         poll: Some(poll),

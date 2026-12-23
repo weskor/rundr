@@ -30,6 +30,7 @@ rundr-feature-ports.workspace = true
 rundr-feature-float.workspace = true
 rundr-feature-spaces.workspace = true
 rundr-feature-repositories.workspace = true
+rundr-feature-updates.workspace = true
 rundr-feature-dictation.workspace = true
 rundr-feature-rewind.workspace = true
 rundr-feature-find-files.workspace = true

@@ -1,4 +1,4 @@
-//! Embeds `assets/icons/*.svg` (herdr's program icons) as `icons::SOURCES`.
+//! Embeds `assets/icons/*.svg` (herdr's program icons) as `program_icons::SOURCES`.
 
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -19,6 +19,6 @@ fn main() {
         writeln!(out, "    ({name:?}, include_str!({:?})),", path.display().to_string()).expect("writing to a string");
     }
     out.push_str("];\n");
-    let target = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("icons.rs");
-    std::fs::write(target, out).expect("writing icons.rs");
+    let target = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("program_icons.rs");
+    std::fs::write(target, out).expect("writing program_icons.rs");
 }

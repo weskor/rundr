@@ -194,7 +194,23 @@ pub fn start(options: Options) -> Result<(Arc<Core>, Fake)> {
     let (client_in, server_out) = std::io::pipe()?;
     let (server_in, client_out) = std::io::pipe()?;
     let out: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(server_out)));
-    let world = Arc::new(Mutex::new(World {
+    let world = world(options, out.clone());
+    let served = world.clone();
+    std::thread::Builder::new().name("fake-core".into()).spawn(move || serve(served, server_in, out))?;
+    let core = Core::over(None, client_out, client_in)?;
+    Ok((core, Fake { world: world.clone(), _reaper: Arc::new(Reaper(world)) }))
+}
+
+/// Serves a fresh fake core on this process's stdin and stdout, as `hc connect` does, until the other side goes (`examples/fake_hc.rs`: a whole rundr tried with no core of anyone's).
+pub fn serve_stdio(options: Options) {
+    let out: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(Box::new(std::io::stdout())));
+    let world = world(options, out.clone());
+    let _reaper = Reaper(world.clone());
+    serve(world, std::io::stdin(), out);
+}
+
+fn world(options: Options, out: Arc<Mutex<Box<dyn Write + Send>>>) -> Arc<Mutex<World>> {
+    Arc::new(Mutex::new(World {
         options,
         terminals: BTreeMap::new(),
         counters: HashMap::new(),
@@ -207,14 +223,10 @@ pub fn start(options: Options) -> Result<(Arc<Core>, Fake)> {
         sends: Vec::new(),
         attaches: 0,
         painted_pending: Default::default(),
-        out: out.clone(),
+        out,
         clock: None,
         document: None,
-    }));
-    let served = world.clone();
-    std::thread::Builder::new().name("fake-core".into()).spawn(move || serve(served, server_in, out))?;
-    let core = Core::over(None, client_out, client_in)?;
-    Ok((core, Fake { world: world.clone(), _reaper: Arc::new(Reaper(world)) }))
+    }))
 }
 
 fn serve(world: Arc<Mutex<World>>, input: impl Read, out: Arc<Mutex<Box<dyn Write + Send>>>) {

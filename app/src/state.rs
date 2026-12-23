@@ -4,7 +4,7 @@
 //! documents, terminal listing), `dispatch` (commands), `terms` (attached terminals).
 
 use crate::agents::Tracker;
-use crate::icons::Icons;
+use rundr_ui::program_icons::Icons;
 use rundr_settings::keys::Keymap;
 use rundr_settings::{Settings};
 use crate::terms::TermSlot;
@@ -71,6 +71,8 @@ pub enum Overlay {
     LinkConfirm,
     /// Making a git worktree of the repository a space is in (`rundr_feature_worktree`).
     NewWorktree,
+    /// A newer rundr is ready (`rundr_feature_updates`).
+    Update,
     /// "Search in files" over one space's folder (`toolbox::find_files`; its state is `Rundr.toolbox.find`).
     FindFiles,
     /// A person's own send that was not typed: what rundr sees, and Copy instead, Type anyway (only where it cannot answer anything) and Cancel (`requests::send`, `views::send_refused`); the question is `Rundr.sends.asked`.

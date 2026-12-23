@@ -22,6 +22,7 @@ impl Overlay {
             Overlay::PasteGuard => Kind::PasteGuard,
             Overlay::LinkConfirm => Kind::LinkConfirm,
             Overlay::NewWorktree => Kind::NewWorktree,
+            Overlay::Update => Kind::Update,
             Overlay::FindFiles => Kind::FindFiles,
             Overlay::SendRefused => Kind::SendRefused,
             Overlay::HeldEdit => Kind::HeldEdit,

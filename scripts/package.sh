@@ -3,12 +3,13 @@
 #
 #   scripts/package.sh [--binary PATH] [--any-glibc]
 #
-# Linux: rundr-VERSION-linux-ARCH.tar.zst, laid out as a prefix (bin, share): `tar -xf FILE -C ~/.local --strip-components=1` installs it. It is refused when the binary asks for a newer glibc than Ubuntu
+# Linux: rundr-VERSION-linux-ARCH.tar.zst, with `bin` and `share` at its top, as the updater (which takes the same file) wants it: unpacked in a folder of its own, `bin/rundr --install-linux` installs it. It is refused when the binary asks for a newer glibc than Ubuntu
 #        24.04's (2.39), because it would not start on most computers: build it with scripts/package-linux.sh. --any-glibc makes it all the same, to look at.
-# macOS: rundr-VERSION-macos-ARCH.dmg. With RUNDR_SIGN_ID (a "Developer ID Application" certificate in the keychain) app and image are signed with it, and with RUNDR_NOTARY_PROFILE too (a profile of
+# macOS: rundr-VERSION-macos-ARCH.dmg, and the same app as rundr-VERSION-macos-ARCH.tar.zst for the updater. With RUNDR_SIGN_ID (a "Developer ID Application" certificate in the keychain) app and image are signed with it, and with RUNDR_NOTARY_PROFILE too (a profile of
 #        `xcrun notarytool store-credentials`; RUNDR_NOTARY_KEYCHAIN when it is not in the login keychain) Apple checks them and its ticket is stapled on. Without the two, the image is for looking at only: macOS stops others from opening it.
 #
-# --binary PATH   package this binary; do not build
+# --binary PATH   package this binary; do not build (one built without RUNDR_RELEASE=1 never looks for updates)
+# The updates are signed afterwards, for all systems at once: scripts/sign-release.sh.
 # It uploads nothing but to Apple's check, and starts rundr only for its `--version`.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -25,6 +26,10 @@ done
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -1)
 grep -q "^## $version\b" CHANGELOG.md || die "CHANGELOG.md has no section for $version"
 if [ -z "$binary" ]; then
+    # What makes it a copy that updates itself (crates/features/updates/src/engine.rs), and on a Mac whose signature an update must carry: the team in the certificate's name.
+    export RUNDR_RELEASE=1
+    team=$(printf '%s' "${RUNDR_SIGN_ID:-}" | sed -n 's/.*(\([A-Z0-9]\{10\}\))$/\1/p')
+    [ -z "$team" ] || export RUNDR_MAC_TEAM=$team
     CARGO_INCREMENTAL=0 cargo build --release --locked -p rundr
     binary=${CARGO_TARGET_DIR:-target}/release/rundr
 fi
@@ -49,7 +54,7 @@ if [ "$(uname -s)" = Linux ]; then
     cp LICENSE "$top/share/licenses/rundr/LICENSE"
     cp "$work/licences.txt" "$top/share/licenses/rundr/THIRD_PARTY_LICENSES.txt"
     out=dist/$name.tar.zst
-    tar --owner=0 --group=0 --sort=name -C "$work" -cf - "$name" | zstd -q -19 -T0 -f -o "$out"
+    tar --owner=0 --group=0 --sort=name -C "$top" -cf - bin share | zstd -q -19 -T0 -f -o "$out"
 else
     name=rundr-$version-macos-$arch
     mkdir "$work/image"
@@ -72,6 +77,8 @@ else
         ditto -c -k --keepParent "$app" "$work/app.zip"
         notarise "$work/app.zip" "$app" # the app by itself too: it is dragged out of the image, and may be opened first with no network
     fi
+    # What the updater downloads: the same app, with Apple's ticket on it when there is one.
+    COPYFILE_DISABLE=1 tar -C "$work/image" -cf - rundr.app | zstd -q -19 -T0 -f -o "dist/$name.tar.zst"
     ln -s /Applications "$work/image/Applications"
     hdiutil create -quiet -ov -volname rundr -srcfolder "$work/image" -format UDZO "$out"
     if [ -n "${RUNDR_SIGN_ID:-}" ]; then codesign --force --timestamp --sign "$RUNDR_SIGN_ID" "$out"; fi

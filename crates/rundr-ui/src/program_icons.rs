@@ -1,14 +1,14 @@
 //! The program icons rundr carries: herdr's (the SVGs of `herdr-app/defaults/icons`), embedded, and what draws them: a one-colour glyph takes the colour it sits in (`tint`), a brand
 //! mark keeps its own, rasterised through rune's `ImageCache`, once per icon, colour and size. The interface icons rundr draws itself and
-//! the file badges are the foundation's (`rundr_ui::icons`).
+//! the file badges are the foundation's ([`crate::icons`]).
 
-use rundr_ui::icons::{hex, tinted};
+use crate::icons::{hex, tinted};
 use rune::{Image, ImageCache};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+include!(concat!(env!("OUT_DIR"), "/program_icons.rs"));
 
 /// The SVG source of a shipped icon (`claude` for `icons/claude.svg`).
 pub fn source(name: &str) -> Option<&'static str> {
@@ -43,11 +43,3 @@ impl Icons {
         Some(image)
     }
 }
-
-// ---- the interface icons OpenCode's set has no equivalent of --------------------------------------------------------
-//
-// Every interface icon with an equivalent in OpenCode's set (`rune_theme_opencode::icons`) is drawn from it, at the call
-// site (`ic::PLUS`, `ic::CHEVRON_DOWN`, ...): rundr keeps no copy of those. What is here has no OpenCode icon of that meaning
-// (`tests::no_icon_here_is_one_opencode_draws`), and is drawn on the pixel grid it is shown at, so its strokes land on
-// device pixels at scale 1: every stroke on half units (a one-pixel line on one pixel row at scale 1, two whole pixels
-// at scale 2), 45 degree runs through pixel centres and circles with whole-unit extremes.

@@ -62,7 +62,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let requests = rundr_explain::forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
     let space_status = crate::agents::space_words(&agents, &crate::agents::family_words(&agents, &kids, &s.tracker));
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
-    let column = (window_height - band - FOOTER_H).max(0.0);
+    let column = (window_height - band - FOOTER_H - if s.toolbox.updates.offered().is_some() { space::H_CONTROL } else { 0.0 }).max(0.0);
     let cx = Ctx { s, k, agents: &agents, kids: &kids, colors: &colors, home: &home, requests: &requests, space_status: &space_status, column, spaces_cap: (column * 0.45).max(2.0 * space::H_CONTROL), twins: &twins };
     let top = top(s, k, band, rail, lights);
     let body: Vec<El> = if rail {

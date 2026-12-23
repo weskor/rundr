@@ -101,7 +101,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     rundr_ui::stale::set(!s.boot.state.is_live());
     let failed_over = match &s.boot.state {
         boot::State::Connecting => return failure::connecting(k),
-        boot::State::Failed { failure, behind: false } => return failure::failed(failure, k),
+        boot::State::Failed { failure, behind: false } => return failure::failed(s, failure, k),
         boot::State::Failed { failure, behind: true } => Some(failure),
         boot::State::Preview { .. } | boot::State::Marked | boot::State::Live => None,
     };
@@ -153,7 +153,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     #[cfg(feature = "dev")]
     rundr_ui::frame_times::overlay(rundr_ui::theme::pal(dark), &mut layer);
     if let Some(failure) = failed_over {
-        failure::over(failure, k, &mut layer);
+        failure::over(s, failure, k, &mut layer);
     }
     // A loading indicator that has shown is held for a moment once its work is over: the window wakes when the hold ends (`rundr_ui::loading`).
     if let Some(wait) = rundr_ui::loading::take_wake() {

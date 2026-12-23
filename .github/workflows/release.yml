@@ -4,7 +4,7 @@
 # A pushed tag starts nothing: the Linux build took 37 minutes, a private repository pays for them, and ten times as much for a Mac's. The downloads can be made at home (docs/development.md, "Making a
 # release"). In a public repository the minutes are free: add `push: { tags: ["v*"] }` under `on:` then.
 #
-# The Linux half has run; the Mac half has not yet: expect to fix its first run.
+# The updates are not signed here: the key stays on the owner's computer. Download the draft's files into dist/, run `scripts/sign-release.sh`, and add its latest.json to the draft before publishing.
 #
 # Secrets, for the Mac's signature (Settings > Secrets and variables > Actions). A tag without them fails; a run by hand makes an unsigned image and says so.
 #   APPLE_CERTIFICATE           the "Developer ID Application" certificate with its key, exported as .p12, in base64

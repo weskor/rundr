@@ -19,6 +19,10 @@ libc = "0.2"
 # A core of our own (`fake`): the framed protocol served in process, for tests and for the app's `dev` feature (the startup measurement). Nothing a release build has turns it on
 # (`scripts/guardrails.sh arch`, "dev-only").
 fake = []
+[[example]]
+name = "fake_hc"
+required-features = ["fake"]
+
 [dev-dependencies]
 tempfile.workspace = true
 rundr-testkit.workspace = true

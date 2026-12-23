@@ -70,11 +70,14 @@ curl -fsSL https://releases.herdr.dev/core/install.sh | sh
 **2. Install rundr** from the [releases page](https://github.com/weskor/rundr/releases):
 
 - **macOS** (Apple silicon): open the `.dmg` and drag rundr to Applications.
-- **Linux** (x86-64, glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40): unpack the archive into `~/.local`, then start `rundr` from your launcher or a terminal.
+- **Linux** (x86-64, glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40): unpack the archive and let rundr install itself, in `~/.local/lib/rundr`. Then start it from your launcher or a terminal.
 
   ```sh
-  tar -xf rundr-*-linux-x86_64.tar.zst -C ~/.local --strip-components=1
+  mkdir rundr-download && tar -xf rundr-*-linux-x86_64.tar.zst -C rundr-download
+  rundr-download/bin/rundr --install-linux && rm -r rundr-download
   ```
+
+rundr looks for a newer version every few hours and installs it when you say so; Settings › Updates turns that off.
 
 Or build it yourself. You need Rust and [mise](https://mise.jdx.dev) (or Zig 0.16); the first build takes several minutes.
 

@@ -40,6 +40,7 @@ mod terminal_safety;
 #[cfg(test)]
 mod dictation_tests;
 mod tips;
+mod updates;
 #[cfg(test)]
 mod tips_tests;
 pub(crate) mod open_in;
@@ -96,6 +97,7 @@ pub fn registry() -> &'static Registry {
         rundr_feature_worktree::register(&mut r);
         rundr_feature_spaces::register(&mut r);
         rundr_feature_repositories::register(&mut r);
+        rundr_feature_updates::register(&mut r);
         rundr_feature_files::register(&mut r);
         rundr_feature_automations_ui::register(&mut r);
         rundr_feature_agent_panel::register(&mut r);

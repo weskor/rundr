@@ -179,7 +179,7 @@ The condition scripts run in QuickJS through the `rquickjs` crate (MIT; QuickJS 
 
 ## Fonts: OpenMono and its Nerd Fonts icons
 
-`app/assets/fonts/` holds OpenMono (Regular, Bold, Italic) and `OpenMono-Icons.ttf` from anomalyco/opencode-rune@be828df (`apps/desktop/assets/fonts/`), embedded in the app and offered as an option for the terminal and the code (Settings: Font, Code font). Source of every file there, and each set's licence:
+`crates/rundr-settings/assets/fonts/` holds OpenMono (Regular, Bold, Italic) and `OpenMono-Icons.ttf` from anomalyco/opencode-rune@be828df (`apps/desktop/assets/fonts/`), embedded in the app and offered as an option for the terminal and the code (Settings: Font, Code font). Source of every file there, and each set's licence:
 
 
 - **OpenMono** — SIL Open Font License 1.1

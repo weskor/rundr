@@ -38,12 +38,13 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
             None => rundr_settings::keys::tip_keys_only(&s.keymap, row, Some(command), true),
         }
     };
-    let items = [
+    let update = rundr_feature_updates::view::footer_row(s, k, rail);
+    let items = update.into_iter().chain([
         entry(0, &ic::BRANCH, "Repositories", "footer-repositories", "repositories.open"),
         entry(1, &rundr_ui::icons::CLOCK, "Automations", "footer-automations", "automations.open"),
         entry(2, &ic::SETTINGS_GEAR, "Settings", "footer-settings", "app.settings"),
         entry(3, &ic::PLUS, "Add machine", "footer-add-machine", "machine.add"),
-    ];
+    ]);
     let list = col().key("footer-list").w_full().px(if rail { 0.0 } else { space::INSET }).py(space::S3);
     let list = rundr_ui::roving::list(if rail { list.items_center() } else { list }.children(items), "Repositories, Automations, Settings and more");
     col().key("footer").w_full().child(rule).child(list)

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["vendor/rune-parts", "crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app", "crates/features/repositories"]
+members = ["vendor/rune-parts", "crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app", "crates/features/repositories", "crates/features/updates"]
 
 [workspace.package]
 edition = "2024"
@@ -31,6 +31,7 @@ rundr-feature-side = { path = "crates/features/side" }
 rundr-feature-ports = { path = "crates/features/ports" }
 rundr-feature-float = { path = "crates/features/float" }
 rundr-feature-spaces = { path = "crates/features/spaces" }
+rundr-feature-updates = { path = "crates/features/updates" }
 rundr-feature-repositories = { path = "crates/features/repositories" }
 rundr-feature-dictation = { path = "crates/features/dictation" }
 rundr-feature-rewind = { path = "crates/features/rewind" }
@@ -88,6 +89,8 @@ rune-parts = { path = "vendor/rune-parts" }
 rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
 rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
+# The updater (`crates/features/updates/src/engine.rs`): asks the feed, downloads, checks the signature, swaps the install and restarts. Left out: `delta` (patches between versions), which no release carries.
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = ["runtime", "in-app", "net", "tar-zst", "sha", "ed25519"] }
 anyhow = "1"
 async-channel = "2"
 serde = { version = "1", features = ["derive"] }

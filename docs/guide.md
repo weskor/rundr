@@ -615,7 +615,7 @@ ignored and not written back.
 
 **The Settings page** (`crates/features/settings/`, with the window's own sections in `app/src/settings_page/`; ⌘, or Ctrl+, or "Settings" in the sidebar's footer, `app.settings` with an optional section) is a page of the main
 window, as in OpenCode: it replaces the panes under the tab strip (the sidebar folds to its rail), a rail of sections at the left (Appearance, Terminal,
-Changes, Requests, Walkthrough, Notifications, Shortcuts, Machines) with a search that finds rows across all of them, each section a column of titled cards
+Changes, Requests, Walkthrough, Notifications, Shortcuts, Machines, Updates) with a search that finds rows across all of them, each section a column of titled cards
 of rows (the words at the left, the control at the right). Escape (the search first), **Back to app**, or any tab, space or pane command returns. Every row
 edits `settings.json` at once and every field of it has a row (a test holds that); there is no separate Settings page. **Appearance** has the 47 colour
 themes in a menu (searchable, each shown on the whole window as it is lit; System/Light/Dark beside it), the accent (the theme's own, or one of eight, which tints links, focus rings, selection and the primary
@@ -631,6 +631,13 @@ notification it would have sent, take back or ask for. A notification of an agen
 has a notification of its own, which goes when you look at its Agent panel or its showing is answered, cleared, replaced or ended, and not when you look at the terminal; a "finished" notice is left to the desktop; notifications of a space share its group (not on Linux, where the desktop would replace one with the next); one that waits for you (an agent blocked
 or asking) is time-sensitive, and while rundr is not the window in front it also asks the window manager for attention, once and only if that kind's notification is on.
 A press on a notification brings the window to the front at what it was about: the agent's terminal, for an ask also its Agent panel, for a request its space.
+
+**Updates** (`crates/features/updates/`). A downloaded rundr asks GitHub for a newer release soon after it starts and every four hours, while you use it, and downloads one in the background. Nothing changes until
+you say so: a row "Update rundr" appears over the sidebar's footer, its dialog says what is new, and **Restart and update** closes the window, puts the new version in place and opens it where you left it. Terminals,
+agents and a running automation go on. A version that does not come up is taken back, and Settings › Updates says so. Every update carries rundr's signature, and one without it is refused. The request carries
+rundr's version and nothing about you. Settings › Updates (or "Check for updates…" in the palette) shows the version, checks now, and has the switch "Check for updates automatically" (`check_updates`).
+On Linux the download installs itself: `bin/rundr --install-linux` puts it in `~/.local/lib/rundr`, with its entry in the launcher and `~/.local/bin/rundr`; `rundr --uninstall-linux` takes that away and leaves your
+settings. A copy built from the source does not update itself.
 
 **The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Needs you, Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
 keys as caps at the end, and the commands last run first (`recent` in `ui.json`) before anything is typed. It ranks with `opencode-search`'s `fuzzysort`

@@ -52,6 +52,7 @@ rundr-feature-side::SideHost | 7
 rundr-feature-spaces::SpacesHost | 5
 rundr-feature-terminal-safety::SafetyHost | 11
 rundr-feature-tips::TipsHost | 7
+rundr-feature-updates::UpdatesHost | 3
 rundr-feature-walkthrough::Engine | 4
 rundr-feature-walkthrough::ExcerptExt | 5
 rundr-feature-walkthrough::PanExt | 3

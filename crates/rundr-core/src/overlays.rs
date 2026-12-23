@@ -34,6 +34,7 @@ pub enum Kind {
     PasteGuard,
     LinkConfirm,
     NewWorktree,
+    Update,
     FindFiles,
     SendRefused,
     HeldEdit,

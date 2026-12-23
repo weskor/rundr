@@ -32,6 +32,8 @@ pub struct Failure {
     pub hint: String,
     /// The command whose running is the fix, shown as a block with a copy button.
     pub command: Option<String>,
+    /// A newer rundr is the fix: when one is ready, the card offers it in place of "Try again".
+    pub old_rundr: bool,
 }
 
 /// How long the connection may take before the titlebar says so: a quicker one shows nothing (OpenCode shows its "slow" note only after a patience of its own, `FIRST_PATIENCE`).

@@ -1,9 +1,9 @@
 //! OpenMono, the default code font, with Nerd Font icons: the faces the app hands to every window (`SPEC_FONTS`, so the weights are declared for them,
 //! `rundr_ui::fonts`), the terminal's by name in the Font field (`OpenMono`, `OpenMono Nerd Font`, alone or in a list), and the code font of the windows
 //! (`Settings::code_font`). Four files, each one allocation shared by pointer (the terminal's font sets are keyed by it): the regular, bold and italic faces of
-//! OpenMono (built on Iosevka, SIL OFL 1.1; advance 0.6 em, as the code view assumes) and `OpenMono Icons`, the Nerd Fonts 3.5.1 icons one cell wide. Licences: `app/assets/fonts/`.
+//! OpenMono (built on Iosevka, SIL OFL 1.1; advance 0.6 em, as the code view assumes) and `OpenMono Icons`, the Nerd Fonts 3.5.1 icons one cell wide. Licences: `crates/rundr-settings/assets/fonts/`.
 
-use rundr_settings::{Settings, code_font};
+use crate::{Settings, code_font};
 use rundr_term::config::Config;
 use rune::Tx;
 use std::cell::RefCell;

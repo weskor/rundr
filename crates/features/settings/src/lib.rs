@@ -123,11 +123,12 @@ pub enum Section {
     Automations,
     Shortcuts,
     Machines,
+    Updates,
     Developer,
 }
 
 impl Section {
-    pub const ALL: [Section; 11] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Automations, Section::Shortcuts, Section::Machines, Section::Developer];
+    pub const ALL: [Section; 12] = [Section::Appearance, Section::Terminal, Section::Changes, Section::Files, Section::Requests, Section::Walkthrough, Section::Notifications, Section::Automations, Section::Shortcuts, Section::Machines, Section::Updates, Section::Developer];
 
     /// The name the rail, the keys and `app.settings:<section>` use.
     pub fn id(self) -> &'static str {
@@ -142,6 +143,7 @@ impl Section {
             Section::Automations => "automations",
             Section::Shortcuts => "shortcuts",
             Section::Machines => "machines",
+            Section::Updates => "updates",
             Section::Developer => "developer",
         }
     }
@@ -158,6 +160,7 @@ impl Section {
             Section::Automations => "Automations",
             Section::Shortcuts => "Shortcuts",
             Section::Machines => "Machines",
+            Section::Updates => "Updates",
             Section::Developer => "Developer",
         }
     }
@@ -174,6 +177,7 @@ impl Section {
             Section::Automations => "Run automations, what they may do, and what they are limited to",
             Section::Shortcuts => "Customise the shortcut of every command",
             Section::Machines => "This computer and the machines you reach over ssh",
+            Section::Updates => "Which version this is, and how a newer one gets here",
             Section::Developer => "Aids for debugging the window itself: off unless you are chasing a glitch",
         }
     }
@@ -190,6 +194,7 @@ impl Section {
             Section::Automations => &rundr_ui::icons::CLOCK,
             Section::Shortcuts => &ic::KEYBOARD,
             Section::Machines => &ic::SERVER,
+            Section::Updates => &rundr_ui::icons::UPDATE,
             Section::Developer => &ic::CODE,
         }
     }

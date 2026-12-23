@@ -10,6 +10,7 @@
 pub mod grammar;
 pub mod alerts;
 pub mod code_font;
+pub mod open_mono;
 pub mod keyedit;
 pub mod keyfile;
 #[cfg(test)]
@@ -557,6 +558,8 @@ pub struct Settings {
     pub dev_rewind: bool,
     /// Show a tip card now and then (`toolbox::tips`: at most one a day, the first after an hour of use). "Don't show tips" on the card turns it off.
     pub tips: bool,
+    /// Look for a newer rundr now and then and fetch it (Settings › Updates). Nothing is put in place without the person.
+    pub check_updates: bool,
     /// Dictation into the focused terminal or text field through the Hex app, which must be installed and running (`toolbox::dictation`). Off by default.
     pub dictation: bool,
     /// The longest a dictation may record, in seconds: a recording that has been on this long ends by itself, with a toast (`toolbox::dictation`). 30 to 600; 2 minutes by default.
@@ -617,6 +620,7 @@ impl Default for Settings {
             files_preview: true,
             dev_rewind: false,
             tips: true,
+            check_updates: true,
             dictation: false,
             dictation_max_secs: DICTATION_MAX_DEFAULT,
             sounds: true,
