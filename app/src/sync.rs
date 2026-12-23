@@ -46,6 +46,7 @@ impl Rundr {
         if self.tracker.track(&rows, rundr_core::model::now_ms()) || self.tracker.prune_pins(&self.kids()) {
             self.save_tracker();
         }
+        self.agents_moved(tx);
         // A snapshot for the space of each agent that stopped working ("Since…").
         for space in self.tracker.stops(&rows) {
             self.since_take(&space, rundr_explain::snapshot::Kind::Stopped);

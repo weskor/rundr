@@ -26,6 +26,19 @@ pub enum Mark {
     Unknown,
 }
 
+impl Mark {
+    /// The core's status word for it, what the state's mark is picked by; nothing for one that has none.
+    pub fn word(self) -> &'static str {
+        match self {
+            Mark::Running => "working",
+            Mark::Waiting => "blocked",
+            Mark::Done => "done",
+            Mark::Failed => "error",
+            Mark::Unknown => "",
+        }
+    }
+}
+
 /// One sub-agent row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sub {

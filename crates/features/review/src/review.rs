@@ -1,5 +1,5 @@
 //! Review in the Changes view, OpenCode's anatomy: the file tree beside the diff. Review has no bar of its own: its controls (the tree toggle, the source of the change and its
-//! `+N −M`, previous and next file, where the cursor is, the expand-all and collapse-all pair, the layout, and the viewed toggle of the file being read) are the Changes
+//! `+N −M`, previous and next file, where the cursor is, the layout, and the viewed toggle of the file being read) are the Changes
 //! view's one bar (`app/src/change/header.rs`), after the mode switch; this file draws them ([`controls`]) and says how wide each is in each of its forms ([`parts`]), and
 //! `rundr_change::bar` says which form each is drawn in at the width there is. Every control is an icon button of one height; every key is in a tooltip, nothing is printed under the diff.
 //!
@@ -187,17 +187,6 @@ fn group(p: &Pal, key: &'static str, label: &'static str, a: El, b: El) -> El {
     row().key(key).h(CONTROL_H).radius(rundr_ui::tokens::radius::CONTROL).fill(p.layer1).box_shadow(rundr_ui::tokens::elevation::ring_out(p.border)).label(label).child(a).child(b)
 }
 
-/// Expand all and collapse all: every range of unchanged lines open, or folded again (`z R`, `z M`).
-fn fold_group<H: ReviewHost>(p: &Pal, words: bool) -> El {
-    group(
-        p,
-        "change-fold",
-        "Unchanged lines",
-        half(p, Half { key: "fold-expand", glyph: &ic::EXPAND, label: "Expand all", tip: "Open every range of unchanged lines".to_owned(), keys: &["z", "R"], on: false, off: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(true, tx)),
-        half(p, Half { key: "fold-collapse", glyph: &ic::COLLAPSE, label: "Collapse all", tip: "Fold every range of unchanged lines".to_owned(), keys: &["z", "M"], on: false, off: false, words }, |s: &mut H, tx: &mut Tx| s.fold_every_range(false, tx)),
-    )
-}
-
 /// Unified and split; the half that is on is `bg_base`: the layout that is drawn, which is the person's choice where there is room for it.
 fn layout_group<H: ReviewHost>(s: &H, v: &CV<H>, p: &Pal, words: bool) -> El {
     let _ = s;
@@ -323,7 +312,6 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
         Part::new(Id::Nav, &[GAP + 36.0 + GAP + 36.0, 0.0]),
         // The viewed count is the one figure that never gives way: its position goes first, the arrows after, its word last (its tooltip says it).
         Part::new(Id::Index, &[GAP + bits.position.as_ref().map_or(0.0, |n| said_in(ty::COUNT, n) + INDEX_GAP) + said(&bits.viewed_words), GAP + said(&bits.viewed_words), GAP + said(&bits.figure)]),
-        Part::new(Id::Fold, &[GAP + 4.0 + group_w(Some(("Expand all", "Collapse all"))), GAP + 4.0 + group_w(None), 0.0]),
         Part::new(Id::Layout, &[GAP + 4.0 + group_w(Some(("Unified", "Split"))), GAP + 4.0 + group_w(None), 0.0]),
     ];
     if v.has_picker() {
@@ -347,6 +335,14 @@ pub fn parts<H: ReviewHost>(_s: &H, v: &CV<H>) -> (Vec<Part>, f32) {
     (parts, fixed)
 }
 
+/// The share of the files that count which is viewed, as a line over the bar's bottom rule from its left end: nothing until the first is. The words beside it are the figure, so it has no name of its own.
+fn progress<V: ReviewViews>(v: &Change<V>, p: &Pal) -> El {
+    let count = v.file_count();
+    let share = if count.counted == 0 { 0.0 } else { count.viewed as f32 / count.counted as f32 };
+    let line = el().key("fill").h_full().w_frac(share.clamp(0.0, 1.0)).fill(p.accent).motion(rundr_ui::tokens::motion::DISCLOSURE);
+    row().key("chg-progress").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(rundr_ui::tokens::space::S1).inert().a11y_hidden().child(rundr_ui::motion::animated(line, rundr_ui::motion::Reason::Progress))
+}
+
 /// What the viewed toggle says where the bar has room for words.
 fn viewed_words(on: bool) -> String {
     if on { "Viewed" } else { "Mark as viewed" }.to_owned()
@@ -365,7 +361,7 @@ fn caveat_word(marks: &[(&'static str, String)]) -> String {
 const SOURCE_MAX: f32 = 220.0;
 
 /// Review's controls in the bar, as `plan` says, in two runs: the first goes after the mode switch (the tree toggle, the source and its totals, the arrows and the index, the
-/// marks and chips), the second at the right (the expand and collapse pair, the layout pair, the viewed toggle). `layer` takes the source's popover.
+/// marks and chips), the second at the right (the layout pair, the viewed toggle). `layer` takes the source's popover.
 pub struct Controls {
     pub lead: Vec<El>,
     pub trail: Vec<El>,
@@ -463,9 +459,6 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
     }
     let mut trail = Vec::new();
     // The groups are 12 apart (OpenCode's), the 8 of the row and 4 more.
-    if plan.level(Id::Fold) < 2 {
-        trail.push(fold_group::<H>(p, plan.level(Id::Fold) == 0).mr(4.0));
-    }
     if plan.level(Id::Layout) < 2 {
         trail.push(layout_group(s, v, p, plan.level(Id::Layout) == 0).mr(4.0));
     }
@@ -501,6 +494,6 @@ pub fn controls<H: ReviewHost>(s: &H, k: &Kit, v: &CV<H>, space: &str, p: &Pal, 
         trail.push(if allowed { b.on_press(move |s: &mut H, tx: &mut Tx| s.change_tick(f, tx)) } else { b.opacity(0.5).inert() });
     }
     // The bar's controls after the switch are one roving group: one Tab stop, ← and → between them.
-    let lead = vec![rundr_ui::roving::toolbar(row().key("chg-lead").gap(GAP).center_y().shrink().min_w(0.0).children(lead), "Changes bar")];
+    let lead = vec![rundr_ui::roving::toolbar(row().key("chg-lead").gap(GAP).center_y().shrink().min_w(0.0).children(lead), "Changes bar"), progress(v, p)];
     Controls { lead, trail }
 }

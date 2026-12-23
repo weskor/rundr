@@ -1,5 +1,5 @@
-//! The agents under a rule, with a scroll of their own: a head with the sort (shown on hover), a head per status group (neutral: a count, no colour on the words, and for a folded group
-//! the dot of its most urgent member) and a row each.
+//! The agents under a rule, with a scroll of their own: a head with the sort (shown on hover) and a row each. Those that need you come first under a head of their own, the rest follow without one (their
+//! marks say the state); grouped by space there is a head per space (neutral: its count, and the dot of its most urgent member, only when folded).
 //!
 //! An agent's row is the space's anatomy: the program's icon, the name (what the agent is doing: its own title, a tab's name only when a person named it, else its program; the space is the faint span after it
 //! unless the row is under that space's head), and at the end its state, always `agent_mark`. An agent that needs you has two lines for its name. How long it has been so is in the tooltip, the chevron shows on hover and
@@ -10,8 +10,9 @@ use crate::agents::{self, Agent, Sort};
 use crate::state::Rundr;
 use rune::{El, Tx, col, el};
 use rundr_ui::agent_mark::AgentState;
-use rundr_ui::rows::{Head, Mark, Row};
-use rundr_ui::tokens::{self, space};
+use rundr_ui::motion::Reason;
+use rundr_ui::rows::{Head, Mark, Row, moving};
+use rundr_ui::tokens::{self, motion, space};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -37,11 +38,14 @@ pub(super) fn section(cx: &Ctx, above: f32) -> El {
     let spaces_and_labels: Vec<(&str, &str)> = arranged.list.iter().zip(&labels).map(|(a, l)| (a.space_name.as_str(), l.as_str())).collect();
     let details = agents::details(&spaces_and_labels);
     let mut rows: Vec<El> = Vec::new();
-    for g in &arranged.groups {
+    for (n, g) in arranged.groups.iter().enumerate() {
         let folded = s.folded_agents.contains(&g.id);
         let members = g.members.iter().map(|i| &arranged.list[*i]);
         let words: Vec<&'static str> = members.map(|a| agents::family_status(&s.tracker, a, cx.kids, &listed)).collect();
-        rows.push(group_header(cx, g, folded, by_priority, &words));
+        match g.label.is_empty() {
+            true => rows.extend((n > 0).then(|| moving("agents-rest", el().w_full().h(space::S4), Reason::Status))),
+            false => rows.push(moving(format!("agents-group-{}", g.id), group_header(cx, g, folded, by_priority, &words), Reason::Status)),
+        }
         if folded {
             continue;
         }
@@ -53,7 +57,9 @@ pub(super) fn section(cx: &Ctx, above: f32) -> El {
     }
     let rule = col().key("agents-rule").w_full().px(space::INSET).py(space::S3).child(tokens::border::line_h(c.border_muted).key("agents-divider"));
     let height = (cx.column - above).max(CHROME + space::S4);
-    let section = col().key("agents").w_full().min_h(0.0).child(rule).child(head);
+    // What a fold in the spaces moves up or down, whole.
+    let section = rundr_ui::motion::animated(col().key("agents").w_full().min_h(0.0).clip_rounded(0.0).motion(motion::DISCLOSURE), Reason::Fold);
+    let section = section.child(rundr_ui::motion::instant(rule)).child(rundr_ui::motion::instant(head));
     // Nothing running: the head and one faint line.
     if rows.is_empty() {
         return section.h(height).grow(1.0).child(rundr_ui::rows::empty_line(k, "agents-none", "No agents running"));
@@ -118,7 +124,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     };
     let unfold = crate::views::activity::unfold(s, k, cx.kids, &a.address, &a.pane);
     let unfolds = unfold.is_some();
-    let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).quiet(idle).mark(mark);
+    let mut r = Row::new(format!("ag-{}", a.address), name.clone()).lead(lead).selected(a.focused).behind(cx.s.page_front()).quiet(idle).mark(mark);
     if let Some(words) = &row_words {
         r = r.detail(words.clone());
     }
@@ -141,14 +147,14 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let e = if unfolds {
         {
             let address = a.address.clone();
-            e.on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, _tx: &mut Tx| {
+            e.on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut Tx| {
                 let wanted = match ev.key {
                     rune::Key::Right => true,
                     rune::Key::Left => false,
                     _ => return false,
                 };
                 if s.activity_open(&address) != wanted {
-                    s.toggle_activity(&address);
+                    s.toggle_activity(&address, tx);
                 }
                 true
             })
@@ -156,8 +162,9 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     } else {
         e
     };
-    let mut out = vec![agent_menu(rundr_ui::widgets::tip_row(e, &tip), a.address.clone())];
-    out.extend(card.map(|c| c.0));
+    // On the sidebar's own ground, so two rows that pass each other are never read through one another.
+    let mut out = vec![moving(&a.address, agent_menu(rundr_ui::widgets::tip_row(e, &tip), a.address.clone()), Reason::Status).fill(tokens::colors(k.dark).deep)];
+    out.extend(card.map(|c| moving(format!("card-{}", a.address), c, Reason::Fold)));
     out
 }
 

@@ -96,7 +96,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
     let (plan, _) = super::header::plan_of(s, v, space);
     let gone = |id: Id| !plan.shown(id);
     let review = v.is_some_and(|v| v.mode == Mode::Review && v.ready_to_read());
-    if review && gone(Id::Fold) {
+    if review {
         menu = menu.separator().item(row("expand", "Expand all unchanged lines", "z R", true)).item(row("collapse", "Collapse all unchanged lines", "z M", true));
     }
     if review && gone(Id::Counts) {

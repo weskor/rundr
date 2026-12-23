@@ -262,7 +262,7 @@ fn map<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, n: usize, plan: &layout::
     if open {
         let nk = kit(p);
         let column = if v.views.walk().main_h > 0.0 { v.views.walk().main_h } else { 600.0 };
-        let need = v.need(width, column);
+        let need = v.need(width, column * crate::playback::STAGE_SHARE_MAX);
         // Sized to its drawing: no taller than it needs, and never a sliver.
         let height = need.full.clamp(160.0, max_h);
         if let (Some(placed), Some(total)) = (v.placed([width, height], diagram::UPSCALE_MAX), v.lesson.walk.schedule().map(|sc| sc.total)) {

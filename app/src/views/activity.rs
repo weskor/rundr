@@ -2,7 +2,7 @@
 //! 24 pt rows, in the same anatomy as the lists: the agent's last activity line and its sub-agents (a lead slot of 20 pt that holds an `agent_mark`, the title with its muted detail after it
 //! in the same run, the run time in its own tabular column at the end). What they say comes from `activity::derive`; nothing here reads the core.
 
-use rundr_core::activity::{Activity, Mark as Status, Sub};
+use rundr_core::activity::{Activity, Sub};
 use crate::agents::Kid;
 use crate::state::Rundr;
 use rundr_ui::theme;
@@ -18,8 +18,8 @@ use serde_json::json;
 pub(super) struct Unfold {
     /// The disclosure button for the row's end.
     pub chevron: El,
-    /// The card under the row, and how tall it is with its margins: none while folded.
-    pub card: Option<(El, f32)>,
+    /// The card under the row: none while folded.
+    pub card: Option<El>,
 }
 
 /// The chevron's slot, and the kit's stroke chevron in it (never a filled triangle: that is a state's).
@@ -49,20 +49,19 @@ fn chevron(k: &Kit, address: &str, open: bool) -> El {
         .role("button")
         .label(label)
         .expanded(open)
-        .on_press(move |s: &mut Rundr| s.toggle_activity(&address));
+        .on_press(move |s: &mut Rundr, tx: &mut Tx| s.toggle_activity(&address, tx));
     rundr_ui::widgets::help_keys(rundr_ui::widgets::tip(button, label), [if open { "Left" } else { "Right" }])
 }
 
 /// The card of an open agent: its last line, then its sub-agents depth first, on `layer1`, `radius::CARD_INNER`, raised.
-fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, activity: &Activity) -> (El, f32) {
+fn card(s: &Rundr, k: &Kit, address: &str, pane: &str, activity: &Activity) -> El {
     let mut rows: Vec<El> = Vec::new();
     if let Some(line) = &activity.line {
         rows.push(last_line(k, address, pane, &line.text, line.since_ms));
     }
     rows.extend(activity.subs.iter().map(|sub| sub_row(s, k, sub)));
     // 24 pt rows between 4 pt of padding, 2 pt over the card and 4 under it.
-    let height = space::H_SMALL * rows.len() as f32 + 2.0 * space::S2 + space::S1 + space::S2;
-    (col().key(format!("act-card-{address}")).w_full().py(space::S2).mt(space::S1).mb(space::S2).radius(radius::CARD_INNER).fill(tokens::colors(k.dark).layer1).raised(theme::pal(k.dark)).children(rows), height)
+    col().key(format!("act-card-{address}")).w_full().py(space::S2).mt(space::S1).mb(space::S2).radius(radius::CARD_INNER).fill(tokens::colors(k.dark).layer1).raised(theme::pal(k.dark)).children(rows)
 }
 
 /// The agent's last activity line: what its terminal's title says, one line that fades at the cut (the whole of it in the tooltip), and how long ago its state last changed. Pressing it
@@ -77,25 +76,8 @@ fn last_line(k: &Kit, address: &str, pane: &str, line: &str, since: Option<u64>)
     rundr_ui::widgets::tip_row(e, &since.map_or_else(|| line.to_owned(), |ms| format!("{line}\n{} in this state", rundr_ui::when::duration(ms))))
 }
 
-fn word(mark: Status) -> &'static str {
-    match mark {
-        Status::Running => "working",
-        Status::Waiting => "needs you",
-        Status::Done => "done",
-        Status::Failed => "failed",
-        Status::Unknown => "",
-    }
-}
-
 /// A sub-agent's mark: `agent_mark`, as everywhere (a record with no status word has none).
-fn mark(k: &Kit, address: &str, mark: Status) -> El {
-    let state = match mark {
-        Status::Running => Some(AgentState::Working),
-        Status::Done => Some(AgentState::Done),
-        Status::Failed => Some(AgentState::Failed),
-        Status::Waiting => Some(AgentState::NeedsYou),
-        Status::Unknown => None,
-    };
+fn mark(k: &Kit, address: &str, state: Option<AgentState>) -> El {
     el().key(format!("sub-mark-{address}")).size(space::ICON, space::ICON).center().a11y_hidden().children(state.map(|state| agent_mark(k, &format!("sub-{address}"), state, MarkSize::Glyph)))
 }
 
@@ -103,12 +85,13 @@ fn mark(k: &Kit, address: &str, mark: Status) -> El {
 fn sub_row(s: &Rundr, k: &Kit, sub: &Sub) -> El {
     let address = sub.address.clone();
     let shown = s.is_peeking() == Some(sub.address.as_str());
-    let status = word(sub.mark);
-    let said = [Some(sub.title.as_str()), sub.detail.as_deref(), (!status.is_empty()).then_some(status)].into_iter().flatten().collect::<Vec<_>>();
-    let mut r = Row::new(format!("sub-{address}"), sub.title.clone()).small().quiet(true).ground(Ground::Layer1).depth(u8::try_from(sub.depth).unwrap_or(u8::MAX)).selected(shown).lead(mark(k, &address, sub.mark));
+    let state = AgentState::from_word(sub.mark.word());
+    let status = state.map_or_else(String::new, |s| s.words().to_lowercase());
+    let said = [Some(sub.title.as_str()), sub.detail.as_deref(), (!status.is_empty()).then_some(status.as_str())].into_iter().flatten().collect::<Vec<_>>();
+    let mut r = Row::new(format!("sub-{address}"), sub.title.clone()).small().quiet(true).ground(Ground::Layer1).depth(u8::try_from(sub.depth).unwrap_or(u8::MAX)).selected(shown).lead(mark(k, &address, state));
     // The row says the name and the status word; the sentence of what it is doing is in the tooltip.
     if !status.is_empty() {
-        r = r.detail(status.to_owned());
+        r = r.detail(status.clone());
     }
     if let Some(ms) = sub.elapsed_ms {
         r = r.mark(Mark::Time(rundr_ui::when::short(ms))).mark_key(format!("sub-time-{address}"));

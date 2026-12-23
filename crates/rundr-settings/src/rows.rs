@@ -8,6 +8,8 @@ use rune_kit::Kit;
 pub const ROW_MIN: f32 = 48.0;
 /// How wide a field or a chooser at the right of a row is.
 pub const CONTROL_W: f32 = 240.0;
+/// The side padding of a dropdown that has the card's own fill: its box is not seen at rest, so it hangs this far over the row's edge and its chevron ends where the other controls do.
+pub const DROPDOWN_PAD: f32 = 10.0;
 
 /// A section's title over its card: 13/530. The page's column spaces its blocks 24 apart; the title sits 12 above its card, as OpenCode's does.
 pub fn heading(k: &Kit, key: impl Into<String>, title: &str) -> El {

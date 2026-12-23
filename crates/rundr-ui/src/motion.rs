@@ -34,11 +34,17 @@ pub enum Reason {
     Toast,
     /// The walkthrough player's own choreography: the figure's nodes, its framing, the pan (content, not chrome).
     Player,
+    /// An agent's state changing by itself: its row slides to its new place in the Agents list and its mark fades from the one state into the other (`CONTROL`), so the person sees which agent it was.
+    Status,
+    /// What hangs under a row of the sidebar opening and closing: a folder's spaces, a checkout's worktrees, a machine's spaces, an agent's activity (`DISCLOSURE`).
+    Fold,
+    /// The share of the files viewed growing when one is marked (`DISCLOSURE`).
+    Progress,
 }
 
 impl Reason {
     /// Every reason, in the order of the list.
-    pub const ALL: [Reason; 7] = [Reason::SidePanel, Reason::Drawer, Reason::Drag, Reason::Flight, Reason::Popover, Reason::Toast, Reason::Player];
+    pub const ALL: [Reason; 10] = [Reason::SidePanel, Reason::Drawer, Reason::Drag, Reason::Flight, Reason::Popover, Reason::Toast, Reason::Player, Reason::Status, Reason::Fold, Reason::Progress];
 
     /// What the frame-time overlay calls it.
     pub fn name(self) -> &'static str {
@@ -50,13 +56,16 @@ impl Reason {
             Reason::Popover => "popover",
             Reason::Toast => "toast",
             Reason::Player => "player",
+            Reason::Status => "status",
+            Reason::Fold => "fold",
+            Reason::Progress => "progress",
         }
     }
 }
 
 thread_local! {
     /// How many commits each reason has made since the window started (what the frame-time overlay lists as what animated).
-    static PLAYED: std::cell::RefCell<[u32; 7]> = const { std::cell::RefCell::new([0; 7]) };
+    static PLAYED: std::cell::RefCell<[u32; 10]> = const { std::cell::RefCell::new([0; 10]) };
 }
 
 /// How many commits `why` has asked a motion of since the window started.

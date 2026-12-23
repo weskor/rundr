@@ -17,7 +17,7 @@
 //! | `LOADING_DELAY`, `LOADING_HOLD` | 0.25 s, then a fade of 0.15 s; once shown it stays 0.3 s | a loading indicator (a spinner, skeleton rows, a "Reading…" line) shows only for work that is not done by then |
 //! | `TAB_PREVIEW_DELAY`, `TAB_PREVIEW_SKIP` | 0.75 s, 0.5 s (counts) | a tab's hover card: the rest before it shows, the streak after one closes |
 
-use rune::{Anim, Beat, Curve, Easing, El, Sequence, Spring};
+use rune::{Anim, Beat, Curve, Easing, El, Sequence, Spring, SpringPair, Transition};
 
 /// A row, tab or button's hover fill: at once, both ways.
 pub const INSTANT: Anim = Anim::INSTANT;
@@ -35,6 +35,16 @@ pub const DISCLOSURE: Spring = Spring::new(0.3, 0.0);
 /// A card flying to where it lands (a pane that a drag drops somewhere else): [`DISCLOSURE`] as the curve of a `matched` element.
 pub fn flight() -> Anim {
     DISCLOSURE.into()
+}
+
+/// A row of a list that comes or goes with a fold, or moves with its state: it fades while the rows under it slide on [`DISCLOSURE`]; one that goes keeps its place in the list while it closes, so nothing is drawn over it.
+pub fn row_fold() -> Transition {
+    Transition::opacity().springs(SpringPair::new(DISCLOSURE, CONTROL)).hold_layout()
+}
+
+/// One state's mark giving way to another's in the same place: a crossfade on [`CONTROL`].
+pub fn mark_swap() -> Transition {
+    Transition::opacity().springs(SpringPair::new(CONTROL, CONTROL))
 }
 
 /// A popover or menu opening (`popover/motion.rs`: 0.12 s, no bounce) and closing (80 % of it).

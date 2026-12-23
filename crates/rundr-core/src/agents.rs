@@ -173,6 +173,9 @@ pub struct Tracker {
     /// The agents that were working at the last [`Tracker::stops`].
     #[serde(skip)]
     working: HashSet<String>,
+    /// What each row said at the last [`Tracker::moved`].
+    #[serde(skip)]
+    said: HashMap<String, &'static str>,
 }
 
 impl Tracker {
@@ -213,6 +216,15 @@ impl Tracker {
         spaces
     }
 
+    /// Whether an agent that was listed at the last call says another word now ([`family_status`]): its row changes its mark and its place in the list, which the list shows as a movement. One that came
+    /// or went is not a change of state, and the first list there is has nothing to move from.
+    pub fn moved(&mut self, list: &[Agent], kids: &[Kid]) -> bool {
+        let now = family_words(list, kids, self);
+        let moved = now.iter().any(|(address, word)| self.said.get(address).is_some_and(|was| was != word));
+        self.said = now;
+        moved
+    }
+
     pub fn since(&self, address: &str) -> u64 {
         self.changed.get(address).map_or(0, |c| c.at)
     }
@@ -247,6 +259,14 @@ impl Tracker {
     }
 }
 
+/// Puts `id` in `list`, or takes it out: what is folded, or unfolded, by the person's own choice.
+pub fn toggle(list: &mut Vec<String>, id: &str) {
+    match list.iter().position(|x| x == id) {
+        Some(i) => drop(list.remove(i)),
+        None => list.push(id.to_owned()),
+    }
+}
+
 /// Drops the addresses in `kept` whose agent ended. Only for machines the list has heard from: right after a start, or while a machine
 /// connects, its agents aren't listed yet.
 pub fn forget_ended(kept: &mut Vec<String>, all: &[Kid]) -> bool {
@@ -261,11 +281,10 @@ pub fn forget_ended(kept: &mut Vec<String>, all: &[Kid]) -> bool {
 /// One group of the list: a header and the agents under it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
-    /// `pinned`, `sec-<rank>` (priority) or `sp-<space>` (grouped): what folding is keyed by.
+    /// `pinned`, `needs-you`, `rest` (priority) or `sp-<space>` (grouped): what folding is keyed by.
     pub id: String,
+    /// Empty for `rest`, which has no head: a row's mark says what the agent is doing.
     pub label: String,
-    /// The header's colour word (blocked, done, working) in priority sections.
-    pub status: Option<&'static str>,
     /// Indexes into `Arranged::list`.
     pub members: Vec<usize>,
 }
@@ -274,12 +293,6 @@ pub struct Arranged {
     /// Every agent in the order the list shows them (also the order agent.next walks).
     pub list: Vec<Agent>,
     pub groups: Vec<Group>,
-}
-
-const SECTION: [(u8, &str, Option<&str>); 3] = [(4, "Needs you", Some("blocked")), (3, "Done", Some("done")), (2, "Working", Some("working"))];
-
-fn section_label(rank: u8) -> (&'static str, Option<&'static str>) {
-    SECTION.iter().find(|s| s.0 == rank).map_or(("Idle", None), |s| (s.1, s.2))
 }
 
 /// Orders and groups the agents the way herdr-app's list does.
@@ -302,26 +315,21 @@ pub fn arrange(tracker: &Tracker, agents: &[Agent], kids: &[Kid]) -> Arranged {
     let pinned_count = pinned.len();
     let list: Vec<Agent> = pinned.into_iter().chain(rest).collect();
 
-    // Groups in list order: spaces (grouped) or priority sections. Agents of a
+    // Groups in list order: spaces (grouped), or who needs you and then the rest (priority). Agents of a
     // space are next to each other in the list, so neighbours make a group.
     let mut groups: Vec<Group> = Vec::new();
     if pinned_count > 0 {
-        groups.push(Group { id: "pinned".into(), label: "Pinned".into(), status: None, members: (0..pinned_count).collect() });
+        groups.push(Group { id: "pinned".into(), label: "Pinned".into(), members: (0..pinned_count).collect() });
     }
     for (i, a) in list.iter().enumerate().skip(pinned_count) {
-        let r = match urgency[&a.address] {
-            0 => 1,
-            r => r,
-        };
-        let (id, label, status) = if by_priority {
-            let (label, status) = section_label(r);
-            (format!("sec-{r}"), label.to_owned(), status)
-        } else {
-            (format!("sp-{}", a.space), a.space_name.clone(), None)
+        let (id, label) = match by_priority {
+            true if urgency[&a.address] == rank_of("blocked") => ("needs-you".to_owned(), "Needs you".to_owned()),
+            true => ("rest".to_owned(), String::new()),
+            false => (format!("sp-{}", a.space), a.space_name.clone()),
         };
         match groups.last_mut() {
             Some(g) if g.id == id => g.members.push(i),
-            _ => groups.push(Group { id, label, status, members: vec![i] }),
+            _ => groups.push(Group { id, label, members: vec![i] }),
         }
     }
     Arranged { list, groups }
@@ -429,9 +437,22 @@ mod tests {
         let a = arrange(&t, &agents, &[]);
         assert_eq!(ids(&a), ["t3", "t4", "t5", "t2", "t1"]);
         let labels: Vec<_> = a.groups.iter().map(|g| (g.label.as_str(), g.members.len())).collect();
-        assert_eq!(labels, [("Needs you", 1), ("Done", 1), ("Working", 2), ("Idle", 1)]);
-        assert_eq!(a.groups[0].status, Some("blocked"));
-        assert_eq!(a.groups[3].status, None);
+        assert_eq!(labels, [("Needs you", 1), ("", 4)]);
+    }
+
+    #[test]
+    fn a_row_moves_when_an_agent_that_was_listed_says_another_word_and_not_when_one_comes_or_goes() {
+        let mut t = Tracker::default();
+        let mut a = vec![agent("t1", "a", "working", 1), agent("t2", "a", "idle", 2)];
+        assert!(!t.moved(&a, &[]), "the first list has nothing to move from");
+        assert!(!t.moved(&a, &[]));
+        a[0].status = "blocked".into();
+        assert!(t.moved(&a, &[]));
+        a.push(agent("t3", "b", "working", 3));
+        assert!(!t.moved(&a, &[]), "one that came");
+        a.remove(0);
+        assert!(!t.moved(&a, &[]), "one that went");
+        assert!(t.moved(&a, &[kid("t9", Some("t2"), Some("error"))]), "a sub-agent that needs you moves its parent");
     }
 
     #[test]

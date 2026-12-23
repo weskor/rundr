@@ -52,7 +52,11 @@ fn in_a_sentence(label: &str) -> String {
     }
 }
 
-/// The control of a stepper row: minus, the value, plus, and a quiet reset icon while the value is not the default (its place is kept, so the buttons stay where they are).
+/// What an icon button's 28 pt box has on each side of its 16 pt glyph.
+const GLYPH_INSET: f32 = 6.0;
+
+/// The control of a stepper row: minus, the value, plus, and before them a quiet reset icon while the value is not the default (its place is kept). The plus ends the row: its glyph, not its
+/// box, is what stands on the edge the switches and the segmented controls end at.
 /// `set(settings, step, reset)` changes the setting by one step (`step` is 1 or -1), or puts it back to its default when `reset`.
 pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, shown: Shown, set: fn(&mut Settings, f32, bool)) -> El {
     let c = &k.c;
@@ -90,10 +94,11 @@ pub fn stepper_control<H: PageView>(k: &Kit, key: &'static str, label: &str, sho
         .key(format!("{key}-stepper"))
         .gap(4.0)
         .center_y()
+        .mr(-GLYPH_INSET)
+        .child(reset)
         .child(button(&ic::MINUS, format!("Decrease {}", in_a_sentence(label)), false))
         .child(row().w(64.0).justify_center().child(text(shown.value).key(format!("{key}-value")).font(rundr_ui::tokens::ty::UI_TNUM).color(c.text_base)))
         .child(button(&ic::PLUS, format!("Increase {}", in_a_sentence(label)), true))
-        .child(reset)
 }
 
 /// A stepper row.

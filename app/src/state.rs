@@ -510,12 +510,9 @@ impl Rundr {
         }
     }
 
-    pub fn toggle_folded(&mut self, id: &str) {
-        if let Some(i) = self.ui.folded.iter().position(|f| f == id) {
-            self.ui.folded.remove(i);
-        } else {
-            self.ui.folded.push(id.to_owned());
-        }
+    pub fn toggle_folded(&mut self, id: &str, tx: &mut Tx) {
+        rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Fold);
+        rundr_core::agents::toggle(&mut self.ui.folded, id);
         self.save_ui();
     }
 

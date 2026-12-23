@@ -7,7 +7,7 @@
 
 use crate::*;
 use opencode_ui::palette::{self, Pal};
-use rundr_settings::rows::{CONTROL_W, line, note};
+use rundr_settings::rows::{CONTROL_W, DROPDOWN_PAD, line, note};
 use rundr_settings::scheme::{self, Problem, Scheme, Variant, ghostty, store};
 use rundr_term::config::{Rgb, Theme};
 use rundr_ui::theme::{self, ansi_set, pal};
@@ -237,7 +237,8 @@ fn row_of<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .label(format!("Colours: {}", current_label(s)))
         .h(28.0)
         .w(CONTROL_W)
-        .px(10.0)
+        .px(DROPDOWN_PAD)
+        .mr(-DROPDOWN_PAD)
         .gap(6.0)
         .center_y()
         .justify_between()

@@ -21,7 +21,8 @@ use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::AgentState;
-use rundr_ui::rows::{Head, Mark, Row, Standing, cell};
+use rundr_ui::motion::Reason;
+use rundr_ui::rows::{Head, Mark, Row, Standing, cell, moving};
 use rundr_ui::tokens::{self, radius, space, ty};
 use serde_json::{Value, json};
 
@@ -71,7 +72,7 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
                 let name = g.machine.as_deref();
                 let id = format!("machine:{}", name.unwrap_or_default());
                 let folded = s.folded(&id);
-                rows.push(machine_header(s, k, name, g.rows.len(), folded, &id));
+                rows.push(moving(&id, machine_header(s, k, name, g.rows.len(), folded, &id), Reason::Fold));
                 used += space::H_SMALL;
                 if folded {
                     continue;
@@ -98,7 +99,7 @@ pub(super) fn list(cx: &Ctx) -> (El, f32) {
     }
     // As tall as the rows, up to the cap; the agents are a block at the bottom, and each list scrolls on its own.
     let h = (used + space::S4).min(cx.spaces_cap);
-    (col().key("spaces").w_full().h(h).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::INSET, false, rows)), h)
+    (rundr_ui::motion::animated(col().key("spaces").w_full().h(h).min_h(0.0).clip_rounded(0.0).motion(tokens::motion::DISCLOSURE), Reason::Fold).child(super::scroll_list(k, "spaces-list", "Spaces", space::INSET, false, rows)), h)
 }
 
 /// The rows of one group (all the spaces, or one machine's). A row can be dragged when there is another row at its level to change places with: a checkout moves as a block with the
@@ -115,7 +116,7 @@ fn group_rows(cx: &Ctx, placed: &[Placed], machine: Option<&str>, out: &mut Vec<
         let (p, fold) = match line {
             Line::Folder { id, name, count, folded, hidden } => {
                 height += space::H_SMALL;
-                out.push(folder_row(cx, &id, &name, count, folded, &hidden));
+                out.push(moving(&id, folder_row(cx, &id, &name, count, folded, &hidden), Reason::Fold));
                 continue;
             }
             Line::Space { row, trees, folded, hidden } => (row, (trees > 0).then_some((folded, hidden))),
@@ -126,7 +127,7 @@ fn group_rows(cx: &Ctx, placed: &[Placed], machine: Option<&str>, out: &mut Vec<
         // What an automation did there and the person has not seen takes the row's one line; the request has it back after the look (and is in the tooltip meanwhile).
         let trace = autos_trace(s, &sp.id);
         height += if request.is_some() || trace.is_some() { rundr_ui::rows::H_UNDER } else { space::H_CONTROL };
-        out.push(space_row(cx, p, request, trace, movable, lifted.contains(&sp.id), fold));
+        out.push(moving(&sp.id, space_row(cx, p, request, trace, movable, lifted.contains(&sp.id), fold), Reason::Fold));
     }
     height
 }
@@ -148,7 +149,7 @@ fn folder_row(cx: &Ctx, id: &str, name: &str, count: usize, folded: bool, hidden
     let word = space_folders::urgent(hidden.iter().map(|&i| hidden_word(cx, i)));
     let (key, menu) = (space_folders::folder_key(id), id.to_owned());
     let head = folders::folder_head(cx.k, id, name, count, folded, word);
-    let head = crate::drag::sidebar_row(head, Source::Folder { folder: id.to_owned() }, move |s, _| s.toggle_folded(&key));
+    let head = crate::drag::sidebar_row(head, Source::Folder { folder: id.to_owned() }, move |s, tx| s.toggle_folded(&key, tx));
     let head = head.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| crate::menus::folder(s, &menu, [press.x, press.y], tx));
     let head = if cx.s.drag.state.dragging_folder() == Some(id) { head.opacity(0.35).cursor(Cursor::Grabbing) } else { head };
     let (head, tip) = (drop_row(cx.s, head, "folder", id, true), hidden_lines(cx, hidden));
@@ -200,7 +201,7 @@ fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace
     tip.extend(waiting);
     tip.extend(hidden_lines(cx, hidden));
     let lead = if p.tree { branch_mark(k, selected) } else { avatar(cx, &id, &name) };
-    let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).quiet(true).mark(mark);
+    let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).behind(cx.s.page_front()).quiet(true).mark(mark);
     // Two spaces of one name: the folder's parent after it, faint.
     if let Some(note) = cx.twins.get(&id) {
         r = r.detail(note.clone());
@@ -208,7 +209,7 @@ fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace
     }
     if let Some((folded, hidden)) = &fold {
         let key = space_folders::trees_key(&id);
-        r = folders::fold(k, r, &id, &name, hidden.len(), *folded, move |s: &mut Rundr, _| s.toggle_folded(&key));
+        r = folders::fold(k, r, &id, &name, hidden.len(), *folded, move |s: &mut Rundr, tx: &mut Tx| s.toggle_folded(&key, tx));
     }
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
@@ -232,10 +233,10 @@ fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace
     if let Some((folded, _)) = fold {
         // → shows the worktrees and ← folds them away, as on an agent's row.
         let key = space_folders::trees_key(&id);
-        e = e.on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, _: &mut Tx| {
+        e = e.on_key(move |s: &mut Rundr, ev: &rune::KeyEvent, tx: &mut Tx| {
             let acts = ev.key == if folded { rune::Key::Right } else { rune::Key::Left };
             if acts {
-                s.toggle_folded(&key);
+                s.toggle_folded(&key, tx);
             }
             acts
         });
@@ -306,7 +307,7 @@ fn machine_header(s: &Rundr, k: &Kit, name: Option<&str>, count: usize, folded: 
         head = head.note(reach.word());
     }
     let id = id.to_owned();
-    let built = head.build(k).on_press(move |s: &mut Rundr, _tx: &mut Tx| s.toggle_folded(&id));
+    let built = head.build(k).on_press(move |s: &mut Rundr, tx: &mut Tx| s.toggle_folded(&id, tx));
     if why.is_empty() { built } else { rundr_ui::widgets::tip(built, &why) }
 }
 
@@ -325,7 +326,7 @@ pub(super) fn rail_list(cx: &Ctx) -> El {
         let dot = matches!(word, "blocked" | "done" | "working").then(|| AgentState::from_word(word).unwrap_or(AgentState::Idle));
         let selected = s.model.active.as_deref() == Some(id.as_str());
         let press = json!({ "id": id });
-        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected).label(format!("{name} {word}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
+        let e = cell(k, format!("space-{id}"), avatar(cx, id, &name), dot, selected, cx.s.page_front()).label(format!("{name} {word}")).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("space.select", press.clone(), tx));
         rows.push(rundr_ui::widgets::tip_row(space_menu(drop_row(s, e, "space", id, false), id.clone(), request_of(cx, sp).is_some_and(|r| r.url.is_some())), &format!("{name}\n{}", i + 1)));
     }
     col().key("spaces").w_full().grow(1.0).min_h(0.0).child(super::scroll_list(k, "spaces-list", "Spaces", space::S2, true, rows))

@@ -90,7 +90,7 @@ fn poll(s: &mut Rundr, t: f64, tx: &mut Tx) -> bool {
     // Colours land with the frame as everything else does: a control's fill is the state it is in, not a fade towards it.
     rundr_ui::motion::colours_at_once(tx);
     let tools = toolbox::poll(s, tx);
-    let driven = dev::drive(s, t);
+    let driven = dev::drive(s, t) && { s.agents_moved(tx); true };
     let hold_over = rundr_ui::loading::tick(t) | rundr_ui::command::tick(t);
     let marked = s.boot_tick(t, tx);
     let changed = s.poll(tx) || tools || driven || hold_over || marked;

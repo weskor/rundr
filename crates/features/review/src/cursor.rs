@@ -205,6 +205,8 @@ impl<V: ReviewViews> ModExt for Change<V> {
         if let Some(index) = self.subject.index.as_ref() {
             self.reading.cover.set_file_viewed(index, file, !untick, now);
         }
+        // The bar's line of what is viewed grows to its new length; everything else lands with the commit.
+        rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Progress);
         self.body.diff.set_collapsed(f, !untick);
         self.rebuild_rows();
         if let Some(i) = rows::file_row(&self.body.rows, f) {

@@ -19,7 +19,6 @@ fn review() -> (Vec<Part>, f32) {
         // The viewed figure in three forms: the position, the words and the count (`review.rs` builds the same three; its last form is the one nothing gives way after).
         Part::new(Id::Index, &[8.0 + 28.0 + 4.0 + 80.0, 8.0 + 80.0, 8.0 + 36.0]),
         Part::new(Id::Counts, &[8.0 + 56.0 + 8.0 + 62.0, 0.0]),
-        Part::new(Id::Fold, &[8.0 + 4.0 + 168.0, 8.0 + 4.0 + 80.0, 0.0]),
         Part::new(Id::Layout, &[8.0 + 4.0 + 130.0, 8.0 + 4.0 + 80.0, 0.0]),
         Part::new(Id::Viewed, &[8.0 + 36.0 + 4.0 + 4.0, 8.0 + 36.0, 0.0]),
         Part::new(Id::Request, &[8.0 + 120.0, 0.0]),
@@ -43,7 +42,7 @@ fn overview() -> (Vec<Part>, f32) {
     (Vec::new(), 0.0)
 }
 
-const ALL: [Id; 16] = [
+const ALL: [Id; 15] = [
     Id::Counts,
     Id::Index,
     Id::Totals,
@@ -51,7 +50,6 @@ const ALL: [Id; 16] = [
     Id::Back,
     Id::Source,
     Id::Nav,
-    Id::Fold,
     Id::Layout,
     Id::Viewed,
     Id::Steps,
@@ -77,19 +75,17 @@ fn at(mode: Mode, mode_parts: &(Vec<Part>, f32), width: f32) -> String {
 fn review_gives_the_info_first_then_the_controls_in_the_stated_order() {
     let parts = review();
     for (width, want) in [
-        (1260.0, "everything"),
-        (1160.0, "Fold:1"),
-        (1060.0, "Fold:1 Layout:1"),
-        (940.0, "Fold:1 Layout:1 Viewed:1 Request:1"),
-        (860.0, "Counts:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (660.0, "Counts:1 Index:1 Totals:1 Fold:1 Layout:1 Viewed:1 Request:1"),
-        (560.0, "Counts:1 Index:1 Totals:1 Fold:2 Layout:1 Viewed:1 Request:1"),
-        (498.0, "Counts:1 Index:1 Totals:1 Fold:2 Layout:2 Viewed:1 Request:1"),
-        (384.0, "Counts:1 Index:1 Totals:1 Source:1 Fold:2 Layout:2 Viewed:1 Request:1"),
-        (304.0, "Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
-        (240.0, "Counts:1 Index:1 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
+        (1000.0, "everything"),
+        (960.0, "Layout:1"),
+        (900.0, "Layout:1 Viewed:1 Request:1"),
+        (770.0, "Counts:1 Layout:1 Viewed:1 Request:1"),
+        (600.0, "Counts:1 Index:1 Totals:1 Layout:1 Viewed:1 Request:1"),
+        (498.0, "Counts:1 Index:1 Totals:1 Layout:2 Viewed:1 Request:1"),
+        (400.0, "Counts:1 Index:1 Totals:1 Source:1 Layout:2 Viewed:1 Request:1"),
+        (304.0, "Counts:1 Index:1 Totals:1 Source:1 Nav:1 Layout:2 Viewed:2 Request:1"),
+        (240.0, "Counts:1 Index:1 Totals:1 Source:1 Nav:1 Layout:2 Viewed:2 Request:1"),
         // The last step: the viewed figure is only its count.
-        (224.0, "Counts:1 Index:2 Totals:1 Source:1 Nav:1 Fold:2 Layout:2 Viewed:2 Request:1"),
+        (224.0, "Counts:1 Index:2 Totals:1 Source:1 Nav:1 Layout:2 Viewed:2 Request:1"),
     ] {
         assert_eq!(at(Mode::Review, &parts, width), want, "review at {width}");
     }

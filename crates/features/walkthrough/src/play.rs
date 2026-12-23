@@ -21,7 +21,8 @@ use rundr_ui::buttons::leaves_keys;
 use rundr_ui::layout::bar::BAR_PAD;
 use rundr_ui::buttons::{CONTROL_H, icon_button};
 use super::{excerpt, layout, stepsview};
-use layout::{CAPSULE_H, LINE, NARRATION_PAD, STAGE_MAX_H};
+use layout::{CAPSULE_H, LINE, NARRATION_PAD};
+use crate::playback::PlaybackExt as _;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::style::{COMPOSER_RADIUS, INSTANT, MD, UI_MED, composer_fill};
 use rune::{Color, Cursor, Drag, El, Phase, ScrollPos, ScrollSpec, Span, TextHighlight, Tx, col, el, icon, rich, row, text};
@@ -122,17 +123,20 @@ fn left_pane<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, n: usi
     pane = pane.child(col().key("walk-notes-bar").w_full().px(BAR_PAD).children(stepsview::notes(s, v, p)));
     let step = &v.steps()[n];
     // The stage, the narration and the transport are one group, centred in what the header leaves: a tall column is room above and under them, not between them.
-    let group = col().key("walk-group").w_full().grow(1.0).min_h(0.0).justify_center().child(stage(s, v, p, space)).child(narration(v, p, step, g)).child(capsule(s, v, p, n));
+    let group = col().key("walk-group").w_full().grow(1.0).min_h(0.0).justify_center().child(stage(s, v, p, space, g)).child(narration(v, p, step, g)).child(capsule(s, v, p, n));
     pane.child(group)
 }
 
 /// The stage: the diagram of the walkthrough in the room there is, on the pane's own fill. One that does not fit at the scale its text reads at is larger than
 /// the stage, which is then a scroll viewport over it (the wheel, a drag of its background, `shift-h` `shift-j` `shift-k` `shift-l`), with a Recentre button
 /// while the view is away from the step's focus (see [`crate::pan`]).
-fn stage<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str) -> El {
+fn stage<H: WalkHost>(s: &H, v: &CV<H>, p: &'static Pal, space: &str, g: &Geo) -> El {
     let nk = kit(p);
     let (at, laid) = (space.to_owned(), space.to_owned());
-    let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).max_h(STAGE_MAX_H).items_center().justify_center().fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_stage(&laid, r));
+    // No taller than the figure is drawn: the narration stands under it, not at the end of an empty field. It is counted from the pane's room, never from the stage's own height.
+    let room = if g.stacked { g.h - g.code } else { g.h } - g.lines_shown as f32 * LINE - layout::UNDER_STAGE;
+    let most = layout::stage_h(v.need(v.views.walk().stage[0], room.min(layout::STAGE_MAX_H)).full);
+    let stage = col().key("walk-stage").w_full().grow(1.0).min_h(80.0).max_h(most).items_center().justify_center().fill(p.bg_base).clip_rounded(0.0).on_layout(move |s: &mut H, r: [f32; 4]| s.walk_stage(&laid, r));
     let h = if v.views.walk().stage[1] > 0.0 { v.views.walk().stage[1] } else { 240.0 };
     let w = if v.views.walk().stage[0] > 0.0 { v.views.walk().stage[0] } else { 480.0 };
     let (Some(placed), Some(frame)) = (v.placed([w, h], layout::PLAY_UPSCALE_MAX), v.frame()) else { return stage };

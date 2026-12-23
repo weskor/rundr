@@ -10,14 +10,18 @@ impl Rundr {
         self.ui.agents_open.iter().any(|a| a == address)
     }
 
-    pub fn toggle_activity(&mut self, address: &str) {
-        match self.ui.agents_open.iter().position(|a| a == address) {
-            Some(i) => {
-                self.ui.agents_open.remove(i);
-            }
-            None => self.ui.agents_open.push(address.to_owned()),
-        }
+    pub fn toggle_activity(&mut self, address: &str, tx: &mut rune::Tx) {
+        rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Fold);
+        rundr_core::agents::toggle(&mut self.ui.agents_open, address);
         self.save_ui();
+    }
+
+    /// An agent's state changed since the last look: this commit moves its row and swaps its mark (`Reason::Status`).
+    pub fn agents_moved(&mut self, tx: &mut rune::Tx) {
+        let (rows, kids) = (self.agent_rows(), self.kids());
+        if self.tracker.moved(&rows, &kids) {
+            rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Status);
+        }
     }
 
     /// What `address` unfolds to now.

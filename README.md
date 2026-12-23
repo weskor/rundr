@@ -446,7 +446,7 @@ The Changes view is drawn on [OpenCode (Rune)](https://github.com/anomalyco/open
 
 - The tabs `Review 4`, `Walkthrough 2/4 done` and `Overview` are in the side panel's strip; under it is one 48 pt row of the view's own controls, with what fails in the request (a press shows the checks) and at the right the notices that
   apply, the spinner while something runs and `⋯`. There is no key-hint footer. `⋯` is a menu with the keys as keycaps: Compare against…, Regenerate walkthrough…, Walkthrough instructions…, Walkthrough model…, Refresh request, Diff options ▸ (hide whitespace changes, hide test files, wrap, show discussion, unified, split), Automations for this workspace… and Keyboard shortcuts.
-- Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, expand and collapse all, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
+- Review has OpenCode's 48 pt toolbar (the tree toggle, the source, the numbers, the previous and next file, the layout, the file's viewed toggle), the tree beside the diff (no counts: they are in the tooltip; a letter
   only for added, deleted and renamed; a viewed file is faint with a check; the funnel at the filter's end lists Changed files / All files and the kinds), and a unified or split diff with the old and the new number in the unified one and no hunk header rows: a hunk's
   signature is the faint text of the "N unmodified lines" row above it, and `]c` and `[c` stop at a hunk's first line. A file is ticked (viewed) from its sticky header, the toolbar or `M`, and only then; lines that were read keep a dimmer bar. Notes,
   drafts and threads are cards under their line, and a `+` in the gutter starts a note; a saved note has a `⋯` menu (Edit, Delete, Copy reference). `/` opens a floating find bar.
@@ -566,12 +566,10 @@ Spaces                          +        header; + makes a space
 [R] rundr                                 the selected space: the highlighted rounded row
 ──────────────────────────────────
 Agents                          ◷        header; the toggle: priority (clock) or grouped by space
-Needs you 1                              group headers, each with its count; Done is in the accent colour
+Needs you 1                              the one state with a header; the others follow under it
  ▣ Payments API · Claude... 18m [!]
-Done 1
+
  ▣ Shop App · Claude Code > ...    16h   ●
-Working 2
-Idle 1
  ▣ rundr · Claude Code > ...       3d    ○
 ──────────────────────────────────
 ⚙ Settings
@@ -612,10 +610,10 @@ of its terminal (herdr-app's `spaces-mr` mod reads the same) for the spaces its 
 known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder among the rows of their own level, a row with a request line (two lines tall) like any other. **Folders** sort the spaces of a machine (one level; `ui.json`, never synced): make one from a space's menu (Move to folder) or the palette, drop a row on its head or beside a row that is in it, and drag the head to move the folder; the spaces in none stay on top. Pressing a folder's head folds it, and the chevron that takes the avatar's place under the pointer (or `←` and `→` on the row) folds the worktrees of a repository to a `+2`. A fold never hides the space you are in, and its row says the most urgent state it hides, with the names in the tooltip. Two spaces of one name are told apart by their parent folder, else their branch, else their folder. A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
 A right-click opens the space's menu; a double press renames it.
 
-**Agents** (`agents.rs`, from herdr-app's `defaults/mods/agents`). Rows are the agents with a pane, grouped Needs you, Done,
-Working, Idle, each with its count, or (the toggle) grouped by space. A row: the program's icon, the space's name, the dim
+**Agents** (`agents.rs`, from herdr-app's `defaults/mods/agents`). Rows are the agents with a pane, those that need you first,
+under a header, then done, working and idle in that order without one, or (the toggle) grouped by space. When an agent's state changes its row slides to its new place. A row: the program's icon, the space's name, the dim
 ` · <program> > <title>`, and its mark (how long it has been so is in the tooltip): a dot for done, a ring for idle, the
-working spinner, a `!` pill for a blocked agent. A done agent you are looking at stays under Done until you leave it, as in herdr-app.
+working spinner, a `!` pill for a blocked agent. A done agent you are looking at keeps its place until you leave it, as in herdr-app.
 A row focuses its terminal; right-click for peek, pin to the top, end the terminal; sub-agents hang under their parent (pressing one peeks;
 **Keep as tab** is in its menu), and a parent takes its most urgent sub-agent's place. The choice of sort is saved in `agents.json`.
 `agent.next` / `agent.prev` walk the agents in the order shown; a blocked agent is never hidden.

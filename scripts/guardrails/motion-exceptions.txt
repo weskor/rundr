@@ -1,16 +1,27 @@
 # kind:path | sites | why it moves: the places the window animates (everything else lands at once: crates/rundr-ui/src/motion.rs, docs/design-system.md "Motion"). A listed file may not get worse, and every line says why.
 # Refresh with scripts/guardrails.sh motion --update.
+animate:app/src/activity.rs | 2 | an agent's state changing by itself slides its row and fades its mark (Status, 0.3 s and 0.2 s), and an agent's activity opens and closes under its row (Fold, DISCLOSURE 0.3 s)
 animate:app/src/change/host.rs | 3 | a toast taking its place, fading, pulsing and leaving (the vendored toast: move 0.28 s, fade 0.16 s, pulse 0.16 s, exit spring 0.25) and a menu growing out of its trigger (POPOVER 0.12 s; it is gone in the frame it closes): OpenCode's own
 animate:app/src/drag/mod.rs | 3 | a tab, a pane or a row being dragged: what it passes steps aside, the drop flies to its place and a cancel returns (CONTROL 0.2 s); the dragged thing follows the pointer exactly
 animate:app/src/narrow.rs | 1 | the narrow window's sidebar drawer opening and closing (OVERLAY 0.24 s, OpenCode's narrow drawer and its sheet)
 animate:app/src/side/mod.rs | 1 | the side panel opening, closing and maximising (PANEL 0.3 s, OpenCode's SIDE_SPRING), by key or by press
+animate:app/src/state.rs | 1 | a folder, a checkout's worktrees or a machine folding in the sidebar (Fold, DISCLOSURE 0.3 s)
+animate:crates/features/review/src/cursor.rs | 1 | a file marked viewed: the bar's line grows to its new share (Progress, DISCLOSURE 0.3 s); the diff itself lands at once
 animate:crates/features/walkthrough/src/playback.rs | 2 | the walkthrough player's own choreography (a step by hand or by itself): content, not chrome; it obeys Reduce motion
 animated:app/src/views/main_area.rs | 2 | a pane that a drag drops somewhere else flies there (the card and its clipped content, DISCLOSURE 0.3 s); a pane that comes or goes with its tab does not (no transition)
+animated:app/src/views/sidebar/agents.rs | 1 | the Agents list follows what folds in the Spaces list over it (Fold); its content lands at once
+animated:app/src/views/sidebar/spaces.rs | 1 | the Spaces list grows and shrinks with a fold in it (Fold); its rows' content lands at once
+animated:crates/features/review/src/review.rs | 1 | the line of viewed files on the bar's rule (Progress)
 animated:crates/features/side/src/view.rs | 1 | the side panel's card fades in and out on PANEL; what the card shows lands at once
 animated:crates/features/walkthrough/src/diagram.rs | 1 | the player's figure: its nodes rise in and its framing moves while what is around it lands at once
+animated:crates/rundr-ui/src/rows.rs | 2 | a sidebar row sliding to its place and fading in or out with a fold (rows::moving, row_fold), and a state's mark fading into the next (mark_swap)
 matched:app/src/views/main_area.rs | 2 | the flight of a dropped pane (see animated above)
 motion:app/src/drag/view.rs | 3 | where a drag would land (a ring, a line) moves to its target on CONTROL; direct manipulation feedback
+motion:app/src/views/sidebar/agents.rs | 1 | the Agents list follows what folds in the Spaces list over it (Fold); its content lands at once
+motion:app/src/views/sidebar/spaces.rs | 1 | the Spaces list grows and shrinks with a fold in it (Fold); its rows' content lands at once
+motion:crates/features/review/src/review.rs | 1 | the line of viewed files on the bar's rule (Progress)
 motion:crates/features/walkthrough/src/diagram.rs | 1 | a node of the player's figure changes lit and dim on CONTROL
+motion:crates/rundr-ui/src/rows.rs | 1 | a sidebar row sliding to its place and fading in or out with a fold (rows::moving, row_fold), and a state's mark fading into the next (mark_swap)
 track:app/src/views/main_area.rs | 1 | the held offset a flying pane's content keeps while the frame flies (a drop): follows the flight, nothing of its own
 track:app/src/views/mod.rs | 1 | passes the window's INSTANT hover curves on to the zoomed root; not a motion
 track:crates/features/settings/src/cards.rs | 1 | the picture card's hover ring fades in on HOVER_FADE: a hover-revealed thing, as OpenCode's
@@ -18,3 +29,4 @@ track:crates/features/walkthrough/src/diagram.rs | 2 | the player's figure scale
 transition:app/src/narrow.rs | 2 | the drawer slides in from its edge and its scrim fades (OVERLAY): OpenCode's narrow drawer
 transition:crates/features/side/src/view.rs | 1 | the side panel's card fades in and out (PANEL)
 transition:crates/features/walkthrough/src/diagram.rs | 1 | the player's nodes rise 8 pt and fade in (OVERLAY): the figure is built up as the narration goes on
+transition:crates/rundr-ui/src/rows.rs | 2 | a sidebar row sliding to its place and fading in or out with a fold (rows::moving, row_fold), and a state's mark fading into the next (mark_swap)

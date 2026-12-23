@@ -223,10 +223,10 @@ pub fn motion_toast(s: &mut Rundr) {
     once_at(0.3, |s| s.toast("Copied", "The path is on the clipboard.", false, None));
 }
 
-/// An agent's status changes at 0.3 s (the one that worked finished): its sidebar row, its tab and the Agents list.
+/// An agent's status changes at 0.3 s (one that worked needs you): its row goes up in the Agents list, its mark and its space's change.
 pub fn motion_status(s: &mut Rundr) {
-    waiting(s);
-    once_at(0.3, |s| say(s, "t1", "done"));
+    rundr_feature_spaces::scenes::folders(s);
+    once_at(0.3, |s| say(s, "t3", "blocked"));
 }
 
 /// A list of results lands at 0.26 s, a hair after its skeleton began to show: the skeleton is held for its minimum and then gives way to the rows at once.

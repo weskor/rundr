@@ -16,7 +16,7 @@
 //! | 1524 up to 1760 | the code pane stays 640 and the stage takes what grows |
 //! | 1760 and more | the same pair at 1760, centred (the code pane 640, the stage 1120): more room is margin |
 //!
-//! In either the narration is at most 720 wide, and the transport under it is as wide; the stage is at most 600 tall, and the stage, the narration and the transport are one group, centred in the left pane's height.
+//! In either the narration is at most 720 wide, and the transport under it is as wide; the stage is as tall as its diagram needs ([`stage_h`], at most 600), so the narration stands right under the figure, and the stage, the narration and the transport are one group, centred in the left pane's height.
 
 /// Under this card width the page is one column and the Map is folded until it is opened.
 pub const NARROW_BELOW: f32 = 760.0;
@@ -65,10 +65,19 @@ pub const CODE_MAX: f32 = 640.0;
 pub const MEASURE: f32 = 720.0;
 /// The tallest the stage grows; what the column has beyond the stage, the narration and the transport is the room above and under the three.
 pub const STAGE_MAX_H: f32 = 600.0;
+/// How tall the stage grows for a drawing `need` points tall at its own size with its padding (`diagram::Need::full`): as large as it may be drawn, with the margin it keeps in a stage that is not full, and no more.
+pub fn stage_h(need: f32) -> f32 {
+    let drawing = (need - 2.0 * (crate::diagram::PAD + 1.0)).max(0.0);
+    (drawing * PLAY_UPSCALE_MAX / crate::diagram::FILL).max(need).clamp(STAGE_MIN, STAGE_MAX_H)
+}
+
+/// What stands under the stage besides the narration's lines: its title and padding, and the transport with its margins.
+pub const UNDER_STAGE: f32 = 128.0;
+
 /// What the stage keeps, however much the code takes (stacked).
 pub const STAGE_MIN: f32 = 150.0;
-/// How many times its size the diagram is drawn at most on Play's stage (the Map of the Read page keeps `diagram::UPSCALE_MAX`): a node's text is 13 / 12, never larger: the narration is the content, the figure is what helps it.
-pub const PLAY_UPSCALE_MAX: f32 = 1.0;
+/// How many times its size the diagram is drawn at most on Play's stage (the Map of the Read page keeps `diagram::UPSCALE_MAX`): a node's text is 18 / 17 at most, about the step's title.
+pub const PLAY_UPSCALE_MAX: f32 = 1.4;
 /// The narration's line, the room above and below it, and the transport capsule's height (8 around a 28 pt control).
 pub const LINE: f32 = 22.4;
 pub const NARRATION_PAD: f32 = 12.0;

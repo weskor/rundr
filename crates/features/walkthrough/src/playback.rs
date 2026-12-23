@@ -113,8 +113,8 @@ impl WalkAct {
     }
 }
 
-/// The most of a column the diagram's stage takes of its own accord, and the least it is given: past that the drawing shrinks to 0.8 and then scrolls.
-const STAGE_SHARE_MAX: f32 = 0.4;
+/// The most of a column the Read page's map takes of its own accord, and the least a stage is given: past that the drawing shrinks to 0.8 and then scrolls.
+pub const STAGE_SHARE_MAX: f32 = 0.4;
 const STAGE_MIN: f32 = 120.0;
 // ---- the window's side ---------------------------------------------------------------------------------------------------------
 
@@ -308,9 +308,9 @@ pub trait PlaybackExt {
     /// The diagram's frame at the player's position: what [`diagram::draw`] shows.
     fn frame(&self) -> Option<Frame<'_>>;
 
-    /// How tall the stage has to be for the diagram when the stage is `width` points wide in a column `column` high (see [`diagram::needs`]):
-    /// computed once per walkthrough, width and column, kept until any of them changes.
-    fn need(&self, width: f32, column: f32) -> Need;
+    /// How tall the stage has to be for the diagram when the stage is `width` points wide and may be `room` points high (see [`diagram::needs`]):
+    /// computed once per walkthrough, width and room, kept until any of them changes.
+    fn need(&self, width: f32, room: f32) -> Need;
     /// The diagram placed in a stage `size` points, drawn at most `max` times its size: computed once per walkthrough, stage size and `max`, kept until any changes.
     fn placed(&self, size: [f32; 2], max: f32) -> Option<Rc<Placed>>;
     /// What the poll does for the player at `now`: plays on, rests, moves on, counts a manual step as seen once its dwell is over (`active`:
@@ -330,14 +330,14 @@ impl<V: WalkViews> PlaybackExt for Change<V> {
         Some(Frame { walkthrough, plan: &self.lesson.plan, step: self.lesson.walk.step, t: self.lesson.walk.head.t, total, playing: self.lesson.walk.playing || self.lesson.walk.head.t > 0.0 })
     }
 
-    /// How tall the stage has to be for the diagram when the stage is `width` points wide in a column `column` high (see [`diagram::needs`]):
-    /// computed once per walkthrough, width and column, kept until any of them changes.
-    fn need(&self, width: f32, column: f32) -> Need {
+    /// How tall the stage has to be for the diagram when the stage is `width` points wide and may be `room` points high (see [`diagram::needs`]):
+    /// computed once per walkthrough, width and room, kept until any of them changes.
+    fn need(&self, width: f32, room: f32) -> Need {
         let Some(w) = self.lesson.walkthrough.as_ref().filter(|_| !self.steps().is_empty()) else { return Need::default() };
         if width < 1.0 {
             return Need::default();
         }
-        let cap = (column * STAGE_SHARE_MAX).floor().max(STAGE_MIN);
+        let cap = room.floor().max(STAGE_MIN);
         let key = [width.round() as i32, cap as i32];
         let mut cache = self.views.walk().needed.borrow_mut();
         if let Some((at, need)) = cache.as_ref()

@@ -7,6 +7,7 @@
 //! The section heads ([`Head`]) are the same row's neighbours: 28 pt, 16 in from the edge, `SECTION` type, one action revealed on hover.
 
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
+use crate::motion::Reason;
 use crate::theme;
 use crate::tokens::{self, Colors, Ground, On, Surface, motion, radius, space, ty};
 use opencode_ui::focus::FocusExt as _;
@@ -84,6 +85,7 @@ pub struct Row {
     lead: Option<El>,
     depth: u8,
     selected: bool,
+    behind: bool,
     quiet: bool,
     small: bool,
     mark: Mark,
@@ -98,7 +100,7 @@ pub struct Row {
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, two_lines: false, chevron: None, lead_action: None, ground: Ground::Deep, under: None }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, behind: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, two_lines: false, chevron: None, lead_action: None, ground: Ground::Deep, under: None }
     }
 
     /// A second line under the name (its dot under the lead, its words under the name), `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
@@ -136,6 +138,12 @@ impl Row {
     /// The shown row: its name in `text` at weight 530, and the wash.
     pub fn selected(mut self, on: bool) -> Row {
         self.selected = on;
+        self
+    }
+
+    /// The shown row while a page (Automations, Settings) stands in front of the terminals: the person is on the page, so the page's row has the `pressed` wash and this one only `hover`'s.
+    pub fn behind(mut self, on: bool) -> Row {
+        self.behind = on;
         self
     }
 
@@ -203,7 +211,7 @@ impl Row {
         let mut r = r.w_full().pl(start).pr(space::S2).gap(space::S4).center_y();
         // A row with a second line is a column of the two lines under one wash, one focus ring and one hover; the first line is the row it was.
         if self.under.is_none() && self.selected {
-            r = r.child(wash(c));
+            r = r.child(wash(c, self.behind));
         }
         let leads = self.lead_action.is_some();
         if let Some(lead) = self.lead {
@@ -225,7 +233,7 @@ impl Row {
             Some(under) => {
                 // The words are the ink that reads on the shown row's `pressed` wash, which is a step over `hover`.
                 let line = under_line(k, &self.key, under, start, c.muted_on(Surface::Pressed, self.ground));
-                col().w_full().h(H_UNDER).claims_drag_axis(false).children(self.selected.then(|| wash(c))).child(r).child(line)
+                col().w_full().h(H_UNDER).claims_drag_axis(false).children(self.selected.then(|| wash(c, self.behind))).child(r).child(line)
             }
         };
         shell = shell.key(self.key).radius(radius::CONTROL).role("button").focusable(true).focus_inset(p).focus_selected(self.selected);
@@ -248,11 +256,11 @@ fn under_line(k: &Kit, key: &str, under: Under, start: f32, dim: Color) -> El {
 }
 
 /// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.
-pub fn cell(k: &Kit, key: impl Into<String>, lead: El, state: Option<AgentState>, selected: bool) -> El {
+pub fn cell(k: &Kit, key: impl Into<String>, lead: El, state: Option<AgentState>, selected: bool, behind: bool) -> El {
     let c = tokens::colors(k.dark);
     let key = key.into();
     let mut r = el().key(key.clone()).size(space::H_CONTROL, space::H_CONTROL).center().radius(radius::CONTROL).role("button").focusable(true).press_on_return().focus_inset(theme::pal(k.dark)).focus_selected(selected);
-    r = if selected { r.child(wash(c)) } else { r.hover(c.hover) };
+    r = if selected { r.child(wash(c, behind)) } else { r.hover(c.hover) };
     r = r.child(el().key("lead").size(space::ICON, space::ICON).center().a11y_hidden().child(lead));
     match state {
         Some(state) => r.child(agent_mark(k, &key, state, MarkSize::Dot).pin(None, Some(space::S2), Some(space::S2), None).a11y_hidden()),
@@ -272,9 +280,14 @@ fn fade(name: &str, detail: Option<&str>, font: rune::TextStyle, ink: Color, fai
     run.key("name").font(font).color(ink).truncate_fade().grow(1.0).min_w(0.0)
 }
 
-/// The selected row's wash, under the row's content.
-fn wash(c: &Colors) -> El {
-    el().key("wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::CONTROL).fill(c.pressed).a11y_hidden()
+/// `row` as a member of a list whose rows slide to their places when `why` happens (a fold, an agent's state): the box round it moves and fades, what the row itself shows lands at once.
+pub fn moving(key: impl std::fmt::Display, row: El, why: Reason) -> El {
+    crate::motion::animated(col().key(format!("move-{key}")).w_full().transition(crate::motion::transition(motion::row_fold())).motion(motion::DISCLOSURE).child(crate::motion::instant(row)), why)
+}
+
+/// The selected row's wash, under the row's content; `behind` a page it is the lighter one.
+fn wash(c: &Colors, behind: bool) -> El {
+    el().key("wash").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::CONTROL).fill(if behind { c.hover } else { c.pressed }).a11y_hidden()
 }
 
 /// A mark as an element: an agent's state, a count or a glyph; nothing for [`Mark::None`]. `key` is where it stands (a state's key is `<key>-<state>`).
@@ -292,10 +305,13 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
 /// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover. The action's 24 pt hit box ([`crate::widgets::hit_box`]) is 2 pt wider on each side than the 20 pt it takes in
 /// the row, so a slot with an action is 24 wide with a margin of those 2 pt (the row has the padding for it): the row lays out as before and no box is wider than its parent.
 fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>) -> El {
+    let swaps = matches!(mark, Mark::State(_) | Mark::Dot(_));
     let shown = mark_el(k, &format!("{key}-mark"), mark, dim).map(|e| match mark_key {
         Some(key) => e.key(key),
         None => e,
     });
+    // A state that changes by itself fades into the next one (`Reason::Status`); a count, a glyph or a time is there at once.
+    let shown = if swaps { shown.map(|e| crate::motion::animated(e.transition(crate::motion::transition(motion::mark_swap())), Reason::Status)) } else { shown };
     let mut slot = row().key("mark").h(space::H_SLOT).center_y().a11y_hidden();
     slot = if action.is_some() {
         slot.min_w(space::HIT).mx((space::H_SLOT - space::HIT) / 2.0).center()

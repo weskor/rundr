@@ -4,7 +4,7 @@
 use super::rows::segments;
 use crate::*;
 use rundr_settings::Theme;
-use rundr_settings::rows::{CONTROL_W, line};
+use rundr_settings::rows::{CONTROL_W, DROPDOWN_PAD, line};
 use opencode_ui::popup::MenuButton as _;
 use rune::{El, Tx, el, icon, row, text};
 use rune_kit::Kit;
@@ -27,7 +27,8 @@ pub fn build<H: PageView>(s: &H, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
         .label(format!("Colour theme: {name}"))
         .h(rundr_ui::tokens::space::H_CONTROL)
         .w(CONTROL_W)
-        .px(10.0)
+        .px(DROPDOWN_PAD)
+        .mr(-DROPDOWN_PAD)
         .gap(8.0)
         .center_y()
         .radius(rundr_ui::tokens::radius::CONTROL)
