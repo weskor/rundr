@@ -281,7 +281,8 @@ fn build<S: PopupHost + 'static>(
                     .middle_split(sub.split_at)
                     .trailing(icon(&CHEVRON, 16.0).key("chevron").color(p.icon_muted).mirror_in_rtl());
                 let o = match sub.glyph.and_then(Glyph::mono) {
-                    Some(g) => o.lead(icon(g, 16.0).color(p.icon_muted)),
+                    // rundr's patch: the ink of its neighbours' glyphs (`Glyph::Ink` above), so a row that opens a menu does not read as off.
+                    Some(g) => o.lead(icon(g, 16.0).color(if menu.card || !sub.enabled { p.icon_muted } else { p.text })),
                     None => o,
                 };
                 let look = if menu.card { CARD } else if menu.select { SELECT } else { popover::Look { pad_r: menu.item_end.unwrap_or(MENU.pad_r), ..MENU } };

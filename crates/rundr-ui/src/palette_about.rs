@@ -13,6 +13,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("space.fold", "Hide or show the worktrees under the selected repository"),
     ("tab.new", "A new tab with a terminal"),
     ("tab.close", "End a tab and its terminals"),
+    ("tab.close_others", "End the other tabs of this space and their terminals; asks first"),
     ("tab.rename", "Change the name of a tab"),
     ("tab.settle", "Take it out of the lists; it keeps running"),
     ("tab.unsettle", "Show a tab you put away again"),

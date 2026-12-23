@@ -3,46 +3,39 @@
 use crate::SpacesHost;
 use opencode_ui::popup::{Item, Menu};
 use rune_theme_opencode::icons as ic;
+use rundr_ui::icons::ARROW_DOWN;
 use rundr_core::space_folders::trees_key;
 use serde_json::{Value, json};
 
 const NEW: &str = "folder-new";
 const OUT: &str = "folder-out";
-const FOLD: &str = "space-fold";
 const PUT: &str = "folder-put:";
 
-/// Adds to the menu of `space`: "Move to folder" with the folders of its machine, and the fold of its worktrees where it has some. A worktree nested under its checkout has neither: it is where its
-/// checkout is.
-pub fn add(s: &dyn SpacesHost, menu: Menu, space: &str, folded: bool) -> Menu {
-    let family = s.space_family(space);
-    if family.first().is_none_or(|head| head != space) {
+/// Where `space` can go in the list, the menu its "Move" opens: a place `up` or `down` (the window's rows, with their keys), and the folders of its machine. A worktree nested under its checkout has no folders:
+/// it is where its checkout is.
+pub fn moves(s: &dyn SpacesHost, space: &str, up: Item, down: Item) -> Menu {
+    let menu = Menu::new("Move").min_width(220.0).item(up.icon(&ic::ARROW_UP)).item(down.icon(&ARROW_DOWN));
+    if s.space_family(space).first().is_none_or(|head| head != space) {
         return menu;
     }
     let machine = s.space_model().space(space).and_then(|sp| sp.machine.as_deref());
     let now = s.folders().of(space).map(|f| f.id.as_str());
-    let mut sub = Menu::new("Move to folder").min_width(200.0);
-    let mut any = false;
-    for f in s.folders().on(machine) {
-        sub = sub.item(Item::new(format!("{PUT}{}", f.id), f.name.clone()).checked(now == Some(f.id.as_str())));
-        any = true;
-    }
-    if any {
-        sub = sub.separator();
-    }
-    sub = sub.item(Item::new(NEW, "New folder\u{2026}"));
-    if now.is_some() {
-        sub = sub.item(Item::new(OUT, "Take out of folder"));
-    }
-    let menu = menu.submenu_icon("folder", "Move to folder", &ic::FOLDER, sub);
-    if family.len() > 1 { menu.item(Item::new(FOLD, if folded { "Show worktrees" } else { "Fold worktrees" })) } else { menu }
+    let menu = s.folders().on(machine).fold(menu.separator(), |menu, f| menu.item(Item::new(format!("{PUT}{}", f.id), f.name.clone()).icon(&ic::FOLDER).checked(now == Some(f.id.as_str()))));
+    let menu = menu.item(Item::new(NEW, "New folder\u{2026}").icon(&ic::FOLDER_ADD_LEFT));
+    if now.is_some() { menu.item(Item::new(OUT, "Take out of folder").icon(&ic::OUTLINE_UNDO)) } else { menu }
 }
 
-/// The command of a row [`add`] added, for `space`.
+/// Whether `space` has worktrees nested under it, which its menu folds and shows.
+pub fn has_trees(s: &dyn SpacesHost, space: &str) -> bool {
+    let family = s.space_family(space);
+    family.len() > 1 && family.first().is_some_and(|head| head == space)
+}
+
+/// The command of a row of [`moves`], for `space`.
 pub fn pick(id: &str, space: &str) -> Option<(&'static str, Value)> {
     Some(match id {
         NEW => ("folder.new", json!({ "space": space })),
         OUT => ("folder.put", json!({ "space": space })),
-        FOLD => ("space.fold", json!({ "id": space })),
         _ => ("folder.put", json!({ "space": space, "folder": id.strip_prefix(PUT)? })),
     })
 }
@@ -51,12 +44,12 @@ pub fn pick(id: &str, space: &str) -> Option<(&'static str, Value)> {
 pub fn of_folder(s: &dyn SpacesHost, id: &str) -> Menu {
     let can = |up| s.folders().beside(id, up).is_some();
     Menu::new("Folder")
-        .item(Item::new("rename", "Rename"))
+        .item(Item::new("up", "Move up").icon(&ic::ARROW_UP).enabled(can(true)))
+        .item(Item::new("down", "Move down").icon(&ARROW_DOWN).enabled(can(false)))
         .separator()
-        .item(Item::new("up", "Move folder up").enabled(can(true)))
-        .item(Item::new("down", "Move folder down").enabled(can(false)))
+        .item(Item::new("rename", "Rename\u{2026}").icon(&ic::EDIT))
         .separator()
-        .item(Item::new("remove", "Remove folder, keep its spaces"))
+        .item(Item::new("remove", "Remove folder, keep its spaces").icon(&ic::XMARK_SMALL))
 }
 
 /// The command of a row of [`of_folder`].

@@ -2,91 +2,68 @@
 //! (`Rundr::context_menu`), never the platform's pop-up menu, which Linux does not have (rune answers it with nothing there) and which looked
 //! different on each system. A row's id is the one the platform menu had; its keys, where the live keymap binds the command, are its keycaps.
 //!
-//! Each opens at the press and runs the command the row names, the same command a key or the palette runs (`Rundr::run`).
+//! Which rows each has, their icons and their order are `rundr_ui::menus`'. Each opens at the press and runs the command the row names, the same command a key or the palette runs (`Rundr::run`).
 
-use rundr_feature_walkthrough::traits::*;
 use crate::state::Rundr;
 use opencode_ui::popup::{Item, Menu};
+use rundr_ui::menus;
 use rune::Tx;
 use serde_json::json;
 
-/// A row for the command `action`, with the keys the keymap binds it to as keycaps.
-fn keyed(s: &Rundr, id: &str, title: &str, action: &str) -> Item {
-    let item = Item::new(id, title);
-    match s.keymap.caps_for(action) {
-        Some(caps) => item.keycaps(caps),
-        None => item,
-    }
+/// The keycaps the live keymap has for a command.
+fn caps(s: &Rundr) -> impl Fn(&str) -> Option<Vec<String>> + '_ {
+    |action| s.keymap.caps_for(action)
 }
 
-/// The terminal's: copy and paste, the pane's splits, zoom, where it is open in an editor or the file manager (the terminal at `address`'s working directory, where
-/// it is known and on this computer; with a file link under the press, that file instead, and "Open in rundr" where it is in the space's folder), and close.
+/// The rows of Open in for `place`, where there is one.
+fn open_rows<'a>(s: &'a Rundr, place: &'a Option<rundr_feature_open_in::menu::Place>) -> menus::Others<'a> {
+    place.as_ref().map(|place| Box::new(move |menu| rundr_feature_open_in::menu::add(s, menu, place)) as Box<dyn FnOnce(Menu) -> Menu>)
+}
+
+/// The terminal's: with a file link under the press, Open in is that file's, and "Open in rundr" where it is in the space's folder.
 pub fn terminal(s: &mut Rundr, address: &str, at: [f32; 2], link: Option<rundr_term::LinkTarget>, tx: &mut Tx) {
-    let mut menu = Menu::new("Terminal")
-        .min_width(260.0)
-        .item(keyed(s, "copy", "Copy", "terminal.copy"))
-        .item(keyed(s, "paste", "Paste", "terminal.paste"))
-        .separator()
-        .item(keyed(s, "right", "Split right", "pane.split:right"))
-        .item(keyed(s, "down", "Split down", "pane.split:down"))
-        .item(keyed(s, "zoom", "Zoom pane", "pane.zoom"))
-        .item(keyed(s, "float", float_label(s, None), "pane.float"))
-        .separator();
     let place = match link {
         Some(rundr_term::LinkTarget::Path(path)) if !address.contains('/') => Some(file_link_place(s, address, &path)),
         _ => s.open_in_terminal(address),
     };
-    if let Some(place) = &place {
-        if let (Some(shown), true) = (&place.shown, matches!(place.target, rundr_feature_open_in::Target::File { .. })) {
-            menu = menu.group(shown.clone());
-        }
-        menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
-    }
-    let menu = menu.item(keyed(s, "close", "Close pane", "pane.close").danger(true));
+    let rows = place.as_ref().map(|place| {
+        let s = &*s;
+        Box::new(move |menu: Menu| {
+            let menu = match (&place.shown, &place.target) {
+                (Some(shown), rundr_feature_open_in::Target::File { .. }) => menu.group(shown.clone()),
+                _ => menu,
+            };
+            rundr_feature_open_in::menu::add(s, menu, place)
+        }) as Box<dyn FnOnce(Menu) -> Menu>
+    });
+    let menu = menus::terminal(pane_state(s, s.model.focused_pane().as_deref()), &caps(s), rows);
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
             && rundr_feature_open_in::menu::pick(s, id, place, tx)
         {
             return;
         }
-        let action = match picked {
-            Some("copy") => "terminal.copy",
-            Some("paste") => "terminal.paste",
-            Some("right") => "pane.split:right",
-            Some("down") => "pane.split:down",
-            Some("zoom") => "pane.zoom",
-            Some("float") => "pane.float",
-            Some("close") => "pane.close",
-            _ => return,
-        };
-        s.run_action(action, tx);
+        go(s, picked.and_then(|id| menus::pane_pick(id, None)), tx);
     });
 }
 
-/// The menu row of `pane.float`: it docks the pane that floats and floats any other (which docks the one that does: said where it matters).
-fn float_label(s: &Rundr, pane: Option<&str>) -> &'static str {
-    match (s.float_pane(), pane) {
-        (Some(f), Some(p)) if f == p => "Dock floating pane",
-        (Some(_), _) => "Float pane (docks the floating one)",
-        _ => "Float pane",
+fn go(s: &mut Rundr, run: Option<menus::Run>, tx: &mut Tx) {
+    if let Some((name, args)) = run {
+        s.run(name, args, tx);
     }
+}
+
+fn pane_state(s: &Rundr, pane: Option<&str>) -> menus::Pane {
+    menus::Pane { zoomed: pane.is_some() && s.model.active_tab().is_some_and(|t| t.zoomed.as_deref() == pane), floats: pane.is_some() && s.float_pane() == pane }
 }
 
 /// A pane's own menu, from its header's ⋯ or a right-click on the header: that pane's splits, zoom and close, whichever pane has the keyboard.
 fn pane_menu(s: &Rundr, pane: &str) -> Menu {
-    let zoom = if s.model.active_tab().is_some_and(|t| t.zoomed.as_deref() == Some(pane)) { "Show all panes" } else { "Zoom pane" };
-    Menu::new("Pane").min_width(260.0).item(keyed(s, "right", "Split right", "pane.split:right")).item(keyed(s, "down", "Split down", "pane.split:down")).item(keyed(s, "zoom", zoom, "pane.zoom")).item(keyed(s, "float", float_label(s, Some(pane)), "pane.float")).separator().item(keyed(s, "close", "Close pane", "pane.close").danger(true))
+    menus::pane(pane_state(s, Some(pane)), &caps(s))
 }
 
 fn pane_pick(s: &mut Rundr, pane: &str, picked: Option<&str>, tx: &mut Tx) {
-    let (name, args) = match picked {
-        Some(way @ ("right" | "down")) => ("pane.split", json!({ "direction": way, "pane": pane })),
-        Some("zoom") => ("pane.zoom", json!({ "pane": pane })),
-        Some("float") => ("pane.float", json!({ "pane": pane })),
-        Some("close") => ("pane.close", json!({ "pane": pane })),
-        _ => return,
-    };
-    s.run(name, args, tx);
+    go(s, picked.and_then(|id| menus::pane_pick(id, Some(pane))), tx);
 }
 
 /// A right-click on a pane's header: the pane takes the keyboard and its menu opens at the press.
@@ -128,42 +105,22 @@ fn file_link_place(s: &Rundr, address: &str, link: &rundr_term::PathLink) -> run
     rundr_feature_open_in::menu::Place::file(&path, link.spot.line, pane)
 }
 
-/// A space's: a new tab, its Changes view, the walkthrough instructions of its repository, its request (a space whose request is watched also has "Open request in browser"), rename and close.
+/// A space's (`request`: its request is watched). What needs its folder is off, with the reason, for a space on another machine.
 pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut Tx) {
-    let mut menu = Menu::new("Space").min_width(280.0).item(Item::new("tab", "New tab here")).item(Item::new("change", "Open changes"));
-    // The folder is read on this computer only: for a space on another machine the row is there and off, with its reason.
-    menu = if s.change_is_remote(space) { menu.width(400.0).item(rundr_ui::menu::off("files", "Open files", rundr_feature_files::REMOTE)) } else { menu.item(Item::new("files", "Open files")) };
-    // Only for a space whose repository is on this computer: the instructions are kept per repository.
-    if s.instructions_repo(space).is_some() {
-        menu = menu.item(Item::new("instructions", rundr_feature_walkthrough::instructions::MENU_LABEL));
-    }
-    // A worktree is made on this computer, in a repository there: a space on another machine shows the row off with its reason, one outside git has none.
-    if s.change_is_remote(space) {
-        // Wide enough for each disabled row's label and its reason side by side ("Open in Cursor" is the longest).
-        menu = menu.width(400.0).item(rundr_ui::menu::off("worktree", rundr_feature_worktree::dialog::MENU_LABEL, rundr_feature_worktree::dialog::REMOTE_ONLY));
-    } else if s.worktree_repo_known(space) {
-        menu = menu.item(keyed(s, "worktree", rundr_feature_worktree::dialog::MENU_LABEL, "worktree.new"));
-    }
-    if request {
-        menu = menu.item(Item::new("request", "Open request in browser")).separator();
-    } else {
-        menu = menu.separator();
-    }
     let place = s.open_in_space(space);
-    if let Some(place) = &place {
-        menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
-    }
-    // Where it is in the list, without a pointer (what dragging its row does): off at the ends of its level.
     let (up, down) = s.space_shifts(space);
-    let menu = menu
-        .item(keyed(s, "up", "Move space up", "space.shift:up").enabled(up))
-        .item(keyed(s, "down", "Move space down", "space.shift:down").enabled(down));
-    let menu = rundr_feature_spaces::menu::add(s, menu, space, s.folded(&rundr_feature_spaces::menu::fold_key(space)))
-        .separator()
-        .item(Item::new("automations", "Automations for this space\u{2026}"))
-        .item(Item::new("rename", "Rename"))
-        .separator()
-        .item(Item::new("close", "Close space").danger(true));
+    let shift = |id: &str, title: &str, on| {
+        let item = Item::new(id, title).enabled(on);
+        match caps(s)(&format!("space.shift:{id}")) { Some(caps) => item.keycaps(caps), None => item }
+    };
+    let moves = rundr_feature_spaces::menu::moves(s, space, shift("up", "Move up", up), shift("down", "Move down", down));
+    let known = menus::Space {
+        remote: s.change_is_remote(space).then_some([rundr_feature_files::REMOTE, rundr_feature_worktree::dialog::REMOTE_ONLY]),
+        repo: s.worktree_repo_known(space),
+        request,
+        folded: rundr_feature_spaces::menu::has_trees(s, space).then(|| s.folded(&rundr_feature_spaces::menu::fold_key(space))),
+    };
+    let menu = menus::space(&known, &caps(s), moves, open_rows(s, &place));
     let space = space.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(id), Some(place)) = (picked, &place)
@@ -171,23 +128,7 @@ pub fn space(s: &mut Rundr, space: &str, request: bool, at: [f32; 2], tx: &mut T
         {
             return;
         }
-        if let Some((command, args)) = picked.and_then(|id| rundr_feature_spaces::menu::pick(id, &space)) {
-            return s.run(command, args, tx);
-        }
-        match picked {
-            Some("tab") => s.run("tab.new", json!({ "space": space }), tx),
-            Some("change") => s.run("change.open", json!({ "space": space }), tx),
-            Some("files") => s.run("files.open", json!({ "space": space }), tx),
-            Some("instructions") => s.run("change.instructions", json!({ "space": space }), tx),
-            Some("worktree") => s.run("worktree.new", json!({ "space": space }), tx),
-            Some("request") => s.run("request.open", json!({ "space": space }), tx),
-            Some("automations") => s.run("automations.open", json!({ "space": space }), tx),
-            Some("up") => s.run("space.shift", json!({ "id": space, "to": "up" }), tx),
-            Some("down") => s.run("space.shift", json!({ "id": space, "to": "down" }), tx),
-            Some("rename") => s.run("space.rename", json!({ "id": space }), tx),
-            Some("close") => s.run("space.close", json!({ "id": space }), tx),
-            _ => {}
-        }
+        go(s, picked.and_then(|id| rundr_feature_spaces::menu::pick(id, &space).or_else(|| menus::space_pick(id, &space))), tx);
     });
 }
 
@@ -201,46 +142,31 @@ pub fn folder(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
     });
 }
 
-/// An agent's: peek at it, pin it to the top of the list (or let it go), end its terminal.
+/// An agent's: go to its terminal, peek at it, its space's changes, pin it to the top of the list (or let it go), end its terminal.
 pub fn agent(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
-    let pinned = s.tracker.pins.iter().any(|p| p == address);
-    let menu = Menu::new("Agent")
-        .item(Item::new("peek", "Peek"))
-        .item(Item::new("pin", if pinned { "Unpin" } else { "Pin to the top" }))
-        .separator()
-        .item(Item::new("kill", "End terminal").danger(true));
+    let space = s.space_of_address(address);
+    let menu = menus::agent(s.tracker.pins.iter().any(|p| p == address), space.is_some());
     let address = address.to_owned();
-    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| match picked {
-        Some("peek") => s.run("terminal.peek", json!({ "terminal": address }), tx),
-        Some("kill") => s.run("terminal.kill", json!({ "terminal": address }), tx),
-        Some("pin") => {
+    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
+        if picked == Some("pin") {
             s.tracker.toggle_pin(&address);
             s.save_tracker();
         }
-        _ => {}
+        go(s, picked.and_then(|id| menus::agent_pick(id, &address, space.as_deref())), tx);
     });
 }
 
 /// A sub-agent's: peek at it, keep it as a tab, end its terminal.
 pub fn sub_agent(s: &mut Rundr, address: &str, at: [f32; 2], tx: &mut Tx) {
-    let menu = Menu::new("Sub-agent").item(Item::new("peek", "Peek")).item(Item::new("keep", "Keep as tab")).separator().item(Item::new("kill", "End terminal").danger(true));
     let address = address.to_owned();
-    s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| match picked {
-        Some("peek") => s.run("terminal.peek", json!({ "terminal": address }), tx),
-        Some("keep") => s.run("terminal.keep", json!({ "terminal": address }), tx),
-        Some("kill") => s.run("terminal.kill", json!({ "terminal": address }), tx),
-        _ => {}
-    });
+    s.context_menu(menus::sub_agent(), at, tx, move |s: &mut Rundr, picked, tx| go(s, picked.and_then(|id| menus::agent_pick(id, &address, None)), tx));
 }
 
-/// A tab's: rename it, put it away, where it is open in an editor or the file manager (its focused pane's folder, else its space's), close it.
+/// A tab's; Open in is its focused pane's folder, else its space's.
 pub fn tab(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
-    let mut menu = Menu::new("Tab").item(Item::new("rename", "Rename")).item(Item::new("settle", "Put away")).separator();
     let place = s.open_in_tab(id);
-    if let Some(place) = &place {
-        menu = rundr_feature_open_in::menu::add(s, menu, place).separator();
-    }
-    let menu = menu.item(Item::new("close", "Close tab").danger(true));
+    let (space, more) = s.model.space_of(id).map_or((None, false), |sp| (Some(sp.id.clone()), sp.tabs.len() > 1));
+    let menu = menus::tab(more, &caps(s), open_rows(s, &place));
     let id = id.to_owned();
     s.context_menu(menu, at, tx, move |s: &mut Rundr, picked, tx| {
         if let (Some(picked), Some(place)) = (picked, &place)
@@ -248,13 +174,6 @@ pub fn tab(s: &mut Rundr, id: &str, at: [f32; 2], tx: &mut Tx) {
         {
             return;
         }
-        let (name, args) = match picked {
-            Some("rename") => ("tab.rename", json!({ "id": id })),
-            Some("settle") => ("tab.settle", json!({ "id": id })),
-            Some("close") => ("tab.close", json!({ "id": id })),
-            _ => return,
-        };
-        s.run(name, args, tx);
+        go(s, picked.and_then(|row| menus::tab_pick(row, &id, space.as_deref())), tx);
     });
 }
-

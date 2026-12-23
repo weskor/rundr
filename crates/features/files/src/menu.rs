@@ -6,6 +6,7 @@ use super::tabs::Tab;
 use crate::*;
 use opencode_ui::popup::{Align, Item, Menu};
 use rune::Tx;
+use rundr_ui::icons;
 use rune_theme_opencode::icons as ic;
 use std::path::Path;
 
@@ -28,18 +29,14 @@ pub fn tab(s: &mut dyn FilesHost, space: &str, path: &str, at: [f32; 2], tx: &mu
     let (pinned, only, can_reopen) = (pane.tabs.list[i].pinned, pane.tabs.list.len() == 1, pane.tabs.can_reopen());
     let mut menu = Menu::new("Tab").min_width(260.0);
     if !pinned {
-        menu = menu.item(Item::new("pin", "Keep open").icon(&ic::OUTLINE_SQUARE_ARROW));
+        menu = menu.item(Item::new("pin", "Keep open").icon(&icons::PIN));
     }
-    menu = menu
-        .item(Item::new("close", "Close").icon(&ic::XMARK_SMALL))
-        .item(Item::new("others", "Close others").icon(&ic::XMARK_SMALL).enabled(!only))
-        .item(Item::new("reopen", "Reopen closed tab").icon(&ic::OUTLINE_UNDO).enabled(can_reopen))
-        .separator()
-        .item(Item::new("copy-path", "Copy path").icon(&ic::COPY))
-        .item(Item::new("copy-full", "Copy full path").icon(&ic::COPY));
+    menu = menu.item(Item::new("reopen", "Reopen closed tab").icon(&ic::OUTLINE_UNDO).enabled(can_reopen)).separator();
+    menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::FILETREE)).item(Item::new("copy-full", "Copy full path").icon(&ic::LINK));
     if let Some(p) = place(s, space, path, None) {
         menu = s.open_in_rows(menu.separator(), &p);
     }
+    menu = menu.separator().item(Item::new("others", "Close other tabs").icon(&icons::CLOSE_OTHERS).enabled(!only)).item(Item::new("close", "Close tab").icon(&ic::XMARK_SMALL));
     let (space, path) = (space.to_owned(), path.to_owned());
     let open = place(s, &space, &path, None);
     s.context_menu(menu, at, tx, Box::new(move |s: &mut dyn FilesHost, picked: Option<&str>, tx: &mut Tx| {
@@ -76,9 +73,9 @@ pub fn tree_row(s: &mut dyn FilesHost, path: &str, at: [f32; 2], tx: &mut Tx) {
         let open = pane.tree.expanded.contains(path);
         menu = menu.item(Item::new("toggle", if open { "Collapse" } else { "Expand" }).icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }));
     } else {
-        menu = menu.item(Item::new("open", "Open as preview").icon(&ic::OUTLINE_SQUARE_ARROW)).item(Item::new("keep", "Open").icon(&ic::OUTLINE_SQUARE_ARROW));
+        menu = menu.item(Item::new("keep", "Open").icon(&ic::FILE_DOCUMENT)).item(Item::new("open", "Open as preview").icon(&ic::EYE));
     }
-    menu = menu.separator().item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("copy-full", "Copy full path").icon(&ic::COPY));
+    menu = menu.separator().item(Item::new("copy-path", "Copy path").icon(&ic::FILETREE)).item(Item::new("copy-full", "Copy full path").icon(&ic::LINK));
     let target = if dir {
         let full = pane.root.join(path).to_string_lossy().into_owned();
         Some(OpenTarget::Folder { path: full })
@@ -132,9 +129,9 @@ pub fn file_under(s: &mut dyn FilesHost, space: &str, tx: &mut Tx) {
     if source {
         menu = menu.item(rundr_ui::menu::toggle_among_icons("wrap", "Wrap long lines", wrap)).item(Item::new("goto", "Go to line\u{2026}").icon(&ic::ARROW_DOWN_TO_LINE));
     }
-    menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::COPY)).item(Item::new("open", "Open in editor").icon(&ic::OUTLINE_SQUARE_ARROW));
+    menu = menu.item(Item::new("copy-path", "Copy path").icon(&ic::FILETREE)).item(Item::new("open", "Open in editor").icon(&ic::OUTLINE_SQUARE_ARROW));
     if source {
-        menu = menu.item(Item::new("ask", "Ask the agent about the selection\u{2026}").icon(&ic::TERMINAL));
+        menu = menu.item(Item::new("ask", "Ask the agent about the selection\u{2026}").icon(&ic::COMMENT));
     }
     let space = space.to_owned();
     s.show_menu(menu, MORE, tx, Box::new(move |s: &mut dyn FilesHost, picked: Option<&str>, tx: &mut Tx| match picked {
@@ -170,10 +167,10 @@ pub fn code_line(s: &mut dyn FilesHost, space: &str, line: Option<u32>, at: [f32
     if let Some(line) = line {
         menu = menu.group(format!("{}:{line}", path.rsplit('/').next().unwrap_or(&path)));
     }
-    menu = menu.item(Item::new("copy-selection", "Copy").icon(&ic::COPY).enabled(selected)).item(Item::new("ask", "Ask the agent about this").icon(&ic::TERMINAL));
-    menu = menu.separator().item(Item::new("copy-path", "Copy path").icon(&ic::COPY));
+    menu = menu.item(Item::new("copy-selection", "Copy").icon(&ic::COPY).enabled(selected)).item(Item::new("ask", "Ask the agent about this").icon(&ic::COMMENT));
+    menu = menu.separator().item(Item::new("copy-path", "Copy path").icon(&ic::FILETREE));
     if line.is_some() {
-        menu = menu.item(Item::new("copy-line", "Copy path:line").icon(&ic::COPY));
+        menu = menu.item(Item::new("copy-line", "Copy path:line").icon(&ic::CODE_LINES));
     }
     let target = place(s, space, &path, line);
     if let Some(p) = &target {

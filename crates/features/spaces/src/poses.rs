@@ -11,7 +11,7 @@ pub const POSES: &[Pose] = &[
     Pose::new("spaces-folders", "into-folder", &[Drag("space-sp1", "folder-f2")]),
     Pose::new("spaces-folders", "folder-moved", &[Drag("folder-f2", "folder-f1")]),
     Pose::new("spaces-folders", "folder-folded", &[Tap("folder-f1")]),
-    Pose::new("spaces-menu-live", "move-to-folder", &[Hover("popup-item-folder")]),
+    Pose::new("spaces-menu-live", "move-to-folder", &[Hover("popup-item-move")]),
     Pose::new("spaces-folders-folded", "unfolded", &[Tap("space-fold-sp2")]),
     Pose::new("spaces-folders", "folded-by-key", &[Focus("space-sp6"), Key("Down"), Key("Down"), Expect("space-sp2"), Key("Left")]),
     Pose::new("spaces-folders-folded", "fold-hover", &[Hover("space-fold-sp2")]),

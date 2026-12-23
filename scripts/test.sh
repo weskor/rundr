@@ -137,6 +137,8 @@ procs_guard cleanup
 # The tripwire (scripts/tripwire.sh): a `claude`, `omp`, `gh`, ... that logs and exits 97 is first on PATH for everything this script runs; a non-empty log fails the tier.
 # shellcheck source=tripwire.sh
 . scripts/tripwire.sh
+# shellcheck source=headless-env.sh
+. scripts/headless-env.sh
 tripwire_arm "$root/tripwire" || exit 2
 
 started=$(date +%s)

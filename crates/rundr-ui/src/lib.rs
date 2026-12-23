@@ -51,6 +51,7 @@ pub mod layout;
 pub mod list;
 pub mod loading;
 pub mod menu;
+pub mod menus;
 pub mod mermaid;
 pub mod mermaid_view;
 pub mod motion;

@@ -88,7 +88,7 @@ impl Rundr {
         }
         if matches!(
                 name,
-                "space.new" | "space.close" | "space.rename" | "space.move" | "space.shift" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park" | "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock"
+                "space.new" | "space.close" | "space.rename" | "space.move" | "space.shift" | "tab.new" | "tab.close" | "tab.close_others" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park" | "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock"
             )
         {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| arg(&args, k));
@@ -518,6 +518,17 @@ impl Rundr {
                     return self.dispatch("space.close", &args, person, tx);
                 }
                 self.close_tab(&id, tx);
+            }
+            "tab.close_others" => {
+                let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to keep") };
+                let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
+                let others: Vec<(String, usize)> = p.tabs.iter().filter(|t| t.id != id).map(|t| (t.id.clone(), t.root.panes().len())).collect();
+                if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
+                    if !person { return self.fail("tab.close_others ends their terminals: pass confirmed: true") }
+                    let Some((title, detail)) = rundr_ui::menus::close_others_words(others.len(), others.iter().map(|o| o.1).sum()) else { return self.fail("this space has no other tab") };
+                    return self.confirm(&title, &detail, "Close tabs", name, json!({ "id": id, "confirmed": true }));
+                }
+                others.iter().for_each(|(other, _)| self.close_tab(other, tx));
             }
             "tab.rename" => {
                 let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };

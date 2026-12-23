@@ -129,6 +129,15 @@ pub static PANEL_RIGHT: Icon = Icon {
     body: r#"<g transform="matrix(-1 0 0 1 20 0)"><path d="M2.917 2.916H7.917V17.083H2.917Z" fill="currentColor"/><path d="M2.917 2.916H17.084V17.083H2.917ZM7.917 2.916V17.083" stroke="currentColor" stroke-linecap="square"/></g>"#,
 };
 
+/// OpenCode's `ARROW_UP`, the other way.
+pub static ARROW_DOWN: Icon = Icon { name: "rundr-arrow-down", view: 16.0, body: r#"<path d="M8 3.5V12.5M4.5 9L8 12.5L11.5 9" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"# };
+/// A menu's "Close other tabs": a cross on the tab behind another.
+pub static CLOSE_OTHERS: Icon = Icon { name: "rundr-close-others", view: 16.0, body: r#"<path d="M4.5 11.5H1.5V1.5H11.5V4.5M4.5 4.5H14.5V14.5H4.5ZM7.5 7.5L11.5 11.5M11.5 7.5L7.5 11.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"# };
+/// A menu's "Paste": a clipboard.
+pub static PASTE: Icon = Icon { name: "rundr-paste", view: 16.0, body: r#"<path d="M5.5 3.5H3.5V13.5H12.5V3.5H10.5M5.5 2.5H10.5V5.5H5.5Z" stroke="currentColor" fill="none"/>"# };
+/// A menu's "Pin" and "Keep open": a drawing pin.
+pub static PIN: Icon = Icon { name: "rundr-pin", view: 16.0, body: r#"<path d="M5.5 2.5H10.5M6.5 2.5V7L4.5 9.5H11.5L9.5 7V2.5M8 9.5V13.5" stroke="currentColor" fill="none"/>"# };
+
 /// The floating pane's "float this pane" (a pane with an arrow leaving its top right corner).
 pub static FLOAT: Icon = Icon {
     name: "rundr-float",

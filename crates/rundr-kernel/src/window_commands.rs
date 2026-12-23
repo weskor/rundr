@@ -20,6 +20,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task")],
         "Make a tab in a space (default: the selected one) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals.").destroying(),
+    cmd("tab.close_others", &[opt("id"), opt("confirmed")], "Close every other tab of a tab's space and end their terminals (asks first).").destroying(),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks when no name; an empty name: called by its number again)."),
     internal("tab.move", &[req("id"), req("index")], "Move a tab to a position in its space (1 = first)."),
     cmd("pane.split", &[req("direction"), opt("pane"), opt("argv")], "Split a pane (default: the focused one) \"right\" or \"down\" with a new terminal."),
@@ -131,6 +132,7 @@ pub fn palette_entries() -> Vec<(String, String)> {
     add("Move space down", "space.shift:down");
     add("New tab", "tab.new");
     add("Close tab", "tab.close");
+    add("Close other tabs", "tab.close_others");
     add("Rename tab", "tab.rename");
     add("Next tab", "tab.next");
     add("Previous tab", "tab.prev");

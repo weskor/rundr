@@ -163,7 +163,7 @@ pub trait CardsActs: ReviewHost {
     fn note_menu_open(&mut self, at: Row, n: usize, tx: &mut Tx) {
         self.card_press(at, tx);
         let (tell, shown) = (crate::tell::label(self), self.change_front().map(|space| crate::tell::way(self, space)));
-        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("delete", "Delete\u{2026}", "d d", true).danger(crate::NOTE_DELETE.destroys == Some(true))).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", &tell, "", true));
+        let menu = Menu::new("Note").align(Align::End).min_width(160.0).item(cmd("edit", "Edit", "e", true)).item(cmd("copy", "Copy reference", "", true)).item(cmd("tell", &tell, "", true)).separator().item(cmd("delete", "Delete\u{2026}", "d d", true).danger(crate::NOTE_DELETE.destroys == Some(true)));
         self.show_menu(menu, &trigger_key(n), tx, move |s: &mut Self, id: Option<&str>, tx: &mut Tx| match id {
             Some("edit") => {
                 s.card_press(at, tx);

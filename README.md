@@ -342,8 +342,8 @@ error row has the reason and **Retry**); a Walkthrough card's **Choose model…*
 
 **Walkthrough instructions.** Your own words for how walkthroughs are written (emphasis and ordering: "start with the behaviour changes", "put the tests in the rest", "keep each narration short"; never the layout or which
 files are covered). Globally: Settings, **Walkthrough instructions**, a multiline field (`explain_instructions` in `settings.json`, at most 2000 characters, shown with a counter and kept sanitised). Per repository: the
-**Walkthrough instructions for this repository…** item of a space's right-click menu (a space on this computer that is in a repository), the **Walkthrough instructions…** item of the Changes view's `⋯` menu, or the palette's command
-of that name open a dialog that says which instructions apply to the repository (its own, else the global ones, else none), shows the global text where it is what applies, and has **Clear**, **Cancel** and **Save**. The
+**Walkthrough instructions…** item of the Changes view's `⋯` menu, or the palette's **Walkthrough instructions for this repository…** (for a space on this computer that is in a repository),
+open a dialog that says which instructions apply to the repository (its own, else the global ones, else none), shows the global text where it is what applies, and has **Clear**, **Cancel** and **Save**. The
 repository's own text is kept by rundr, in `$RUNDR_HOME/explain/instructions/<repoKey>.md`, and never in or from the reviewed repository (a file named on the command line with `--instructions-file` must not be inside it
 either). A run reads what applies as it starts, puts it in the prompt (the fixed rules win over it) and records only where it came from and its SHA-256 in `meta.instructions`; a walkthrough written with instructions has a
 quiet row at the top of Walkthrough's step list, and the app knows whether the instructions that apply now are the ones it was written with (the "Instructions changed" chip says when they are not). No key opens the dialog or makes a
@@ -616,14 +616,14 @@ the branch starts to conflict, the request is merged or closed (watching it then
 view's header shows the number as a link, and a chip in Review's header, "merges into <branch>" ("The request merges into <branch>; this view compares with origin/main"), says so when that is not the branch the view compares with. `herdr-mr-watch`
 is no longer needed and its terminal tab can be closed; where it still runs, rundr reads the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status`
 of its terminal (herdr-app's `spaces-mr` mod reads the same) for the spaces its own watcher has nothing for (another machine's, or the watcher off). With more than one machine
-known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder among the rows of their own level, a row with a request line (two lines tall) like any other. **Folders** sort the spaces of a machine (one level; `ui.json`, never synced): make one from a space's menu (Move to folder) or the palette, drop a row on its head or beside a row that is in it, and drag the head to move the folder; the spaces in none stay on top. Pressing a folder's head folds it, and the chevron that takes the avatar's place under the pointer (or `←` and `→` on the row) folds the worktrees of a repository to a `+2`. A fold never hides the space you are in, and its row says the most urgent state it hides, with the names in the tooltip. Two spaces of one name are told apart by their parent folder, else their branch, else their folder. A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
+known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder among the rows of their own level, a row with a request line (two lines tall) like any other. **Folders** sort the spaces of a machine (one level; `ui.json`, never synced): make one from a space's menu (Move) or the palette, drop a row on its head or beside a row that is in it, and drag the head to move the folder; the spaces in none stay on top. Pressing a folder's head folds it, and the chevron that takes the avatar's place under the pointer (or `←` and `→` on the row) folds the worktrees of a repository to a `+2`. A fold never hides the space you are in, and its row says the most urgent state it hides, with the names in the tooltip. Two spaces of one name are told apart by their parent folder, else their branch, else their folder. A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
 A right-click opens the space's menu; a double press renames it.
 
 **Agents** (`agents.rs`, from herdr-app's `defaults/mods/agents`). Rows are the agents with a pane, those that need you first,
 under a header, then done, working and idle in that order without one, or (the toggle) grouped by space. When an agent's state changes its row slides to its new place. A row: the program's icon, the space's name, the dim
 ` · <program> > <title>`, and its mark (how long it has been so is in the tooltip): a dot for done, a ring for idle, the
 working spinner, a `!` pill for a blocked agent. A done agent you are looking at keeps its place until you leave it, as in herdr-app.
-A row focuses its terminal; right-click for peek, pin to the top, end the terminal; sub-agents hang under their parent (pressing one peeks;
+A row focuses its terminal; right-click to go to it, peek, open its changes, pin it to the top or end it; sub-agents hang under their parent (pressing one peeks;
 **Keep as tab** is in its menu), and a parent takes its most urgent sub-agent's place. The choice of sort is saved in `agents.json`.
 `agent.next` / `agent.prev` walk the agents in the order shown; a blocked agent is never hidden.
 
@@ -689,7 +689,7 @@ Sub-agent rows have none, and the rail has numbers, as herdr-app's does.
 
 An automation is a trigger and an action: **when** something happens (or at a time), **do** something. It is how rundr lets an agent react without you watching: a pipeline fails and the agent that owns the branch is told; a
 reviewer comments; an agent has been idle for an hour; every weekday at nine a notification asks for a summary. Open the page from **Automations** in the sidebar's footer, the key (Ctrl+Shift+A, ⌘⇧A on macOS), the palette
-("Automations"), a workspace's right-click menu or the Changes Overview's `⋯` menu ("Automations for this workspace…"; the page then shows that workspace's own layer). `docs/automations.md` is the reference.
+("Automations"), a workspace's right-click menu or the Changes Overview's `⋯` menu ("Automations…" and "Automations for this space…"; the page then shows that workspace's own layer). `docs/automations.md` is the reference.
 
 rundr ships nine examples, all off: pick one, press **Try it** to see what it would do (nothing is sent), and turn it on with its switch. **New automation** asks an agent of the space to make one from your words; it arrives paused for you to read and turn on. **Set up by hand** is the form. The **Activity** tab lists what ran in every space; a run you have not looked at yet is a line under its space in the sidebar.
 

@@ -60,6 +60,8 @@ done
 
 # shellcheck source=tripwire.sh
 . scripts/tripwire.sh
+# shellcheck source=headless-env.sh
+. scripts/headless-env.sh
 trip=$(mktemp -d /var/tmp/rundr-tripwire.XXXXXX) || exit 2
 out=$(mktemp -d /var/tmp/rundr-census.XXXXXX) || exit 2
 cleanup() { rm -rf "$trip"; [ "$keep" = 1 ] || rm -rf "$out"; }

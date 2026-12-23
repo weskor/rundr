@@ -37,6 +37,21 @@ fn a_space_still_asks_first_and_a_script_must_say_it_is_sure() {
 }
 
 #[test]
+fn closing_the_other_tabs_asks_first_and_keeps_the_one_it_was_asked_of() {
+    let (mut s, _fake, _home) = world();
+    run(&mut s, "tab.close_others", true, json!({ "id": "tab1", "confirmed": true }));
+    assert_eq!(s.model.space("sp1").map(|sp| sp.tabs.len()), Some(1), "alone, the tab and its space stay");
+    let sp = s.model.spaces.iter_mut().find(|sp| sp.id == "sp1").unwrap();
+    sp.tabs.extend([Tab::new("tab2", "b", "p3", "t3"), Tab::new("tab3", "c", "p4", "t4")]);
+    let tabs = |s: &Rundr| s.model.space("sp1").map(|sp| sp.tabs.iter().map(|t| t.id.clone()).collect::<Vec<_>>());
+    run(&mut s, "tab.close_others", true, json!({ "id": "tab2" }));
+    assert_eq!(tabs(&s).unwrap().len(), 3, "the question comes first: nothing is closed");
+    assert!(run(&mut s, "tab.close_others", false, json!({ "id": "tab2" }))["error"].is_string());
+    run(&mut s, "tab.close_others", true, json!({ "id": "tab2", "confirmed": true }));
+    assert_eq!((tabs(&s), s.model.closed.items().len()), (Some(vec!["tab2".to_owned()]), 2), "only the others, each held for an undo");
+}
+
+#[test]
 fn a_restored_pane_got_no_key_that_was_typed_while_it_was_away() {
     let (mut s, fake, _home) = world();
     s.sync_terms();

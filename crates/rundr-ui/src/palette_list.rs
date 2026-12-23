@@ -139,7 +139,7 @@ pub struct Shown {
 }
 
 /// Commands that end, rename or reorder something: found by typing, and listed after the others while nothing is typed.
-const LAST: [&str; 9] = ["space.close", "space.rename", "space.shift:up", "space.shift:down", "tab.close", "tab.rename", "tab.settle", "tab.unsettle", "pane.close"];
+const LAST: [&str; 10] = ["space.close", "space.rename", "space.shift:up", "space.shift:down", "tab.close", "tab.close_others", "tab.rename", "tab.settle", "tab.unsettle", "pane.close"];
 
 /// Where a command stands while nothing is typed: those of the panel in front (`place`, the start of their actions: `change.`) first, then the table's, then [`LAST`].
 fn standing(entry: &Entry, place: &str) -> u8 {

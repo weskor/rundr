@@ -216,6 +216,8 @@ const SCENES: &[Scene] = &[
     ("story", crate::stories::scene),
     ("spaces-menu", shell::spaces_menu),
     ("spaces-menu-live", shell::spaces_menu_live),
+    ("tab-menu", shell::tab_menu),
+    ("agent-menu", shell::agent_menu),
     ("spaces-drag-block", shell::spaces_drag_block),
     ("spaces-drag-nested", shell::spaces_drag_nested),
     ("spaces-drag-invalid", shell::spaces_drag_invalid),

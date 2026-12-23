@@ -1,7 +1,7 @@
 //! The person's own instructions for a walkthrough, in the window (`rundr_explain::instructions` is what they are and how they are kept).
 //!
 //! - **Where they are written.** Globally in the Settings page (`settings.json`'s `explain_instructions`, Walkthrough section), and per repository
-//!   in a dialog (drawn here) that the space menu's "Walkthrough instructions for this repository…", the Overview's "⋯" menu and the
+//!   in a dialog (drawn here) that the Overview's "⋯" menu and the
 //!   palette's `change.instructions` open. The repository's text is rundr's own state, `$RUNDR_HOME/explain/instructions/<repoKey>.md`; nothing is ever read
 //!   from a file inside the reviewed repository.
 //! - **Which applies.** The repository's own where it has any, else the global text, else none (`instructions::applying`). A run reads that from
@@ -29,8 +29,6 @@ pub const SCROLL: &str = "instructions-scroll";
 
 /// The words of the Overview's "⋯" menu item that opens the dialog.
 pub const BUTTON_LABEL: &str = "Walkthrough instructions\u{2026}";
-/// The space menu's item and the palette's command.
-pub const MENU_LABEL: &str = "Walkthrough instructions for this repository\u{2026}";
 
 // ---- the header's mark ----------------------------------------------------------------------------------------------------------
 

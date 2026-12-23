@@ -153,7 +153,7 @@ fn menu_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> Menu {
         options = options.item(item);
     }
     menu = menu.separator().submenu_enabled("diff-options", "Diff options", v.is_some_and(|v| v.mode == Mode::Review), options);
-    menu.separator().item(row("automations", "Automations for this workspace\u{2026}", "", true)).item(row("keys", "Keyboard shortcuts", "?", true))
+    menu.separator().item(row("automations", "Automations for this space\u{2026}", "", true)).item(row("keys", "Keyboard shortcuts", "?", true))
 }
 
 /// Opens the menu under the button: built from the state as it is at the press, answered by [`act`].

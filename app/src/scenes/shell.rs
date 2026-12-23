@@ -53,6 +53,17 @@ pub fn spaces_menu_live(s: &mut Rundr) {
     crate::menus::space(s, "sp2", false, [120.0, 170.0], &mut tx);
 }
 
+/// The menu of a tab, and of an agent in the sidebar.
+pub fn tab_menu(s: &mut Rundr) {
+    s.scene_from("tabs-many");
+    crate::menus::tab(s, "tab3", [500.0, 40.0], &mut rune::Tx::default());
+}
+
+pub fn agent_menu(s: &mut Rundr) {
+    s.scene_from("split");
+    crate::menus::agent(s, "t2", [60.0, 170.0], &mut rune::Tx::default());
+}
+
 /// Three terminals side by side in one tab: where a narrow window cannot give each 360 points, one shows at a time.
 pub fn split_three(s: &mut Rundr) {
     base(s);

@@ -122,6 +122,8 @@ case "$size" in [0-9]*x[0-9]*) ;; *) echo "look: --size is WxH, as 1280x800" >&2
 # The tripwire (scripts/tripwire.sh): a `claude`, `omp`, `gh`, ... that logs and exits 97 is first on PATH for everything below; a non-empty log fails the run.
 # shellcheck source=tripwire.sh
 . scripts/tripwire.sh
+# shellcheck source=headless-env.sh
+. scripts/headless-env.sh
 trip=$(mktemp -d /var/tmp/rundr-tripwire.XXXXXX) || exit 2
 trap 'rm -rf "$trip"' EXIT
 tripwire_arm "$trip" || exit 2
