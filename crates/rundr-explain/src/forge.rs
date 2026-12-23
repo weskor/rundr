@@ -38,6 +38,7 @@ pub mod space_requests;
 mod details;
 mod discussions;
 mod joblog;
+pub mod open_requests;
 pub mod watch;
 pub use details::*;
 pub use discussions::*;
@@ -638,6 +639,11 @@ pub fn parse_github(list: &str, host: &str) -> Result<Option<RequestInfo>, Forge
     if flag(pr, "isCrossRepository") {
         return Ok(None);
     }
+    github_info(pr, host).map(Some)
+}
+
+/// One pull request of `gh pr list --json …` ([`GITHUB_FIELDS`]).
+fn github_info(pr: &Value, host: &str) -> Result<RequestInfo, ForgeError> {
     let number = pr.get("number").and_then(Value::as_u64).ok_or_else(|| ForgeError::Failed("gh gave a pull request with no number".to_string()))?;
     let review = match text(pr, "reviewDecision").unwrap_or("").to_ascii_uppercase().as_str() {
         "APPROVED" => Review::Approved,
@@ -646,7 +652,7 @@ pub fn parse_github(list: &str, host: &str) -> Result<Option<RequestInfo>, Forge
         _ => Review::Unknown,
     };
     let conflicts = text(pr, "mergeable").is_some_and(|m| m.eq_ignore_ascii_case("CONFLICTING")) || text(pr, "mergeStateStatus").is_some_and(|m| m.eq_ignore_ascii_case("DIRTY"));
-    Ok(Some(RequestInfo {
+    Ok(RequestInfo {
         number,
         forge: Forge::Github,
         host: host.to_string(),
@@ -658,7 +664,7 @@ pub fn parse_github(list: &str, host: &str) -> Result<Option<RequestInfo>, Forge
         conflicts,
         target_branch: text(pr, "baseRefName").unwrap_or("").to_string(),
         head_sha: text(pr, "headRefOid").filter(|s| !s.is_empty()).map(str::to_string),
-    }))
+    })
 }
 
 // ---- GitLab ----------------------------------------------------------------------------------------------------------------------

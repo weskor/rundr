@@ -4,4 +4,3 @@
 # Refresh with scripts/guardrails.sh no-direct-spawn --update.
 crates/features/files/src/scenes.rs | 2 | seam: scene fixtures. `git init` of the demo repository and `mkfifo` for the Files scenes; run only by `--scene`, never by the window
 crates/features/open-in/src/lib.rs | 2 | seam: open_in::launch. `System::spawn` is the Launcher the tests replace; the other site is macOS's `bundles()` question to NSWorkspace through osascript
-crates/features/worktree/src/model.rs | 1 | seam: git::capture. `git worktree add` built with spawn::command and run by `git::capture` at ADD_TIMEOUT

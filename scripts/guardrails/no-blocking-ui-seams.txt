@@ -25,4 +25,3 @@ crates/features/open-in/src/menu.rs | 2 | seam: one stat of the folder or file e
 crates/features/rewind/src/lib.rs | 3 | seam: Ctrl+S in the frame scrubber writes the frames it kept (three files, one a PNG of the window) and prunes beyond twenty folders: the person's own command, a developer tool
 crates/features/settings/src/shortcuts.rs | 3 | seam: the keys.json editor: one small read when the page opens or the file changed (`shortcuts_reload`), one small atomic write per edit, a rename for "Reset all": the person's own commands
 crates/features/tips/src/lib.rs | 1 | seam: `tips.json`: one small atomic write when a tip is shown or dismissed, and at quit
-crates/features/worktree/src/model.rs | 9 | seam: what git says of a repository, the folders a worktree would take and the `git worktree add` itself: called only from the `rundr-worktree-inspect` and `rundr-worktree-add` workers (`git::run`/`capture` with a deadline)

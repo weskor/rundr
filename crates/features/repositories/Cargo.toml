@@ -1,0 +1,27 @@
+[package]
+name = "rundr-feature-repositories"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A feature (layer `feature`, docs/architecture.md): it depends on the kernel, the settings and the ui foundation, never on another feature or on `rundr`.
+[dependencies]
+rundr-core.workspace = true
+serde_json.workspace = true
+rundr-explain.workspace = true
+rundr-settings.workspace = true
+rundr-kernel.workspace = true
+rundr-ui.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+opencode-ui.workspace = true
+rune-theme-opencode.workspace = true
+
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false
+
+[dev-dependencies]
+rundr-testkit.workspace = true

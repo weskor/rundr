@@ -98,3 +98,4 @@ pub mod starts;
 mod starts_tests;
 pub mod titles;
 pub mod view_data;
+pub mod worktree;

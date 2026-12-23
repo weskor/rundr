@@ -8,7 +8,7 @@
 //! this git): `ok` (the default), `fail` (git refuses with a message), `left` (the same, and a folder is left behind) or `forever` (it never ends, so a picture
 //! can be taken of it at work).
 
-use crate::model::{Branch, Checkout, Facts, Failed, Git, Plan, Refusal, leaf};
+use super::{Branch, Checkout, Facts, Failed, Git, Plan, Refusal, leaf};
 
 pub const HOME: &str = "/home/dev";
 pub const ROOT: &str = "/home/dev/.herdr/worktrees";
@@ -23,7 +23,7 @@ fn branch(name: &str, short: &str) -> Branch {
 }
 
 fn checkout(path: &str, branch: &str) -> Checkout {
-    Checkout { path: path.to_owned(), branch: Some(branch.to_owned()), bare: false }
+    Checkout { path: path.to_owned(), branch: Some(branch.to_owned()), bare: false, gone: false }
 }
 
 /// What git says of `folder`.

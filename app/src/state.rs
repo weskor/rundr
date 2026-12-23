@@ -457,7 +457,7 @@ impl Rundr {
             return false;
         }
         // A page (Settings, Automations) leaves the sidebar as the person has it, the same on both; in a window under 1,000 pt it is the rail, for the page's two columns.
-        if (self.page.open || self.autos.is_open()) && self.narrow.width() < PAGE_RAIL_BELOW {
+        if self.page_front() && self.narrow.width() < PAGE_RAIL_BELOW {
             return true;
         }
         match self.changes_owns_sidebar() {

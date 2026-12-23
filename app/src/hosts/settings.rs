@@ -23,9 +23,9 @@ impl Rundr {
         }
     }
 
-    /// Whether a full page (Settings or Automations) is in front of the panes.
+    /// Whether a full page (Settings, Automations or Repositories) is in front of the panes.
     pub fn page_front(&self) -> bool {
-        self.page.open || self.autos.is_open()
+        self.page.open || self.autos.is_open() || self.toolbox.repositories.is_open()
     }
 
     /// What follows a change to `self.settings` made on the page: it is put in range, written, and applied to the window as a reload of the file would.

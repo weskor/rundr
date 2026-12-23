@@ -119,6 +119,7 @@ const ABOUT: &[(&str, &str)] = &[
     #[cfg(feature = "dev")]
     ("app.frame_times", "A graph of the last second of frames, for developers"),
     ("app.settings", "Change how rundr looks and works"),
+    ("repositories.open", "Open requests of every repository, yours to review first"),
     ("automations.open", "Events and timers that wake an agent"),
     ("automations.pause_all", "Nothing fires until you resume them"),
     ("automations.resume_all", "Let the automations run again"),

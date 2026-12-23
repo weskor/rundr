@@ -2,7 +2,7 @@
 //! against throwaway repositories under the test's own scratch folder (real `git`, never a repository of the person's, and never a path outside the scratch folder).
 
 use super::*;
-use crate::fixture::{self, HOME, ROOT};
+use super::fixture::{self, HOME, ROOT};
 use rundr_testkit::tmp::Tmp;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -155,10 +155,10 @@ fn checkouts_and_branches_are_read_from_gits_listings() {
     assert_eq!(
         parse_checkouts(list),
         [
-            Checkout { path: "/work/rundr".into(), branch: Some("main".into()), bare: false },
-            Checkout { path: "/work/rundr-wt".into(), branch: Some("fix/x".into()), bare: false },
-            Checkout { path: "/work/loose".into(), branch: None, bare: false },
-            Checkout { path: "/srv/r.git".into(), branch: None, bare: true },
+            Checkout { path: "/work/rundr".into(), branch: Some("main".into()), bare: false, gone: false },
+            Checkout { path: "/work/rundr-wt".into(), branch: Some("fix/x".into()), bare: false, gone: false },
+            Checkout { path: "/work/loose".into(), branch: None, bare: false, gone: false },
+            Checkout { path: "/srv/r.git".into(), branch: None, bare: true, gone: false },
         ]
     );
     let refs = "refs/heads/main\te71d0c4\nrefs/heads/feature/a\t2ab9f60\nrefs/remotes/origin/HEAD\te71d0c4\nrefs/remotes/origin/main\te71d0c4\nrefs/remotes/up/stream/x\tc5f2d83\nrefs/tags/v1\t111\n";
@@ -237,7 +237,7 @@ fn a_folder_that_is_taken_or_inside_the_repository_is_refused_with_the_reason() 
     assert_eq!(v.folder.as_deref(), Some("/home/dev/.herdr/worktrees/rundr/feature-palette"), "the folder is still shown");
     // Another checkout is at it.
     let mut there = fixture();
-    there.checkouts.push(Checkout { path: "/home/dev/.herdr/worktrees/rundr/feature-login".into(), branch: Some("other".into()), bare: false });
+    there.checkouts.push(Checkout { path: "/home/dev/.herdr/worktrees/rundr/feature-login".into(), branch: Some("other".into()), bare: false, gone: false });
     assert_eq!(evaluate(&there, &new_branch("feature/login", HEAD)).place.as_deref(), Some("A worktree is already in this folder"));
     // The folder for new worktrees is inside the repository's own working tree: git allows it, the status of that checkout would not be clean.
     let mut inside = fixture();
@@ -252,7 +252,7 @@ fn a_folder_that_is_taken_or_inside_the_repository_is_refused_with_the_reason() 
     assert!(evaluate(&other, &new_branch("a", HEAD)).place.unwrap().contains("inside the checkout at ~/.herdr/worktrees/rundr/explain-mr"));
     // A bare repository's own folder is not a checkout.
     let mut bare = fixture();
-    bare.checkouts.push(Checkout { path: "/home/dev/.herdr/worktrees".into(), branch: None, bare: true });
+    bare.checkouts.push(Checkout { path: "/home/dev/.herdr/worktrees".into(), branch: None, bare: true, gone: false });
     assert!(evaluate(&bare, &new_branch("feature/login", HEAD)).plan.is_some());
 }
 
@@ -346,7 +346,7 @@ fn the_form_lists_what_git_says_about_the_repository() {
     let names = |bs: &[Branch]| bs.iter().map(|b| b.name.clone()).collect::<std::collections::BTreeSet<_>>();
     assert_eq!(names(&f.locals), ["main", "old"].map(str::to_owned).into());
     assert_eq!(names(&f.remotes), ["origin/main", "origin/remote-only"].map(str::to_owned).into(), "the remote's HEAD is not listed");
-    assert_eq!(f.checkouts, [Checkout { path: r.main.to_string_lossy().into_owned(), branch: Some("main".into()), bare: false }]);
+    assert_eq!(f.checkouts, [Checkout { path: r.main.to_string_lossy().into_owned(), branch: Some("main".into()), bare: false, gone: false }]);
     assert!(f.taken.is_empty());
     // From a folder inside the checkout it is the same repository.
     std::fs::create_dir_all(r.main.join("src/deep")).unwrap();

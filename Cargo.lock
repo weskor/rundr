@@ -3224,6 +3224,7 @@ dependencies = [
  "rundr-feature-open-in",
  "rundr-feature-overview",
  "rundr-feature-ports",
+ "rundr-feature-repositories",
  "rundr-feature-review",
  "rundr-feature-rewind",
  "rundr-feature-settings",
@@ -3463,6 +3464,23 @@ dependencies = [
  "rune",
  "rune-kit-core",
  "rune-theme-opencode",
+]
+
+[[package]]
+name = "rundr-feature-repositories"
+version = "0.0.0"
+dependencies = [
+ "opencode-ui",
+ "rundr-core",
+ "rundr-explain",
+ "rundr-kernel",
+ "rundr-settings",
+ "rundr-testkit",
+ "rundr-ui",
+ "rune",
+ "rune-kit-core",
+ "rune-theme-opencode",
+ "serde_json",
 ]
 
 [[package]]

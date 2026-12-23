@@ -1,6 +1,6 @@
 //! New worktree: the dialog that makes a git worktree of the repository a space is in, for a new or an existing branch, and opens it as a space.
 //!
-//! - [`model`]: what git says about the repository, what a form asks for, whether that can be done and what exactly would be run, and the run (`git worktree add`).
+//! - [`model`] (`rundr_core::worktree`): what git says about the repository, what a form asks for, whether that can be done and what exactly would be run, and the run (`git worktree add`).
 //!   No window types.
 //! - [`dialog`]: the dialog's state ([`dialog::State`], a field of the window's state) and what its controls do, as functions over a [`WorktreeHost`].
 //! - [`view`]: the dialog drawn, generic over the window's state.
@@ -12,8 +12,8 @@
 
 mod poses;
 pub mod dialog;
-pub mod fixture;
-pub mod model;
+pub use rundr_core::worktree::fixture;
+pub use rundr_core::worktree as model;
 pub mod scenes;
 pub mod view;
 

@@ -13,6 +13,7 @@ pub mod read;
 pub mod playback;
 pub mod overview;
 pub mod diff;
+pub mod diff_line;
 pub mod codeview;
 pub mod ask;
 pub mod change;

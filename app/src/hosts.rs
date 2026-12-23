@@ -7,6 +7,9 @@ mod change;
 mod dialog;
 mod dictation;
 mod ports;
+mod repositories;
+#[cfg(test)]
+mod repositories_tests;
 mod automations;
 mod agent_panel;
 #[cfg(test)]
@@ -57,13 +60,14 @@ pub(crate) use worktree::default_git;
 
 /// The page that takes the main area from the panes: one at a time.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Front { Panes, Settings, Automations }
+pub(crate) enum Front { Panes, Settings, Automations, Repositories }
 
 impl Rundr {
     /// The ONE place that says which pages are shut when `front` comes to the front (the panes: all): every way a page opens or the window goes elsewhere calls it.
     pub(crate) fn show_page(&mut self, front: Front) {
         if front != Front::Settings { rundr_feature_settings::close_settings(self) }
         if front != Front::Automations { rundr_feature_automations_ui::close_autos(self) }
+        if front != Front::Repositories { rundr_feature_repositories::close(self) }
     }
 }
 
@@ -91,6 +95,7 @@ pub fn registry() -> &'static Registry {
         rundr_feature_settings::register(&mut r);
         rundr_feature_worktree::register(&mut r);
         rundr_feature_spaces::register(&mut r);
+        rundr_feature_repositories::register(&mut r);
         rundr_feature_files::register(&mut r);
         rundr_feature_automations_ui::register(&mut r);
         rundr_feature_agent_panel::register(&mut r);

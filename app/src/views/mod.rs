@@ -63,11 +63,6 @@ fn root(base: El, layer: Vec<El>, zoom: f32, window: Option<[f32; 2]>) -> El {
     }
 }
 
-/// Whether a page (Settings, Automations) is in the place of the panes.
-pub(crate) fn page_open(s: &Rundr) -> bool {
-    rundr_feature_settings::settings_open(s) || s.autos.is_open()
-}
-
 pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // The pill lands on whole device pixels, as Chromium places a native thumb.
     opencode_ui::scroller::set_device_scale(cx.env().scale);
@@ -118,11 +113,13 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
         rundr_feature_settings::build(s, cx, k, &mut layer)
     } else if s.autos.is_open() {
         rundr_feature_automations_ui::view::build(s, cx, k, &mut layer)
+    } else if s.toolbox.repositories.is_open() {
+        rundr_feature_repositories::view::build(s, cx, k)
     } else {
         crate::side::view::build(s, cx, k, &mut layer)
     };
-    // A page (Settings, Automations) is a region of its own; the side region is the machine's (`side.focus`).
-    let main = if page_open(s) { region::wrap("page", region::Fill::Grow, main) } else { main };
+    // A page is a region of its own; the side region is the machine's (`side.focus`).
+    let main = if s.page_front() { region::wrap("page", region::Fill::Grow, main) } else { main };
     let main = crate::float::wrap(s, cx, k, main);
     let work = col().key("work").grow(1.0).min_w(0.0).h_full().child(bar).child(main);
     let body = row().key("body").w_full().grow(1.0).min_h(0.0);

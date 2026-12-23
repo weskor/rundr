@@ -373,8 +373,8 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("side-both-files", "closed", &[Tap("titlebar-side")]),
     Pose::new("side-both-files", "opened-again", &[Tap("titlebar-side"), Wait(400), Tap("titlebar-side")]),
     Pose::new("split", "footer-settings-hover", &[Hover("footer-settings")]),
-    Pose::new("split", "footer-automations-focus", &[Focus("footer-automations")]),
-    Pose::new("split", "footer-arrows", &[Focus("footer-automations"), Key("Down"), Key("Down"), Expect("footer-add-machine")]),
+    Pose::new("split", "footer-automations-focus", &[Focus("footer-repositories"), Key("Down"), Expect("footer-automations")]),
+    Pose::new("split", "footer-arrows", &[Focus("footer-repositories"), Key("Down"), Key("Down"), Key("Down"), Expect("footer-add-machine")]),
     // The regions: F6 goes round them, landing on the stop each had; Escape gives the keyboard back to the terminal.
     Pose::new("split", "region-sidebar", &[Region("sidebar"), Expect("space-sp1")]),
     Pose::new("split", "region-titlebar", &[Region("titlebar"), Expect("t-tab1")]),

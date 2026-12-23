@@ -113,7 +113,7 @@ impl Rundr {
         if !self.overlays.is_empty() || self.change_menu_open() {
             return Vec::new();
         }
-        let page = crate::views::page_open(self);
+        let page = self.page_front();
         let sidebar = !crate::narrow::is(self) || self.narrow.drawer_open();
         [(Region::Sidebar, sidebar), (Region::Titlebar, true), (Region::Headers, !page && self.model.active_tab().is_some() && !self.side_state().is_maximised()), (Region::Side, !page && self.side_state() != rundr_feature_side::machine::State::Closed), (Region::Page, page), (Region::Tips, self.tip_card_in_front())]
             .into_iter()

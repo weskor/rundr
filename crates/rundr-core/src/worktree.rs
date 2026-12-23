@@ -1,5 +1,5 @@
 //! New worktrees: what git says about the repository a space is in, what a form asks for, whether that can be done and what exactly would be run, and the
-//! run itself. No window types: the dialog (`dialog`, `view`) draws what is decided here.
+//! run itself. No window types: the New worktree dialog (`crates/features/worktree`) draws what is decided here, and the Repositories page (`crates/features/repositories`) makes a request's checkout with it.
 //!
 //! **Where a worktree goes** is herdr-app's convention (its `worktree` mod, `defaults/mods/worktree/main.js`): `~/.herdr/worktrees/<repository>/<branch>`, the
 //! branch's slashes and other odd characters made `-`. `<repository>` is the repository's name as the sidebar knows it (`git::facts`: the folder that holds
@@ -16,8 +16,10 @@
 //! **It never deletes, resets or forces anything**: no `-f`, no `worktree remove`, no `branch -d`, no checkout, reset or clean in the person's checkout, and a
 //! folder git leaves behind after a failure is reported, not removed. Everything it reads goes through `git::run`, which takes no optional locks.
 
-use rundr_core::git;
-use rundr_core::model::FolderInfo;
+pub mod fixture;
+
+use crate::git;
+use crate::model::FolderInfo;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
@@ -156,7 +158,7 @@ pub fn slug(branch: &str) -> String {
 
 /// Where new worktrees go unless told otherwise: `~/.herdr/worktrees` (herdr-app's).
 pub fn default_root() -> String {
-    rundr_core::core_bin::home().join(".herdr").join("worktrees").to_string_lossy().into_owned()
+    crate::core_bin::home().join(".herdr").join("worktrees").to_string_lossy().into_owned()
 }
 
 /// `path` with the home folder as `~`.
@@ -194,6 +196,8 @@ pub struct Checkout {
     pub path: String,
     pub branch: Option<String>,
     pub bare: bool,
+    /// Its folder is not there any more (git says `prunable`): the branch is still held by it.
+    pub gone: bool,
 }
 
 /// What the dialog needs to know about a repository before the person has typed anything.
@@ -261,7 +265,7 @@ pub fn parse_checkouts(out: &str) -> Vec<Checkout> {
     out.split("\n\n")
         .filter_map(|block| {
             let mut path = None;
-            let (mut branch, mut bare) = (None, false);
+            let (mut branch, mut bare, mut gone) = (None, false, false);
             for line in block.lines() {
                 if let Some(p) = line.strip_prefix("worktree ") {
                     path = Some(p.to_owned());
@@ -269,9 +273,11 @@ pub fn parse_checkouts(out: &str) -> Vec<Checkout> {
                     branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_owned());
                 } else if line == "bare" {
                     bare = true;
+                } else if line == "prunable" || line.starts_with("prunable ") {
+                    gone = true;
                 }
             }
-            path.map(|path| Checkout { path, branch, bare })
+            path.map(|path| Checkout { path, branch, bare, gone })
         })
         .collect()
 }
@@ -639,7 +645,7 @@ pub fn add(plan: &Plan) -> Result<(), Failed> {
             return Err(Failed { message: format!("fatal: '{}' already exists and is not empty", plan.path), left: true, branch: None });
         }
     }
-    let mut cmd = rundr_core::spawn::command("git");
+    let mut cmd = crate::spawn::command("git");
     cmd.args(plan.argv());
     cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat");
     // A new branch is in the way only if git made it: it was not there before.
@@ -665,5 +671,5 @@ pub fn folder_info(facts: &Facts, plan: &Plan) -> FolderInfo {
 }
 
 #[cfg(test)]
-#[path = "model_tests.rs"]
+#[path = "worktree_tests.rs"]
 mod tests;

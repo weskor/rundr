@@ -529,8 +529,8 @@ impl Rundr {
         if !in_terminal && self.change_menu_open() {
             return self.menu_key(ev, tx);
         }
-        // The Automations page, where no menu has the keys: Escape clears the search, leaves the editor, then the page.
-        if !in_terminal && rundr_feature_automations_ui::autos_key(self, ev, tx) {
+        // The Automations and Repositories pages, where no menu has the keys: Escape clears the search, leaves the editor, then the page.
+        if !in_terminal && (rundr_feature_automations_ui::autos_key(self, ev, tx) || rundr_feature_repositories::key(self, ev)) {
             return true;
         }
         // The Change view, where it has the keyboard: its sequences first, then its keys, then the global ones.

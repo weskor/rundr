@@ -1,0 +1,232 @@
+//! The page: a header, "Needs you" over every repository, then a card for each repository; and the count the sidebar shows.
+
+use crate::model::{Item, Page, Problem, Section, Standing, page, standing};
+use crate::{RepositoriesHost, browse, close, making, refresh, review};
+use opencode_ui::focus::FocusExt;
+use rune::{Cx, El, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_theme_opencode::icons as ic;
+use rundr_explain::forge::open_requests::LIMIT;
+use rundr_explain::forge::reference;
+use rundr_settings::rows::card;
+use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
+use rundr_ui::page::{Header, Search, Status, StatusKind, back};
+use rundr_ui::tokens::{self, On, radius, space, ty};
+use rundr_ui::{scrolls, when};
+
+/// The column the cards stand in.
+const COLUMN: f32 = 880.0;
+/// A request's row: its title over what it is.
+const ROW_H: f32 = 52.0;
+/// "Review", "Open" and "Opening\u{2026}" are one width, so the buttons are one column.
+const BUTTON_W: f32 = 80.0;
+/// The words of how a request stands, one column too.
+const STANDING_W: f32 = 124.0;
+/// Under this width of the page a row gives up its size, and under the next one the words too (the mark and the row's name still say how it stands).
+const NO_SIZE: f32 = 700.0;
+const NO_WORDS: f32 = 480.0;
+
+fn words(standing: Standing) -> (AgentState, &'static str) {
+    match standing {
+        Standing::ReviewAsked => (AgentState::NeedsYou, "Your review"),
+        Standing::Draft => (AgentState::Idle, "Draft"),
+        Standing::ChecksFailing => (AgentState::Failed, "Checks failing"),
+        Standing::Conflicts => (AgentState::Failed, "Has conflicts"),
+        Standing::ChangesRequested => (AgentState::Failed, "Changes requested"),
+        Standing::Approved => (AgentState::Done, "Approved"),
+        Standing::InReview => (AgentState::Idle, "In review"),
+    }
+}
+
+/// What every row needs of the page.
+struct Look<'a> {
+    k: &'a Kit,
+    now: i64,
+    making: &'a making::State,
+    width: f32,
+    reading: bool,
+}
+
+/// The page.
+pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
+    let p = rundr_ui::theme::pal(k.dark);
+    let width = cx.layout_size("repositories-page").map_or(COLUMN, |[w, _]| w);
+    let state = s.repositories();
+    let places = s.repository_places();
+    let query = state.query.text.trim();
+    let listed = page(&places, |repo| state.read.get(repo), query);
+    let mut header = Header::<H>::new("repositories", "Repositories")
+        .back(back(k, "repositories-back").on_press(|s: &mut H, _: &mut Tx| close(s)))
+        .count(listed.count, "open request", "open requests")
+        .search(Search::new("repositories-search", "Search requests", &state.query, |s: &mut H| &mut s.repositories_mut().query));
+    if state.poll.reading() {
+        header = header.status(Status::new(StatusKind::Working, "Reading"));
+    }
+    let look = Look { k, now: s.repositories_now(), making: &state.making, width, reading: state.poll.reading() };
+    let body = if places.is_empty() {
+        rundr_ui::empty::state(p, "repositories-empty", "No repositories", "Open a space in a git repository, and its open requests are listed here.", false, None)
+    } else if !query.is_empty() && listed.count == 0 {
+        rundr_ui::empty::state(p, "repositories-empty", "No request matches", "Search looks at titles, authors, repositories, branches and numbers.", false, None)
+    } else {
+        let column = col().key("repositories-column").w_full().max_w(COLUMN).px(space::S7).pt(space::S7).pb(space::S8).gap(space::S7).children(cards::<H>(&look, &listed, state, !query.is_empty()));
+        let column = rundr_ui::roving::list(column, "Requests");
+        scrolls::area(p, "repositories-scroll", scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), row().w_full().justify_center().child(column))
+    };
+    col().key("repositories-page").w_full().h_full().min_h(0.0).fill(p.bg_base).child(header.build(k)).child(body)
+}
+
+fn cards<H: RepositoriesHost>(look: &Look, listed: &Page, state: &crate::Repositories, searched: bool) -> Vec<El> {
+    let mut out = Vec::new();
+    if !listed.needs.is_empty() {
+        let rows = listed.needs.iter().map(|item| request::<H>(look, item, true)).collect();
+        out.push(section(look.k, "needs", "Needs you", Some(listed.needs.len()), card(look.k, "repositories-needs", rows)));
+    }
+    // A search shows what it found, folded or not, and no repository it found nothing in.
+    out.extend(listed.repos.iter().filter(|s| !searched || !s.open.is_empty() || !s.minor.is_empty()).map(|s| {
+        repository::<H>(look, s, searched || state.unfolded.contains(&s.repo.repo))
+    }));
+    out
+}
+
+fn section(k: &Kit, key: &str, title: &str, count: Option<usize>, card: El) -> El {
+    let c = tokens::colors(k.dark);
+    let head = row()
+        .key(format!("repositories-head-{key}"))
+        .gap(space::S3)
+        .px(space::S1)
+        .center_y()
+        .role("heading")
+        .label(title.to_owned())
+        .child(text(title.to_owned()).font(ty::BODY_MED).color(c.text).single_line())
+        .children(count.map(|n| text(n.to_string()).font(ty::UI_SMALL_TNUM).color(c.dim(On::Card))));
+    col().key(format!("repositories-section-{key}")).w_full().gap(space::S4).child(head).child(card)
+}
+
+fn repository<H: RepositoriesHost>(look: &Look, s: &Section, unfolded: bool) -> El {
+    let (k, repo) = (look.k, &key_of(&s.repo.repo));
+    let mut rows: Vec<El> = Vec::new();
+    match s.read.and_then(|r| r.problem.as_ref()) {
+        Some(Problem::NoForge) => rows.push(line(k, slot(), "Not on GitHub or GitLab")),
+        Some(Problem::Failed(why)) => {
+            let again = button(k, format!("repositories-retry-{repo}"), "Try again", false).on_press(|s: &mut H, _: &mut Tx| refresh(s));
+            rows.push(line(k, agent_mark(k, &format!("repositories-problem-{repo}"), AgentState::Failed, MarkSize::Glyph), &format!("Its requests could not be read: {why}")).child(again));
+        }
+        None => {}
+    }
+    rows.extend(s.open.iter().map(|item| request::<H>(look, item, false)));
+    if s.read.is_none() {
+        rows.push(line(k, slot(), if look.reading { "Reading its requests\u{2026}" } else { "Not read yet" }));
+    } else if let Some(listed) = s.read.and_then(|r| r.listed.as_ref()) {
+        if s.open.is_empty() && s.minor.is_empty() {
+            rows.push(line(k, slot(), if listed.requests.is_empty() { "Nothing is open" } else { "Nothing else is open" }));
+        }
+        if !s.minor.is_empty() {
+            let key = s.repo.repo.clone();
+            let head = fold(k, format!("repositories-minor-{repo}"), &minor_words(s), unfolded).on_press(move |s: &mut H, _: &mut Tx| {
+                let unfolded = &mut s.repositories_mut().unfolded;
+                if !unfolded.remove(&key) {
+                    unfolded.insert(key.clone());
+                }
+            });
+            rows.push(head);
+            if unfolded {
+                rows.extend(s.minor.iter().map(|item| request::<H>(look, item, false)));
+            }
+        }
+        if listed.more {
+            rows.push(line(k, slot(), &format!("Only the {LIMIT} that changed last are listed")));
+        }
+    }
+    section(k, repo, &s.repo.name, None, card(k, format!("repositories-card-{repo}"), rows))
+}
+
+/// "1 draft and 2 automatic updates".
+fn minor_words(s: &Section) -> String {
+    let drafts = s.minor.iter().filter(|i| i.request.info.draft).count();
+    let said = |n: usize, one: &str, many: &str| (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }));
+    [said(drafts, "draft", "drafts"), said(s.minor.len() - drafts, "automatic update", "automatic updates")].into_iter().flatten().collect::<Vec<_>>().join(" and ")
+}
+
+/// One request: how it stands; its title, which opens it in the browser, over its number, author and age; its size; and the one thing to do with it here.
+fn request<H: RepositoriesHost>(look: &Look, item: &Item, named: bool) -> El {
+    let (k, q) = (look.k, item.request);
+    let c = tokens::colors(k.dark);
+    let dim = c.dim(On::LAYER1);
+    let id = format!("{}-{}", key_of(&item.repo.repo), q.info.number);
+    let (state, said) = words(standing(q));
+    let author = if q.mine { "you" } else { &q.author };
+    let about = [named.then(|| item.repo.name.clone()), Some(reference(&q.info)), Some(author.to_owned()), q.updated.map(|at| when::ago(at, look.now))].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+    let link = q.clone();
+    let titles = col()
+        .key(format!("repositories-title-{id}"))
+        .role("link")
+        .focusable(true)
+        .radius(radius::CONTROL)
+        .focus_inset(rundr_ui::theme::pal(k.dark))
+        .label(format!("{}, {said}: open in the browser", q.info.title))
+        .help(format!("{}\nOpen in the browser", q.info.title))
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .px(space::S3)
+        .mx(-space::S3)
+        .justify_center()
+        .gap(space::S1)
+        .child(text(q.info.title.clone()).font(ty::BODY_MED).color(c.text).truncate_fade())
+        .child(text(about).font(ty::UI_SMALL_TNUM).color(dim).single_line())
+        .on_press(move |s: &mut H, _: &mut Tx| browse(s, &link));
+    let mut line = row().key(format!("repositories-request-{id}")).w_full().h(ROW_H).px(space::S6).gap(space::S5).center_y().hover(c.hover).child(agent_mark(k, &format!("repositories-mark-{id}"), state, MarkSize::Glyph)).child(titles);
+    if look.width >= NO_SIZE && let Some((adds, dels)) = q.size {
+        line = line.child(row().key("size").gap(space::S3).child(text(format!("+{adds}")).font(ty::SMALL).color(c.success_text)).child(text(format!("\u{2212}{dels}")).font(ty::SMALL).color(c.danger_text)));
+    }
+    if look.width >= NO_WORDS {
+        line = line.child(row().w(STANDING_W).child(text(said).font(ty::UI_SMALL).color(if crate::model::needs_you(q) { c.text } else { dim }).single_line()));
+    }
+    let this = matches!(look.making, making::State::Making { repo, number } if *repo == item.repo.repo && *number == q.info.number);
+    let busy = *look.making != making::State::Idle && item.space.is_none();
+    let label = if this { "Opening\u{2026}" } else if item.space.is_some() { "Open" } else { "Review" };
+    let (place, request, space) = (item.repo.clone(), q.clone(), item.space.map(str::to_owned));
+    let help = if item.space.is_some() { "Go to its space and show Review" } else { "Make a worktree of its branch, open it as a space and show Review" };
+    let press = button(k, format!("repositories-review-{id}"), label, busy).w(BUTTON_W).label(format!("{label} {}", reference(&q.info))).help(help);
+    line.child(if busy { press } else { press.on_press(move |s: &mut H, tx: &mut Tx| review(s, &place, &request, space.as_deref(), tx)) })
+}
+
+fn button(k: &Kit, key: String, label: &str, disabled: bool) -> El {
+    Button::new(label.to_owned()).variant(ButtonVariant::Neutral).control_size(ControlSize::Large).disabled(disabled).build(k).key(key)
+}
+
+/// A repository in an element's key: a slash there would read as a step of the tree.
+fn key_of(repo: &str) -> String {
+    repo.replace('/', ":")
+}
+
+/// The column of the marks, where a row has none.
+fn slot() -> El {
+    let side = MarkSize::Glyph.boxed();
+    row().size(side, side)
+}
+
+fn line(k: &Kit, lead: El, said: &str) -> El {
+    row().w_full().min_h(44.0).px(space::S6).py(space::S4).gap(space::S5).center_y().child(lead).child(text(said.to_owned()).font(ty::BODY).color(tokens::colors(k.dark).dim(On::LAYER1)).grow(1.0).min_w(0.0).wrap())
+}
+
+/// A quiet row that unfolds what is under it.
+fn fold(k: &Kit, key: String, said: &str, open: bool) -> El {
+    let c = tokens::colors(k.dark);
+    row()
+        .key(key)
+        .role("button")
+        .focusable(true)
+        .focus_inset(rundr_ui::theme::pal(k.dark))
+        .expanded(open)
+        .label(said.to_owned())
+        .w_full()
+        .h(36.0)
+        .px(space::S6)
+        .gap(space::S5)
+        .center_y()
+        .radius(radius::CONTROL)
+        .hover(c.hover)
+        .child(slot().center().child(icon(if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT }, space::ICON_ROW).color(c.icon_muted)))
+        .child(text(said.to_owned()).font(ty::UI_SMALL_TNUM).color(c.dim(On::LAYER1)).single_line())
+}

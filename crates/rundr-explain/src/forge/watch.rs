@@ -267,7 +267,7 @@ fn gitlab_fingerprint(root: &Path, known: &Known, timeout: Duration) -> Result<O
 }
 
 /// `mr`, the REST shape of a merge request, from a GraphQL node: the names `gitlab_details` reads.
-fn rest_shape(node: &Value, number: u64) -> Value {
+pub(super) fn rest_shape(node: &Value, number: u64) -> Value {
     let mut mr = serde_json::Map::new();
     let mut put = |key: &str, value: Option<Value>| {
         if let Some(v) = value.filter(|v| !v.is_null()) {

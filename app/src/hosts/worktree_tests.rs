@@ -1,7 +1,7 @@
 //! The New worktree dialog in process: the ways into it (the command, the palette, the shortcut editor, the space menu) and who they refuse, what the form shows and
 //! says as it is filled, the buttons and keys, what a run does to the dialog (the ring, a close that waits, git's words, success), and that nothing runs without
 //! the person pressing Create. Git is `worktree::Git`: here the feature's fixture for what it says and a recorder for what it is asked to make; the real git is
-//! `crates/features/worktree/src/model_tests.rs`'s.
+//! `crates/rundr-core/src/worktree_tests.rs`'s.
 
 use rundr_feature_worktree::scenes as scene;
 use crate::state::{Host, Overlay, Rundr};

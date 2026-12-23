@@ -720,6 +720,17 @@ The line is `rundr_ui::rows::Row::under` (a dot in the request's `Standing` colo
 Scenes: `requests-native` (the sidebar of `sidebar-local` with two native results, `refunds-as-a-joined-table` on GitLab with failing checks and `Shop App` on GitHub approved, and `holiday-banner`'s line from the labels of a fake `herdr-mr-watch`
 terminal) and `change-request` (`change-review` whose worktree has a request aimed at `develop`). `.desk/proof/requests/commands.sh` rebuilds the pictures.
 
+### The Repositories page
+
+The open requests of every repository a space of this computer is a checkout of, in one page (`repositories.open`: **Repositories** in the sidebar's footer, the palette; the same press or Escape goes back). **Needs you** comes first, over every repository: the reviews you were asked for, the longest waiting first, then your own with failing checks, conflicts or changes requested; the number beside the sidebar's row is how many. Then a card for each repository, in the order of the spaces, with what is left; drafts and what a program opened (Renovate, Dependabot, a project's token) are one row that unfolds. A request is listed once (`crates/features/repositories/src/model.rs`).
+
+- **The title** opens the request in the browser, only at an `https://` address on the origin's own host.
+- **Review** fetches the branch, makes a worktree of it where New worktree would (`~/.herdr/worktrees/<repository>/<branch>`), opens that as a space and shows the Changes view in Review. **Open** stands there when a space already has the branch, and goes to it. One checkout is made at a time (`making.rs`).
+- **What a checkout never does** (`checkout.rs`, tested against real git): touch a checkout that is already on the branch, move or drop commits of yours (a local branch that is behind is only fast-forwarded; one with commits of its own stays, and a toast says so), take a folder that is in use. A request from a fork is a branch `pr-12` or `mr-12`, since its own name may be one of yours; the space then shows the changes but not the request's own line, which is found by the branch's name.
+- **What is asked, and when** (`poll.rs`): the 50 requests changed last, one list call for each repository (`rundr_explain::forge::open_requests`, read-only `gh` and `glab`), when the page opens and every 3 minutes while it is in front; every 15 minutes while it is not, for the count, and then only with **Watch requests** on and someone at the window. A read that fails keeps what the one before it found and says why, with "Try again". A GitLab that refuses the query is listed without sizes and checks.
+
+Scenes: `repositories`, `repositories-unfolded`, `repositories-making`, `repositories-reading`, `repositories-search`, `repositories-none`.
+
 ### The Automations page
 
 `crates/features/automations-ui/` (the page), `app/src/settings_page/automations.rs` (its Settings section), `app/src/scenes/automations.rs` (every state below as a scene), `crates/features/automations-ui/src/stories.rs` (the components alone) and
@@ -1133,7 +1144,7 @@ A fenced ```` ```mermaid ```` block at the top level of a step's narration (Read
 | refusal (not a repository, bare, no commits) | no dialog: when git has answered, the dialog goes and a toast says "Couldn’t make a worktree" and why (`app/src/hosts/worktree_tests.rs` pins it) |
 | footer: Cancel (ghost) and the one filled "Create worktree" (off until valid, then `dialog::primary_off`; ring + "Creating…" while git runs) | `worktree-cancel`, `worktree-create` |
 
-While git runs, Escape, the cross, Cancel and a press outside do nothing (the process is quick and is never killed halfway). With the list open, what follows it (folder, switch, notes) waits. Colours are tokens only (`danger`, `muted`, `faint`, `layer2`, `interactive`, `on_fill`). No settings. Command: `worktree.new` (arg `space`). Scenes: `worktree`, `worktree-valid`, `worktree-bad-name`, `worktree-duplicate`, `worktree-folder-exists`, `worktree-inside`, `worktree-base`, `worktree-existing`, `worktree-existing-picked`, `worktree-dirty` (fixed data, `crates/features/worktree/src/fixture.rs`; `RUNDR_WORKTREE_OUTCOME=ok|fail|left|forever` picks what `git worktree add` does in a scene).
+While git runs, Escape, the cross, Cancel and a press outside do nothing (the process is quick and is never killed halfway). With the list open, what follows it (folder, switch, notes) waits. Colours are tokens only (`danger`, `muted`, `faint`, `layer2`, `interactive`, `on_fill`). No settings. Command: `worktree.new` (arg `space`). Scenes: `worktree`, `worktree-valid`, `worktree-bad-name`, `worktree-duplicate`, `worktree-folder-exists`, `worktree-inside`, `worktree-base`, `worktree-existing`, `worktree-existing-picked`, `worktree-dirty` (fixed data, `crates/rundr-core/src/worktree/fixture.rs`; `RUNDR_WORKTREE_OUTCOME=ok|fail|left|forever` picks what `git worktree add` does in a scene).
 
 ### Palette sentences, keys help, shortcut editor
 

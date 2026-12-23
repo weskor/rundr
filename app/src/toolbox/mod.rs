@@ -20,6 +20,7 @@ pub struct Toolbox {
     pub find: rundr_feature_find_files::search::Find,
     pub dictation: rundr_feature_dictation::Dictation,
     pub ports: rundr_feature_ports::Ports,
+    pub repositories: rundr_feature_repositories::Repositories,
     /// What the window does about rundr's skills (`skills`).
     pub skills: rundr_skills::wire::Wire,
     /// The story the window shows instead of itself (`--story NAME`, `stories`), by its name; none in a normal window.
@@ -36,6 +37,10 @@ pub fn run(s: &mut Rundr, name: &str, tx: &mut Tx) -> Result<(), String> {
         "files.search" => rundr_feature_find_files::search::open(s, tx),
         "app.dictate" => {
             rundr_feature_dictation::press(s, tx);
+            Ok(())
+        }
+        "repositories.open" => {
+            rundr_feature_repositories::toggle(s);
             Ok(())
         }
         "terminal.open-port" => {
@@ -66,7 +71,7 @@ pub fn poll(s: &mut Rundr, tx: &mut Tx) -> bool {
     let tips = rundr_feature_tips::poll(s, tx);
     let dictation = rundr_feature_dictation::poll(s, tx);
     rundr_feature_find_files::search::watch(s);
-    rundr_feature_ports::poll(s, tx) || rewind || tips || dictation
+    rundr_feature_ports::poll(s, tx) || rundr_feature_repositories::poll(s, tx) || rewind || tips || dictation
 }
 
 /// The window is closing: what the tips counted of the time of use is kept.
