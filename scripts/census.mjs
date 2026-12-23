@@ -127,6 +127,8 @@ function covered(els, [vw, vh]) {
       const across = a.layer !== b.layer;
       if (across && !FLOATING(b.layer)) continue;
       if (b.e.path.startsWith(`${a.e.path}/`) || a.e.path.startsWith(`${b.e.path}/`)) continue;
+      // A tab's own close button lies in the tab's box, beside the tab (Rune's strip: `t-<id>/close` next to `t-<id>/tab-pill-<id>`): it is part of the tab, as a control nested in another is.
+      if (a.e.role === "tab" && b.e.path.startsWith(`${a.e.path.slice(0, a.e.path.lastIndexOf("/"))}/close`)) continue;
       if (!coverClause(seen, b.box)) continue;
       (across ? floating : found).push({ kind: `${a.e.role}:${fold(a.e.key)} under ${b.e.role}:${fold(b.e.key)}`, path: stable(a.e.path), by: stable(b.e.path) });
     }

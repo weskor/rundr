@@ -6,8 +6,8 @@
 `ed687345f2486bd971338b92f0fd32c7101e1cf6` (`vendor/opencode/REV`): the crates `opencode-ui` and `opencode-code-view`, the files
 `path.rs`, `path/directories.rs` and `plain_error.rs` of `opencode-kit`, and `apps/desktop/assets/theme.json` and `themes.json`. rundr's changes to them are the patches in
 `vendor/opencode/patches/`, described in `vendor/opencode/PATCHES.md`. `vendor/opencode/crates/opencode-i18n` is that repository's `opencode-i18n` at the revision `vendor/opencode/GIT_REV` names, with its English
-catalogs only (`locales/<layer>/en.json`). `opencode-search` and `rune-parts` at that revision (see `Cargo.toml`) are built as git
-dependencies; `opencode-search`'s `fuzzysort` ranks the command palette; `rune-parts`'s outline checker and renderer draw the generated `ui` blocks of the Read page. The recording of a key press in the Settings page's shortcut editor (`app/src/keyedit.rs`,
+catalogs only (`locales/<layer>/en.json`). `opencode-search` at that revision (see `Cargo.toml`) is built as a git
+dependency, and `vendor/rune-parts/` is that repository's `rune-parts` at the same revision, unmodified; `opencode-search`'s `fuzzysort` ranks the command palette; `rune-parts`'s outline checker and renderer draw the generated `ui` blocks of the Read page. The recording of a key press in the Settings page's shortcut editor (`app/src/keyedit.rs`,
 `stroke_of`) is adapted from that revision's `features/settings/src/pages/shortcuts.rs`, under the same licence.
 
 The list of editors "Open in" offers (`app/src/open_in.rs`: its order, the macOS bundle identifiers, the script that asks macOS which are installed, the `app -- <path>` form every command takes, the file manager's words and how it reveals a path) is adapted from that revision's `features/open-in/src/lib.rs` (`anomalyco/opencode-rune@be828df features/open-in/src/lib.rs`), under the same licence.
@@ -176,12 +176,6 @@ SOFTWARE.
 ## QuickJS and rquickjs
 
 The condition scripts run in QuickJS through the `rquickjs` crate (MIT; QuickJS by Fabrice Bellard and Charlie Gordon, MIT). Both are compiled into rundr from crates.io.
-
-## spellbook (through Rune's spell check)
-
-rundr links `spellbook` 0.4.2 (`https://github.com/helix-editor/spellbook`, Mozilla Public License 2.0), a spell checker that reads Hunspell dictionaries. rundr does not ask for it: `rune-parts` is a
-git dependency of OpenCode (Rune)'s workspace, which turns on Rune's `hunspell` feature, and cargo gives one build of `rune` every feature anyone asked for (the root `Cargo.toml` says so above its
-feature list). It is compiled from crates.io unchanged; its source, under the MPL 2.0 (`https://www.mozilla.org/MPL/2.0/`), is at the address above and in crates.io's archive of that version.
 
 ## Fonts: OpenMono and its Nerd Fonts icons
 

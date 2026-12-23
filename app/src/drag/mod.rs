@@ -71,33 +71,34 @@ impl Drags {
     }
 }
 
-/// A tab of the strip, with what its drag needs: its rect reported to the machine, its press and the drag itself, the tab dimmed in its place while it is lifted.
+/// A tab of the strip, with what its drag needs: its rect reported to the machine, the tab dimmed in its place while it is lifted (and [`tab_pill`], for its box's edge).
 pub fn tab(e: El, id: &str, lifted: bool) -> El {
-    let (rect_id, drag_id, press_id) = (id.to_owned(), id.to_owned(), id.to_owned());
-    let e = e
-        .on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
-            s.drag.note(&format!("tab:{rect_id}"), r);
-            tx.live_only();
-        })
-        .on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| {
-            let id = drag_id.clone();
-            handle(s, d, tx, move |s| {
-                let space = s.model.space_of(&id)?;
-                Some(Source::Tab { tab: id.clone(), shown: s.model.active_tab().is_some_and(|t| t.id == id), alone: space.tabs.len() < 2 })
-            });
-        })
-        // The press that is not a drag selects the tab, as the strip's own does (and scrolls it into view); the one a drag leaves behind does nothing.
-        .on_press(move |s: &mut Rundr, tx: &mut Tx| {
-            if step(&mut s.drag.state, Event::Press) == Effect::Click {
-                s.run("tab.select", json!({ "id": press_id }), tx);
-                tx.scroll_into_view_in("tabs-scroll", format!("t-{press_id}"));
-                // An arrow between the tabs selects the one it lands on and the keyboard stays on the strip (a roving group); a press on a tab gives the keyboard to its terminal, as it did.
-                if tx.focus_visible() && tx.focused().is_some_and(|k| k.starts_with("t-")) {
-                    tx.focus(format!("t-{press_id}"), true);
-                }
-            }
-        });
+    let rect_id = id.to_owned();
+    let e = tab_pill(e, id).on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
+        s.drag.note(&format!("tab:{rect_id}"), r);
+        tx.live_only();
+    });
     if lifted { e.opacity(0.35).cursor(Cursor::Grabbing) } else { e }
+}
+
+/// The part of a tab that is pressed, dragged and focused (`rundr_ui::tab_width::on_pill`): its press and the drag itself.
+pub fn tab_pill(e: El, id: &str) -> El {
+    let (drag_id, press_id) = (id.to_owned(), id.to_owned());
+    e.on_drag(move |s: &mut Rundr, d: &mut Drag, tx: &mut Tx| {
+        let id = drag_id.clone();
+        handle(s, d, tx, move |s| {
+            let space = s.model.space_of(&id)?;
+            Some(Source::Tab { tab: id.clone(), shown: s.model.active_tab().is_some_and(|t| t.id == id), alone: space.tabs.len() < 2 })
+        });
+    })
+    // The press that is not a drag selects the tab, as the strip's own does (and scrolls it into view); the one a drag leaves behind does nothing.
+    .on_press(move |s: &mut Rundr, tx: &mut Tx| {
+        if step(&mut s.drag.state, Event::Press) == Effect::Click {
+            s.run("tab.select", json!({ "id": press_id }), tx);
+            tx.scroll_into_view_in("tabs-scroll", format!("t-{press_id}"));
+            rundr_ui::tab_width::keep_keyboard(&press_id, tx);
+        }
+    })
 }
 
 /// A pane's header drags the pane.

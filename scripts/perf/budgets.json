@@ -16,9 +16,24 @@
   },
   "ceilings": {
     "perf-review-unified": {
-      "p95": 13.353,
-      "max": 31.849,
+      "p95": 12.712,
+      "max": 31.038,
       "reason": "the scene now measures the kit's diff view (rune_kit::diff::DiffView), not the vendored viewer it measured before (that viewer's ceiling was p95 16.833, max 29.668: Rune b649516 -> bb9f0a3 had cost it about a quarter more CPU per frame, accepted by the owner on 10 Dec). A jump by key of more than a screen is committed at the old window and again at the new one (8.8 ms at frame 190 of the scroll), the kit builds the view again at each file the scroll crosses (its sticky header) and reveals a file's header down the page through the end of the list"
+    },
+    "perf-review-threads": {
+      "p95": 9.904,
+      "max": 32.624,
+      "reason": "Rune d1bc8097a -> 6e57ad774: its commit, apply and paint cost more per frame (perf-sidebar 3.9 -> 4.5 ms at p95, perf-tree-filter 3.6 -> 4.0, perf-review-threads 7.6 -> 8.4 at its slowest frame) while rundr's own view got cheaper and the first frame went from 32 to 17 ms; accepted by the owner on 23 Dec"
+    },
+    "perf-sidebar": {
+      "p95": 17.375,
+      "max": 21.648,
+      "reason": "Rune d1bc8097a -> 6e57ad774: its commit, apply and paint cost more per frame (perf-sidebar 3.9 -> 4.5 ms at p95, perf-tree-filter 3.6 -> 4.0, perf-review-threads 7.6 -> 8.4 at its slowest frame) while rundr's own view got cheaper and the first frame went from 32 to 17 ms; accepted by the owner on 23 Dec"
+    },
+    "perf-tree-filter": {
+      "p95": 15.462,
+      "max": 16.762,
+      "reason": "Rune d1bc8097a -> 6e57ad774: its commit, apply and paint cost more per frame (perf-sidebar 3.9 -> 4.5 ms at p95, perf-tree-filter 3.6 -> 4.0, perf-review-threads 7.6 -> 8.4 at its slowest frame) while rundr's own view got cheaper and the first frame went from 32 to 17 ms; accepted by the owner on 23 Dec"
     }
   }
 }

@@ -47,7 +47,7 @@ fn main() {
         };
         let (w, h) = (200 * cw, 60 * ch);
         let viewport = (w as f32 / scale, h as f32 / scale);
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let format = rune::wgpu::TextureFormat::Rgba8Unorm;
         let mut renderer = Renderer::new(&gpu.device, format);
         renderer.set_srgb_blend(true);
         let mut rt = Runtime::new(Fixture { term: term.clone() }, view, viewport, Env::new(true, scale));
@@ -69,7 +69,7 @@ fn main() {
                     Compositor::<Fixture>::render(&mut compositor, &mut f);
                 }
                 gpu.queue.submit([encoder.finish()]);
-                gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+                gpu.device.poll(rune::wgpu::PollType::wait_indefinitely()).expect("poll");
                 times.push(started.elapsed().as_secs_f64() * 1000.0);
             }
             // The first frames fill the glyph atlas.

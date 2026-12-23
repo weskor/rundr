@@ -104,21 +104,19 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, near: [Option<&TabInfo>; 2], words:
     item.decorate(move |e, _| {
         let e = if selected { e.box_shadow(ring) } else { e };
         // Over the kit's placeholder in the end slot, which gives its place to the close button under the pointer (the slot's hover group).
-        let e = match mark {
-            Some((words, dot)) => e.description(words).child(el().key("tab-state").w(TAB_SLOT).pin(None, Some(0.0), Some(TAB_SLOT_END), Some(0.0)).center().inert().a11y_hidden().group_opacity(1.0, 0.0).child(dot)),
-            None => e,
-        };
+        let (words, dot) = mark.unzip();
+        let e = e.children(dot.map(|dot| el().key("tab-state").w(TAB_SLOT).pin(None, Some(0.0), Some(TAB_SLOT_END), Some(0.0)).center().inert().a11y_hidden().group_opacity(1.0, 0.0).child(dot)));
         // The kit's close is 20 pt: the ring round it makes it 24 to hit (`widgets::hit_ring`; the kit's own is `tab_strip/tab.rs`, `SLOT`).
         let e = e.children(rundr_ui::widgets::hit_ring(TAB_H, TAB_SLOT_END, TAB_SLOT, {
             let id = id.clone();
             move |s: &mut Rundr, tx: &mut Tx| s.run("tab.close", json!({ "id": id }), tx)
         }));
-        let e = crate::drag::tab(e, &id, lifted);
-        // A tab the keyboard reaches is brought into the strip's view (the kit scrolls only to the selected one) with its neighbours, so it stands clear of the 24 pt fade at the strip's edge; its ring is drawn inside it.
-        let e = e.focus_inset(pal).on_focus_change({ let ids = ids.clone(); move |_: &mut Rundr, on, tx: &mut Tx| if on { ids.iter().for_each(|id| tx.scroll_into_view_in("tabs-scroll", id.clone())) } });
-        e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
-            s.preview_dismiss(tx);
-            crate::menus::tab(s, &id, [press.x, press.y], tx)
+        rundr_ui::tab_width::on_pill(crate::drag::tab(e, &id, lifted), &id, |e| {
+            let (e, id) = (rundr_ui::tab_width::reached(crate::drag::tab_pill(e, &id).focus_inset(pal), words, "tabs-scroll", ids), id.clone());
+            e.on_secondary_press(move |s: &mut Rundr, press, tx: &mut Tx| {
+                s.preview_dismiss(tx);
+                crate::menus::tab(s, &id, [press.x, press.y], tx)
+            })
         })
     })
 }

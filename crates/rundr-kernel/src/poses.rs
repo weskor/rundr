@@ -352,8 +352,8 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("tabs-many", "tab-hover", &[Hover("t-tab3")]),
     // The tabs are one roving group: ← and → move between them, the selected one is the stop.
     // The window starts with the keyboard in the shown tab's terminal (it takes Tab), so F6 brings it to the titlebar first and the Tabs are counted from there.
-    Pose::new("tabs-many", "tab-focus", &[Region("titlebar"), Focus("t-tab4")]),
-    Pose::new("tabs-many", "tab-arrows", &[Region("titlebar"), Focus("t-tab4"), Key("Right"), Expect("t-tab5")]),
+    Pose::new("tabs-many", "tab-focus", &[Region("titlebar"), Focus("tab-pill-tab4")]),
+    Pose::new("tabs-many", "tab-arrows", &[Region("titlebar"), Focus("tab-pill-tab4"), Key("Right"), Expect("tab-pill-tab5")]),
     Pose::new("tabs-many", "tab-pressed", &[Press("t-tab3")]),
     Pose::new("tabs-many", "tabs-all-hover", &[Hover("tabs-all")]),
     // The titlebar's buttons and the sidebar's footer.
@@ -377,7 +377,7 @@ pub const WINDOW: &[Pose] = &[
     Pose::new("split", "footer-arrows", &[Focus("footer-repositories"), Key("Down"), Key("Down"), Key("Down"), Expect("footer-add-machine")]),
     // The regions: F6 goes round them, landing on the stop each had; Escape gives the keyboard back to the terminal.
     Pose::new("split", "region-sidebar", &[Region("sidebar"), Expect("space-sp1")]),
-    Pose::new("split", "region-titlebar", &[Region("titlebar"), Expect("t-tab1")]),
+    Pose::new("split", "region-titlebar", &[Region("titlebar"), Expect("tab-pill-tab1")]),
     Pose::new("split", "region-headers", &[Region("headers"), Expect("zoom-p1")]),
     Pose::new("split", "region-back-to-where-it-was", &[Region("titlebar"), Key("Tab"), Chord("ctrl+F6"), Chord("ctrl+shift+F6"), Expect("new-tab")]),
     Pose::new("split", "header-row-arrows", &[Region("headers"), Key("Right"), Expect("split-p1")]),

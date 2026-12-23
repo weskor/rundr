@@ -78,14 +78,13 @@ build fetches a few hundred MB into `~/.cargo/git`. Plain `cargo build -p rundr`
 `scripts/zig`, which runs Zig 0.16 through `mise` (version from `mise.toml`; `mise install` fetches it) if `mise` is on `PATH`, else the `zig` on `PATH`.
 To use another binary, set `RUNDR_ZIG` (used by the wrapper) or `ZIG` (replaces the wrapper) in your shell, or `ZIG` in your own `~/.cargo/config.toml`.
 
-The UI framework, [rune](https://github.com/anomalyco/rune), is pinned by `rev` in `Cargo.toml` as well (`rune`, `rune-kit`, and `rune-theme-opencode`, `rune-notify` in the crates' own manifests: one revision for all), with
-the `[patch.crates-io]` block that revision's own workspace carries (its vendored `wgpu-hal`, `winit`, `naga` and the rest: a dependency's patches do not reach the workspace that depends on it, so a bump
-of `rune` bumps those `rev`s too). `rune`'s features are listed in the workspace `Cargo.toml`: they include `tooling`, so a release build keeps `--list-scenes`, `--scene`, `--snap`, `--tree` and
-`--script` (debug builds always have them), and leave out `wayland-csd-title` and others that rune enables by default. `hunspell` and `media` are on although rundr does not name them: OpenCode's
-workspace asks for them, and `rune-parts` comes from that workspace (the comment above the list says why; `THIRD_PARTY_NOTICES.md` has `spellbook`, which `hunspell` links).
+The UI framework, [rune](https://github.com/anomalyco/rune), is pinned by `rev` in `Cargo.toml` as well (`rune`, `rune-kit`, and `rune-theme-opencode`, `rune-notify` and the rest: one revision for all).
+rundr followed the revision OpenCode (Rune) was on until that app ended in December 2026; it now picks its own. `rune`'s features are listed in the workspace `Cargo.toml`, each with what goes without it: read
+rune's new `default` list at every bump, because a feature that is missing fails no build. They include `tooling`, so a release build keeps `--list-scenes`, `--scene`, `--snap`, `--tree` and `--script` (debug
+builds always have them).
 
 OpenCode (Rune)'s `opencode-ui` (MIT) draws the Changes view's chrome and `opencode-code-view` the Files pane's file view and a few pieces the diff shares (the find bar, the plus button, the line colours); the diff itself is the kit's `rune_kit::diff::DiffView` (`rune-kit`), over rundr's adapters in `crates/features/review/src/kit/`, `crates/features/walkthrough/src/excerpt_kit.rs` and `crates/rundr-ui/src/kitdiff/`. The two OpenCode crates are vendored in `vendor/opencode/` at one revision (`vendor/opencode/REV`) with rundr's patches, with a
-two-file cut of `opencode-kit`; `opencode-search` and `rune-parts` are git dependencies at the revision `vendor/opencode/GIT_REV` names. They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,
+two-file cut of `opencode-kit`; `opencode-search` is a git dependency at the revision `vendor/opencode/GIT_REV` names, and `rune-parts` an unmodified copy from it in `vendor/rune-parts/` (as a git dependency it would bring that workspace's older rune). They are vendored, not pinned, because the crates' own workspace turns on `serde_json/preserve_order`,
 which would reorder the keys of every JSON object rundr writes. `opencode-i18n`, the words of those crates' labels, is vendored at `GIT_REV` with its English catalogs only: built as it is upstream it puts 63 locales' messages
 in the binary (about 12 MiB), and rundr has one language.
 
@@ -540,7 +539,7 @@ The workspace is layered (the rules, the Host traits and the numbers are in [`do
 
 - `crates/rundr-core`: the protocol and the shared model, no UI (`hc` connection, layout tree,
   layout documents, sync with the core).
-- `crates/rundr-term`: libghostty-vt screen state plus a rune element and a wgpu pass that draws
+- `crates/rundr-term`: libghostty-vt screen state plus a rune element and a GPU pass (through `rune::wgpu`) that draws
   the grid.
 - `crates/rundr-explain`, `crates/rundr-automations`: the walkthrough generator and the automation engine, no UI.
 - `crates/rundr-kernel`: what a feature may count on from the window with no UI (command descriptors, the registry a feature lists its commands and palette entries in, the host traits).

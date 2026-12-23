@@ -139,6 +139,6 @@ fn a_press_on_stop_the_port_chip_or_a_busy_tabs_close_reaches_that_control() {
     tap(&mut rt, "/ports-p2");
     assert_eq!(crate::hosts::overview::OPENED.with(|o| o.borrow().len()), 1, "the chip opened the port in the browser");
     let mut rt = window("tabs-many");
-    tap(&mut rt, "/t-tab3/pill/status/close/#0");
+    tap(&mut rt, "/t-tab3/close/#0");
     assert!(rt.state.model.tabs().all(|t| t.id != "tab3"), "the busy tab's close closed the tab (the state mark over it took no press)");
 }

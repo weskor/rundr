@@ -4,6 +4,7 @@
 use crate::draw::{Atlas, AtlasGlyph};
 use crate::font::{FontSet, GlyphRef};
 use crate::sprites;
+use rune::wgpu;
 use std::collections::HashMap;
 
 const MASK_SIZE: u32 = 2048;

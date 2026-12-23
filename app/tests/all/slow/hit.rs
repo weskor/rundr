@@ -102,7 +102,7 @@ fn a_tab_closes_from_2_pt_inside_its_close_box_and_the_press_2_pt_outside_it_is_
 #[test]
 fn the_tab_s_hit_ring_is_round_the_kit_s_close_button_touching_it_on_every_side() {
     let els = tree("change-review", &[]);
-    let button = els.iter().find(|e| e["role"] == "button" && e["path"].as_str().is_some_and(|p| p.ends_with("/t-tab2/pill/status/close/#0"))).expect("the kit's close button");
+    let button = els.iter().find(|e| e["role"] == "button" && e["path"].as_str().is_some_and(|p| p.ends_with("/t-tab2/close/#0"))).expect("the kit's close button");
     let [x, y, w, h]: [f32; 4] = serde_json::from_value(button["rect"].clone()).unwrap();
     assert_eq!((w, h), (20.0, 20.0), "the kit's close is 20 pt");
     let ring = |piece: &str| rect(&els, piece, &format!("t-tab2/{piece}"));

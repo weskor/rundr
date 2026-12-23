@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app", "crates/features/repositories"]
+members = ["vendor/rune-parts", "crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app", "crates/features/repositories"]
 
 [workspace.package]
 edition = "2024"
@@ -48,45 +48,46 @@ rundr-feature-review = { path = "crates/features/review" }
 #   [patch."https://github.com/herdrdev/herdr-app"]
 #   ghostty-sys = { path = "/path/to/herdr-app/crates/ghostty-sys" }
 ghostty-sys = { git = "https://github.com/herdrdev/herdr-app", rev = "a547b16ccb5e8811b2dd8b3b901d31df8f05e55a" }
-# rune, at the revision OpenCode (Rune) `015fd9139` builds against. rundr builds with `default-features = false` and names what it uses. Taken: `accessibility`, `dbus`,
-# `embedded-fonts`, `metal-backend`, `png`, `svg`, `tooling`, `x11` and `wayland-csd-frame` as before (`x11`: without it a Linux build has no X11 window backend;
-# `wayland-csd-frame`: the frame, without a title, of a Wayland window on a compositor that draws none: rundr draws its own title bar and a window without the frame has no
-# edges to resize by); `ogg-audio` for the done sound (it is `macos-media` and `rune-media/ogg-audio`: `rune-media`, which is now a feature of `rune` that `ogg-audio` turns on
-# by itself, plus the `symphonia` and `opuscule` decoders); and the raster codecs, which Rune made features (all in its default; with one off a picture of that kind does not
-# decode, nothing fails to build): `jpeg`, `gif`, `webp`, `bmp`, `ico`, for the Files pane's picture preview (`crates/features/files/src/codecs_tests.rs` decodes each). Left out:
-# `icc` (conversion of an embedded colour profile to sRGB through `moxcms`; the `image` crate links `moxcms` whatever rune says, and PNG's own `cICP` tags are read without it),
-# `pdf-preview` (a macOS PDF page rasteriser the Files pane does not use), `audio-decode` (no clip playback), `wayland-csd-title` (a title in that frame), `jspi`, `web-video` and
-# `webgl` (web builds only), `speech`, `woff2`, `avif`, `jxl`, `exr`, `heif`. `rune-render/default` and the other sub-crate defaults the list names are those same features again.
-# Two that rundr does not name are on anyway: `rune-parts` is a git dependency of OpenCode's workspace, which asks `rune` for `hunspell` (spell check of text fields through the
-# MPL-2.0 `spellbook`, in THIRD_PARTY_NOTICES.md) and `media` (`rune-media`: players and the native video surface), and cargo unifies features: taking `rune-parts` with its `view`
-# feature, as the app and `rundr-ui` do, takes both (`rundr-explain` takes it without and links no `rune` through it). `tooling` links
-# `--scene`, `--snap`, `--tree` and `--script` into release builds too (debug builds always have them). The phase clocks that `rundr --scene NAME --measure`
-# reads (`frame-profile`) are `rundr-perf`'s own feature of rune, so a release build does not have them.
-rune = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232", default-features = false, features = [
-    "accessibility", "bmp", "dbus", "embedded-fonts", "gif", "ico", "jpeg", "metal-backend", "ogg-audio", "png", "svg", "tooling", "wayland-csd-frame", "webp", "x11",
+# rune, at a revision of its own: OpenCode (Rune), whose pin rundr followed, ended on 16 December 2026 at `015fd9139`. One revision for every `anomalyco/rune` dependency in every Cargo.toml
+# (`scripts/guardrails.sh tables-check`). rundr builds with `default-features = false` and names what it uses. **A bump reads the new `default` list first**: Rune keeps making parts of itself features,
+# and one that is missing here fails no build: the thing it does is silently not done (a text field that takes no key, a terminal that draws nothing). Taken, by what goes without:
+# - the terminal's own shader (`crates/rundr-term/src/term.wgsl`): `metal-wgsl-compiler` (a Mac; it implies `wgsl-compiler`, every other system), with `rune::wgpu::register_wgsl_compiler` at the start;
+# - the interface: `text-edit`, `text-selection`, `virtual-list`, `css-grid`, `app-drag`, `desktop-shell` (dialogs, opening and revealing paths, badges, popups), `layer-effects` (blur, layers),
+#   `macos-standard-menus` (Edit and Window with their keys), `hunspell` (spell check of text fields);
+# - drawing less: `retained-paint`, `partial-damage`, `cpu-boot` (the first frame before the GPU is up);
+# - glyphs as they were: `aat`, `autohint`, `tt-hinting`, `embedded-fonts`;
+# - pictures (`crates/features/files/src/codecs_tests.rs` decodes each): `png`, `jpeg`, `gif`, `webp`, `bmp`, `ico`, `animated`, `svg`, `svg-raster`, `animated-icons`;
+# - the system: `accessibility`, `dbus`, `metal-backend`, `x11` (without it a Linux build has no X11 window), `wayland-csd-frame` (without it a Wayland window on a compositor that draws no frame has no edges
+#   to resize by), `ogg-audio` and `windows-media` (the done sound).
+# Left out: `icc` (an embedded colour profile), `pdf-preview`, `audio-decode`, `wayland-csd-title`, `terminal-grid` (Rune's own terminal; rundr has its own), `speech`, `woff2`, `avif`, `jxl`, `exr`, `heif`, and what
+# only the web has: `jspi`, `web-browser`, `web-video`, `webgl`, `memory-inspect`. `tooling` links `--scene`, `--snap`, `--tree` and `--script` into release builds too (debug builds always have them). The
+# phase clocks that `rundr --scene NAME --measure` reads (`frame-profile`) are `rundr-perf`'s own feature of rune, so a release build does not have them.
+rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = [
+    "aat", "accessibility", "animated", "animated-icons", "app-drag", "autohint", "bmp", "cpu-boot", "css-grid", "dbus", "desktop-shell", "embedded-fonts", "gif", "hunspell", "ico", "jpeg", "layer-effects",
+    "keys-overlay", "macos-standard-menus", "metal-backend", "metal-wgsl-compiler", "ogg-audio", "partial-damage", "png", "retained-paint", "svg", "svg-raster", "text-edit", "text-selection", "tooling", "tt-hinting",
+    "virtual-list", "wayland-csd-frame", "webp", "windows-media", "x11",
 ] }
 # The kit without its eleven "studio" widgets, as OpenCode takes it: `rune-kit` is a facade that always builds them. The crate is still `rune_kit` in code. Its default,
 # `syntax` (the built-in highlighter), stays on: the code view, the diff and the Markdown fences use it. `markdown` is asked by the crates that draw Markdown.
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
 # OpenCode (Rune) (anomalyco/opencode-rune, MIT; see THIRD_PARTY_NOTICES.md). `opencode-ui`, `opencode-code-view` and a
 # two-module cut of `opencode-kit` are vendored (`vendor/opencode/`, at `vendor/opencode/REV`, rebuilt by `scripts/vendor-opencode.sh`, patches in `vendor/opencode/PATCHES.md`): rundr
 # patches the viewer, and the crates' own workspace turns on `serde_json/preserve_order`, which, as a git dependency, would reorder the keys of every JSON
-# object rundr writes. `opencode-search` and `rune-parts` are the unmodified crates, git dependencies at `vendor/opencode/GIT_REV` (`015fd9139`): a git
-# dependency on a crate of that workspace takes the workspace's own `rune` pin, and at that revision it is the Rune above, so there is one `rune` in the build.
+# object rundr writes. `opencode-search` is the unmodified crate, a git dependency at `vendor/opencode/GIT_REV` (`015fd9139`, the last commit there): it depends on no `rune`.
 # `opencode-i18n` (the words of the vendored crates' labels) is vendored at that same revision with its English catalogs only: its build puts every locale's messages in the
 # binary (63 of them, about 12 MiB), and rundr never switches the language. `rune-i18n` is what it is built on (its `codegen` feature writes the catalog at build time).
 opencode-ui = { path = "vendor/opencode/crates/opencode-ui" }
 opencode-code-view = { path = "vendor/opencode/crates/opencode-code-view" }
 opencode-kit = { path = "vendor/opencode/crates/opencode-kit" }
 opencode-i18n = { path = "vendor/opencode/crates/opencode-i18n" }
-rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
 opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "015fd9139798e77a7f8a1de9cf5e7d4be256acb8" }
-# The generated `ui` blocks' parser, checker and catalog (and, with its `view` feature, their drawing: `app`), unmodified at that revision too: it depends on nothing
-# but `rune` (the same revision as above, so the one crate), which the generator's checker (`rundr-explain`, without `view`) does not even link.
-rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "015fd9139798e77a7f8a1de9cf5e7d4be256acb8" }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
+# The generated `ui` blocks' parser, checker and catalog (and, with its `view` feature, their drawing: `app`), unmodified from that revision but vendored (`vendor/rune-parts/`): as a git dependency it would
+# bring its own workspace's older `rune` with it. The generator's checker (`rundr-explain`, without `view`) does not link `rune` at all.
+rune-parts = { path = "vendor/rune-parts" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
+rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
 anyhow = "1"
 async-channel = "2"
 serde = { version = "1", features = ["derive"] }
@@ -96,21 +97,7 @@ sha1 = "0.11"
 sha2 = "0.11"
 tempfile = "3"
 
-# Rune's own copies of crates it patches (`vendor/` in the rune repo, at the same rev as `rune` above: keep them equal). A dependency's
-# `[patch]` does not reach the workspace that depends on it, so rundr repeats them. wgpu-hal: partial presents, device-loss handling (rune-gpu
-# calls them, so a build without the patch does not compile); winit and sctk-adwaita: Wayland corner radius and early system reads, and the
-# keep-alive of `zwp_text_input_v3` across seat capability changes; naga: constant-folding fix (gfx-rs/wgpu#7793); parley_engine: UAX #9
-# rule L1 and shaping caches. The same five as OpenCode (Rune)'s own `[patch.crates-io]` at `015fd9139` (it also patches `libmimalloc-sys`, which rundr does not link). The
-# AccessKit adapters (`accesskit_windows`, `accesskit_macos`, `accesskit_atspi_common`) are no longer patched here: Rune builds them as its own crates, and a patch for one is
-# reported by cargo as not used.
-[patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
-
-# Test builds: the dependencies (rune's layout, text shaping, wgpu, png, regex) are optimised, rundr's own crates are not, and the debug info is line tables only (backtraces keep their
+# Test builds: the dependencies (rune's layout, text shaping, png, regex) are optimised, rundr's own crates are not, and the debug info is line tables only (backtraces keep their
 # lines, objects are smaller, links faster). The window tests draw real frames in process, which costs a few times less with optimised dependencies (measured: the warm rebuild, then the fast and the full tier).
 [profile.dev]
 debug = "line-tables-only"

@@ -105,7 +105,7 @@ it reads, with `cargo metadata`).
 
 | Layer | Crate | What it is | Depends on |
 |---|---|---|---|
-| vendor | `opencode-ui`, `opencode-code-view`, `opencode-kit`, `opencode-i18n` (`vendor/opencode/`) | OpenCode (Rune)'s design system, the Files pane's file viewer (and what the diff shares: the find bar, the plus button), two kit modules and the words of their labels (English only), vendored with patches (less what `vendor/opencode/DROPPED` lists: its diff viewer) | rune |
+| vendor | `opencode-ui`, `opencode-code-view`, `opencode-kit`, `opencode-i18n` (`vendor/opencode/`), `rune-parts` (`vendor/rune-parts/`) | OpenCode (Rune)'s design system, the Files pane's file viewer (and what the diff shares: the find bar, the plus button), two kit modules and the words of their labels (English only), vendored with patches (less what `vendor/opencode/DROPPED` lists: its diff viewer) | rune |
 | base | `rundr-when` | the one way a time is written (`when`: `ago`, `until`, `left`, `duration`, `short`, `full`), pure, so the engine and the window say a time alike; `rundr_kernel::when` and `rundr_ui::when` re-export it | jiff |
 | domain | `rundr-core`, `rundr-term`, `rundr-explain`, `rundr-power` | the herdr-core client, the layout model, the panes that are starting a terminal (`rundr_core::start`, `starts`: a machine, the placeholder, and what keeps a late terminal from being orphaned or doubled), the goodbye of a quitting window (`goodbye`: at most a second), the git looks at the terminals' folders (`folders`), what an agent's row unfolds (`activity`), the drag of a tab or a pane (`rundr_core::drag`: a machine and what the pointer is over), pane geometry (`rundr_core::geometry`: the neighbour in a direction, where a drag would land, how a seam resizes two siblings) and the git runner (`rundr_core::git`: the one place `git` is started, with a deadline), the alert sound's player (`rundr_core::sound`: the one place an MP3 player is started, `RUNDR_NO_SOUND` its seam), the TCP ports a terminal's process tree listens on (`rundr_core::ports`: `/proc` on Linux, `libproc` on macOS, pure parsers); the terminal grid and renderer; the walkthrough model, generator, store and coverage; the machine's wake from the system (`rundr-power`, IOKit by hand: the one crate with `unsafe`). No window | std, rune (term only) |
 | domain | `rundr-show` | what an agent shows in the Agent panel (`docs/agent-panel.md`): the spec and its check against the catalog, the answer and its check against the spec, one terminal's content as a machine, the table of them and its snapshot; no window, no socket, no clock, no disk | serde, serde_json |
@@ -128,7 +128,7 @@ graph TD
   features --> settings & ui & kernel & model & domain
   model --> settings & engine & kernel & domain
   settings --> ui & kernel & domain
-  ui --> vendor[opencode-ui, opencode-kit, opencode-code-view, opencode-i18n]
+  ui --> vendor[opencode-ui, opencode-kit, opencode-code-view, opencode-i18n, rune-parts]
   ui --> kernel
   engine --> domain
   service --> engine & domain
@@ -307,7 +307,7 @@ frame-like work: allocations, strings, a tree walk, a sort), so a slower or busi
 for each frame) and **a frame costs the second lowest of its 5 runs**: the script is the same, so frame k is the same work in each, a preemption, a cold cache or a stepped clock only add time, and one run that came cheap (a first frame that skipped something) must not decide a scene's max. The p50, p95 and max
 are those of the frames so made, over the lowest calibration of the runs (`scripts/perf/report.mjs`). Twenty passes of the gate on a quiet machine moved every scene's p95 and max by under 2 % (the lowest of each
 run's own figures, which this replaced, moved them by up to 9 %: the calibration loop's own jitter and one preempted frame). The table's `margin` is how far the nearer of p95 and max is from its limit. A scene that cannot
-meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is dropped when the scene meets the target. No scene has one now.
+meet the target has a **ceiling** in the file with its reason: a ratchet that `--update` only lowers, and that is dropped when the scene meets the target. `scripts/perf/budgets.json` lists the scenes that have one now.
 
 **How to run it.** `scripts/test.sh perf` (the same as `scripts/perf.sh`; `--no-build`, `--runs N`, `--out DIR`, one scene by name, `--startup-only`; `--update` lowers a budget, never raises one). It builds
 `--release` (about 30 s warm, 3 minutes cold), measures every stress scene in its own process with a temporary `RUNDR_HOME` and `TMPDIR`, no sound, no notification and no window, and prints a table. It takes about three

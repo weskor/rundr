@@ -11,7 +11,6 @@ rune.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 # The same versions rune builds with: one copy of each in the tree.
-wgpu = { version = "~30.0.1", default-features = false, features = ["std", "wgsl"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 swash = "0.2.10"
 fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
@@ -21,7 +20,7 @@ fancy-regex = "0.19"
 
 [dev-dependencies]
 # IBM Plex Mono, the face rundr ships, so the glyph tests need no font installed.
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
 base64 = "0.22"
 portable-pty = "0.9"
 tempfile.workspace = true

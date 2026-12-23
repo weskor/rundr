@@ -95,7 +95,6 @@ EOF
   printf '%s\n' "$REV" | put vendor/opencode/REV
   put Cargo.toml <<EOF
 [workspace.dependencies]
-rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
 opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "$RUNE" }
 [patch.crates-io]
@@ -103,7 +102,7 @@ winit = { git = "https://github.com/anomalyco/rune", rev = "$RUNE" }
 EOF
   put Cargo.lock <<EOF
 [[package]]
-name = "rune-parts"
+name = "opencode-search"
 source = "git+https://github.com/anomalyco/opencode-rune?rev=$REV#$REV"
 [[package]]
 name = "winit"
@@ -542,12 +541,12 @@ fails "tables-check: shard tests that never read SCENES are not the smoke test" 
 clean_tree
 printf '%s\n' "ffffffffffffffffffffffffffffffffffffffff" | put vendor/opencode/REV
 run tables-check
-fails "tables-check: rune-parts off vendor/opencode/REV fails" "is not vendor/opencode/REV"
+fails "tables-check: opencode-search off vendor/opencode/REV fails" "is not vendor/opencode/REV"
 
 clean_tree
 printf '%s\n' "ffffffffffffffffffffffffffffffffffffffff" | put vendor/opencode/GIT_REV
 run tables-check
-fails "tables-check: rune-parts off vendor/opencode/GIT_REV fails" "is not vendor/opencode/GIT_REV"
+fails "tables-check: opencode-search off vendor/opencode/GIT_REV fails" "is not vendor/opencode/GIT_REV"
 
 clean_tree
 printf '[package]\nname = "opencode-i18n"\n' | put vendor/opencode/crates/opencode-i18n/Cargo.toml
@@ -564,7 +563,7 @@ fails "tables-check: a vendored opencode-i18n with no revision written down fail
 clean_tree
 put Cargo.toml <<EOF
 [workspace.dependencies]
-rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
+opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "$RUNE" }
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "1111111111111111111111111111111111111111" }
@@ -575,7 +574,7 @@ fails "tables-check: a rune patch on another rev fails" "anomalyco/rune is on 2 
 clean_tree
 put Cargo.toml <<EOF
 [workspace.dependencies]
-rune-parts = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
+opencode-search = { git = "https://github.com/anomalyco/opencode-rune", rev = "$REV" }
 rune = { git = "https://github.com/anomalyco/rune", branch = "dev" }
 EOF
 run tables-check

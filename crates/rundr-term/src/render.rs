@@ -6,6 +6,7 @@ use crate::terminal::{self, Terminal};
 use rune::compose::{Compositor, Frame};
 use rune::compose::DeviceKey;
 use rune::render::{CLIP_WGSL, EffectSite};
+use rune::wgpu;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -244,7 +245,9 @@ struct Stats {
 }
 
 impl TermCompositor {
+    /// Also lets Rune compile this crate's shader: it builds only its own without being told, and a terminal then draws nothing.
     pub fn new() -> TermCompositor {
+        wgpu::register_wgsl_compiler();
         TermCompositor::default()
     }
 

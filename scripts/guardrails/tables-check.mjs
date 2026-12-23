@@ -14,7 +14,7 @@
 //              prefix of the scene list, or the smoke test: test code that reads `SCENES`, says `const SHARDS: usize = N;` and has the tests `smoke_scenes_0` to
 //              `smoke_scenes_<N-1>`, which draw every scene and story) or by a script of the repository, or is listed in scenes-proof-only.txt.
 //   revs       vendor/opencode/REV (or, where the file vendor/opencode/GIT_REV exists, that rev: the one the git dependencies are on, where it is not REV) is the rev of
-//              `opencode-search` and `rune-parts` (every `anomalyco/opencode-rune` dependency) in every Cargo.toml and in Cargo.lock, and every
+//              `opencode-search` (every `anomalyco/opencode-rune` dependency) in every Cargo.toml and in Cargo.lock, and every
 //              `anomalyco/rune` dependency and patch of every Cargo.toml and of Cargo.lock is on one rev. The vendored `opencode-i18n` has no rev in a manifest: the revision it
 //              was taken at (vendor/opencode/I18N_REV, written by scripts/vendor-opencode.sh) is the git dependencies' rev too.
 // Usage: scripts/guardrails.sh tables-check [-v] [--update [--allow-raise]]
@@ -215,7 +215,7 @@ if (sceneNames.length) {
 // ---- revs --------------------------------------------------------------------------------------------------------------------------------
 
 {
-  // The rev the git dependencies are on: REV, unless `GIT_REV` names another (the revision whose workspace pins the Rune rundr is on).
+  // The rev the git dependencies are on: REV, unless `GIT_REV` names another (the last one there is).
   const revFile = exists("vendor/opencode/GIT_REV") ? "vendor/opencode/GIT_REV" : "vendor/opencode/REV";
   const rev = exists(revFile) ? text(revFile).trim() : null;
   const cargoFiles = files().filter((f) => /(^|\/)Cargo\.toml$/.test(f) && !f.includes("node_modules/"));

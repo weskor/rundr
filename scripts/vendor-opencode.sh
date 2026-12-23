@@ -10,7 +10,7 @@
 #   OPENCODE_RUNE_REPO=/path/to/clone           clone from there instead of GitHub (offline); `--check` then also asks GitHub for REV and GIT_REV: a clone can hold a commit never published
 #
 # The revision `opencode-i18n` was taken at is written to vendor/opencode/I18N_REV; `scripts/guardrails.sh tables-check` fails when it is not GIT_REV (a moved GIT_REV with the catalog left behind).
-# `opencode-search` and `rune-parts` are not vendored: they are git dependencies in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV.
+# `opencode-search` is not vendored: it is a git dependency in the root Cargo.toml, pinned to the revision in vendor/opencode/GIT_REV. `rune-parts` is a plain copy from there, in vendor/rune-parts/.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
