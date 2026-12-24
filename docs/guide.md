@@ -634,7 +634,8 @@ A press on a notification brings the window to the front at what it was about: t
 
 **Updates** (`crates/features/updates/`). A downloaded rundr asks GitHub for a newer release soon after it starts and every four hours, while you use it, and downloads one in the background. Nothing changes until
 you say so: a row "Update rundr" appears over the sidebar's footer, its dialog says what is new, and **Restart and update** closes the window, puts the new version in place and opens it where you left it. Terminals,
-agents and a running automation go on. A version that does not come up is taken back, and Settings › Updates says so. Every update carries rundr's signature, and one without it is refused. The request carries
+agents and a running automation go on. That also holds when rundr was started as a systemd user service: the new window then runs in a scope of its own (`app-rundr-….scope`), no longer in that service.
+A version that does not come up is taken back, and Settings › Updates says so. Every update carries rundr's signature, and one without it is refused. The request carries
 rundr's version and nothing about you. Settings › Updates (or "Check for updates…" in the palette) shows the version, checks now, and has the switch "Check for updates automatically" (`check_updates`).
 On Linux the download installs itself: `bin/rundr --install-linux` puts it in `~/.local/lib/rundr`, with its entry in the launcher and `~/.local/bin/rundr`; `rundr --uninstall-linux` takes that away and leaves your
 settings. A copy built from the source does not update itself. When the launcher still opens a build

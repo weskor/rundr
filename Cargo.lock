@@ -1544,6 +1544,7 @@ name = "rundr-feature-updates"
 version = "0.0.0"
 dependencies = [
  "opencode-ui",
+ "rundr-core",
  "rundr-kernel",
  "rundr-settings",
  "rundr-skills",

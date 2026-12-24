@@ -89,6 +89,11 @@ pub fn run_if_asked(version: &'static str) {
             Err(why) => eprintln!("rundr: the launcher's old entry stays: {why}"),
         }
     }
+    // Before the swap, and before the old window leaves. The update goes on when this fails: at worst the new version is in place and its window has to be opened by hand.
+    #[cfg(target_os = "linux")]
+    if let Some(update) = rune_update::apply::parse_linux_apply_argv(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
+        rundr_core::scope::leave_service(&update.updates.join("apply.log"));
+    }
     let host = rune_update::apply::ApplyHostConfig::new(|| None);
     #[cfg(target_os = "linux")]
     let host = host.with_linux(move || linux(version));

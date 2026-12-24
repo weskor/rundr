@@ -27,6 +27,7 @@
 //!   `~/.local/bin` and the other usual install places, the login shell's
 //!   PATH) and checks that it says `hc …`. [`hc::Core::connect`] uses it.
 //! - [`spawn`]: starts programs without a console window on Windows.
+//! - [`scope`]: takes the updater's helper out of the systemd service rundr was started as (Linux).
 //! - [`git`]: the one runner of `git` (with a deadline, no optional locks) and what it says about a terminal's folder: branch, distance from upstream, which repository.
 //! - [`geometry`]: pane geometry from the rects a layout reported: the neighbour in a direction, where a dragged pane would land, how a divider drag resizes two siblings (pure).
 //!
@@ -73,6 +74,8 @@ pub mod hc;
 pub mod launch;
 pub mod listing;
 pub mod layout;
+#[cfg(target_os = "linux")]
+pub mod scope;
 pub mod layout_sync;
 pub mod machine_add;
 pub mod machine_state;
