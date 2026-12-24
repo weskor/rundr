@@ -2,6 +2,12 @@
 
 What changed for the people who use rundr, newest first. The text of a version is also the text of its release.
 
+## 0.1.2
+
+- **Sidebar.** The line under a space is easier to read, and each state has a mark of its own: a dashed ring for a draft, a ring with a dot in review, a half-filled ring while checks run, a green check for approved, a red cross for what needs work, and a bolt for what an automation did.
+- **Sidebar.** Worktrees that are folded away are counted right after the name (`2 ›`), not as a `+2` that looked like a diff.
+- **Linux.** After an update, rundr opens again when it was started as a systemd user service. The version you update from does this, so it works for updates after this one: if rundr does not come back after updating to 0.1.2, open it by hand once.
+
 ## 0.1.1
 
 - **Linux.** Installing over a rundr you built yourself now moves the launcher to the new copy too. Before, the launcher went on opening the old build.
