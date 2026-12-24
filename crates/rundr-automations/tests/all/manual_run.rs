@@ -53,6 +53,8 @@ fn a_manual_automation_never_fires_by_itself_and_a_run_by_hand_is_delivered_as_i
     assert_eq!(h.typed[0].text, "hello");
     assert_eq!(h.typed[0].at, Rest::Idle, "the same delivery as an automation's: an agent at rest, `if: idle`, no `force` (the call has none)");
     assert_eq!(info(&h, &a, &id).status, Status::Active, "a manual run does not finish it");
+    let last = h.engine.latest_run(&a.key, 0).expect("it ran");
+    assert_eq!((last.failed, last.sent_to.as_deref()), (false, Some(h.typed[0].terminal.as_str())), "whose work the sidebar says is this run's");
     h.advance(61);
     let out = h.engine.run_now(By::Window, &id, &a.key, None, h.now).unwrap();
     h.run(out);

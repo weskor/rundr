@@ -3,6 +3,8 @@
 //! the window lists them after its own (`app/src/stories`, `ORDER`).
 
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
+use crate::line_sign::{Auto, Sign};
+use crate::rows::{Mark, Row, Standing};
 use crate::story::{Ctx, Registry, Story, states};
 use crate::tokens::{self, On, border::Borders as _, radius, space, ty};
 use crate::{buttons, card, command, page, problem, when, widgets};
@@ -22,6 +24,7 @@ pub fn register<H: 'static>(r: &mut Registry<H>) {
         Story::new("empty-state", "Status", "An empty state: a title, a line, one action", empty::<H>),
         Story::new("failed-state", "Status", "The earlier failed state of the empty card: why, in words, and a way to try again (see problem-failed)", failed::<H>),
         Story::new("agent-states", "Pieces", "agent_mark: working, idle, done, needs you, failed, at 7, 14 and 24 pt, live and still", agent_states::<H>),
+        Story::new("line-signs", "Pieces", "rows::Row::under: a request\u{2019}s line and an automation\u{2019}s, in each state", line_signs::<H>),
         Story::new("problem-failed", "Pieces", "problem::Failed: at 200×260 (a terminal pane), 300×400 and 1,000×700: a terminal, a boot, no agent, git busy", problem_failed::<H>),
         Story::new("problem-waiting", "Pieces", "problem::Waiting: a terminal still starting, a walkthrough being written", problem_waiting::<H>),
         Story::new("page-header", "Pieces", "page::Header and split: the two pages\u{2019} real shapes under one header", page_header::<H>),
@@ -115,6 +118,34 @@ fn agent_states<H>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
         table = table.child(line);
     }
     table
+}
+
+fn line_signs<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {
+    let (k, c) = (ctx.k, tokens::colors(ctx.dark));
+    let request = |standing, draft, checking| Sign::Request { standing, draft, checking };
+    let lines = [
+        ("holiday-banner", "!565 draft", None, request(Standing::Open, true, false)),
+        ("search-by-tag", "!566 in review", None, request(Standing::Open, false, false)),
+        ("order-events", "!567 checks running", None, request(Standing::Open, false, true)),
+        ("refund-tables", "!568 approved", None, request(Standing::Done, false, false)),
+        ("retry-the-deploy", "!569 checks failing", None, request(Standing::Blocked, false, false)),
+        ("rotate-the-keys", "Pipeline failed \u{2192} fix it", Some("2 h ago"), Sign::Automation(Auto::Ran)),
+        ("cache-the-totals", "Pipeline failed \u{2192} fix it", Some("working"), Sign::Automation(Auto::Working)),
+        ("a-longer-branch-name", "Reviewer commented \u{2192} look at the thread", Some("failed"), Sign::Automation(Auto::Failed)),
+    ];
+    let branch = || rune::icon(&ic::BRANCH, ic::BRANCH.view).color(c.icon_muted);
+    let rows = lines.into_iter().enumerate().map(|(i, (name, words, tail, sign))| {
+        let r = Row::new(format!("story-line-{i}"), name).lead(branch()).depth(1).quiet(true).selected(i == 5).under(words, sign, format!("{name}: {words}"), words, |_: &mut H, _: &mut rune::Tx| {});
+        // An agent at work turns at the row's end, and the line's sign holds still.
+        let r = if sign == Sign::Automation(Auto::Working) { r.mark(Mark::State(AgentState::Working)) } else { r };
+        match tail {
+            Some(tail) => r.under_tail(tail),
+            None => r,
+        }
+        .build(k)
+        .label(name)
+    });
+    col().key("story-line-signs").w(space::W_SIDEBAR).px(space::S4).py(space::S4).fill(c.deep).children(rows)
 }
 
 fn problem_failed<H: 'static>(ctx: &Ctx<H>, _layer: &mut Vec<El>) -> El {

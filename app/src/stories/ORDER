@@ -43,6 +43,7 @@ avatars
 empty-state
 failed-state
 agent-states
+line-signs
 problem-failed
 problem-waiting
 page-header

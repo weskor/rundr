@@ -43,11 +43,13 @@ UI thread (`git.rs`: in this process for a folder here, through the core's `mach
 terminal's folder changes, when a local repository's HEAD, reflog or fetch record changes, and on a timer (60 seconds, while the window is in front)
 for what moves no file, such as a push. A worktree space (a linked checkout of a repository whose main checkout is a space) sits under that
 space, in the main checkout's machine group, with the branch icon in place of an avatar. A space whose branch has an open
-request (in practice a worktree) is a taller row with a second line under its name: a dot and the summary (`!565 in review` on GitLab,
+request (in practice a worktree) is a taller row with a second line under its name: a sign and the summary (`!565 in review` on GitLab,
 `#12 in review` on GitHub; the word is the first that applies of draft, conflicts, checks failing, changes requested, checks running, approved, in review),
-the dot being the danger colour for failing checks, conflicts or changes requested, the success colour for approved, and the plain waiting colour otherwise; a summary too long for the sidebar ends in an ellipsis.
+the sign being a red disc with a cross for failing checks, conflicts or changes requested, a green one with a check for approved, a ring with a dot in it in review, a dashed ring for a draft, and a half-filled ring while checks run; a summary too long for the sidebar ends in an ellipsis.
 Pressing the line opens that space's Changes view on its Overview (the request's checks and reviewers); pressing the rest of the row selects the space, and a drag that starts on the line drags the row. The line is a button
 of its own and a Tab stop of its own. The folded sidebar has no line (its cells keep the agents' dot; the request is in the cell's tooltip).
+What an automation did there and you have not looked at yet is a bolt: at the end of the request's line, or a line of its own (`Pipeline failed → fix it · 2 h ago`) when there is no request, when it failed (red), and while
+the agent it wrote to works ("working"). Pressing it opens the space's Activity. A checkout whose worktrees are folded away says how many after its name (`Payments API 2 ›`); a press there shows them.
 rundr finds the request itself (`requests.rs`, `rundr-explain`'s `forge.rs` and `forge/watch.rs`; `docs/requests.md` says it all): in the background, for each space on this computer whose folder is a
 checkout on a branch with a GitHub or GitLab `origin`, `gh pr list --head <branch>` or `glab mr list --source-branch <branch>` (reads only, whatever the watcher does by itself: rundr writes nothing to a forge; the branch is always an argument of its own, no prompts, 30 seconds at most). Once it has found the request it asks about it by number: first a cheap
 *fingerprint* (state, mergeability, head commit, time of the last update, the checks' figures, who approved, how many comments: one GraphQL query, through `glab api graphql` or `gh api graphql`), and everything

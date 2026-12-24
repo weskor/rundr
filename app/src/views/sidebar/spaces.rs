@@ -1,7 +1,7 @@
 //! The spaces: a head with New space, a row each (worktrees nested under their main checkout's), a head per machine once there is more than one, and the rail the list folds to.
 //!
 //! A space's row says its name and, at its end, the one thing it has to say: its agents' most urgent state (a danger dot for needs you, the ring spinner for working, an accent dot for
-//! done), else the commits it is ahead of or behind its upstream (`↑3`), else nothing. A space with a request has a second line under its name: the request's dot and words, a button that
+//! done), else the commits it is ahead of or behind its upstream (`↑3`), else nothing. A space with a request has a second line under its name: the request's sign and words, a button that
 //! opens its Overview. The place, ahead and behind in words, the request's title and an automation's message are the row's tooltip; the change chip is its action on hover; "asleep" and
 //! "Not connected" are a dot and a tooltip on the machine's head. The rail has no line: the request is its cell's tooltip.
 
@@ -13,7 +13,7 @@ use rundr_explain::forge::space_requests::Request;
 use rundr_core::machine_state::Reach;
 use rundr_core::drag::Source;
 use rundr_core::space_folders::{self, Line};
-use rundr_core::spaces::{self, Placed, Tail};
+use rundr_core::spaces::{self, Placed};
 use rundr_feature_spaces::view as folders;
 use crate::state::Rundr;
 use rundr_ui::theme;
@@ -21,6 +21,7 @@ use rune::{Cursor, El, Tx, col, el, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::AgentState;
+use rundr_ui::line_sign::{Auto, BOLT, Sign};
 use rundr_ui::motion::Reason;
 use rundr_ui::rows::{Head, Mark, Row, Standing, cell, moving};
 use rundr_ui::tokens::{self, radius, space, ty};
@@ -124,7 +125,6 @@ fn group_rows(cx: &Ctx, placed: &[Placed], machine: Option<&str>, out: &mut Vec<
         let sp = &s.model.spaces[p.item];
         let movable = spaces::can_relocate(&items, placed, p.item) || (foldered && !p.tree);
         let request = request_of(cx, sp);
-        // What an automation did there and the person has not seen takes the row's one line; the request has it back after the look (and is in the tooltip meanwhile).
         let trace = autos_trace(s, &sp.id);
         height += if request.is_some() || trace.is_some() { rundr_ui::rows::H_UNDER } else { space::H_CONTROL };
         out.push(moving(&sp.id, space_row(cx, p, request, trace, movable, lifted.contains(&sp.id), fold), Reason::Fold));
@@ -135,7 +135,7 @@ fn group_rows(cx: &Ctx, placed: &[Placed], machine: Option<&str>, out: &mut Vec<
 /// What the space `item` has to say when a fold hides its row: its agents' most urgent word, or `failed` for a request or an automation in trouble.
 fn hidden_word<'a>(cx: &'a Ctx, item: usize) -> &'a str {
     let sp = &cx.s.model.spaces[item];
-    let trouble = request_of(cx, sp).is_some_and(|r| Standing::of(&r.status) == Standing::Blocked) || autos_trace(cx.s, &sp.id).is_some_and(|t| t.standing == Standing::Blocked);
+    let trouble = request_of(cx, sp).is_some_and(|r| Standing::of(&r.status) == Standing::Blocked) || autos_trace(cx.s, &sp.id).is_some_and(|t| t.sign == Auto::Failed);
     space_folders::urgent([cx.space_status.get(&sp.id).copied().unwrap_or_default(), if trouble { "failed" } else { "" }])
 }
 
@@ -161,16 +161,6 @@ fn request_of<'a>(cx: &'a Ctx, sp: &rundr_core::model::Space) -> Option<&'a Requ
     cx.requests.get(sp.request_key().as_ref())
 }
 
-/// What a row says at its end when no agent of the space has anything more urgent: the commits it is ahead of or behind its upstream, as one count.
-fn counts(tail: &Tail) -> Mark {
-    match (tail.ahead, tail.behind) {
-        (0, 0) => Mark::None,
-        (a, 0) => Mark::Count(format!("\u{2191}{a}")),
-        (0, b) => Mark::Count(format!("\u{2193}{b}")),
-        (a, b) => Mark::Count(format!("\u{2191}{a}\u{2193}{b}")),
-    }
-}
-
 /// One space: its avatar (a worktree nested under its checkout: the branch icon), its name, and at its end its state; the words that used to follow are in its tooltip.
 fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace>, movable: bool, lifted: bool, fold: Option<(bool, Vec<usize>)>) -> El {
     let (s, k) = (cx.s, cx.k);
@@ -186,9 +176,9 @@ fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace
     // An automation typed into one of its agents' terminals and the line is not yet dealt with: a clock where nothing more urgent is (which and when are in the tooltip).
     let waiting: Vec<String> = cx.agents.iter().filter(|a| a.space == id).filter_map(|a| rundr_feature_automations_ui::autos_mark_words(s, &a.address)).collect();
     let mark = match top {
-        "blocked" | "failed" | "done" | "working" => Mark::Dot(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
+        "blocked" | "failed" | "done" | "working" => Mark::State(AgentState::from_word(top).unwrap_or(AgentState::Idle)),
         _ if !waiting.is_empty() => Mark::Glyph(&rundr_ui::icons::CLOCK, tokens::colors(k.dark).warning),
-        _ => counts(&tail),
+        _ => folders::counts(&tail),
     };
     // The row says its name, so the tooltip starts with what it does not: the folder.
     let mut tip = tail.lines();
@@ -200,7 +190,7 @@ fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace
     });
     tip.extend(waiting);
     tip.extend(hidden_lines(cx, hidden));
-    let lead = if p.tree { branch_mark(k, selected) } else { avatar(cx, &id, &name) };
+    let lead = if p.tree { folders::branch_mark(k, selected) } else { avatar(cx, &id, &name) };
     let mut r = Row::new(format!("space-{id}"), name.clone()).lead(lead).depth(u8::from(p.tree)).selected(selected).behind(cx.s.page_front()).quiet(true).mark(mark);
     // Two spaces of one name: the folder's parent after it, faint.
     if let Some(note) = cx.twins.get(&id) {
@@ -214,15 +204,23 @@ fn space_row(cx: &Ctx, p: Placed, request: Option<&Request>, trace: Option<Trace
     if let Some(entry) = s.change_entry(&id) {
         r = r.action(change_chip(k, &id, entry));
     }
-    if let Some(trace) = trace {
-        let (space, tip) = (id.clone(), format!("Open Activity \u{b7} {}", trace.words));
-        r = r.under(trace.words, trace.standing, format!("{name}: {tip}"), tip, move |s: &mut Rundr, tx: &mut Tx| s.run("automations.open", json!({ "space": space, "tab": "activity" }), tx));
-    } else if let Some(request) = request {
-        let space = id.clone();
-        r = r.under(request.summary.clone(), Standing::of(&request.status), format!("{name}: {}. Open its Overview", request.tip()), format!("Open Overview \u{b7} {}", request.tip()), move |s: &mut Rundr, tx: &mut Tx| {
-            s.run("change.open", json!({ "space": space }), tx);
-            s.run("change.mode", json!({ "mode": "overview" }), tx);
-        });
+    let activity = |space: String| move |s: &mut Rundr, tx: &mut Tx| s.run("automations.open", json!({ "space": space, "tab": "activity" }), tx);
+    match (trace, request) {
+        (Some(trace), request) if trace.leads() || request.is_none() => {
+            let tip = trace.tip();
+            r = r.under(trace.name, Sign::Automation(trace.sign), format!("{name}: {tip}"), tip, activity(id.clone())).under_tail(trace.said);
+        }
+        (trace, Some(request)) => {
+            let space = id.clone();
+            r = r.under(request.summary.clone(), Sign::Request { standing: Standing::of(&request.status), draft: request.draft, checking: request.checking }, format!("{name}: {}. Open its Overview", request.tip()), format!("Open Overview \u{b7} {}", request.tip()), move |s: &mut Rundr, tx: &mut Tx| {
+                s.run("change.open", json!({ "space": space }), tx);
+                s.run("change.mode", json!({ "mode": "overview" }), tx);
+            });
+            if let Some(trace) = trace {
+                r = r.under_side(rundr_ui::widgets::tip(small_action(k, &BOLT, &trace.tip(), &format!("space-trace-{id}"), activity(id.clone())), &trace.tip()));
+            }
+        }
+        _ => {}
     }
     let mut e = r.build(k).label(name.clone());
     let select = {
@@ -263,13 +261,6 @@ fn change_chip(k: &Kit, id: &str, e: Entry) -> El {
     };
     let chip = small_action(k, &ic::REVIEW, &tip.replacen(" \u{b7}", ",", 1), &format!("change-chip-{id}"), move |s: &mut Rundr, tx: &mut Tx| s.run("change.open", json!({ "space": space }), tx));
     rundr_ui::widgets::tip(chip, &tip)
-}
-
-/// The worktree icon in front of a worktree's row: herdr-app's `branch.svg` (13 points, its dim text colour), here 14 points
-/// (whole points in the row's 16 point slot) in the colour of an icon at rest, active on the shown row.
-fn branch_mark(k: &Kit, selected: bool) -> El {
-    let c = tokens::colors(k.dark);
-    rune::icon(&ic::BRANCH, ic::BRANCH.view).key("branch").color(if selected { c.icon } else { c.icon_muted })
 }
 
 /// The avatar tile, 16 points, `radius::SMALL`: the space's colour (`space_colors`) and the first letter of its name in the count type.

@@ -7,6 +7,7 @@
 //! The section heads ([`Head`]) are the same row's neighbours: 28 pt, 16 in from the edge, `SECTION` type, one action revealed on hover.
 
 use crate::agent_mark::{AgentState, MarkSize, agent_mark};
+use crate::line_sign::Sign;
 use crate::motion::Reason;
 use crate::theme;
 use crate::tokens::{self, Colors, Ground, On, Surface, motion, radius, space, ty};
@@ -22,8 +23,6 @@ pub enum Mark {
     None,
     /// An agent's state: [`agent_mark`], the one drawing of a state (the busy ring, the idle ring, the check, the triangle, the cross), 14 pt in the slot.
     State(AgentState),
-    /// An agent's state at dot size (7 pt, [`MarkSize::Dot`]): a row that only summarises agents listed elsewhere (a space's), so the Agents section stays the loud one.
-    Dot(AgentState),
     /// One short count or age (`↑3`, `12m`), in the faint ink, tabular.
     Count(String),
     /// A 14 pt glyph in an ink: what has no dot of its own (an automation's message waiting on an agent's input line).
@@ -35,8 +34,8 @@ pub enum Mark {
 /// How wide the column of a [`Mark::Time`] is: "59 min" in `UI_SMALL_TNUM`.
 const TIME_W: f32 = 40.0;
 
-/// How tall a row with a second line ([`Row::under`]) is: the 28 pt row and the 20 pt line under it. A list that sums its rows' heights counts this for such a row.
-pub const H_UNDER: f32 = space::H_CONTROL + space::H_SLOT;
+/// How tall a row with a second line ([`Row::under`]) is: the 28 pt row, the line under it, and room after the line, so that the line stands nearer to its own name than to the next row's. A list that sums its rows' heights counts this for such a row.
+pub const H_UNDER: f32 = space::H_CONTROL + space::H_SMALL;
 
 /// How a request stands, as the colour of the dot before its words (the Overview's: `danger` for what fails, `success` for what is settled well, the waiting ink otherwise).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +58,7 @@ impl Standing {
         }
     }
 
-    fn ink(self, c: &Colors) -> Color {
+    pub(crate) fn ink(self, c: &Colors) -> Color {
         match self {
             Standing::Blocked => c.danger,
             Standing::Done => c.success,
@@ -68,10 +67,12 @@ impl Standing {
     }
 }
 
-/// A row's second line: a dot in the request's colour and its words, one pressable line. `press` runs on the line (a press of the row's other part selects the row).
+/// A row's second line: a sign ([`Sign`]) and its words, one pressable line. `press` runs on the line (a press of the row's other part selects the row).
 struct Under {
     words: String,
-    standing: Standing,
+    tail: Option<String>,
+    side: Option<El>,
+    sign: Sign,
     label: String,
     tip: String,
     press: Box<dyn FnOnce(El) -> El>,
@@ -93,6 +94,7 @@ pub struct Row {
     action: Option<El>,
     two_lines: bool,
     chevron: Option<(El, bool)>,
+    after: Option<El>,
     lead_action: Option<El>,
     ground: Ground,
     under: Option<Under>,
@@ -100,14 +102,36 @@ pub struct Row {
 
 impl Row {
     pub fn new(key: impl Into<String>, name: impl Into<String>) -> Row {
-        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, behind: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, two_lines: false, chevron: None, lead_action: None, ground: Ground::Deep, under: None }
+        Row { key: key.into(), name: name.into(), detail: None, lead: None, depth: 0, selected: false, behind: false, quiet: false, small: false, mark: Mark::None, mark_key: None, action: None, two_lines: false, chevron: None, after: None, lead_action: None, ground: Ground::Deep, under: None }
     }
 
-    /// A second line under the name (its dot under the lead, its words under the name), `H_UNDER` high in all: a dot and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
+    /// A second line under the name (its sign under the lead, its words under the name), `H_UNDER` high in all: a sign and words (a request's, `!561 checks failing`; what an automation just did), in one line that ends in an ellipsis where it is too long.
     /// It is a button of its own named `label`, with a tooltip of its own (`tip`: the words in full, since the line may be cut, and what a press does), and `press` is what it does; a press of
     /// the rest of the row, and a drag that starts on the line, are the row's.
-    pub fn under<S: 'static>(mut self, words: impl Into<String>, standing: Standing, label: impl Into<String>, tip: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {
-        self.under = Some(Under { words: words.into(), standing, label: label.into(), tip: tip.into(), press: Box::new(move |e| e.on_press(press)) });
+    pub fn under<S: 'static>(mut self, words: impl Into<String>, sign: Sign, label: impl Into<String>, tip: impl Into<String>, press: impl Fn(&mut S, &mut Tx) + 'static) -> Row {
+        self.under = Some(Under { words: words.into(), tail: None, side: None, sign, label: label.into(), tip: tip.into(), press: Box::new(move |e| e.on_press(press)) });
+        self
+    }
+
+    /// Words at the end of the second line that are never cut (when a run was, that it failed): the words before them give way.
+    pub fn under_tail(mut self, words: impl Into<String>) -> Row {
+        if let Some(under) = &mut self.under {
+            under.tail = Some(words.into());
+        }
+        self
+    }
+
+    /// A small pressable of its own (20 pt) at the end of the second line, under the row's mark.
+    pub fn under_side(mut self, e: El) -> Row {
+        if let Some(under) = &mut self.under {
+            under.side = Some(e);
+        }
+        self
+    }
+
+    /// What stands right after the name, always there, and takes its room from it: how many rows are folded away under this one.
+    pub fn after(mut self, e: El) -> Row {
+        self.after = Some(e);
         self
     }
 
@@ -222,18 +246,24 @@ impl Row {
                 Some(action) => row().size(space::HIT, space::HIT).mx((space::ICON - space::HIT) / 2.0).center().child(motion::conceal(lead)).child(row().key("lead-action").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(motion::reveal(action))),
             });
         }
-        r = r.child(name);
+        r = match self.after {
+            None => r.child(name.grow(1.0)),
+            Some(after) => r.child(row().h(h).grow(1.0).min_w(0.0).gap(space::S2).center_y().child(name.shrink()).child(after)),
+        };
         let grouped = leads || self.action.is_some() || self.chevron.as_ref().is_some_and(|(_, open)| !open);
         if let Some((chevron, open)) = self.chevron {
             r = r.child(if open { chevron } else { motion::reveal(chevron) });
         }
+        let turns = matches!(self.mark, Mark::State(AgentState::Working));
         r = r.child(slot(k, &self.key, self.mark, dim, self.mark_key, self.action));
         let mut shell = match self.under {
             None => r,
-            Some(under) => {
+            Some(mut under) => {
+                // Level with the line's words. Its 24 pt box meets the first line's action's in 4 pt, where a press is this one's.
+                let side = under.side.take().map(|e| row().key("under-side").size(space::HIT, space::HIT).pin(None, Some(space::H_SLOT + space::S1), Some(space::S1), None).child(e.mx(0.0).my(0.0)));
                 // The words are the ink that reads on the shown row's `pressed` wash, which is a step over `hover`.
-                let line = under_line(k, &self.key, under, start, c.muted_on(Surface::Pressed, self.ground));
-                col().w_full().h(H_UNDER).claims_drag_axis(false).children(self.selected.then(|| wash(c, self.behind))).child(r).child(line)
+                let line = under_line(k, &self.key, under, start, c.muted_on(Surface::Pressed, self.ground), side.is_some(), turns);
+                col().w_full().h(H_UNDER).claims_drag_axis(false).children(self.selected.then(|| wash(c, self.behind))).child(r).child(line).children(side)
             }
         };
         shell = shell.key(self.key).radius(radius::CONTROL).role("button").focusable(true).focus_inset(p).focus_selected(self.selected);
@@ -242,17 +272,26 @@ impl Row {
     }
 }
 
-/// The second line of a row, in the row's own two columns: the 7 pt dot centred under the lead (which starts `start` in) and the words under the name. The line's box is 24 pt tall, 2 pt of it over the row's first line,
-/// so the line is a target a pointer lands on and the paint stays 20 pt. The row's wash is the only box: under the pointer the line's words go from `dim` to the `text` ink (a wash of its own was a button in a button).
-fn under_line(k: &Kit, key: &str, under: Under, start: f32, dim: Color) -> El {
+/// The second line of a row, in the row's own two columns: the sign centred under the lead (which starts `start` in) and the words under the name. The line's box is 24 pt tall, 2 pt of it over the row's first line,
+/// so the line is a target a pointer lands on; what it says stands at the top of it, 20 pt under the name and 32 over the next row's. The row's wash is the only box: under the pointer the line's words go from `dim`
+/// to the `text` ink (a wash of its own was a button in a button).
+fn under_line(k: &Kit, key: &str, under: Under, start: f32, dim: Color, beside: bool, still: bool) -> El {
     let c = tokens::colors(k.dark);
-    let dot = el().key("dot").size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()).radius(radius::round(MarkSize::Dot.boxed())).fill(under.standing.ink(c)).a11y_hidden();
-    let lead = el().size(space::ICON, space::H_SLOT).center().child(dot);
-    let words = text(under.words).key("words").font(ty::UI_SMALL).color(dim).group_color(c.text).single_line().truncate().shrink().min_w(0.0).a11y_hidden();
-    let over = (space::HIT - space::H_SLOT) / 2.0;
-    let line = row().h(space::HIT).my(-over).grow(1.0).min_w(0.0).gap(space::S4).center_y().radius(radius::SMALL).hover_group().child(lead).child(words);
+    let said = |words: String| text(words).font(ty::UI_SMALL).color(dim).group_color(c.text).single_line().a11y_hidden();
+    let words = said(under.words).key("words").truncate().shrink().min_w(0.0);
+    let sign = el().key("sign").size(space::ICON, space::ICON).child(swapping(under.sign.draw(k, still)));
+    let line = row().h(space::HIT).pb(space::S4).pr(space::S2).grow(1.0).min_w(0.0).gap(space::S4).center_y().radius(radius::SMALL).hover_group().child(sign);
+    let line = line.child(row().grow(1.0).min_w(0.0).child(words).children(under.tail.map(|t| said(format!("\u{a0}\u{b7} {t}")).key("tail"))));
     let line = line.key(format!("{key}-request")).role("button").focusable(true).press_on_return().preserve_focus_on_press(true).label(under.label);
-    row().key("under").w_full().h(space::H_SLOT).pl(start).pr(space::S2).child(crate::widgets::tip_row((under.press)(line), &under.tip))
+    let line = crate::widgets::tip_row((under.press)(line), &under.tip);
+    // Room for what stands beside the line (`Row::under_side`).
+    let line = if beside { line.mr(space::H_SLOT) } else { line };
+    row().key("under").w_full().h(space::H_SMALL).mt(-space::S1).pl(start).pr(space::S2).child(line)
+}
+
+/// A state that changes by itself fades into the next one (`Reason::Status`).
+fn swapping(e: El) -> El {
+    crate::motion::animated(e.transition(crate::motion::transition(motion::mark_swap())), Reason::Status)
 }
 
 /// A rail's cell (the collapsed sidebar): 28x28, the lead centred, a 7x7 dot at its top end, the same wash as a row's.
@@ -277,7 +316,7 @@ fn fade(name: &str, detail: Option<&str>, font: rune::TextStyle, ink: Color, fai
         }
         None => text(name.to_owned()),
     };
-    run.key("name").font(font).color(ink).truncate_fade().grow(1.0).min_w(0.0)
+    run.key("name").font(font).color(ink).truncate_fade().min_w(0.0)
 }
 
 /// `row` as a member of a list whose rows slide to their places when `why` happens (a fold, an agent's state): the box round it moves and fades, what the row itself shows lands at once.
@@ -295,7 +334,6 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
     match mark {
         Mark::None => None,
         Mark::State(state) => Some(agent_mark(k, key, state, MarkSize::Glyph)),
-        Mark::Dot(state) => Some(agent_mark(k, key, state, MarkSize::Dot)),
         Mark::Count(words) => Some(text(words).key("count").font(ty::COUNT).color(dim).single_line()),
         Mark::Glyph(glyph, ink) => Some(icon(glyph, space::ICON_ROW).key("glyph").color(ink)),
         Mark::Time(words) => Some(text(words).key("count").font(ty::UI_SMALL_TNUM).color(dim).single_line().w(TIME_W).align(rune::Align::End)),
@@ -305,13 +343,13 @@ pub fn mark_el(k: &Kit, key: &str, mark: Mark, dim: Color) -> Option<El> {
 /// The trailing slot: 20 pt (wider for a count), the mark at rest and, where there is one, the action in its place on hover. The action's 24 pt hit box ([`crate::widgets::hit_box`]) is 2 pt wider on each side than the 20 pt it takes in
 /// the row, so a slot with an action is 24 wide with a margin of those 2 pt (the row has the padding for it): the row lays out as before and no box is wider than its parent.
 fn slot(k: &Kit, key: &str, mark: Mark, dim: Color, mark_key: Option<String>, action: Option<El>) -> El {
-    let swaps = matches!(mark, Mark::State(_) | Mark::Dot(_));
+    let swaps = matches!(mark, Mark::State(_));
     let shown = mark_el(k, &format!("{key}-mark"), mark, dim).map(|e| match mark_key {
         Some(key) => e.key(key),
         None => e,
     });
-    // A state that changes by itself fades into the next one (`Reason::Status`); a count, a glyph or a time is there at once.
-    let shown = if swaps { shown.map(|e| crate::motion::animated(e.transition(crate::motion::transition(motion::mark_swap())), Reason::Status)) } else { shown };
+    // A state fades into the next one; a count, a glyph or a time is there at once.
+    let shown = if swaps { shown.map(swapping) } else { shown };
     let mut slot = row().key("mark").h(space::H_SLOT).center_y().a11y_hidden();
     slot = if action.is_some() {
         slot.min_w(space::HIT).mx((space::H_SLOT - space::HIT) / 2.0).center()

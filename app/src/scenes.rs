@@ -88,6 +88,7 @@ const SCENES: &[Scene] = &[
     ("automations-empty", automations::empty),
     ("automations-defaults", automations::defaults),
     ("automations", automations::mixed_states),
+    ("automations-traces", automations::traces),
     ("automations-paused", automations::paused_reason),
     ("automations-paused-all", automations::paused_all),
     ("automations-outside", automations::edited_outside),

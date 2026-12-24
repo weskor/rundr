@@ -49,6 +49,7 @@ pub mod icons;
 pub mod program_icons;
 pub mod kitdiff;
 pub mod layout;
+pub mod line_sign;
 pub mod list;
 pub mod loading;
 pub mod menu;

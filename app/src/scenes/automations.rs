@@ -276,6 +276,14 @@ pub fn since_last(s: &mut Rundr) {
     page(s);
 }
 
+/// The sidebar after runs nobody looked at: one space with a request, whose run is a bolt at its line's end, and one where the run failed.
+pub fn traces(s: &mut Rundr) {
+    mixed(s, "traces");
+    rundr_feature_automations_ui::close_autos(s);
+    s.autos.restore(0, Default::default(), 1);
+    super::found(s, "sp2", super::request(rundr_explain::model::Forge::Gitlab, 565, "Carry the section git prints", "acme/rundr", rundr_explain::forge::Checks::Running, rundr_explain::forge::Review::Pending, "main"));
+}
+
 /// The one-time notice, shown when the window is quit with automations active: they keep running without it.
 pub fn keep_notice(s: &mut Rundr) {
     mixed(s, "keep-notice");

@@ -240,6 +240,15 @@ pub struct Engine {
     show: rundr_show::Panels,
 }
 
+/// The last thing an automation did in a workspace ([`Engine::latest_run`]).
+pub struct Latest {
+    pub at: Ms,
+    pub name: String,
+    pub failed: bool,
+    /// The terminal its message went in, unless the turn that started is known to have ended.
+    pub sent_to: Option<String>,
+}
+
 /// What an automation is in a workspace, resolved: the definition with that workspace's override applied.
 pub(crate) struct Effective {
     pub action: Action,
@@ -482,11 +491,11 @@ impl Engine {
         self.store.load_history(workspace, "").map(|h| h.runs).unwrap_or_default()
     }
 
-    /// The last run of `workspace` after `after` that did something or failed (a skipped or refused one did nothing), as when, its automation's name and whether it failed. In a window's copy this reads no file and copies no run: the sidebar
+    /// The last run of `workspace` after `after` that did something or failed (a skipped or refused one did nothing), as [`Latest`]. In a window's copy this reads no file and copies no run: the sidebar
     /// asks it for every space at every frame.
-    pub fn latest_run(&self, workspace: &str, after: Ms) -> Option<(Ms, String, bool)> {
+    pub fn latest_run(&self, workspace: &str, after: Ms) -> Option<Latest> {
         use crate::model::Outcome;
-        let find = |runs: &[Run]| runs.iter().rev().take_while(|r| r.at > after).find(|r| matches!(r.outcome, Outcome::Fired | Outcome::Late | Outcome::Failed)).map(|r| (r.at, r.name.clone(), r.outcome == Outcome::Failed));
+        let find = |runs: &[Run]| runs.iter().rev().take_while(|r| r.at > after).find(|r| matches!(r.outcome, Outcome::Fired | Outcome::Late | Outcome::Failed)).map(|r| Latest { at: r.at, name: r.name.clone(), failed: r.outcome == Outcome::Failed, sent_to: r.to.clone().filter(|_| r.delivered.is_some() && r.turn_end.is_none()) });
         if self.reader { self.histories.get(workspace).and_then(|h| find(&h.1)) } else { find(&self.history(workspace)) }
     }
 

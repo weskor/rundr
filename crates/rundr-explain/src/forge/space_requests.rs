@@ -15,6 +15,9 @@ pub struct Request {
     pub title: String,
     /// Where the request is, when it is safe to open: only the native watcher's, only `https://` on the origin's own host.
     pub url: Option<String>,
+    pub draft: bool,
+    /// The checks run and nothing is wrong so far (the summary says `checks running`).
+    pub checking: bool,
 }
 
 impl Request {
@@ -60,7 +63,7 @@ pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestI
             }
             None => (forge::summary(info), forge::status(info).to_owned()),
         };
-        out.insert(id.clone(), Request { summary, status, title: info.title.clone(), url: info.openable_url().map(str::to_owned) });
+        out.insert(id.clone(), Request { summary, status, title: info.title.clone(), url: info.openable_url().map(str::to_owned), draft: info.draft, checking: forge::word(info) == "checks running" });
     }
     out
 }
@@ -125,10 +128,10 @@ mod tests {
         // The native watcher's request replaces the label's for the same space, with its title and address.
         assert_eq!(
             found["p3"],
-            Request { summary: "!565 checks failing".into(), status: "blocked".into(), title: "Retry the deploy".into(), url: Some("https://gitlab.com/a/b/-/merge_requests/565".into()) }
+            Request { summary: "!565 checks failing".into(), status: "blocked".into(), title: "Retry the deploy".into(), url: Some("https://gitlab.com/a/b/-/merge_requests/565".into()), ..Default::default() }
         );
         // The label's, where the native watcher has nothing: unchanged, and with nothing to open.
-        assert_eq!(found["p4"], Request { summary: "!2 in review".into(), status: "idle".into(), title: String::new(), url: None });
+        assert_eq!(found["p4"], Request { summary: "!2 in review".into(), status: "idle".into(), ..Default::default() });
         // An address off the origin's host is still a request line, and is not openable.
         assert_eq!((found["p5"].summary.as_str(), found["p5"].status.as_str(), found["p5"].url.clone()), ("#12 approved", "done", None));
         // The watcher off: the labels alone, as before.

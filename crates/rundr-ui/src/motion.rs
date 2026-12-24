@@ -120,6 +120,11 @@ pub fn turning(e: El) -> El {
     e.looping(crate::tokens::motion::BUSY_TURN)
 }
 
+/// What goes on without an agent's mark beside it ([`crate::line_sign`]): fainter and back; still with Reduce motion.
+pub fn breathing(e: El) -> El {
+    e.looping(crate::tokens::motion::BREATH)
+}
+
 /// A loading indicator (a spinner, skeleton rows, a "Reading…" line) that shows only when the work is not done in `LOADING_DELAY`: it is there from the frame it mounts but invisible, then fades
 /// in; one that goes before that was never seen. A sequence of rune's own, so it does not depend on what caused the commit and plays under Reduce motion as rune lands every sequence.
 pub fn loading(e: El) -> El {
