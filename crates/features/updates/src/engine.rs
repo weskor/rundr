@@ -81,6 +81,14 @@ fn linux(version: &str) -> rune_update::linux::LinuxUpdateConfig {
 /// First thing in `main`: does what the updater's helper and the installer are started for, and leaves. Linux: `rundr --install-linux` puts the unpacked download in `~/.local/lib/rundr`, with its entry in
 /// the launcher and `~/.local/bin/rundr`; `--uninstall-linux` takes it away. Both: `--apply-update …`, which only the updater writes.
 pub fn run_if_asked(version: &'static str) {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--install-linux") && let Some(data) = rune_update::linux::xdg::xdg_data_home() {
+        match rundr_skills::launcher::source_build(&data) {
+            Ok(true) => eprintln!("The launcher started a rundr built from the source; now it starts this one."),
+            Ok(false) => {}
+            Err(why) => eprintln!("rundr: the launcher's old entry stays: {why}"),
+        }
+    }
     let host = rune_update::apply::ApplyHostConfig::new(|| None);
     #[cfg(target_os = "linux")]
     let host = host.with_linux(move || linux(version));

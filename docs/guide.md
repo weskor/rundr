@@ -637,7 +637,8 @@ you say so: a row "Update rundr" appears over the sidebar's footer, its dialog s
 agents and a running automation go on. A version that does not come up is taken back, and Settings › Updates says so. Every update carries rundr's signature, and one without it is refused. The request carries
 rundr's version and nothing about you. Settings › Updates (or "Check for updates…" in the palette) shows the version, checks now, and has the switch "Check for updates automatically" (`check_updates`).
 On Linux the download installs itself: `bin/rundr --install-linux` puts it in `~/.local/lib/rundr`, with its entry in the launcher and `~/.local/bin/rundr`; `rundr --uninstall-linux` takes that away and leaves your
-settings. A copy built from the source does not update itself.
+settings. A copy built from the source does not update itself. When the launcher still opens a build
+`scripts/install-app.sh` put there, the installer moves it to the new copy; an entry you changed yourself stays as it is.
 
 **The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Needs you, Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
 keys as caps at the end, and the commands last run first (`recent` in `ui.json`) before anything is typed. It ranks with `opencode-search`'s `fuzzysort`

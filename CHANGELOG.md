@@ -2,6 +2,10 @@
 
 What changed for the people who use rundr, newest first. The text of a version is also the text of its release.
 
+## 0.1.1
+
+- **Linux.** Installing over a rundr you built yourself now moves the launcher to the new copy too. Before, the launcher went on opening the old build.
+
 ## 0.1.0
 
 The first release. It needs [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) on the same computer.
