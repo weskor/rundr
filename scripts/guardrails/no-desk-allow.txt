@@ -3,4 +3,3 @@
 docs/development.md | 1 | the scene notes say which round of work drew a picture; moved here from the README
 docs/guide.md | 4 | the feature notes say which round of work drew a picture or ran a real forge; moved here from the README
 docs/requests.md | 1 | says that the GitHub query was run against real pull requests, and where the transcript is
-docs/window-features.md | 10 | the feature notes name the studies and proof scripts a measure or a scene came from (documents, not read by any code); moved here from the design system, which now names none

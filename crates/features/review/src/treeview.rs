@@ -226,7 +226,7 @@ fn rows<H: ReviewHost>(s: &H, v: &CV<H>, p: &'static Pal, nk: &'static Kit) -> E
 }
 
 /// One row: a folder is its name behind a chevron alone; a file its badge and name and a slot at the end for what is notable: the letter of a file added, deleted or renamed, the check of
-/// one viewed, the caveat mark for one pushed to since. The counts are in the row's tooltip (`docs/window-features.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
+/// one viewed, the caveat mark for one pushed to since. The counts are in the row's tooltip (`docs/changes-view.md`, "The file tree"). A viewed file's name fades; the selected one's never does.
 fn item(d: &Decor, n: &Node, cursor: Option<&'static Pal>) -> TreeItem {
     let item = file_item(d, n, !n.dir && d.shown.as_deref() == Some(n.path.as_str()));
     // The tree's cursor row, while the keyboard is on the tree: `row_active` and the inset ring (`rundr_ui::roving::cursor_row`).

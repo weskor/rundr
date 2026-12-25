@@ -1011,7 +1011,7 @@ fn change_read_narrow(s: &mut Rundr) {
     in_walkthrough(s, v);
 }
 
-/// The page of the rest in the Read layout: the groups of files that need no close reading, with their notes and files, and "Finish review".
+/// The page of the rest in the Read layout: the groups of files that need no close reading, with their notes and files, and "Finish walkthrough".
 fn change_read_rest(s: &mut Rundr) {
     use rundr_change::fixture;
     change_space(s, 3);

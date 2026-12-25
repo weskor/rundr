@@ -13,7 +13,7 @@ Where the code is:
 | The pieces every surface is built from | `crates/rundr-ui/src/`: `card` (the raised card), `pane` (a pane's header and the seam), `rows` (the 28 pt row of the sidebars), `empty` (the composed empty card), `agent_mark` (an agent's state), `problem` (a failure and a wait), `page` (a page's header and its split), `command` (a command to run), `when` (a time), `preview` and `tab_preview` (the tab's hover card), `skeleton`, `ring`, `buttons`, `dialog`, `scrolls`, `widgets`, `progress_row`, `theme` |
 | The theme in force | `rundr_ui::theme::pal(dark)` and `kit(dark)`: OpenCode's `Pal` and the rune kit built from it, for any of the 47 themes (`settings.json`'s `color_theme`), each with a light and a dark half |
 | The window | `app/src/views/` (`mod`, `titlebar`, `sidebar/`, `main_area`, `overlays`, `palette`, `tab_preview`), the pages (`settings_page/`, `crates/features/automations-ui/`, `files/`, `change/`) |
-| What a feature does | `docs/window-features.md` |
+| What a feature does | `docs/window-features.md`; the Changes view: `docs/changes-view.md` |
 
 The vendored `opencode-ui` (drawn menus, toasts, the ring spinner, the odometer, dialog presets, the focus ring) and `rune-kit` (buttons, fields, tabs, tree, diff) are used where they fit; rundr builds by hand only what they lack.
 

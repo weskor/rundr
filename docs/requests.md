@@ -78,7 +78,7 @@ Your own questions are your own act and need no automation: **asking the agent a
 
 ## The request's discussion
 
-The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `guide.md` ("The request's discussion") and `window-features.md` say what they look like. What is read, and when:
+The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `guide.md` ("The request's discussion") and `changes-view.md` say what they look like. What is read, and when:
 
 - **The call** (`rundr_forge::discussions`, the same read-only rule: `crates/rundr-forge/tests/all/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
   "projects/<encoded path>/merge_requests/<iid>/discussions?per_page=100&page=N"` until a page is short, at most 20 pages (then the list says it was cut). GitHub: one `gh api graphql` query of `reviewThreads(first: 100, after: …)` with each thread's first 100 comments, the same

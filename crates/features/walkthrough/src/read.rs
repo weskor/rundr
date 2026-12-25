@@ -4,7 +4,7 @@
 //!
 //! - **Pages.** The steps in order, then, where the walkthrough has a rest, the page of the rest (the player's closing card, `Walk::closing`). The
 //!   one button that goes on is the footer's: "Next: <the next step's title>", "Next: the rest" on the last step of a walkthrough that has one, and
-//!   "Finish review" on the last page, which opens Review with the closing summary on top.
+//!   "Finish walkthrough" on the last page, which opens Review with the closing summary on top.
 //! - **Coverage.** The same honesty as the player: a page counts only for a manual arrival ([`Arrival::Manual`]), and an excerpt's changed lines are
 //!   marked seen (`via.walkthrough`) once that excerpt has been in the viewport for the step dwell with the window active. Scrolling past faster
 //!   marks nothing, and nothing is marked by the clock: Read has no auto-advance. The rows of an also-file unfolded in place are read by the
@@ -51,7 +51,7 @@ pub enum Next<'a> {
     Step(&'a str),
     /// "Next: the rest".
     Rest,
-    /// "Finish review".
+    /// "Finish walkthrough".
     Finish,
 }
 
@@ -479,7 +479,7 @@ pub trait ReadActs: WalkHost {
         self.ask_the_agent(id, text, !rundr_automations::text::clean(&words, 160).is_empty(), tx);
     }
 
-    /// "Finish review": Review, with the closing summary over it.
+    /// "Finish walkthrough": Review, with the closing summary over it.
     fn read_finish(&mut self, tx: &mut Tx) {
         let Some(id) = self.change_front().map(str::to_owned) else { return };
         self.change_mode(Mode::Review, tx);

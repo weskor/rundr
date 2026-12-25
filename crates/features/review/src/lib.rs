@@ -1,5 +1,5 @@
 //! Review, the default mode of the Changes view: the diff drawn on OpenCode's code viewer, the file tree and its filter, notes, threads and the composer under a line, the sources that choose what is read
-//! (all changes, one commit, "Since…", the uncommitted changes), the instrument (what has been seen and ticked, the minimap and the ruler), sending a review to the forge and telling the agent.
+//! (all changes, one commit, "Since…", the uncommitted changes), the instrument (what has been seen and ticked, the minimap and the ruler), and sending what was noted to the agent.
 //!
 //! What this crate is: Review's own state ([`View`] for each view: the code view's documents; [`State`] for the window: the text fields, the popovers, the review being sent), its keys, polls and drivers
 //! (the loads that read the commits and the working tree), how it is drawn, and its scenes. What it reads is the model (`rundr_change::Change`). What belongs to the window or to another feature
