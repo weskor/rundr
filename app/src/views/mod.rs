@@ -23,7 +23,7 @@ mod menus_tests;
 #[cfg(test)]
 mod window_tests;
 
-use rundr_core::boot;
+use rundr_shell::boot;
 use crate::state::Rundr;
 use rune::{Anim, Color, Cx, El, col, el, row};
 use rune_kit::Kit;

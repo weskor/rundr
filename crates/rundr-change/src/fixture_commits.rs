@@ -13,11 +13,12 @@
 use crate::blobs::{Blobs, Pair};
 use crate::commits::{Commits, Loader};
 use crate::{Extra, Loaded};
-use rundr_explain::blame::{Origin, OriginTable};
-use rundr_explain::commits::CommitInfo;
-use rundr_explain::model::{Cli, Commit, DiffIndex, NodeKind, ResolvedChange, Step, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use rundr_git::blame::{Origin, OriginTable};
+use rundr_git::commits::CommitInfo;
+use rundr_explain::model::{Cli, NodeKind, Step, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use rundr_git::model::{Commit, DiffIndex, ResolvedChange};
 use rundr_explain::{paths, store};
-use rundr_explain::worktree::{self, Probe};
+use rundr_git::worktree::{self, Probe};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
@@ -158,7 +159,7 @@ fn piece(base: &str, head: &str, files: &[Spec<'_>]) -> Piece {
     let section = |path: &str| if path == UTIL_RS { "pub fn shout(text: &str) -> String {" } else { "pub fn parse(text: &str) -> Header {" };
     let patch: String = files.iter().map(|(path, _, old, new)| file_diff(path, old.as_deref(), new, if old.is_some() { section(path) } else { "" })).collect();
     let statuses: Vec<(&str, &str)> = files.iter().map(|(path, status, ..)| (*status, *path)).collect();
-    let index = rundr_explain::diff::parse(&patch, &raw_z(&statuses), &base.to_owned(), &head.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw_z(&statuses), &base.to_owned(), &head.to_owned());
     Piece { patch, index }
 }
 
@@ -301,7 +302,7 @@ pub fn loaded_commit(root: &Path, info: &CommitInfo) -> Result<Loaded, String> {
         C => (piece_c(), pairs(&[(UTIL_RS, util_b(), util_c()), (README, Vec::new(), readme_c())])),
         other => return Err(format!("{other} is not a commit of the fixture")),
     };
-    let change = rundr_explain::commits::change_of(&range_change(), info);
+    let change = rundr_git::commits::change_of(&range_change(), info);
     Ok(open(root, &change, piece, Blobs::fixed(files).with_others(others())))
 }
 
@@ -353,7 +354,7 @@ pub fn loaded_worktree(root: &Path) -> Loaded {
         patch.push_str(&format!("diff --git a/{path} b/{path}\nnew file mode 100644\nBinary files /dev/null and b/{path} differ\n"));
     }
     let raw = raw_z(&[("M", HEAD_RS), ("M", UTIL_RS), ("A", "src/notes.rs"), ("A", "tests/notes_test.rs"), ("A", "assets/logo.png"), ("A", "vendor-sub")]);
-    let index = rundr_explain::diff::parse(&patch, &raw, &C.to_owned(), &C.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw, &C.to_owned(), &C.to_owned());
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
@@ -411,7 +412,7 @@ pub fn loaded_kinds(root: &Path) -> Loaded {
     patch.push_str(&file_diff("docs/header.md", None, &docs, ""));
     patch.push_str(&file_diff(".github/workflows/ci.yml", None, &ci, ""));
     let raw = raw_z(&[("M", HEAD_RS), ("M", UTIL_RS), ("A", "tests/head_test.rs"), ("A", "tests/util_test.rs"), ("M", "Cargo.lock"), ("M", "Cargo.toml"), ("A", "dist/app.min.js"), ("A", "docs/header.md"), ("A", ".github/workflows/ci.yml")]);
-    let index = rundr_explain::diff::parse(&patch, &raw, &A.to_owned(), &K.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw, &A.to_owned(), &K.to_owned());
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
@@ -449,7 +450,7 @@ fn lib_b() -> Vec<String> {
     text
 }
 
-/// The path of the file that is too large to read, and what the uncommitted changes' reader says of such a file (`rundr_explain::worktree`).
+/// The path of the file that is too large to read, and what the uncommitted changes' reader says of such a file (`rundr_git::worktree`).
 pub const LARGE: &str = "data/dump.json";
 pub const LARGE_WORDS: &str = "Too large to show (over 2 MB)";
 
@@ -471,7 +472,7 @@ pub fn loaded_files(root: &Path) -> Loaded {
     let mut raw = raw_z(&[("M", "src/lib.rs"), ("M", "assets/logo.png")]);
     raw.extend_from_slice(b":100644 100644 0000000 0000000 R100\0src/old_name.rs\0src/new_name.rs\0");
     raw.extend_from_slice(raw_z(&[("A", LARGE)]).as_slice());
-    let index = rundr_explain::diff::parse(&patch, &raw, &BASE.to_owned(), &C.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw, &BASE.to_owned(), &C.to_owned());
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
@@ -504,7 +505,7 @@ pub enum SinceShape {
 
 /// What a scene says of the snapshots: both exist (the picker's rows have their times), the loader is the fixture's, and a capped snapshot says so.
 pub fn since_state(root: &Path, shape: SinceShape) -> crate::since::State {
-    use rundr_explain::snapshot::{Brief, Capped, Kind};
+    use rundr_git::snapshot::{Brief, Capped, Kind};
     let capped = if shape == SinceShape::Capped { Capped { files_over: 3, unkept: 1 } } else { Capped::default() };
     let root = root.to_owned();
     crate::since::State {
@@ -516,9 +517,9 @@ pub fn since_state(root: &Path, shape: SinceShape) -> crate::since::State {
 }
 
 /// What the working tree has since a snapshot, in a scene: against `C`, which HEAD is at. The session is named by the snapshot (`<id12>..since`).
-pub fn loaded_since(root: &Path, kind: rundr_explain::snapshot::Kind, shape: SinceShape) -> Loaded {
+pub fn loaded_since(root: &Path, kind: rundr_git::snapshot::Kind, shape: SinceShape) -> Loaded {
     let mut change = worktree::change_of(&range_change(), &C.to_owned());
-    change.base = if kind == rundr_explain::snapshot::Kind::Stopped { SNAP_ID } else { LOOK_ID }.to_owned();
+    change.base = if kind == rundr_git::snapshot::Kind::Stopped { SNAP_ID } else { LOOK_ID }.to_owned();
     change.title = crate::since::title(kind).to_owned();
     let (mut patch, mut statuses, mut files, mut notices) = (String::new(), Vec::new(), Vec::new(), BTreeMap::new());
     if shape != SinceShape::Nothing {
@@ -533,7 +534,7 @@ pub fn loaded_since(root: &Path, kind: rundr_explain::snapshot::Kind, shape: Sin
         statuses.push(("M", BIG_RS));
         notices.insert(BIG_RS.to_owned(), BIG_WORDS.to_owned());
     }
-    let index = rundr_explain::diff::parse(&patch, &raw_z(&statuses), &change.base, &C.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw_z(&statuses), &change.base, &C.to_owned());
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),

@@ -4,7 +4,7 @@
 //! 1. the person's own rules (`settings.json`'s `change_kinds`, [`KindRule`], first match wins);
 //! 2. `generated`: lockfiles, `*.snap`, `*.min.js`, `*.min.css`, `*.pb.go`, `*_pb2.py`, `*.g.dart`, `*.generated.*`, anything under a `dist`, `build`,
 //!    `vendor`, `node_modules` or `target` folder (at any depth), and the files git marks `linguist-generated` (`git check-attr`, see
-//!    [`generated_by_attrs`], handed to [`classify`] as a flag);
+//!    `rundr_git::attrs::generated`, handed to [`classify`] as a flag);
 //! 3. `tests`: a folder named `test`, `tests`, `__tests__`, `spec`, `e2e`, `fixtures`, `testdata` or `snapshots` anywhere above the file, or a file
 //!    named `*_test.*`, `*_tests.*`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_spec.rb` or `conftest.py`;
 //! 4. `docs`: `*.md`, `*.mdx`, `*.rst`, `README*`, `LICENSE*`, `CHANGELOG*`, anything under `docs`, `doc` or `documentation`, and `*.txt` under a
@@ -15,17 +15,15 @@
 //!
 //! Names and folders are compared without regard to case (`Tests/Foo.TEST.ts` is a test); the person's own globs are case-sensitive. Generated comes
 //! before tests because a snapshot or a vendored test is written by a tool, not by a person; nothing here changes what counts toward coverage (that is
-//! `coverage::is_countable`: lockfiles out, other generated files in).
+//! `rundr_git::diff::is_countable`: lockfiles out, other generated files in).
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::coverage::Summary;
-use crate::git::{RunOptions, run_git};
-use crate::lockfiles::is_lockfile;
-use crate::model::DiffIndex;
+use rundr_git::lockfiles::is_lockfile;
+use rundr_git::model::DiffIndex;
 
 /// What a changed file is. One per file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -169,29 +167,6 @@ pub fn classify(path: &str, rules: &[KindRule], generated_attr: bool) -> Kind {
 /// The kind of each file of `diff`, in its order.
 pub fn kinds_of(diff: &DiffIndex, rules: &[KindRule], generated: &BTreeSet<String>) -> Vec<Kind> {
     diff.files.iter().map(|f| classify(&f.path, rules, generated.contains(&f.path))).collect()
-}
-
-/// The paths of `paths` that git marks `linguist-generated` (`git check-attr`, which reads the attribute files and writes nothing); none when git
-/// cannot say. The working tree's `.gitattributes` files are the ones consulted, for a commit's files too.
-pub fn generated_by_attrs(repo: &Path, paths: &[&str]) -> BTreeSet<String> {
-    if paths.is_empty() {
-        return BTreeSet::new();
-    }
-    let mut input = Vec::new();
-    for p in paths.iter().filter(|p| !p.contains('\0')) {
-        input.extend_from_slice(p.as_bytes());
-        input.push(0);
-    }
-    let Ok(out) = run_git(&["check-attr", "-z", "--stdin", "linguist-generated"], RunOptions::new(repo).input(input)) else { return BTreeSet::new() };
-    // `<path> NUL <attribute> NUL <value> NUL` per path; the value is `set` or `true` for a file that is generated.
-    let fields: Vec<&[u8]> = out.stdout.split(|b| *b == 0).collect();
-    fields
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter(|c| matches!(c[2], b"set" | b"true"))
-        .map(|c| String::from_utf8_lossy(c[0]).into_owned())
-        .collect()
 }
 
 /// A row of [`breakdown`]: the files of a kind, their lines, and how many of the lines that count are seen.

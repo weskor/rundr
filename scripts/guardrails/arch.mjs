@@ -2,6 +2,7 @@
 //
 //   layers     every workspace crate has a layer in scripts/guardrails/arch-layers.txt (`crate | layer | note`: vendor, base, domain, engine, service, kernel, ui, settings, model, feature, app, testkit) and
 //              depends, in its normal and build dependencies (from `cargo metadata`), only on crates of a strictly lower layer; there is no cycle
+//              a dependency between two `domain` crates is allowed only where the same file lists it (`a -> b | edge | why`), and a listed one that is gone is an error
 //              a `base` crate (pure helpers) depends on no workspace crate at all, and a ui, feature or app crate never names `rundr-when` itself: it reaches the one way a time is written through `rundr_kernel::when`
 //   features   zero feature -> feature dependencies, of any kind and resolved transitively (decouple through the Host traits of `rundr-kernel`, never by a dependency)
 //   app        no crate other than `rundr` depends on `rundr`, and a feature never does, whatever the kind of dependency
@@ -69,12 +70,18 @@ for (const p of meta.packages) {
 // ---- layers ------------------------------------------------------------------------------------------------------------------------------
 
 const layerOf = new Map();
+const edges = new Map(); // "a -> b" inside the domain layer -> used
 if (!exists(LAYERS_FILE)) report.error(`${LAYERS_FILE} is missing: it gives every workspace crate its layer`);
 else {
   for (const raw of text(LAYERS_FILE).split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
-    const [crate, layer] = line.split("|").map((s) => s.trim());
+    const [crate, layer, why] = line.split("|").map((s) => s.trim());
+    if (layer === "edge") {
+      if (!/^\S+ -> \S+$/.test(crate) || !why) report.error(`${LAYERS_FILE}: not an "a -> b | edge | why" line: ${raw}`);
+      else edges.set(crate, false);
+      continue;
+    }
     if (!crate || ![...ORDER, "testkit"].includes(layer)) report.error(`${LAYERS_FILE}: not a "crate | layer | note" line with a known layer (${[...ORDER, "testkit"].join(", ")}): ${raw}`);
     else layerOf.set(crate, layer);
   }
@@ -100,9 +107,16 @@ for (const [name, p] of packages) {
     if (layerOf.get(name) === "testkit" || layerOf.get(name) === "vendor") continue;
     if (layerOf.get(name) === "base") report.error(`${name} (base) depends on ${d.name} (${to}): a base crate is pure and depends on no crate of the workspace`);
     if (d.name === TIME && ["ui", "feature", "app"].includes(layerOf.get(name))) report.error(`${name} (${layerOf.get(name)}) depends on ${TIME} directly: a time is written through \`rundr_kernel::when\` (or \`rundr_ui::when\`), so the layers above the kernel have one way in`);
+    const edge = `${name} -> ${d.name}`;
+    if (edges.has(edge) && to === "domain" && layerOf.get(name) === "domain") {
+      edges.set(edge, true);
+      continue;
+    }
     if (!(rank(d.name) < rank(name))) report.error(`${name} (${layerOf.get(name)}) depends on ${d.name} (${to}): layers only depend downward (${ORDER.join(" > ")})`);
   }
 }
+
+for (const [edge, used] of edges) if (!used) report.error(`${LAYERS_FILE} lists ${edge}, which is not a dependency between two domain crates: remove the line`);
 
 // ---- dev-only: what exists for tests and measurement is not in a release build ---------------------------------------------------------------
 

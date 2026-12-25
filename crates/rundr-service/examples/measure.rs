@@ -157,7 +157,7 @@ fn main() {
     let probes = Probes {
         forge: Arc::new(|_, _| {
             Ok(rundr_service::forge::Reply {
-                step: rundr_explain::forge::watch::Step::NoRequest,
+                step: rundr_forge::watch::Step::NoRequest,
                 viewer: None,
             })
         }),

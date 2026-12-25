@@ -49,7 +49,7 @@ impl Rundr {
         self.agents_moved(tx);
         // A snapshot for the space of each agent that stopped working ("Since…").
         for space in self.tracker.stops(&rows) {
-            self.since_take(&space, rundr_explain::snapshot::Kind::Stopped);
+            self.since_take(&space, rundr_git::snapshot::Kind::Stopped);
         }
         let kids = self.kids();
         if crate::agents::forget_ended(&mut self.ui.agents_open, &kids) {

@@ -1,17 +1,19 @@
 use crate::Loaded;
-use rundr_explain::commits::CommitInfo;
+use rundr_git::commits::CommitInfo;
 use rundr_explain::credit::{self, CommitNote};
-use rundr_explain::model::{CoverageFile, DiffIndex, Sha};
+use rundr_explain::model::CoverageFile;
+use rundr_git::model::{DiffIndex, Sha};
 use std::path::PathBuf;
 use crate::{Change, Views};
 use crate::blobs::Blobs;
 use crate::cover::Cover;
 use crate::notes::Notes;
-use rundr_explain::blame::OriginTable;
-use rundr_explain::commits::{self as lib};
+use rundr_git::blame::OriginTable;
+use rundr_git::commits as lib;
 use rundr_explain::coverage::{self, Excluded, Tally};
 use rundr_explain::credit::Links;
-use rundr_explain::model::{Marker, NotesFile, ResolvedChange};
+use rundr_git::model::{Marker, ResolvedChange};
+use rundr_explain::model::NotesFile;
 use rundr_explain::{paths, store};
 use std::collections::BTreeMap;
 use std::path::{Path};
@@ -28,7 +30,7 @@ pub enum Source {
     /// What is on disk against HEAD, before it is committed (see `uncommitted`).
     Worktree,
     /// What changed in the working tree since a snapshot of it: since the agent last stopped, or since the person last looked (see `since`).
-    Since(rundr_explain::snapshot::Kind),
+    Since(rundr_git::snapshot::Kind),
 }
 
 /// Which source a request names.
@@ -40,7 +42,7 @@ pub enum Pick {
     /// The uncommitted changes of the worktree.
     Worktree,
     /// What changed since a snapshot of the working tree (see `since`).
-    Since(rundr_explain::snapshot::Kind),
+    Since(rundr_git::snapshot::Kind),
 }
 
 /// Where the list of commits stands.
@@ -85,7 +87,7 @@ pub struct Session {
 #[derive(Default)]
 pub struct Commits {
     pub state: Listing,
-    /// Newest first, at most [`rundr_explain::commits::PICKER_MAX`].
+    /// Newest first, at most [`rundr_git::commits::PICKER_MAX`].
     pub list: Vec<CommitInfo>,
     /// The commits of the range (the list is the newest of them).
     pub total: usize,
@@ -202,11 +204,11 @@ pub fn list(change: &ResolvedChange) -> Result<Vec<CommitInfo>, String> {
     lib::list(Path::new(&change.repo_root), &change.base, &change.head).map_err(|e| e.message)
 }
 
-/// The origins of the range's added lines (one `git blame` per file, see `rundr_explain::blame::origin_table`) and the sessions of its
+/// The origins of the range's added lines (one `git blame` per file, see `rundr_git::blame::origin_table`) and the sessions of its
 /// commits that have coverage or notes saved. Runs git.
 pub fn link_job(change: &ResolvedChange, index: &DiffIndex, commits: &[CommitInfo], root: &Path) -> Linked {
     let repo = Path::new(&change.repo_root);
-    let table = rundr_explain::blame::origin_table(repo, index);
+    let table = rundr_git::blame::origin_table(repo, index);
     let mut sessions = Vec::new();
     for info in commits {
         let own = lib::change_of(change, info);
@@ -214,7 +216,7 @@ pub fn link_job(change: &ResolvedChange, index: &DiffIndex, commits: &[CommitInf
         if !store::present(&dir.join(store::COVERAGE_FILE)) && !store::present(&dir.join(store::NOTES_FILE)) {
             continue;
         }
-        let (Ok(coverage), Ok(notes), Ok((_, index))) = (store::load_coverage(&dir), store::load_notes(&dir), rundr_explain::diff::load(repo, &own.base, &own.head)) else { continue };
+        let (Ok(coverage), Ok(notes), Ok((_, index))) = (store::load_coverage(&dir), store::load_notes(&dir), rundr_git::diff::load(repo, &own.base, &own.head)) else { continue };
         sessions.push(Saved { info: info.clone(), index, coverage, notes, dir });
     }
     Linked { table, sessions }
@@ -223,14 +225,14 @@ pub fn link_job(change: &ResolvedChange, index: &DiffIndex, commits: &[CommitInf
 /// One commit read as a view's load reads a range: its diff against the first parent and its session, which is made now when it is new.
 pub fn load_commit(repo: &Path, root: &Path, range: &ResolvedChange, info: &CommitInfo) -> Result<Loaded, String> {
     let change = lib::change_of(range, info);
-    let (patch, index) = rundr_explain::diff::load(repo, &change.base, &change.head).map_err(|e| e.message)?;
+    let (patch, index) = rundr_git::diff::load(repo, &change.base, &change.head).map_err(|e| e.message)?;
     let blobs = Blobs::Git { repo: repo.to_owned(), base: change.base.clone(), head: change.head.clone() };
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),
     };
     let paths: Vec<&str> = index.files.iter().map(|f| f.path.as_str()).collect();
-    let extra = crate::Extra { generated: rundr_explain::kinds::generated_by_attrs(repo, &paths), ..crate::Extra::default() };
+    let extra = crate::Extra { generated: rundr_git::attrs::generated(repo, &paths), ..crate::Extra::default() };
     Ok(Loaded { change, patch, index, blobs, session, warning, extra })
 }
 
@@ -269,7 +271,7 @@ pub fn tick_of(added_viewed: bool, own_done: bool, removed: u32) -> Tick {
 pub fn origin_tallies(range: &DiffIndex, table: &OriginTable, cov: &CoverageFile, excluded: &Excluded) -> BTreeMap<Sha, (u32, u32)> {
     let ticks = coverage::summarize(range, cov, excluded).ticks;
     let mut out: BTreeMap<Sha, (u32, u32)> = BTreeMap::new();
-    for file in range.files.iter().filter(|f| coverage::is_countable(f)) {
+    for file in range.files.iter().filter(|f| rundr_git::diff::is_countable(f)) {
         let viewed = ticks.get(&file.path) == Some(&coverage::Tick::Viewed);
         for hunk in &file.hunks {
             for (i, line) in hunk.lines.iter().enumerate() {

@@ -1,10 +1,10 @@
-//! Port of `tests/unit/gen/fallback.test.ts`.
 use crate::common;
 
 use common::fixtures::*;
 use rundr_explain::generator::fallback::{SummaryMeta, build_summary};
 use rundr_explain::generator::validate::Partial;
 use rundr_explain::model::*;
+use rundr_git::model::*;
 
 fn diff() -> DiffIndex {
     diff_of(vec![

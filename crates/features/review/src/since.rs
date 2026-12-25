@@ -1,5 +1,5 @@
 //! "Since the agent last stopped" and "Since my last look": two more sources of the Changes view, beside All changes, the uncommitted changes and a commit. Each
-//! is the working tree as it is now read against a snapshot of it taken at a moment (`rundr_explain::snapshot`: a copy under `$RUNDR_HOME/snapshots`, never a
+//! is the working tree as it is now read against a snapshot of it taken at a moment (`rundr_git::snapshot`: a copy under `$RUNDR_HOME/snapshots`, never a
 //! byte inside the repository's `.git` or its working tree), through the same pipeline as the uncommitted changes: files, hunks, notes, and what was read, in a
 //! session of their own named by the snapshot (`<snapshot12>..since`), so what is viewed is kept to that source.
 //!
@@ -24,7 +24,7 @@ use rundr_change::since::{Want, capitalised, missing, newer, take, words};
 use rundr_change::commits::Source;
 use rundr_change::Load;
 use rune::Tx;
-use rundr_explain::snapshot::{self, Brief, Kind};
+use rundr_git::snapshot::{self, Brief, Kind};
 use std::path::PathBuf;
 use std::sync::Arc;
 // ---- taking -----------------------------------------------------------------------------------------------------------------

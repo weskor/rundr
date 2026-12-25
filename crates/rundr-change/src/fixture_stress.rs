@@ -5,8 +5,9 @@ use super::fixture;
 use crate::blobs::Blobs;
 use crate::{Extra, Loaded};
 use rundr_explain::discussion::{Placed, Placement};
-use rundr_explain::forge::{Discussions, Note, Position, Resolution, Side, Thread};
-use rundr_explain::model::{DiffIndex, Forge, Step, Walkthrough};
+use rundr_forge::{Discussions, Note, Position, Resolution, Side, Thread};
+use rundr_git::model::{DiffIndex, Forge};
+use rundr_explain::model::{Step, Walkthrough};
 use std::fmt::Write as _;
 
 fn path(f: usize) -> String {
@@ -22,7 +23,7 @@ fn build(files: usize, body: impl Fn(usize, &mut String)) -> Loaded {
         body(f, &mut patch);
         raw.extend_from_slice(format!(":100644 100644 0000000 0000000 M\0{p}\0").as_bytes());
     }
-    let index = rundr_explain::diff::parse(&patch, &raw, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Extra::default() }
 }
 

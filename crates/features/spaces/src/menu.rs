@@ -4,7 +4,7 @@ use crate::SpacesHost;
 use opencode_ui::popup::{Item, Menu};
 use rune_theme_opencode::icons as ic;
 use rundr_ui::icons::ARROW_DOWN;
-use rundr_core::space_folders::trees_key;
+use rundr_shell::space_folders::trees_key;
 use serde_json::{Value, json};
 
 const NEW: &str = "folder-new";

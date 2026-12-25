@@ -7,8 +7,8 @@ use crate::discuss::Talk;
 use super::fixture::{answer, at, info, known_of, look, open, watched_of, wants};
 use super::*;
 use rundr_explain::discussion::Placement;
-use rundr_explain::forge::watch::{Fingerprint, Step};
-use rundr_explain::forge::{Checks, Discussions, Review};
+use rundr_forge::watch::{Fingerprint, Step};
+use rundr_forge::{Checks, Discussions, Review};
 use std::collections::HashMap;
 
 fn threads() -> Discussions {

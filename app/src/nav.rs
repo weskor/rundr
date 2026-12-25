@@ -1,8 +1,8 @@
 //! The history of places in the window: what the app observes, what it does about Back and Forward (`ctrl-alt-left` and `ctrl-alt-right`; `cmd-ctrl-left` and `cmd-ctrl-right` on a Mac).
-//! The machine is `rundr_core::nav` (one enum and one `step`, with its table test); this is its driver.
+//! The machine is `rundr_shell::nav` (one enum and one `step`, with its table test); this is its driver.
 
-use rundr_core::nav::{Detail, Effect, Event, Place, Where, step};
-use rundr_core::regions::{At, Effect as RegionEffect, Event as RegionEvent, Region, step as region_step};
+use rundr_shell::nav::{Detail, Effect, Event, Place, Where, step};
+use rundr_shell::regions::{At, Effect as RegionEffect, Event as RegionEvent, Region, step as region_step};
 use rundr_feature_review::traits::*;
 use crate::state::Rundr;
 use rune::Tx;
@@ -105,7 +105,7 @@ impl Rundr {
     }
 }
 
-// ---- the regions: where F6 goes (`rundr_core::regions`) ----------------------------------------------------------------------------------------------------
+// ---- the regions: where F6 goes (`rundr_shell::regions`) ----------------------------------------------------------------------------------------------------
 
 impl Rundr {
     /// The regions on screen: what `focus.next_region` walks. A dialog, the palette or a menu holds the keyboard until it closes, so with one open there are none.
@@ -171,14 +171,14 @@ impl Rundr {
                     tx.focus(key, true);
                 }
                 RegionEffect::Enter(Region::Tips) => tx.focus(if self.tip_button_in_front("toast-tip-do") { "toast-tip-do" } else { "toast-tip-off" }, true),
-                // The stop a region is entered on is never a control that ends something (`rundr_core::regions::entry_key`). A header's buttons are built while the keyboard or pointer is in it.
+                // The stop a region is entered on is never a control that ends something (`rundr_shell::regions::entry_key`). A header's buttons are built while the keyboard or pointer is in it.
                 RegionEffect::Enter(r) => {
                     let pane = self.model.focused_pane();
                     if let (Region::Headers, Some(p)) = (r, &pane) {
                         rundr_ui::pane_lit::step(&mut self.drag.lit, rundr_ui::pane_lit::Event::Keys { pane: p.clone(), inside: true });
                     }
-                    let at = rundr_core::regions::Entry { space: self.model.active_space().map(|s| s.id.as_str()), tab: self.model.active_tab().map(|t| t.id.as_str()), pane: pane.as_deref() };
-                    tx.focus(rundr_core::regions::entry_key(r, at).unwrap_or_else(|| rundr_ui::region::key(r.word())), true)
+                    let at = rundr_shell::regions::Entry { space: self.model.active_space().map(|s| s.id.as_str()), tab: self.model.active_tab().map(|t| t.id.as_str()), pane: pane.as_deref() };
+                    tx.focus(rundr_shell::regions::entry_key(r, at).unwrap_or_else(|| rundr_ui::region::key(r.word())), true)
                 }
                 RegionEffect::Stop(_, key) => tx.focus(key, true),
                 RegionEffect::Terminal => {

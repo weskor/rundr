@@ -1,7 +1,15 @@
 # crate | layer | note. Every workspace crate has one layer; a crate depends (normal and build dependencies) only on crates of a strictly lower layer.
 # Bottom to top: vendor (the vendored OpenCode crates, `vendor/opencode`: not ours, their own dependencies are not checked), base (pure helpers every other crate may use: `rundr-when`), domain, engine, service (the engine as a process), kernel, ui, settings, feature, app. `testkit` crates are reached by dev-dependencies only. Features (crates/features/<id>) depend on no other feature.
+# A dependency between two crates of the domain layer is a line of its own, `a -> b | edge | why`: the domain stays a few crates that do not know each other, except where it says so.
 # `scripts/guardrails.sh arch` reads this with `cargo metadata`; docs/architecture.md, "Crate map", says what each layer is for.
 rundr-core | domain | herdr-core client: protocol, model, layout documents
+rundr-shell | domain | what the window knows and decides, without a window: its state machines (start, regions, overlays, narrow, drag, starting terminals), the sidebar's lists, the folders of terminals
+rundr-git | domain | what is read of a git repository: changes, diffs, commits, blame, the uncommitted changes, snapshots, search; the one runner of git and of the forge tools
+rundr-forge | domain | the pull and merge requests of a repository, read through `gh` and `glab`
+rundr-shell -> rundr-core | edge | the shell's model is the core's
+rundr-forge -> rundr-git | edge | where `origin` points, and the runner of the tools
+rundr-explain -> rundr-git | edge | a walkthrough and a reading are of a change
+rundr-explain -> rundr-forge | edge | where a request's threads stand against the diff
 opencode-ui | vendor | OpenCode (Rune)'s design system, vendored with patches (vendor/opencode/PATCHES.md)
 opencode-kit | vendor | the two modules of opencode-kit rundr uses
 opencode-i18n | vendor | OpenCode's message catalog, English only (the words of the vendored crates' labels)
@@ -11,7 +19,7 @@ rundr-term | domain | terminal grid and renderer
 rundr-show | domain | what an agent shows in the Agent panel (docs/agent-panel.md): the spec and its check against the catalog, the answer and its check against the spec, one terminal's content as a machine, the table of them and its snapshot (pure; no clock, no socket, no disk, no UI)
 rundr-skills | domain | the skills rundr carries (`skills/`, embedded), the agents it can teach them to and how (each way with its source), `rundr skill …`'s grammar and lines, and the plan that installs them into an agent's skills folder (pure over a file-system trait; no window, no socket)
 rundr-when | base | the one way a time is written (`ago`, `until`, `left`, `duration`, `short`, `full`): pure, so the engine and the window say a time alike; `rundr_kernel::when` re-exports it
-rundr-explain | domain | walkthrough model, generator, store, coverage
+rundr-explain | domain | the walkthrough and its generator, what has been read of a change, notes, the session files
 rundr-power | domain | the machine's wake from the system (IOKit on macOS, by hand): no dependencies; `unsafe` for the system's calls
 rundr-automations | engine | the automation engine, over the walkthrough crate's forge and git runners
 rundr-service | service | the automation engine as its own process (`rundr automation serve`): the headless host (core link, workspaces, the forge and git polls, delivery through the core, the command socket, the log) over the engine and the domain crates; no window; one `unsafe` call, the signal handler's registration (`process/cli.rs`)

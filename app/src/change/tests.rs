@@ -9,8 +9,7 @@ use rundr_change::fixture;
 use rundr_change::rows::Row;
 use super::*;
 use rundr_feature_review::files::FilesExt;
-use rundr_change::blobs;
-use rundr_change::cover;
+use rundr_change::{blobs, cover};
 use rundr_change::steps;
 use rundr_change::select::Selection;
 use rundr_change::{Anchor, ChangeUi, Probe};
@@ -19,7 +18,7 @@ use rundr_change::note::Target;
 use rundr_change::notes::Outcome;
 use rundr_explain::coverage::Standing;
 use crate::state::{Host, Rundr};
-use rundr_explain::model::FileStatus;
+use rundr_git::model::FileStatus;
 use rune::{AppSpec, Env, Runtime};
 
 pub(crate) use rundr_change::fixture::mark_hunk;
@@ -30,7 +29,7 @@ pub(crate) use rundr_change::fixture::mark_hunk;
 /// parser (which draws) read one patch: the same files in the same order, each with the same paths, status and
 /// binary flag, and the same hunks, header by header, with the same lines in them.
 fn agree(patch: &str, raw_z: &[u8]) {
-    let index = rundr_explain::diff::parse(patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_git::diff::parse(patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let kit = rune_kit::diff::parse(patch);
     assert_eq!(index.files.len(), kit.len(), "files");
     for (i, k) in index.files.iter().zip(&kit) {
@@ -383,7 +382,7 @@ fn big() -> (String, Vec<u8>) {
 /// The rows a view builds are the ones in the viewport and a few around it, not the diff's: a view over 16 000 lines
 /// builds a few dozen, and a frame over it does not take longer than a frame over a small one.
 fn big_unified(patch: String, raw_z: &[u8]) {
-    let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_git::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     assert_eq!(index.files.iter().flat_map(|f| &f.hunks).map(|h| h.lines.len()).sum::<usize>(), 16_000);
     let began = std::time::Instant::now();
     let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
@@ -424,7 +423,7 @@ fn big_unified(patch: String, raw_z: &[u8]) {
 
 /// The same over the split layout: 47 removed lines paired with 47 added make half the rows, and still only the viewport and a margin are built.
 fn big_split(patch: String, raw_z: &[u8]) {
-    let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_git::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let began = std::time::Instant::now();
     let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     assert!(v.fit_layout(rundr_settings::ChangeLayout::Split, 0.0));
@@ -458,7 +457,7 @@ fn big_split(patch: String, raw_z: &[u8]) {
 /// The same with "wrap lines" on and a 400-character line in every hunk: rows of different heights still build only the viewport and a margin.
 fn big_wrapped(patch: String, raw_z: &[u8]) {
     let patch = patch.replace("+    let new_5 = ", &format!("+    let new_5 = {}", "word ".repeat(80)));
-    let index = rundr_explain::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_git::diff::parse(&patch, raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let mut v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
     v.body.wrap = true;
     assert!(v.body.rows.len() > 16_000, "{} rows", v.body.rows.len());
@@ -1060,7 +1059,7 @@ fn review_7_a_type_change_is_two_files_to_the_kit_and_one_file_outside_the_total
         "+END\n",
     );
     let raw_z = raw(&[("T", &["link"]), ("M", &["tail.txt"])]);
-    let index = rundr_explain::diff::parse(patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+    let index = rundr_git::diff::parse(patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
     let kit = rune_kit::diff::parse(patch);
     // The parsers differ here, and the index says so: the kit has the file as two (a deletion and a creation), the index as one with its flag.
     assert_eq!((kit.len(), index.files.len()), (3, 2));
@@ -1218,7 +1217,7 @@ mod composer {
     #[test]
     fn a_jump_to_a_header_lands_it_at_the_top_whatever_the_last_report_of_the_rows_in_view_said() {
         let (patch, raw_z) = big();
-        let index = rundr_explain::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
+        let index = rundr_git::diff::parse(&patch, &raw_z, &fixture::BASE.to_owned(), &fixture::HEAD.to_owned());
         let v = ChangeView::ready(1, Loaded { change: fixture::change(), patch, index, blobs: Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() }, None);
         let mut s = scene("jumps-kit", "change-review");
         s.changes.insert("sp1".into(), v);

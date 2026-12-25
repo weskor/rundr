@@ -7,7 +7,7 @@
 //! - [`checkout`]: a request's branch as a worktree, with git.
 //! - [`view`]: the page, and the sidebar's count.
 //!
-//! The forges are read through `gh` and `glab`, read-only (`rundr_explain::forge::open_requests`), on worker threads. Nothing here approves, comments on or merges anything, and no model is asked but by a press.
+//! The forges are read through `gh` and `glab`, read-only (`rundr_forge::open_requests`), on worker threads. Nothing here approves, comments on or merges anything, and no model is asked but by a press.
 
 #![forbid(unsafe_code)]
 
@@ -32,9 +32,9 @@ mod summary_tests;
 
 use model::{Place, Problem, Read};
 use rundr_core::model::FolderInfo;
-use rundr_explain::forge::merged_requests::{Merged, merged_requests};
-use rundr_explain::forge::open_requests::{Listed, OpenRequest, open_requests};
-use rundr_explain::forge::{ForgeError, TIMEOUT, reference};
+use rundr_forge::merged_requests::{Merged, merged_requests};
+use rundr_forge::open_requests::{Listed, OpenRequest, open_requests};
+use rundr_forge::{ForgeError, TIMEOUT, reference};
 use rundr_explain::generator::llm::Cancel;
 use rundr_kernel::command::cmd;
 use rundr_kernel::host::{Opener, SceneHost, ShellHost};
@@ -292,7 +292,7 @@ pub fn review<H: RepositoriesHost>(s: &mut H, place: &Place, q: &OpenRequest, sp
         "rundr-request-checkout",
         Box::new(move |post| {
             let home = rundr_core::core_bin::home().to_string_lossy().into_owned();
-            let made = checkout::prepare(&top, &q, &rundr_core::worktree::default_root(), &home);
+            let made = checkout::prepare(&top, &q, &rundr_shell::worktree::default_root(), &home);
             post(Box::new(move |s: &mut H, tx: &mut Tx| ended(s, &q, made, tx)));
         }),
     );

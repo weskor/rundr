@@ -334,7 +334,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     };
     // Who it belongs to, as a person knows it: the tab its parent is in, else the parent's own name or program, never an id.
     let parent = rec.and_then(|r| r["parent"].as_str()).filter(|p| !p.is_empty()).and_then(|p| {
-        let in_tab = s.model.pane_of(p).and_then(|pane| s.model.space_of(&pane).zip(s.model.tab_of(&pane))).and_then(|(sp, t)| rundr_core::view_data::tab_title_of(&s.model, sp, &t.id, &s.live)).map(|name| format!("tab {name}"));
+        let in_tab = s.model.pane_of(p).and_then(|pane| s.model.space_of(&pane).zip(s.model.tab_of(&pane))).and_then(|(sp, t)| rundr_shell::view_data::tab_title_of(&s.model, sp, &t.id, &s.live)).map(|name| format!("tab {name}"));
         in_tab.or_else(|| s.live.get(p).and_then(|r| r["name"].as_str().or_else(|| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned)))
     });
     let home = s.model.pane_of(address).is_some();

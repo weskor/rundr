@@ -77,7 +77,7 @@ struct World {
 
 fn world() -> World {
     let repo = gen_repo();
-    let (_, diff) = rundr_explain::diff::load(&repo.repo.path, &repo.base, &repo.head).expect("diff");
+    let (_, diff) = rundr_git::diff::load(&repo.repo.path, &repo.base, &repo.head).expect("diff");
     let good = good_answer(&diff).to_string();
     World { repo, good }
 }

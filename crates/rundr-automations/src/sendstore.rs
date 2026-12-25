@@ -1,11 +1,11 @@
-//! Where send records are kept ([`crate::sendrec`]): `sends.json` in the working tree's folder of rundr's snapshots (`<RUNDR_HOME>/snapshots/<repoKey>/<tree12>/`, [`rundr_explain::snapshot::dir_for`]),
+//! Where send records are kept ([`crate::sendrec`]): `sends.json` in the working tree's folder of rundr's snapshots (`<RUNDR_HOME>/snapshots/<repoKey>/<tree12>/`, [`rundr_git::snapshot::dir_for`]),
 //! beside the snapshots they point at, so the same policy bounds both and nothing is ever written into the repository.
 //!
 //! Two processes write it (the window for what it sends, the engine for a queued message it delivers): every change is **read, changed and written again under an exclusive `flock` of `sends.lock`**, and
 //! the write is atomic, so neither loses the other's. A file that cannot be read is renamed aside (`sends.json.unreadable`) and a new one begins: it is never silently overwritten.
 //!
 //! **Bound.** At most [`RECORDS_MAX`] records for a working tree; past it, the oldest finished ones go first, and a finished record older than [`KEEP_MS`] goes whatever the count. A record that is still
-//! open (queued, sent, working, needing the person) is never dropped for age. The snapshots they point at are bounded by `rundr_explain::snapshot::KEPT_SEND`: a record whose snapshot was pruned
+//! open (queued, sent, working, needing the person) is never dropped for age. The snapshots they point at are bounded by `rundr_git::snapshot::KEPT_SEND`: a record whose snapshot was pruned
 //! says so ([`snapshot_kept`]) and its "Show changes" is off.
 
 use std::path::{Path, PathBuf};
@@ -104,7 +104,7 @@ pub fn feed(dir: &Path, now: Ms, id: &str, event: crate::sendrec::Event) -> std:
 
 /// Whether the snapshot a record points at is still kept.
 pub fn snapshot_kept(snapshots: &Path, record: &Record) -> bool {
-    record.snapshot.as_deref().is_some_and(|id| rundr_explain::snapshot::find(snapshots, id).is_some())
+    record.snapshot.as_deref().is_some_and(|id| rundr_git::snapshot::find(snapshots, id).is_some())
 }
 
 /// Whether the record is one the machine still follows (and so the window asks the core about).

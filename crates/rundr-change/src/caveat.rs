@@ -153,7 +153,7 @@ mod tests {
     // ---- the figure and its mark agree: pure functions of the model's numbers, no window ----------------------------------------------------
 
     use crate::since::capped_text;
-    use rundr_explain::snapshot::Capped;
+    use rundr_git::snapshot::Capped;
 
     fn keys(marks: &[(&'static str, String)]) -> Vec<&'static str> {
         marks.iter().map(|(k, _)| *k).collect()

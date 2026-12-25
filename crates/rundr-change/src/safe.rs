@@ -6,7 +6,7 @@
 //! tooltip, and only through the opener a link in a terminal uses (never by itself): the window's `open_url`.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
-use rundr_explain::forge;
+use rundr_forge as forge;
 use std::ops::Range;
 
 /// What may be done with an address from the forge's text.

@@ -1,4 +1,4 @@
-//! Port of `tests/unit/gen/llm.test.ts`: the model call and the preflight against the fake `claude`.
+//! The model call and the preflight against the fake `claude`.
 use crate::common;
 
 use std::fs;

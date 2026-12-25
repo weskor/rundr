@@ -9,7 +9,8 @@
 
 use super::shared::Registry;
 use rundr_explain::credit::CommitNote;
-use rundr_explain::model::{DiffFile, Hunk, Note, NoteScope, NotesFile, Sha};
+use rundr_git::model::{DiffFile, Hunk, Sha};
+use rundr_explain::model::{Note, NoteScope, NotesFile};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;

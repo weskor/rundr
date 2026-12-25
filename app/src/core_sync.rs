@@ -5,10 +5,10 @@
 //! rundr and herdr-app can share a core.
 
 use rundr_feature_review::traits::*;
-use rundr_core::folders::Job;
+use rundr_shell::folders::Job;
 use crate::state::Rundr;
 use crate::programs;
-use rundr_core::goodbye::Goodbye;
+use rundr_shell::goodbye::Goodbye;
 use rundr_core::hc::{self, Core, EventLines, Stream};
 use rundr_core::listing::{self, FolderCheck, launch_failure};
 use rundr_core::layout::Axis;
@@ -58,7 +58,7 @@ impl Rundr {
         self.core = Some(core.clone());
         if !first {
             tracing::info!("reconnected to the core");
-            rundr_core::closing::lost(self);
+            rundr_shell::closing::lost(self);
             let keys: Vec<String> = self.terms.keys().cloned().collect();
             for key in keys {
                 self.reattach(&key, tx);
@@ -224,7 +224,7 @@ impl Rundr {
         }
     }
 
-    /// Saves what the window keeps of the layout before it goes (the view, at once, on this thread), and leaves the last write of each machine's layout to the goodbye (`rundr_core::goodbye`): a worker that
+    /// Saves what the window keeps of the layout before it goes (the view, at once, on this thread), and leaves the last write of each machine's layout to the goodbye (`rundr_shell::goodbye`): a worker that
     /// waits for the round already on its way and then writes what the window has now, for at most the goodbye's cap. Nothing waits for herdr-core with the window open.
     pub fn drain_documents(&mut self, bye: &mut Goodbye) {
         if self.quitting {
@@ -251,9 +251,9 @@ impl Rundr {
             }
             let (mut version, mut current, core) = (slot.version, slot.document.clone(), core.clone());
             bye.add("layout", move || {
-                let deadline = Instant::now() + rundr_core::goodbye::CAP;
+                let deadline = Instant::now() + rundr_shell::goodbye::CAP;
                 if let Some(pending) = pending {
-                    match pending.recv_timeout(rundr_core::goodbye::CAP) {
+                    match pending.recv_timeout(rundr_shell::goodbye::CAP) {
                         Ok(Outcome::Read(d, v) | Outcome::Written(d, v) | Outcome::Conflict(d, v)) => (version, current) = (v, Some(d)),
                         Ok(_) | Err(_) => return,
                     }
@@ -550,7 +550,7 @@ impl Rundr {
             })
             .collect::<Vec<_>>();
         orphans.sort();
-        rundr_core::closing::reap(self);
+        rundr_shell::closing::reap(self);
         for (addr, space, tab) in orphans {
             // A terminal one of this window's own requests made (its `rundr.start` label) is for the pane that waits for it, or is killed when none does (`starts`): it is not placed by its labels.
             let token = self.live.get(&addr).and_then(|r| r.pointer("/labels/rundr.start")).and_then(Value::as_str).map(str::to_owned);
@@ -677,8 +677,8 @@ impl Rundr {
     /// Reads each terminal's live folder, and its repo and branch for the sidebar.
     fn track_folders(&mut self) {
         let home = self.home();
-        let mut asked: HashSet<rundr_core::folders::Key> = HashSet::new();
-        let mut in_use: HashSet<rundr_core::folders::Key> = HashSet::new();
+        let mut asked: HashSet<rundr_shell::folders::Key> = HashSet::new();
+        let mut in_use: HashSet<rundr_shell::folders::Key> = HashSet::new();
         let mut moved = false;
         let live: Vec<(String, Value)> = self.live.iter().map(|(a, r)| (a.clone(), r.clone())).collect();
         for (addr, rec) in &live {
@@ -723,7 +723,7 @@ impl Rundr {
         }
     }
 
-    /// The answers the git workers left (`rundr_core::folders`): each goes to its folder's terminals.
+    /// The answers the git workers left (`rundr_shell::folders`): each goes to its folder's terminals.
     pub fn folders_answered(&mut self, tx: &mut Tx) {
         for a in self.folders.take_answers() {
             self.folder_answered(a.on, a.cwd, a.info, a.repo, tx);

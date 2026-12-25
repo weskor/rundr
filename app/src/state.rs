@@ -21,7 +21,7 @@ use rundr_ui::tokens::space;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub use rundr_core::boot::Failure;
+pub use rundr_core::hc::Failure;
 
 /// Posts work to the UI thread from any other.
 ///
@@ -98,9 +98,9 @@ pub struct Ui {
     /// (`change::play`), or none: the default share. A `ui.json` from before the one Changes view may have a `walk_code` (the old player's column share): it is ignored.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub walk_split: Option<f32>,
-    /// What is folded in the sidebar: machine groups (`machine:<name>`), folders and worktrees (`rundr_core::space_folders`).
+    /// What is folded in the sidebar: machine groups (`machine:<name>`), folders and worktrees (`rundr_shell::space_folders`).
     pub folded: Vec<String>,
-    pub folders: rundr_core::space_folders::Folders,
+    pub folders: rundr_shell::space_folders::Folders,
     /// Each space's Change view: its mode and its cursor. The app's own, never part of
     /// the layout the core syncs.
     pub change: BTreeMap<String, rundr_change::ChangeUi>,
@@ -185,12 +185,12 @@ pub struct Rundr {
     pub cwds: HashMap<String, String>,
     pub folders_checked: HashMap<String, rundr_core::listing::FolderCheck>,
     /// The git looks at those folders, run off the UI thread.
-    pub folders: rundr_core::folders::Folders,
+    pub folders: rundr_shell::folders::Folders,
     pub listed_once: bool,
-    /// Which spaces the sidebar shows yet: a new one waits for its git facts (`rundr_core::spaces::Held`).
-    pub held: rundr_core::spaces::Held,
+    /// Which spaces the sidebar shows yet: a new one waits for its git facts (`rundr_shell::spaces::Held`).
+    pub held: rundr_shell::spaces::Held,
     /// The panes that are starting a terminal, and the terminals this window started (`starts`).
-    pub starts: rundr_core::starts::Starts,
+    pub starts: rundr_shell::starts::Starts,
     pub changing_terminals: HashSet<String>,
     /// A terminal being kept in a tab of its own, by address: the new tab's id, which the
     /// peek showing it flies into when the tab arrives.
@@ -267,7 +267,7 @@ pub struct Rundr {
     /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
     pub folded_agents: HashSet<String>,
     /// What the unfolded agent rows count their times by (`activity`).
-    pub activity_clock: rundr_core::activity::Clock,
+    pub activity_clock: rundr_shell::activity::Clock,
     pub toasts: crate::toasts::Toasts,
     /// What `opencode-ui`'s menu engine and toast stack keep for the window: the Changes view's menus and toasts (`change::host`).
     pub oc: crate::change::host::OcHost,
@@ -280,7 +280,7 @@ pub struct Rundr {
     /// The narrow window: what the view measured and the sidebar's drawer (`narrow`).
     pub narrow: crate::narrow::Narrow,
     /// Back and forward over the places visited (`nav`).
-    pub nav: rundr_core::nav::Nav,
+    pub nav: rundr_shell::nav::Nav,
     /// The side region's divider and the resizes it holds back, and how wide the panel was laid out (`side`).
     pub side: crate::side::Side,
     pub tabs: rune_kit::shell::TabDragState,
@@ -333,7 +333,7 @@ impl Rundr {
             space_colors: rundr_settings::space_colors::SpaceColors::load(crate::scenes::requested()),
             flights: RefCell::new(HashMap::new()),
             releases: Vec::new(),
-            folders: rundr_core::folders::Folders::new({
+            folders: rundr_shell::folders::Folders::new({
                 let host = host.clone();
                 std::sync::Arc::new(move || host.post(|s: &mut Rundr, tx| s.folders_answered(tx)))
             }),
@@ -356,8 +356,8 @@ impl Rundr {
             cwds: HashMap::new(),
             folders_checked: HashMap::new(),
             listed_once: false,
-            held: rundr_core::spaces::Held::default(),
-            starts: rundr_core::starts::Starts::new(),
+            held: rundr_shell::spaces::Held::default(),
+            starts: rundr_shell::starts::Starts::new(),
             changing_terminals: HashSet::new(),
             keeping: HashMap::new(),
             checking_closed: false,
@@ -509,7 +509,7 @@ impl Rundr {
 
     pub fn toggle_folded(&mut self, id: &str, tx: &mut Tx) {
         rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Fold);
-        rundr_core::agents::toggle(&mut self.ui.folded, id);
+        rundr_shell::agents::toggle(&mut self.ui.folded, id);
         self.save_ui();
     }
 

@@ -5,7 +5,7 @@
 use super::*;
 use rundr_change::commits::Source;
 use rundr_change::fixture_commits::{self, SinceShape};
-use rundr_explain::snapshot::Kind;
+use rundr_git::snapshot::Kind;
 use rundr_change::layers::Panel;
 use serde_json::json;
 
@@ -263,7 +263,7 @@ pub fn send_source(s: &mut Rundr) {
     if let Some(v) = s.changes.get_mut("sp1") {
         let at = fixture_commits::SNAP_AT;
         if let Some(all) = v.parked.as_deref_mut() {
-            all.subject.worktree.since.send = Some(rundr_explain::snapshot::Brief { id: "a".repeat(40), kind: Kind::Send, taken_at: at, files: 3, capped: Default::default() });
+            all.subject.worktree.since.send = Some(rundr_git::snapshot::Brief { id: "a".repeat(40), kind: Kind::Send, taken_at: at, files: 3, capped: Default::default() });
         }
     }
 }
@@ -272,7 +272,7 @@ pub fn send_source(s: &mut Rundr) {
 pub fn send_menu(s: &mut Rundr) {
     menu(s);
     if let Some(v) = s.changes.get_mut("sp1") {
-        v.subject.worktree.since.send = Some(rundr_explain::snapshot::Brief { id: "a".repeat(40), kind: Kind::Send, taken_at: fixture_commits::SNAP_AT + 60_000, files: 2, capped: Default::default() });
+        v.subject.worktree.since.send = Some(rundr_git::snapshot::Brief { id: "a".repeat(40), kind: Kind::Send, taken_at: fixture_commits::SNAP_AT + 60_000, files: 2, capped: Default::default() });
     }
 }
 

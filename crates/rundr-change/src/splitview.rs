@@ -2,7 +2,7 @@ use crate::layout;
 use crate::rows::Row;
 use crate::split::Pair;
 use rundr_settings::ChangeLayout;
-use rundr_explain::whitespace::Ws;
+use rundr_git::whitespace::Ws;
 use crate::{Change, Views};
 
 

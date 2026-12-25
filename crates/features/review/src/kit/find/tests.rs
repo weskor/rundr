@@ -178,7 +178,7 @@ fn a_removed_line_numbered_like_the_placeholder_is_still_found() {
     let mut loaded = fixture_ws::loaded(&root, Reading::Nothing);
     loaded.patch = fixture_ws::patch().replace("@@ -10,9 +10,11 @@", "@@ -35,9 +10,11 @@").replace("@@ -40,5 +42,5 @@", "@@ -50,5 +42,5 @@");
     let raw: Vec<u8> = [fixture_ws::RENDER, fixture_ws::LAYOUT, fixture_ws::TABLE].iter().flat_map(|path| format!(":100644 100644 0000000 0000000 M\0{path}\0").into_bytes()).collect();
-    loaded.index = rundr_explain::diff::parse(&loaded.patch, &raw, &fixture_ws::BASE.to_owned(), &fixture_ws::HEAD.to_owned());
+    loaded.index = rundr_git::diff::parse(&loaded.patch, &raw, &fixture_ws::BASE.to_owned(), &fixture_ws::HEAD.to_owned());
     let mut v = ChangeView::ready(1, loaded, None);
     assert!(v.set_hide_whitespace(true));
     v.code_sync();

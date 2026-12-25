@@ -1,6 +1,6 @@
 //! What the page lists, as data: the checks of the request grouped the way the page draws them (a workflow or stage, the groups with a failing check first), whether they are collapsed to their summary, and the keys of the rows.
 
-use rundr_explain::forge::{Check, CheckStatus, RequestDetails};
+use rundr_forge::{Check, CheckStatus, RequestDetails};
 
 
 /// The checks as the page lists them: by workflow or stage in the order the forge gave them, the groups with a failing check first, and in a
@@ -65,7 +65,7 @@ pub fn listed(details: &RequestDetails, all: bool) -> Vec<Check> {
 
 /// The summary row's words, in the order a person acts on them: `1 failing`, `2 running`, `1 pending`, `5 passing`, and what is left (cancelled, unknown, skipped) as its own word where it is
 /// one kind and as `N other` where it is several; the ones that are none are left out.
-pub fn summary(c: &rundr_explain::forge::CheckCounts) -> Vec<String> {
+pub fn summary(c: &rundr_forge::CheckCounts) -> Vec<String> {
     let mut out: Vec<String> = [(c.failing, "failing"), (c.running, "running"), (c.pending, "pending"), (c.passing, "passing")].into_iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
     let rest: Vec<(usize, &str)> = [(c.cancelled, "cancelled"), (c.unknown, "unknown"), (c.skipped, "skipped")].into_iter().filter(|(n, _)| *n > 0).collect();
     match rest.as_slice() {
@@ -97,7 +97,7 @@ mod tests {
     fn checks_are_grouped_in_the_forges_order_with_failing_groups_first_and_those_with_no_group_last_of_their_kind() {
         let mut d = rundr_change::fixture_overview::details(0);
         d.checks.clear();
-        let c = |name: &str, status: CheckStatus, group: Option<&str>| rundr_explain::forge::Check { name: name.into(), status, url: None, external_url: None, duration: None, group: group.map(str::to_owned) };
+        let c = |name: &str, status: CheckStatus, group: Option<&str>| rundr_forge::Check { name: name.into(), status, url: None, external_url: None, duration: None, group: group.map(str::to_owned) };
         d.checks = vec![c("a", CheckStatus::Passing, Some("one")), c("b", CheckStatus::Failing, Some("two")), c("c", CheckStatus::Unknown, None), c("d", CheckStatus::Running, Some("one")), c("e", CheckStatus::Passing, Some("two"))];
         let any_named = d.checks.iter().any(|c| c.group.is_some());
         let page: Vec<(Option<&str>, &str)> = order(&d).into_iter().map(|i| (group_of(&d.checks[i], any_named), d.checks[i].name.as_str())).collect();

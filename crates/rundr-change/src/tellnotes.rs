@@ -135,6 +135,6 @@ impl<V: Views> Change<V> {
 /// "Sent to Claude Code 2h ago" and " · edited since": what a note's card and the notes list say of a note that went to an agent.
 pub fn told_words(note: &Note, now_ms: u64) -> Option<String> {
     let mark = note.told.as_ref()?;
-    let then = rundr_explain::forge::parse_time(&mark.at)?;
+    let then = rundr_forge::parse_time(&mark.at)?;
     Some(format!("Sent to {} {}{}", mark.agent, rundr_kernel::when::ago(then * 1000, now_ms as i64), if note.edited_since_told() { " \u{b7} edited since" } else { "" }))
 }

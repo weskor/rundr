@@ -1,4 +1,4 @@
-//! The window's driver of the panes that are starting a terminal (`rundr_core::starts`: the machine, the placeholder, the rules): it sends the request through a worker and never waits for herdr-core, feeds
+//! The window's driver of the panes that are starting a terminal (`rundr_shell::starts`: the machine, the placeholder, the rules): it sends the request through a worker and never waits for herdr-core, feeds
 //! the answer and the clock to the machines, carries out what they ask, and routes the keys and the paste typed into a pane that is starting to that pane and no other.
 
 mod view;
@@ -9,8 +9,8 @@ mod tests;
 
 use crate::state::Rundr;
 use rune::{Key, KeyEvent, Tx};
-use rundr_core::start::Event;
-use rundr_core::starts::{Answer, Do, Place, Request, Spec};
+use rundr_shell::start::Event;
+use rundr_shell::starts::{Answer, Do, Place, Request, Spec};
 use serde_json::{Value, json};
 
 /// What a pane that is starting shows as its title before the terminal says its own: the program asked for, else the tab's name, else "terminal".
@@ -75,7 +75,7 @@ impl Rundr {
             Some(core) => {
                 let mailbox = self.starts.mailbox();
                 self.host.spawn("rundr-start", move |host| {
-                    let result = rundr_core::starts::run_request(&core, &request);
+                    let result = rundr_shell::starts::run_request(&core, &request);
                     let _ = mailbox.send(Answer { pane, token, result });
                     host.post(|s, tx| s.starts_answered(tx));
                 });

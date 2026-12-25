@@ -1,14 +1,14 @@
 use crate::rows::Row;
 use rundr_explain::discussion::{Placed, Placement};
-use rundr_explain::forge::Side;
+use rundr_forge::Side;
 use crate::request::Fetch;
-use rundr_explain::forge::Discussions;
+use rundr_forge::Discussions;
 use std::time::Instant;
 use crate::{Change, Views};
 use crate::rows::{ThreadAt};
 use rundr_explain::discussion::{Why};
-use rundr_explain::forge::{Resolution, Thread};
-use rundr_explain::model::Forge;
+use rundr_forge::{Resolution, Thread};
+use rundr_git::model::Forge;
 use std::cell::OnceCell;
 use std::collections::HashSet;
 

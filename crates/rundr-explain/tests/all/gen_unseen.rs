@@ -9,9 +9,10 @@ use std::time::Duration;
 use common::fake::*;
 use common::fixtures::*;
 use common::*;
-use rundr_explain::diff;
+use rundr_git::diff;
 use rundr_explain::generator::{GenOpts, Status, generate};
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use serde_json::{Value, json};
 
 fn meta_with(omitted: Option<Vec<&str>>, cut: Option<Vec<&str>>) -> WalkthroughMeta {

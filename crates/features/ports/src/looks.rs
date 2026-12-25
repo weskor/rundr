@@ -1,9 +1,9 @@
 //! What the window shows of the ports found: a port shows once it has been listening for two looks in a row, and goes the moment a look does not find it.
 //!
 //! A short-lived server, a test that binds a port for a second, a program's ephemeral listener: each is gone before its second look, so none of them flashes in a header. The rule is
-//! the whole of this file; the looks are `poll`'s and the finding is `rundr_core::ports`'s.
+//! the whole of this file; the looks are `poll`'s and the finding is `rundr_shell::ports`'s.
 
-use rundr_core::ports::Port;
+use rundr_shell::ports::Port;
 use std::collections::{BTreeMap, HashMap};
 
 /// What was found for one terminal at the last look.

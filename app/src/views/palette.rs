@@ -78,7 +78,7 @@ fn live(s: &Rundr) -> Vec<Entry> {
         out.push(Entry { title: s.model.space_name(sp, &home), kind: "Space", about: "", pick: Pick::Space(sp.id.clone()) });
     }
     if let Some(sp) = s.model.active_space() {
-        for (t, title) in sp.tabs.iter().zip(rundr_core::view_data::tab_titles(&s.model, sp, &s.live)) {
+        for (t, title) in sp.tabs.iter().zip(rundr_shell::view_data::tab_titles(&s.model, sp, &s.live)) {
             out.push(Entry { title, kind: "Tab", about: "", pick: Pick::Tab(t.id.clone()) });
         }
     }

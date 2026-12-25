@@ -24,14 +24,15 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::args::{ParsedArgs, parse_change_args};
-use crate::change;
+use rundr_git::change;
 use crate::generator::llm::{Cancel, Reason};
 use crate::generator::env::{is_env_name, is_reserved};
 use crate::generator::omp::is_selector;
 use crate::generator::catalogue::{CatalogueOptions, catalogue};
 use crate::generator::{CliChoice, GenError, GenOpts, Outcome, Phase, Progress, Status, generate, model_fits, tmp_in};
 use crate::instructions::{self, Instructions};
-use crate::paths::{resolve_path, rundr_home_from};
+use rundr_git::paths::resolve_path;
+use crate::paths::rundr_home_from;
 use crate::store::read_change_file;
 
 pub const USAGE: &str = "rundr explain generate --repo=<path> (--ref=<commit | a..b | a...b> | --pr=<digits>)
@@ -375,7 +376,7 @@ fn data_home_in(env: &[(String, String)]) -> PathBuf {
 
 /// The instructions a run applies: the file the person named (read from outside the repository), else the repository's own, else the global text in
 /// `settings.json`; none at all with `--no-instructions`. `home` is the explain data root.
-fn chosen_instructions(file: Option<&Path>, none: bool, change: &crate::model::ResolvedChange, home: &Path) -> Result<Option<Instructions>, String> {
+fn chosen_instructions(file: Option<&Path>, none: bool, change: &rundr_git::model::ResolvedChange, home: &Path) -> Result<Option<Instructions>, String> {
     if none {
         return Ok(None);
     }

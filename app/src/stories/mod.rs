@@ -109,7 +109,7 @@ pub fn start(s: &mut Rundr, name: &str) {
     if let Some(setup) = story.setup {
         setup(s);
     }
-    s.boot.state = rundr_core::boot::State::Live;
+    s.boot.state = rundr_shell::boot::State::Live;
     s.toolbox.story = Some(story.name);
 }
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["vendor/rune-parts", "crates/rundr-core", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app", "crates/features/repositories", "crates/features/updates"]
+members = ["vendor/rune-parts", "crates/rundr-core", "crates/rundr-shell", "crates/rundr-git", "crates/rundr-forge", "crates/rundr-term", "crates/rundr-explain", "crates/rundr-automations", "crates/rundr-service", "crates/rundr-power", "crates/rundr-kernel", "crates/rundr-when", "crates/rundr-perf", "crates/rundr-ui", "crates/rundr-settings", "crates/rundr-change", "crates/rundr-testkit", "crates/rundr-show", "crates/rundr-skills", "crates/features/open-in", "crates/features/worktree", "crates/features/tips", "crates/features/dictation", "crates/features/rewind", "crates/features/find-files", "crates/features/files", "crates/features/automations-ui", "crates/features/agent-panel", "crates/features/settings", "crates/features/terminal-safety", "crates/features/overview", "crates/features/walkthrough", "crates/features/review", "crates/features/side", "crates/features/ports", "crates/features/float", "app", "crates/features/repositories", "crates/features/updates"]
 
 [workspace.package]
 edition = "2024"
@@ -9,6 +9,9 @@ publish = false
 
 [workspace.dependencies]
 rundr-core = { path = "crates/rundr-core" }
+rundr-shell = { path = "crates/rundr-shell" }
+rundr-git = { path = "crates/rundr-git" }
+rundr-forge = { path = "crates/rundr-forge" }
 rundr-term = { path = "crates/rundr-term" }
 rundr-explain = { path = "crates/rundr-explain" }
 rundr-power = { path = "crates/rundr-power" }

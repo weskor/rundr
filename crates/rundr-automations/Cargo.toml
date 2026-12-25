@@ -6,6 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rundr-forge.workspace = true
+rundr-git.workspace = true
 rundr-explain.workspace = true
 rundr-show.workspace = true
 rundr-when.workspace = true

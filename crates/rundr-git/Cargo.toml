@@ -1,0 +1,22 @@
+[package]
+name = "rundr-git"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+libc = "0.2"
+# The built-in matcher of `find` (a folder searched where there is no `rg`).
+regex = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+rundr-testkit.workspace = true
+
+# No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").
+[lib]
+doctest = false

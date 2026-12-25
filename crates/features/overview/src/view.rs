@@ -23,7 +23,7 @@ use opencode_ui::style::{H1, UI, UI_MED, markdown_style};
 use rundr_change::commitpick::Entry;
 use rundr_change::request::{Fetch, Watch};
 use rundr_change::{Change, Load};
-use rundr_explain::forge::{self, Check, CheckStatus, RequestDetails, RequestInfo, RequestState};
+use rundr_forge::{self as forge, Check, CheckStatus, RequestDetails, RequestInfo, RequestState};
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::tokens::space::H_LIST;
 use rundr_ui::{mermaid, mermaid_view};
@@ -521,7 +521,7 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
 }
 
 /// What the watcher's last failure says, and, once the request was given up on after 8 failed reads in a row, what to do.
-pub fn problem_words<H: OverviewHost>(s: &H, space: &str, error: &rundr_explain::forge::ForgeError) -> String {
+pub fn problem_words<H: OverviewHost>(s: &H, space: &str, error: &rundr_forge::ForgeError) -> String {
     if s.request(space).watch == Watch::GivenUp {
         format!("{error}. The request was not read 8 times in a row, so it is not watched until Refresh asks again.")
     } else {

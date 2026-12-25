@@ -8,12 +8,11 @@ use rundr_change::blobs::FileText;
 use rundr_settings::seq::Act;
 use rundr_change::layers::Panel;
 use rundr_change::rows::Row;
-use rundr_change::line_offsets;
-use rundr_change::ids;
+use rundr_change::{line_offsets, ids};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::diff::LineKind;
 use rune_kit::ComboboxEvent;
-use rundr_explain::find::GrepResult;
+use rundr_git::find::GrepResult;
 use std::collections::HashMap;
 use std::sync::Arc;
 // ---- grep --------------------------------------------------------------------------------------------------------------

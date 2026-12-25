@@ -28,7 +28,7 @@ pub enum Content {
     },
     /// An agent's terminal, full size (`"focused"`: the selected agent).
     Agent { agent: String },
-    /// A pane whose terminal is being started (`crate::starts`): the title it will have. Only the window's own model has one: it is never in a layout document (`mirror::Document::capture` leaves it out),
+    /// A pane whose terminal is being started (`rundr_shell::starts`): the title it will have. Only the window's own model has one: it is never in a layout document (`mirror::Document::capture` leaves it out),
     /// so herdr-app never sees a pane without a terminal.
     Starting { starting: String },
 }

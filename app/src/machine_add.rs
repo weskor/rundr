@@ -5,11 +5,11 @@
 //! once it is added. A Mac that was added gets the one note herdr gives: macOS asks on its own screen before anything
 //! reads Desktop, Documents or Downloads.
 
-pub use rundr_core::machine_add::{Answer, Host, Mac, check_target, is_added, parse_config, target};
+pub use rundr_shell::machine_add::{Answer, Host, Mac, check_target, is_added, parse_config, target};
 
 use crate::state::{Overlay, Rundr};
 use base64::Engine;
-use rundr_core::machine_add::{EXEC_TIMEOUT, run_add, terminal_name};
+use rundr_shell::machine_add::{EXEC_TIMEOUT, run_add, terminal_name};
 use serde_json::json;
 use std::collections::BTreeMap;
 

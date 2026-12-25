@@ -13,7 +13,7 @@ use crate::codeview::CodeviewExt;
 use crate::prelude::*;
 use opencode_code_view::{DocFind, DocFindEvent};
 use opencode_search::SlabFind;
-use rundr_explain::whitespace::Ws;
+use rundr_git::whitespace::Ws;
 use rune::Tx;
 use rune_kit::diff::{DiffMode, DiffRowKind, DiffState, DiffView, LineRef, Mark, Side};
 use std::collections::HashMap;

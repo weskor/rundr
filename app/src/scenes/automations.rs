@@ -281,7 +281,7 @@ pub fn traces(s: &mut Rundr) {
     mixed(s, "traces");
     rundr_feature_automations_ui::close_autos(s);
     s.autos.restore(0, Default::default(), 1);
-    super::found(s, "sp2", super::request(rundr_explain::model::Forge::Gitlab, 565, "Carry the section git prints", "acme/rundr", rundr_explain::forge::Checks::Running, rundr_explain::forge::Review::Pending, "main"));
+    super::found(s, "sp2", super::request(rundr_git::model::Forge::Gitlab, 565, "Carry the section git prints", "acme/rundr", rundr_forge::Checks::Running, rundr_forge::Review::Pending, "main"));
 }
 
 /// The one-time notice, shown when the window is quit with automations active: they keep running without it.
@@ -625,10 +625,10 @@ pub fn fresh_tab(s: &mut Rundr) {
 }
 
 /// A request as one read of it shows it: the jobs that fail now.
-fn read_of(head: &str, failing: &[&str]) -> rundr_explain::forge::watch::Watched {
-    use rundr_explain::forge::{Check, CheckStatus, RequestDetails, RequestState, Review};
-    use rundr_explain::model::Forge;
-    rundr_explain::forge::watch::Watched {
+fn read_of(head: &str, failing: &[&str]) -> rundr_forge::watch::Watched {
+    use rundr_forge::{Check, CheckStatus, RequestDetails, RequestState, Review};
+    use rundr_git::model::Forge;
+    rundr_forge::watch::Watched {
         details: RequestDetails {
             number: 12,
             forge: Forge::Gitlab,

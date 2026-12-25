@@ -7,10 +7,8 @@
 
 use super::blobs::{Blobs, Pair};
 use super::Loaded;
-use rundr_explain::model::{
-    AlsoFile, Cli, Commit, CoverageFile, DiffIndex, Excerpt, ExcerptNote, HunkCoverage, Look, LookKind, NodeKind, Note, NoteScope, NotesFile, ResolvedChange, RestGroup, Step, WEdge, WNode, Walkthrough,
-    WalkthroughKind, WalkthroughMeta,
-};
+use rundr_explain::model::{AlsoFile, Cli, CoverageFile, Excerpt, ExcerptNote, HunkCoverage, Look, LookKind, NodeKind, Note, NoteScope, NotesFile, RestGroup, Step, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use rundr_git::model::{Commit, DiffIndex, ResolvedChange};
 use rundr_explain::{paths, store};
 use std::path::Path;
 
@@ -218,7 +216,7 @@ pub fn raw_z() -> Vec<u8> {
 }
 
 pub fn index() -> DiffIndex {
-    rundr_explain::diff::parse(&patch(), &raw_z(), &BASE.to_owned(), &HEAD.to_owned())
+    rundr_git::diff::parse(&patch(), &raw_z(), &BASE.to_owned(), &HEAD.to_owned())
 }
 
 /// The two texts of each of the first two files.
@@ -628,7 +626,7 @@ pub fn mark_hunk<V: super::Views>(v: &mut super::Change<V>, now: f64) -> Result<
     use super::rows::Row;
     let Some(row) = v.row(v.nav.cursor) else { return Ok(()) };
     let Some(file) = super::index_file(&v.subject.index, &v.body.file_map, row.file()) else { return Ok(()) };
-    if !rundr_explain::coverage::is_countable(file) {
+    if !rundr_git::diff::is_countable(file) {
         return Err(format!("{} is not counted toward coverage", file.path));
     }
     let h = match row {

@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use rundr_explain::forge::ForgeError;
-use rundr_explain::model::Forge;
+use rundr_forge::ForgeError;
+use rundr_git::model::Forge;
 
 /// How often a space with an open request is polled, and one without.
 pub const OPEN_EVERY: Duration = Duration::from_secs(90);

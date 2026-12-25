@@ -4,7 +4,7 @@ use rune::{El, Tx, icon, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::icons as ic;
 use rundr_ui::agent_mark::AgentState;
-use rundr_core::spaces::Tail;
+use rundr_shell::spaces::Tail;
 use rundr_ui::rows::{Head, Mark, Row};
 use rundr_ui::tokens::{self, Ground, Surface, space, ty};
 

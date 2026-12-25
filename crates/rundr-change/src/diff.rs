@@ -13,6 +13,6 @@ impl<V: Views> Change<V> {
     }
     /// Whether file `f` can be ticked as viewed: it counts toward coverage.
     pub fn tick_allowed(&self, f: usize) -> bool {
-        crate::index_file(&self.subject.index, &self.body.file_map, f).is_some_and(rundr_explain::coverage::is_countable)
+        crate::index_file(&self.subject.index, &self.body.file_map, f).is_some_and(rundr_git::diff::is_countable)
     }
 }

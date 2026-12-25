@@ -6,9 +6,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rundr_explain::diff;
+use rundr_git::diff;
 use rundr_explain::discussion::{Placement, place_in_repo};
-use rundr_explain::forge::{Resolution, discussions};
+use rundr_forge::{Resolution, discussions};
 
 fn initial(login: &str) -> String {
     login.chars().next().map_or(String::new(), |c| format!("{c}\u{2026}"))

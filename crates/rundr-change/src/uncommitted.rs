@@ -1,6 +1,5 @@
 use crate::rows::Row;
-use crate::Left;
-use crate::Loaded;
+use crate::{Left, Loaded};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use crate::{Change, Views};
@@ -9,9 +8,9 @@ pub mod look;
 
 use crate::blobs::Blobs;
 use crate::{Extra};
-use rundr_explain::model::ResolvedChange;
-use rundr_explain::worktree::{self, Probe};
-use rundr_explain::{kinds, store};
+use rundr_git::model::ResolvedChange;
+use rundr_git::worktree::{self, Probe};
+use rundr_explain::store;
 use std::path::{Path};
 use std::sync::Arc;
 
@@ -97,7 +96,7 @@ pub fn load(range: &ResolvedChange, root: &Path) -> Result<Loaded, String> {
         Err(e) => (None, Some(e.to_string())),
     };
     let paths: Vec<&str> = read.index.files.iter().map(|f| f.path.as_str()).collect();
-    let generated = kinds::generated_by_attrs(repo, &paths);
+    let generated = rundr_git::attrs::generated(repo, &paths);
     let notices = read.notices.iter().map(|n| (n.path.clone(), n.why.clone())).collect();
     Ok(Loaded { change, patch: read.patch, index: read.index, blobs, session, warning, extra: Extra { notices, generated, print } })
 }

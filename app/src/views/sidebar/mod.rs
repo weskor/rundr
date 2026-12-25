@@ -11,7 +11,7 @@ mod footer;
 mod spaces;
 
 use crate::agents::{Agent, Kid};
-use rundr_explain::forge::space_requests::Request;
+use rundr_forge::space_requests::Request;
 use crate::state::{RAIL_BELOW, Rundr, SIDEBAR_MIN};
 use rundr_settings::space_colors;
 use rune::{Cursor, Cx, Drag, El, Phase, Tx, col, el, row};
@@ -37,7 +37,7 @@ pub(super) struct Ctx<'a> {
     /// have the rest.
     column: f32,
     spaces_cap: f32,
-    /// What tells two spaces of one name apart (`rundr_core::spaces::twin_notes`), by space id.
+    /// What tells two spaces of one name apart (`rundr_shell::spaces::twin_notes`), by space id.
     twins: &'a HashMap<String, String>,
 }
 
@@ -55,11 +55,11 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let named: Vec<(&str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str())).collect();
     let colors = space_colors::assign(&s.space_colors.kept, &named);
     let branch = |sp| s.model.space_info(sp).and_then(|i| i.branch.as_deref());
-    let folders: Vec<_> = s.model.spaces.iter().zip(&names).map(|(sp, name)| rundr_core::spaces::Named { id: &sp.id, name, folder: &sp.folder, branch: branch(sp) }).collect();
-    let twins = rundr_core::spaces::twin_notes(&folders);
+    let folders: Vec<_> = s.model.spaces.iter().zip(&names).map(|(sp, name)| rundr_shell::spaces::Named { id: &sp.id, name, folder: &sp.folder, branch: branch(sp) }).collect();
+    let twins = rundr_shell::spaces::twin_notes(&folders);
     let agents = s.agent_rows();
     let kids = s.kids();
-    let requests = rundr_explain::forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
+    let requests = rundr_forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
     let space_status = crate::agents::space_words(&agents, &crate::agents::family_words(&agents, &kids, &s.tracker));
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
     let column = (window_height - band - FOOTER_H - if s.toolbox.updates.offered().is_some() { space::H_CONTROL } else { 0.0 }).max(0.0);

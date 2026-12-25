@@ -76,7 +76,7 @@ fn the_tabs_the_bar_the_summary_and_your_review_cannot_disagree_on_how_many_file
             if viewed == 1 {
                 let v = s.changes.get_mut("sp1").unwrap();
                 let index = v.subject.index.clone().unwrap();
-                let file = index.files.iter().find(|f| rundr_explain::coverage::is_countable(f)).unwrap();
+                let file = index.files.iter().find(|f| rundr_git::diff::is_countable(f)).unwrap();
                 let hunks: Vec<usize> = (0..file.hunks.len()).collect();
                 v.reading.cover.toggle_marked(&index, file, &hunks, 1.0);
             }

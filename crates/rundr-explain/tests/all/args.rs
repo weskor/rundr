@@ -1,8 +1,7 @@
-//! Port of `tests/unit/core/args.test.ts`.
 use std::path::{Path, PathBuf};
 
 use rundr_explain::args::{ParsedArgs, parse_change_args};
-use rundr_explain::model::{ChangeSpec, Target};
+use rundr_git::model::{ChangeSpec, Target};
 
 const CWD: &str = "/work/here";
 

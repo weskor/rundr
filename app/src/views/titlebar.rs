@@ -8,7 +8,8 @@
 //! The selected tab wears a 0.5 pt `border` ring, so it reads on a light ground too. OpenCode has no menu of the tabs that did not fit: while the strip
 //! scrolls, rundr adds one, a 28 pt button at the end whose menu lists every tab with its state. Resting on a real tab shows its preview card (`tab_preview`).
 
-use rundr_core::view_data::{self as data, TabInfo};
+use rundr_shell::view_data as data;
+use rundr_shell::view_data::TabInfo;
 use crate::state::Rundr;
 use opencode_ui::focus::FocusExt as _;
 use opencode_ui::popup::{Indicator, Item, Menu};
@@ -84,7 +85,7 @@ fn end_mark(s: &Rundr, info: &TabInfo, status: Option<&str>, k: &Kit) -> Option<
     Some((state.words(), agent_mark(k, &key, state, MarkSize::Dot)))
 }
 
-/// What a tab's end mark says: the most urgent word among its terminals' (`rundr_core::view_data::tab_status`), as the sidebar's rows say theirs.
+/// What a tab's end mark says: the most urgent word among its terminals' (`rundr_shell::view_data::tab_status`), as the sidebar's rows say theirs.
 fn status_of(s: &Rundr, id: &str, words: &HashMap<String, &'static str>) -> Option<&'static str> {
     s.model.tabs().find(|t| t.id == id).and_then(|t| data::tab_status(t, words))
 }

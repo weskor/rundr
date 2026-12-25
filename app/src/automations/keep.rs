@@ -66,15 +66,15 @@ impl Rundr {
     }
 
     /// The window is going (any way): a close the notice could not hold owes it to the next launch, and with the setting off the engine this window started stops with it: the notice to the engine is the
-    /// goodbye's (`rundr_core::goodbye`), sent after the window has closed and waited for at most its cap; the engine has the stop in hand once it is sent, and ends on its own time.
-    pub fn keep_closing(&mut self, bye: &mut rundr_core::goodbye::Goodbye) {
+    /// goodbye's (`rundr_shell::goodbye`), sent after the window has closed and waited for at most its cap; the engine has the stop in hand once it is sent, and ends on its own time.
+    pub fn keep_closing(&mut self, bye: &mut rundr_shell::goodbye::Goodbye) {
         let facts = self.keep_facts();
         let effects = notice::step(&mut self.ui.keep_notice, Event::Closed(facts));
         self.keep_effects(effects);
         if !facts.keep && facts.engine && !crate::scenes::requested() {
             let home = rundr_settings::home_dir();
             bye.add("engine", move || {
-                let _ = rundr_service::ensure::stop(&home, false, rundr_core::goodbye::CAP);
+                let _ = rundr_service::ensure::stop(&home, false, rundr_shell::goodbye::CAP);
             });
         }
     }

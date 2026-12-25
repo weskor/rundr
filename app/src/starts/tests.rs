@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use rune::{AppSpec, Key, KeyEvent, Mods, Tx};
 use rundr_core::fake::{self, Fake, Options, RunReply};
-use rundr_core::start::{NOT_SENT, SLOW_AFTER, State};
+use rundr_shell::start::{NOT_SENT, SLOW_AFTER, State};
 use rundr_testkit::tmp::Tmp;
 use serde_json::{Value, json};
 
@@ -61,7 +61,7 @@ fn f6_in_a_starting_pane_is_not_the_windows_region_move() {
 }
 
 fn is_starting(s: &Rundr, pane: &str) -> bool {
-    rundr_core::starts::is_starting(&s.model, pane)
+    rundr_shell::starts::is_starting(&s.model, pane)
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn a_pane_that_is_still_asking_after_ten_seconds_has_failed_and_try_again_asks_o
     fake.set_run_reply(RunReply::Now);
     s.start_retry(&pane, tx);
     assert!(fake.wait_until(Duration::from_secs(5), |f| f.runs().len() == 1));
-    assert_eq!(fake.runs()[0].labels[rundr_core::starts::LABEL], json!(token));
+    assert_eq!(fake.runs()[0].labels[rundr_shell::starts::LABEL], json!(token));
     std::thread::sleep(Duration::from_millis(50));
     s.starts_answered(tx);
     assert!(s.model.address_of(&pane).is_some(), "the pane is the terminal");
@@ -185,7 +185,7 @@ fn quitting_returns_at_once_and_the_goodbye_writes_the_last_layout_after_the_win
     s.starts_answered(&mut Tx::default());
     let address = s.model.address_of(&pane).expect("the terminal");
     s.documents.get_mut("").expect("the local machine").pending = None;
-    let mut bye = rundr_core::goodbye::Goodbye::default();
+    let mut bye = rundr_shell::goodbye::Goodbye::default();
     let at = Instant::now();
     s.drain_documents(&mut bye);
     assert!(at.elapsed() < AT_ONCE, "the window's quit took {:?}", at.elapsed());

@@ -19,7 +19,7 @@ use rundr_automations::store::Store;
 use rundr_automations::workspace::Workspace;
 use rundr_core::calls::Template;
 use rundr_core::hc::{Core, EventLines, Stream};
-use rundr_explain::forge::{ForgeError, RequestInfo};
+use rundr_forge::{ForgeError, RequestInfo};
 use serde_json::Value;
 
 use crate::forge::{self, Look, Said};
@@ -686,7 +686,7 @@ impl Host {
             if !landed.events.is_empty() {
                 let events = forge_events::translate(&read, &landed.events, now);
                 for e in &landed.events {
-                    self.said("forge", &format!("{name}: {} {}", landed.info.as_ref().map(rundr_explain::forge::reference).unwrap_or_default(), e.words()));
+                    self.said("forge", &format!("{name}: {} {}", landed.info.as_ref().map(rundr_forge::reference).unwrap_or_default(), e.words()));
                 }
                 inputs.push(Input::Forge { workspace: workspace.clone(), now, events });
             }

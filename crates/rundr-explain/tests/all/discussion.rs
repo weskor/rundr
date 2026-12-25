@@ -6,10 +6,10 @@ use std::cell::RefCell;
 
 use common::hunks::sha;
 use common::{commit_all, git, make_repo, write};
-use rundr_explain::diff;
+use rundr_git::diff;
 use rundr_explain::discussion::{MOST_PAIRS, PathDrift, Placed, Placement, Why, place, place_all, place_in_repo};
-use rundr_explain::forge::{Note, Position, Resolution, Side, Thread};
-use rundr_explain::model::DiffIndex;
+use rundr_forge::{Note, Position, Resolution, Side, Thread};
+use rundr_git::model::DiffIndex;
 
 /// One file of a diff: its raw status letter (`M`, `A`, `D`, `R`), path (the new one), the old path of a rename and the text of its hunks.
 struct F<'a> {

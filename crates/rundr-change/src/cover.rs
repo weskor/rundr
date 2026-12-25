@@ -9,9 +9,11 @@
 //! failures, not once per try.
 
 use super::shared::Registry;
-use rundr_explain::coverage::{self, Excluded, SeenVia, Summary, is_countable};
+use rundr_explain::coverage::{self, Excluded, SeenVia, Summary};
+use rundr_git::diff::is_countable;
 use rundr_explain::credit::{self, Credits};
-use rundr_explain::model::{CoverageFile, DiffFile, DiffIndex, Hunk};
+use rundr_explain::model::CoverageFile;
+use rundr_git::model::{DiffFile, DiffIndex, Hunk};
 use rundr_explain::store::{self, StoreError};
 use std::cell::{Ref, RefCell};
 use std::collections::HashSet;
@@ -33,7 +35,7 @@ struct State {
     /// `coverage` with the credits added (`via.commit` on the hunks that gained a line): what every figure and mark reads.
     effective: CoverageFile,
     summary: Summary,
-    /// The changed lines that count for nothing while "hide whitespace changes" is on (see `rundr_explain::whitespace`): in no total, never
+    /// The changed lines that count for nothing while "hide whitespace changes" is on (see `rundr_git::whitespace`): in no total, never
     /// marked as seen, never written. Empty while the option is off. A display filter: `coverage` is the same either way.
     excluded: Excluded,
     /// The clock reading of the last change that is not written yet.

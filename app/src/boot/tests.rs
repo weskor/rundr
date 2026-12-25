@@ -2,7 +2,7 @@
 
 use crate::state::{Host, Rundr};
 use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
-use rundr_core::boot::Snapshot;
+use rundr_shell::boot::Snapshot;
 
 /// What a terminal printed is what the person was reading: a token, a diff, a prompt. It is kept on disk by nothing here.
 #[test]
@@ -79,8 +79,8 @@ fn only_the_windows_own_commands_run_while_it_is_a_saved_copy() {
     rt.state.run("space.close", serde_json::json!({ "id": "sp1" }), &mut tx);
     assert_eq!(rt.state.model.spaces.len(), spaces, "no space closed");
     assert_eq!(rt.state.model.spaces.iter().map(|s| s.tabs.len()).sum::<usize>(), tabs, "no tab closed");
-    assert!(rundr_core::boot::allowed("app.settings"));
-    assert!(!rundr_core::boot::allowed("tab.close"));
+    assert!(rundr_shell::boot::allowed("app.settings"));
+    assert!(!rundr_shell::boot::allowed("tab.close"));
 }
 
 /// When the core's layout is not there to replace the saved one (it could not be read), the saved window goes: what is drawn then is what the core has, which is nothing.

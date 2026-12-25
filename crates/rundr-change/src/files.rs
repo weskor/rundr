@@ -1,10 +1,10 @@
 use rune_kit::ComboboxOption;
-use rundr_explain::find::GrepResult;
+use rundr_git::find::GrepResult;
 use crate::{Change, Views};
 use crate::rows::Row;
 use crate::select::Selection;
 use crate::Search;
-use rundr_explain::find::{GrepMatch};
+use rundr_git::find::GrepMatch;
 use std::collections::HashMap;
 use std::ops::Range;
 

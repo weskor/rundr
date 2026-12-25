@@ -7,8 +7,8 @@
 //! the top and from the bottom: the kit keeps that private and tells only the count still hidden.
 
 use super::split::Mates;
-use rundr_explain::model::Marker;
-use rundr_explain::whitespace::{self, Ws};
+use rundr_git::model::Marker;
+use rundr_git::whitespace::{self, Ws};
 use rune_kit::diff::{DiffState, Expand, FileDiff, FileStatus, Hunk, Line, LineKind, Side};
 use std::collections::HashSet;
 use std::borrow::Cow;

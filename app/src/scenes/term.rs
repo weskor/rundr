@@ -8,8 +8,8 @@ use rundr_feature_terminal_safety::{PendingLink, PendingPaste};
 use rune::TextEdit;
 use rundr_term::links::{Doubt, Target};
 use rundr_core::layout::Axis;
-use rundr_core::start::Event;
-use rundr_core::starts::{Place, Spec};
+use rundr_shell::start::Event;
+use rundr_shell::starts::{Place, Spec};
 use serde_json::json;
 
 /// A shell session of nine commands over 120 lines of scrollback: each prompt is marked as OSC 133 marks it when `marked`, and the same text is shown
@@ -155,13 +155,13 @@ pub fn starting(s: &mut Rundr) {
 pub fn still_starting(s: &mut Rundr) {
     asking(s, 0.0, Place::Split { target: "p1".into(), axis: Axis::Row });
     s.starts.feed(&mut s.model, 0.0, "p9", Event::Typed { bytes: b"ls".to_vec() });
-    s.starts.tick(&mut s.model, rundr_core::start::SLOW_AFTER);
+    s.starts.tick(&mut s.model, rundr_shell::start::SLOW_AFTER);
 }
 
 /// The core said no (or did not answer in ten seconds): why, with "Try again" and "Close".
 pub fn start_failed(s: &mut Rundr) {
     asking(s, 0.0, Place::Split { target: "p1".into(), axis: Axis::Row });
-    s.starts.feed(&mut s.model, 0.5, "p9", Event::Answered { now: 0.5, result: Err(rundr_core::start::TIMED_OUT.into()) });
+    s.starts.feed(&mut s.model, 0.5, "p9", Event::Answered { now: 0.5, result: Err(rundr_shell::start::TIMED_OUT.into()) });
 }
 
 // ---- paths in an agent's output ----------------------------------------------------------------------------------------------------------------------

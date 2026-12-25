@@ -75,7 +75,7 @@ use blobs::Blobs;
 use cover::Cover;
 use notes::Notes;
 use rundr_explain::coverage::Tally;
-use rundr_explain::model::{DiffFile, DiffIndex, Hunk, ResolvedChange};
+use rundr_git::model::{DiffFile, DiffIndex, Hunk, ResolvedChange};
 use rundr_explain::{paths, store};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -142,9 +142,9 @@ pub struct Loaded {
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
     /// Files shown as a row that says why their lines are not: a binary file, one over 2 MB, a nested repository (by path; only the uncommitted
-    /// changes have any, see `rundr_explain::worktree`).
+    /// changes have any, see `rundr_git::worktree`).
     pub notices: BTreeMap<String, String>,
-    /// The files git marks `linguist-generated` (`rundr_explain::kinds::generated_by_attrs`).
+    /// The files git marks `linguist-generated` (`rundr_git::attrs::generated`).
     pub generated: BTreeSet<String>,
     /// The fingerprint of the working tree just before it was read (the uncommitted changes only): what a later look is compared with.
     pub print: Option<u64>,
@@ -152,9 +152,9 @@ pub struct Extra {
 
 /// Reads the change of the worktree at `folder` (runs git) and opens its session under `root`.
 pub fn load(folder: &Path, root: &Path) -> Result<Loaded, String> {
-    let change = rundr_explain::change::for_space(folder).map_err(|e| e.message().to_owned())?;
+    let change = rundr_git::change::for_space(folder).map_err(|e| e.message().to_owned())?;
     let repo = Path::new(&change.repo_root);
-    let (patch, index) = rundr_explain::diff::load(repo, &change.base, &change.head).map_err(|e| e.message)?;
+    let (patch, index) = rundr_git::diff::load(repo, &change.base, &change.head).map_err(|e| e.message)?;
     let blobs = Blobs::Git { repo: repo.to_owned(), base: change.base.clone(), head: change.head.clone() };
     // A range with no walkthrough of its own gets the lineage's latest one, re-fitted to this diff and marked stale where its lines moved or went. Best
     // effort: a copy that cannot be written leaves the range with none, as it was before.
@@ -165,7 +165,7 @@ pub fn load(folder: &Path, root: &Path) -> Result<Loaded, String> {
     };
     // The files git says are generated (`linguist-generated`): one `git check-attr`, which reads and writes nothing.
     let paths: Vec<&str> = index.files.iter().map(|f| f.path.as_str()).collect();
-    let extra = Extra { generated: rundr_explain::kinds::generated_by_attrs(repo, &paths), ..Extra::default() };
+    let extra = Extra { generated: rundr_git::attrs::generated(repo, &paths), ..Extra::default() };
     Ok(Loaded { change, patch, index, blobs, session, warning, extra })
 }
 
@@ -180,18 +180,18 @@ pub struct Probe {
 }
 
 /// [`Probe`] of the worktree at `folder`; `None` when it has no change to read: no commits its target lacks (see
-/// `rundr_explain::change::commits_ahead`, one `rev-list --count` after the target is found, which is all a worktree with nothing to
+/// `rundr_git::change::commits_ahead`, one `rev-list --count` after the target is found, which is all a worktree with nothing to
 /// review costs), not a repository, or git could not say. With `hide_ws` the figure leaves out the whitespace-only lines, as the view's does.
 pub fn probe_session(folder: &Path, root: &Path, hide_ws: bool) -> Option<Probe> {
-    if rundr_explain::change::commits_ahead(folder)? == 0 {
+    if rundr_git::change::commits_ahead(folder)? == 0 {
         return None;
     }
-    let change = rundr_explain::change::for_space(folder).ok()?;
+    let change = rundr_git::change::for_space(folder).ok()?;
     let dir = paths::session_dir_in(root, &change).ok()?;
     if !dir.join(store::SESSION_FILE).is_file() {
         return Some(Probe { session: false, figure: None });
     }
-    let figure = rundr_explain::diff::load(Path::new(&change.repo_root), &change.base, &change.head)
+    let figure = rundr_git::diff::load(Path::new(&change.repo_root), &change.base, &change.head)
         .ok()
         .zip(store::load_coverage(&dir).ok())
         .map(|((_, index), coverage)| {

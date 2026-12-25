@@ -9,10 +9,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::change::is_sha;
-use crate::diff;
-use crate::forge::{Position, Side, Thread};
-use crate::model::{DiffFile, DiffIndex, FileStatus, Marker};
+use rundr_git::change::is_sha;
+use rundr_git::diff;
+use rundr_forge::{Position, Side, Thread};
+use rundr_git::model::{DiffFile, DiffIndex, FileStatus, Marker};
 
 /// Where a thread is in the range's diff.
 #[derive(Clone, Debug, PartialEq, Eq)]

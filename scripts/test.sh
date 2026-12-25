@@ -19,7 +19,7 @@
 #                                        command and runs nothing; TEST_CHANGED_FILES="a b" chooses for those files instead of the diff. A quick check while working: `gate` is still what must pass before a push
 #
 #   scripts/test.sh mac   [cargo args]   `cargo check` of the whole workspace for macOS (aarch64-apple-darwin) from any host, on its own target folder (`target/mac`): a Mac-only build break
-#                                        (`process_cwd` moved to rundr-core without its `libc`) fails here, not on a Mac (`scripts/mac.sh` says how it is possible without Apple's SDK, and what is not
+#                                        (`process_cwd` moved to another crate without its `libc`) fails here, not on a Mac (`scripts/mac.sh` says how it is possible without Apple's SDK, and what is not
 #                                        seen: a check is not a link or a run). Cold about two minutes (Zig builds libghostty-vt for the Mac once), warm under ten seconds, so the gate runs it as its seventh part
 #
 #   scripts/test.sh census [options]     the census over everything (`scripts/census.sh --all --strict`): every scene, story and pose's element tree, dark and light, counted against each area's
@@ -239,7 +239,7 @@ if [ "$tier" = gate ]; then
     printf '%s\n' "$left" | while IFS= read -r entry; do
       echo "      left: ${entry#"$tmp"/}  ($(find "$entry" 2>/dev/null | wc -l | tr -d ' ') files; first: $(find "$entry" -mindepth 1 2>/dev/null | head -3 | sed "s|^$entry/||" | tr '\n' ' '))" >&2
     done
-    say FAIL tmp-clean "the tests left $(printf '%s\n' "$left" | wc -l | tr -d ' ') entries in TMPDIR (named above: rundr-<tag> the app's tests, rundr-explain-* the library's, explain-mr-* the generator's, rundr-scene-* a scene's scratch store)"
+    say FAIL tmp-clean "the tests left $(printf '%s\n' "$left" | wc -l | tr -d ' ') entries in TMPDIR (named above: rundr-<tag> the app's tests, rundr-repo-* the repositories of the git tests, rundr-explain-* the generator's, explain-mr-* the generator's, rundr-scene-* a scene's scratch store)"
   fi
 
   if out=$(scripts/guardrails.sh --no-cargo 2>&1); then

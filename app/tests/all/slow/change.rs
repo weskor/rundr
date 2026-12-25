@@ -177,8 +177,8 @@ impl Git {
         }
     }
 
-    fn change(&self) -> rundr_explain::model::ResolvedChange {
-        rundr_explain::change::for_space(&self.wt).unwrap()
+    fn change(&self) -> rundr_git::model::ResolvedChange {
+        rundr_git::change::for_space(&self.wt).unwrap()
     }
 
     /// Where the walkthrough of the worktree's change is kept under this home.

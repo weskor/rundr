@@ -123,10 +123,10 @@ fn a_note_queued_behind_a_working_agent_is_typed_at_the_turn_end_answered_by_the
     assert_eq!(counted.changed, Some(1), "one file changed since the note");
 
     // "Show changes": the Review source reads the snapshot against the working tree: exactly that edit and nothing else.
-    let (root, key) = rundr_explain::change::work_tree_of(&repo).expect("a working tree");
-    let snaps = rundr_explain::snapshot::dir_for(&home, &key, &root.to_string_lossy()).expect("the snapshot folder");
-    let manifest = rundr_explain::snapshot::find(&snaps, &snapshot).expect("the snapshot is kept");
-    let read = rundr_explain::snapshot::load(&root, &snaps, &manifest).expect("read against the tree now");
+    let (root, key) = rundr_git::change::work_tree_of(&repo).expect("a working tree");
+    let snaps = rundr_git::snapshot::dir_for(&home, &key, &root.to_string_lossy()).expect("the snapshot folder");
+    let manifest = rundr_git::snapshot::find(&snaps, &snapshot).expect("the snapshot is kept");
+    let read = rundr_git::snapshot::load(&root, &snaps, &manifest).expect("read against the tree now");
     let paths: Vec<&str> = read.index.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["a.txt"], "only the edited file");
     assert!(read.patch.contains("-two\n") && read.patch.contains("+two, as asked\n"), "exactly the edit:\n{}", read.patch);

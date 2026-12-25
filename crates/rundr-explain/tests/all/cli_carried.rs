@@ -12,6 +12,7 @@ use rundr_explain::generator::llm::Cancel;
 use rundr_explain::instructions::sha256_hex;
 use rundr_explain::lineage::carry;
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use rundr_explain::paths::session_dir_in;
 use rundr_explain::store;
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ struct World {
 
 fn world() -> World {
     let repo = gen_repo();
-    let (_, diff) = rundr_explain::diff::load(&repo.repo.path, &repo.base, &repo.head).expect("diff");
+    let (_, diff) = rundr_git::diff::load(&repo.repo.path, &repo.base, &repo.head).expect("diff");
     let bin = make_bin(&repo.work, Claude::Fake);
     bin.set(&Scenario { calls: answers(&[&good_answer(&diff).to_string()]), ..Scenario::default() });
     World { repo, bin }
@@ -59,7 +60,7 @@ impl World {
 
     /// An earlier range of the branch has a walkthrough, and this range gets its copy, as the app does when the range is opened.
     fn carried(&self) -> Walkthrough {
-        let (_, diff) = rundr_explain::diff::load(&self.repo.repo.path, &self.repo.base, &self.repo.head).expect("diff");
+        let (_, diff) = rundr_git::diff::load(&self.repo.repo.path, &self.repo.base, &self.repo.head).expect("diff");
         let hunk = &diff.files.iter().find(|f| f.path == "src/queue.ts").expect("queue").hunks[0];
         let excerpt = Excerpt {
             hunk_id: hunk.id.clone(),

@@ -1,4 +1,4 @@
-//! The request's existing discussion (its review threads), read for the Change view's Review and Overview: `rundr_explain::forge::discussions`,
+//! The request's existing discussion (its review threads), read for the Change view's Review and Overview: `rundr_forge::discussions`,
 //! read-only like every forge call here, and where each thread sits against the view's diff (`rundr_explain::discussion::place_in_repo`).
 //!
 //! The same schedule as the details, in the same `Watcher`: nothing is read until Review or the Overview of the space has been shown (`want`), then
@@ -11,8 +11,8 @@
 use super::*;
 use crate::discuss::{Range, TalkKey};
 use rundr_explain::discussion::{self, Placement};
-use rundr_explain::forge::{Discussions, Thread};
-use rundr_explain::model::DiffIndex;
+use rundr_forge::{Discussions, Thread};
+use rundr_git::model::DiffIndex;
 use std::collections::HashMap;
 
 /// How a space's threads are read: the request's number when the watcher knows it, else the branch's own request is looked up first. Tests, which

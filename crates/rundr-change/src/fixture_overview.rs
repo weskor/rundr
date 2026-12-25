@@ -3,8 +3,8 @@
 //! asked. Times are counted back from the clock at the start of the run (opened three days ago, updated two hours ago), so a picture reads the
 //! same on any day.
 
-use rundr_explain::forge::{Check, CheckStatus, RequestDetails, RequestState, Reviewer, ReviewState};
-use rundr_explain::model::Forge;
+use rundr_forge::{Check, CheckStatus, RequestDetails, RequestState, Reviewer, ReviewState};
+use rundr_git::model::Forge;
 use std::time::Duration;
 
 pub const NUMBER: u64 = 565;

@@ -33,7 +33,7 @@ fn pressed(scene: &str, over: [f32; 4], at: (f32, f32)) -> Vec<Value> {
     tree(scene, &[json!({"t": 0.4, "type": "move", "x": cx, "y": cy}), json!({"t": 0.8, "type": "move", "x": at.0, "y": at.1}), json!({"t": 1.0, "type": "down", "x": at.0, "y": at.1}), json!({"t": 1.1, "type": "up", "x": at.0, "y": at.1})])
 }
 
-/// The key of the tab the window shows. A space that is added is the one in front at once; its row in the sidebar's list waits for git (up to `rundr_core::spaces::HOLD`, on the wall clock, which a headless run does not keep).
+/// The key of the tab the window shows. A space that is added is the one in front at once; its row in the sidebar's list waits for git (up to `rundr_shell::spaces::HOLD`, on the wall clock, which a headless run does not keep).
 fn space_in_front(els: &[Value]) -> String {
     els.iter().find(|e| e["path"].as_str().is_some_and(|p| p.rsplit_once("/main/tree/").is_some_and(|(_, rest)| rest.starts_with("node-") && !rest.contains('/')))).map_or_else(String::new, |e| e["key"].as_str().unwrap_or_default().to_owned())
 }

@@ -9,6 +9,7 @@ publish.workspace = true
 # feature lists them (and its palette entries, scenes, stories and look.sh area) in, and the host traits every feature host extends. It draws nothing: the layout model
 # and JSON are all it names.
 [dependencies]
+rundr-shell.workspace = true
 rundr-core.workspace = true
 serde_json.workspace = true
 rundr-when.workspace = true

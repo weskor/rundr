@@ -1,8 +1,8 @@
-//! What an agent's row in the sidebar can unfold, as the window drives it (`rundr_core::activity` derives what it says): whether a row is unfolded (kept in `ui.json`), and the clock's tick.
+//! What an agent's row in the sidebar can unfold, as the window drives it (`rundr_shell::activity` derives what it says): whether a row is unfolded (kept in `ui.json`), and the clock's tick.
 
 use crate::state::Rundr;
-use rundr_core::activity::{Activity, derive};
-use rundr_core::agents::Kid;
+use rundr_shell::activity::{Activity, derive};
+use rundr_shell::agents::Kid;
 
 impl Rundr {
     /// Whether `address`'s row is unfolded (the person's own choice, kept in `ui.json` and never synced; folded until they open it).
@@ -12,7 +12,7 @@ impl Rundr {
 
     pub fn toggle_activity(&mut self, address: &str, tx: &mut rune::Tx) {
         rundr_ui::motion::animate(tx, rundr_ui::motion::Reason::Fold);
-        rundr_core::agents::toggle(&mut self.ui.agents_open, address);
+        rundr_shell::agents::toggle(&mut self.ui.agents_open, address);
         self.save_ui();
     }
 

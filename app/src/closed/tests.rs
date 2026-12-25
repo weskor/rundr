@@ -1,4 +1,4 @@
-//! What the window adds to the pending closes (`rundr_core::closing`'s own tests hold the rest): the question a space's close still asks, and the keys a pane that is away does not get.
+//! What the window adds to the pending closes (`rundr_shell::closing`'s own tests hold the rest): the question a space's close still asks, and the keys a pane that is away does not get.
 
 use crate::state::{Host, Rundr};
 use rune::Tx;

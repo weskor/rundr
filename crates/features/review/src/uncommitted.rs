@@ -1,7 +1,7 @@
 //! The uncommitted changes as a source of the Change view: what is on disk in the worktree against the commit HEAD is at, before anyone commits it.
 //! rundr hosts agents that edit a worktree, and the reader wants to see what is there while it is being written. A third kind of source after "All
-//! changes" and a commit (see `commits`): the same [`ChangeView`] over a [`DiffIndex`](rundr_explain::model::DiffIndex) that
-//! `rundr_explain::worktree` makes (staged and unstaged changes of tracked files together, and untracked files that are not ignored as added files),
+//! changes" and a commit (see `commits`): the same [`ChangeView`] over a [`DiffIndex`](rundr_git::model::DiffIndex) that
+//! `rundr_git::worktree` makes (staged and unstaged changes of tracked files together, and untracked files that are not ignored as added files),
 //! parked under it the way a commit's view parks the range's. **This is the first place rundr reads a working tree** (everything else reads the object
 //! database); it is read-only (no index write, no ref moved, no file made in the repository: see that module for how that is kept true).
 //!
@@ -29,7 +29,7 @@ use rundr_change::Left;
 use rundr_change::uncommitted::{fresh, look};
 use rundr_change::{Load, Loaded};
 use rune::Tx;
-use rundr_explain::worktree::{self, Probe};
+use rundr_git::worktree::{self, Probe};
 use std::path::PathBuf;
 use std::sync::Arc;
 

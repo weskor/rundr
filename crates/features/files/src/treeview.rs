@@ -20,7 +20,7 @@ use opencode_ui::style::{INSTANT, UI_SMALL};
 use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, Tree, TreeItem};
 use rune_theme_opencode::{icons as ic, tree_icons};
-use rundr_explain::worktree::Letter;
+use rundr_git::worktree::Letter;
 use std::rc::Rc;
 
 /// The key of the filter field's wrapper, and of the funnel.

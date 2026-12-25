@@ -1,5 +1,5 @@
 //! What the Change view's Overview shows of a space's request beyond the sidebar's line: its description, reviewers and checks
-//! (`rundr_explain::forge::request_details`, read-only like every forge call here).
+//! (`rundr_forge::request_details`, read-only like every forge call here).
 //!
 //! The same schedule as the looks, in the same `Watcher`: nothing is read until the Overview of the space has been shown (`want`), then when
 //! the watcher's own look says the request moved (its head commit, its checks, its review state or its draft and conflict flags: [`DetailKey`])
@@ -8,7 +8,7 @@
 //! requests** off nothing is read except by a refresh, which asks the forge for the branch's request itself (the watcher has none then).
 
 use super::*;
-use rundr_explain::forge::RequestDetails;
+use rundr_forge::RequestDetails;
 
 impl Rundr {
     /// The reads to start now (see [`Watcher::plan_details`]); none under `--scene`, which never calls a forge.

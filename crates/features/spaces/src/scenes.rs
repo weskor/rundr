@@ -3,7 +3,7 @@
 use crate::SpacesHost;
 use rundr_core::layout::Axis;
 use rundr_core::model::{FolderInfo, Tab};
-use rundr_core::space_folders::{folder_key, trees_key};
+use rundr_shell::space_folders::{folder_key, trees_key};
 use rundr_kernel::host::SceneHost;
 use rundr_kernel::scene_text::{AGENT_ASKS, AGENT_BUSY, TESTS};
 use serde_json::{Value, json};

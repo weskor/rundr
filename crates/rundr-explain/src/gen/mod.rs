@@ -26,18 +26,19 @@ pub mod rich;
 pub mod validate;
 
 use std::error::Error;
-use std::fmt;
-use std::io;
+use std::{fmt, io};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::diff;
+use rundr_git::diff;
 use crate::instructions::Instructions;
-use crate::kinds::{self, KindRule};
-use crate::model::{Cli, ResolvedChange, ToolsOff, Version, Walkthrough, WalkthroughKind, WalkthroughMeta};
-use crate::paths::{self, data_home, resolve_path};
+use crate::kinds::KindRule;
+use crate::model::{Cli, ToolsOff, Version, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use rundr_git::model::ResolvedChange;
+use crate::paths::{self, data_home};
+use rundr_git::paths::resolve_path;
 use crate::store::{StoreError, WALKTHROUGH_FILE, now_iso, present, write_json_atomic, write_json_new};
 
 use self::fallback::{SummaryMeta, build_summary};
@@ -218,7 +219,7 @@ impl From<ModelCliError> for GenError {
 }
 
 /// The model's answer as a [`validate::Checked`], or why not.
-fn check(answer: &str, diff: &crate::model::DiffIndex, built: &BuiltPrompt) -> Result<validate::Checked, validate::Rejected> {
+fn check(answer: &str, diff: &rundr_git::model::DiffIndex, built: &BuiltPrompt) -> Result<validate::Checked, validate::Rejected> {
     match extract_json(answer) {
         None => Err(validate::Rejected {
             reasons: vec!["no JSON object was found in the answer".to_string()],
@@ -535,7 +536,7 @@ pub fn generate(opts: GenOpts, on: &dyn Fn(Progress)) -> Result<Outcome, GenErro
         instructions: instructions.as_ref().map(|i| i.text.clone()),
         kind_rules,
         rich_blocks,
-        generated: kinds::generated_by_attrs(std::path::Path::new(&change.repo_root), &paths),
+        generated: rundr_git::attrs::generated(std::path::Path::new(&change.repo_root), &paths),
         ..PromptOptions::default()
     };
     let first = build_prompt(&change, &diff, &prompt_options, &mut next_token)

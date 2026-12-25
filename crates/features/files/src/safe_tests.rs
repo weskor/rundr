@@ -35,7 +35,7 @@ const WRITES: &[&str] = &[
     "tempfile",
 ];
 
-/// The only git commands the pane asks: the folder's ignored names, its status (through `rundr_explain::worktree`, which only reads) and the files git lists.
+/// The only git commands the pane asks: the folder's ignored names, its status (through `rundr_git::worktree`, which only reads) and the files git lists.
 const GIT_READS: &[&str] = &["check-ignore", "ls-files"];
 
 #[test]

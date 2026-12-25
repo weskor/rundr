@@ -9,8 +9,7 @@ use rune::Tx;
 use crate::state::Rundr;
 use rundr_feature_review::traits::*;
 use rundr_automations::ask::Ask;
-use rundr_change::tellnotes::MESSAGE_MAX;
-use rundr_change::tellnotes::{Item, Preview};
+use rundr_change::tellnotes::{MESSAGE_MAX, Item, Preview};
 use rundr_automations::ask::{Told};
 use crate::change::tests::scene;
 use crate::toasts::ToastView;
@@ -386,7 +385,7 @@ fn a_send_that_lands_while_a_commits_view_is_shown_stamps_the_notes_of_every_ses
     use rundr_change::fixture_commits::{B, HEAD_RS};
     use rundr_change::notes::Scope;
     use rundr_core::fake::{self, Options, Timing};
-    use rundr_explain::model::Marker;
+    use rundr_git::model::Marker;
     let mut s = scene("tell-lands", "change-commits");
     s.settings.change_snapshots = false;
     let pick = |s: &mut Rundr, to: Pick| s.change_pick_source("sp1", to, &mut Tx::default()).unwrap();

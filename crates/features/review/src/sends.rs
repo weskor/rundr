@@ -9,7 +9,7 @@ use opencode_ui::palette::kit;
 use rundr_automations::sendrec::{Place, Record, Side};
 use rundr_change::commits::{Pick, Source};
 use rundr_change::sends::{Act, Tone};
-use rundr_explain::snapshot::{Brief, Capped, Kind};
+use rundr_git::snapshot::{Brief, Capped, Kind};
 use rundr_ui::send_line::{self, Tone as Lead};
 use rune::{El, Tx};
 
@@ -131,7 +131,7 @@ pub trait SendsExt {
 impl<V: ReviewViews> SendsExt for Change<V> {
     fn nearest_hunk(&self, place: &Place) -> Option<(usize, usize)> {
         let files = &self.subject.index.as_ref()?.files;
-        let distance = |h: &rundr_explain::model::Hunk| -> u32 {
+        let distance = |h: &rundr_git::model::Hunk| -> u32 {
             let (start, lines) = if place.side == Side::Old { (h.old_start, h.old_lines) } else { (h.new_start, h.new_lines) };
             let end = start + lines.saturating_sub(1);
             if place.start >= start && place.start <= end { 0 } else { place.start.abs_diff(start).min(place.start.abs_diff(end)) }

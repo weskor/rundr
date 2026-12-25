@@ -1,10 +1,8 @@
-//! Port of `tests/unit/shared/coverage.test.ts`, plus `step_done` and `closing_summary`.
-use rundr_explain::coverage::{
-    ClosingSummary, Excluded, SeenVia, Tally, closing_summary, is_countable, look_entries, mark_seen, step_done, summarize, toggle_marked,
-};
-use rundr_explain::model::{
-    CoverageFile, DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, HunkCoverage, Marker, NotesFile, Step, Via,
-};
+//! Coverage, `step_done` and `closing_summary`.
+use rundr_explain::coverage::{ClosingSummary, Excluded, SeenVia, Tally, closing_summary, look_entries, mark_seen, step_done, summarize, toggle_marked};
+use rundr_git::diff::is_countable;
+use rundr_explain::model::{CoverageFile, HunkCoverage, NotesFile, Step, Via};
+use rundr_git::model::{DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, Marker};
 
 /// A hunk from a string of markers: "  +-+ " is context, context, add, delete, add, context.
 fn hunk(id: &str, markers: &str) -> Hunk {
@@ -984,4 +982,16 @@ fn the_look_entry_of_a_step_with_two_excerpts_has_every_place_and_the_lettered_n
     let lettered: Vec<(char, &str, &str)> = entries[0].notes.iter().map(|n| (n.letter, n.place.as_str(), n.title.as_str())).collect();
     assert_eq!(lettered, [('A', "src/app.ts:3", "The last one"), ('B', "src/app.ts:2", "The plus"), ('C', "src/app.ts:3 (old)", "The minus")]);
     assert_eq!(entries[0].notes[2].body, "Old.");
+}
+
+#[test]
+fn a_file_whose_type_changed_is_outside_the_totals() {
+    let patch = "diff --git a/link b/link\ndeleted file mode 100644\n--- a/link\n+++ /dev/null\n@@ -1 +0,0 @@\n-text\n\
+                 diff --git a/link b/link\nnew file mode 120000\n--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+target\n\
+                 diff --git a/next.txt b/next.txt\nindex 1111111..2222222 100644\n--- a/next.txt\n+++ b/next.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n";
+    let raw = b":100644 120000 1111111 2222222 T\0link\0:100644 100644 1111111 2222222 M\0next.txt\0";
+    let index = rundr_git::diff::parse(patch, raw, &"a".repeat(40), &"b".repeat(40));
+    assert!(index.files[0].typechange && !index.files[1].typechange);
+    let total = summarize(&index, &CoverageFile::default(), &Excluded::new()).total;
+    assert_eq!((total.lines_total, total.hunks_total), (2, 1), "only next.txt's two changed lines and one hunk count");
 }

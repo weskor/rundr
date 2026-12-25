@@ -1,9 +1,8 @@
 //! The plain summary a run falls back to when both answers failed the checks. No model call: the model's own title
 //! and summary when those parsed, otherwise the change's title, description, commit subjects and file stats. Pure.
 
-use crate::model::{
-    Cli, DiffFile, DiffIndex, FileStatus, InstructionsMeta, ResolvedChange, ToolsOff, Walkthrough, WalkthroughKind, WalkthroughMeta, Version,
-};
+use crate::model::{Cli, InstructionsMeta, ToolsOff, Walkthrough, WalkthroughKind, WalkthroughMeta, Version};
+use rundr_git::model::{DiffFile, DiffIndex, FileStatus, ResolvedChange};
 
 use super::validate::Partial;
 

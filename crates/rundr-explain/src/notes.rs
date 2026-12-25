@@ -4,7 +4,8 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use crate::model::{DiffFile, DiffIndex, DiffLine, Hunk, Note, NoteScope};
+use rundr_git::model::{DiffFile, DiffIndex, DiffLine, Hunk};
+use crate::model::{Note, NoteScope};
 
 /// Where a note points. `old` marks a line or range numbered on the old side.
 #[derive(Clone, Debug, PartialEq, Eq)]

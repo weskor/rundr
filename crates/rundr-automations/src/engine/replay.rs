@@ -1,7 +1,7 @@
 //! Replay, OpenCode's "Event watches request replay from their saved cursor" for the one source that has a state to compare: the merge request of a workspace (`forge` events).
 //!
 //! OpenCode's MCP stream numbers its events, so a watch that was closed reopens "from its last committed event". rundr's sources push no numbered stream, but a request has a **state**, and
-//! the watcher already turns two states into events (`rundr_explain::forge::events::Seen`). So each `forge` automation keeps its own `Seen` in each workspace
+//! the watcher already turns two states into events (`rundr_forge::events::Seen`). So each `forge` automation keeps its own `Seen` in each workspace
 //! ([`crate::model::Runtime::watch`]): what the request looked like when the automation last listened. While it listens, every read moves it on. While it is paused, or rundr is closed,
 //! it stays; on resume or start the next read is compared with it, and what is still true and was not seen (a check that is still failing, a comment that came, a review that changed,
 //! the conflicts) is delivered **once**, in the order `Seen` lists them, marked `replayed` (`event.data.replayed`, the history's "replayed" tag).
@@ -14,7 +14,7 @@
 //! * `agent` and `git` events are edge-triggered with no state to compare in the past (an agent that stopped while rundr was closed is not told when it starts), so they are not replayed;
 //!   a timer follows OpenCode's own rule (a missed `at` runs once, a repeating one resumes at its next slot: [`crate::timer`]).
 
-use rundr_explain::forge::events::{Event as Forge, Seen};
+use rundr_forge::events::{Event as Forge, Seen};
 
 use super::{Engine, Output};
 use crate::events;
@@ -27,7 +27,7 @@ use crate::time::HOUR;
 pub const REPLAY_MAX_AGE: Ms = 6 * HOUR;
 
 /// How long ago the thing a forge event is about happened, as far as the read says: a comment's own time, else the request's last update. None where the read does not say (it is then treated as recent).
-fn age_of(read: &rundr_explain::forge::watch::Watched, event: &Forge, now: Ms) -> Option<Ms> {
+fn age_of(read: &rundr_forge::watch::Watched, event: &Forge, now: Ms) -> Option<Ms> {
     let updated = read.details.updated_at.map(|s| s * 1000);
     let basis = match event {
         Forge::Comment { logins, .. } => read.remarks.iter().filter(|r| logins.iter().any(|l| l.eq_ignore_ascii_case(&r.login))).filter_map(|r| r.at).max().map(|s| s * 1000).or(updated),
@@ -42,7 +42,7 @@ fn watches_forge(def: &Definition) -> bool {
 
 impl Engine {
     /// A full read of a workspace's request: kept, and each `forge` automation's cursor is brought up to it (replaying what it missed, where it was not listening).
-    pub(crate) fn watch_read(&mut self, ws: &str, now: Ms, read: rundr_explain::forge::watch::Watched, viewer: Option<String>, out: &mut Vec<Output>) {
+    pub(crate) fn watch_read(&mut self, ws: &str, now: Ms, read: rundr_forge::watch::Watched, viewer: Option<String>, out: &mut Vec<Output>) {
         let Some(slot) = self.slots.get_mut(ws) else { return };
         slot.read = Some((read, viewer));
         let ids: Vec<String> = self.file.automations.iter().filter(|d| watches_forge(d) && Self::applies(d, &self.slots[ws].ws)).map(|d| d.id.clone()).collect();

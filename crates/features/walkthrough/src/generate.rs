@@ -66,7 +66,7 @@ pub trait GenerateActs: WalkHost {
         self.view_mut(id).map(Change::all_mut).map(|v| v.lesson.generation.send(event)).unwrap_or_default()
     }
 
-    fn start_generation(&mut self, id: &str, change: rundr_explain::model::ResolvedChange, force: bool) {
+    fn start_generation(&mut self, id: &str, change: rundr_git::model::ResolvedChange, force: bool) {
         let root = rundr_settings::home_dir().join("explain");
         self.instructions_read(&change.repo_key);
         let cancel = Cancel::new();

@@ -8,14 +8,15 @@ use std::sync::Arc;
 
 use common::hunks::{file_at, hunk_at};
 use common::{Temp, commit_all, git, lines, make_repo, write};
-use rundr_explain::blame::{Origin, OriginTable, blame_file, origin_table};
-use rundr_explain::change::{EMPTY_TREE, resolve};
-use rundr_explain::commits::{CommitInfo, PICKER_MAX, change_of, list};
+use rundr_git::blame::{Origin, OriginTable, blame_file, origin_table};
+use rundr_git::change::{EMPTY_TREE, resolve};
+use rundr_git::commits::{CommitInfo, PICKER_MAX, change_of, list};
 use rundr_explain::coverage::{Excluded, SeenVia, mark_seen, summarize};
 use rundr_explain::credit::{Credited, Links, credits, link, with_credits};
-use rundr_explain::diff;
-use rundr_explain::git::GitErrorCode;
-use rundr_explain::model::{ChangeSpec, CoverageFile, DiffIndex, Marker, ResolvedChange, Sha, Target};
+use rundr_git::diff;
+use rundr_git::git::GitErrorCode;
+use rundr_git::model::{ChangeSpec, DiffIndex, Marker, ResolvedChange, Sha, Target};
+use rundr_explain::model::CoverageFile;
 
 /// Everything the Change view holds for a range and for each of its commits.
 struct View {

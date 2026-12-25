@@ -7,9 +7,10 @@ publish.workspace = true
 
 # The automation engine as its own process: `rundr automation serve`. The headless host of `rundr-automations::engine` (layer `engine`: it depends on the domain crates and the engine, never on a window).
 [dependencies]
+rundr-forge.workspace = true
+rundr-git.workspace = true
 rundr-core.workspace = true
 rundr-automations.workspace = true
-rundr-explain.workspace = true
 rundr-power.workspace = true
 rundr-show.workspace = true
 serde.workspace = true

@@ -1,5 +1,6 @@
 //! Where a note sits in the diff: its anchor and the reading order of a list of notes.
-use rundr_explain::model::{DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, Marker, Note, NoteScope};
+use rundr_git::model::{DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, Marker};
+use rundr_explain::model::{Note, NoteScope};
 use rundr_explain::notes::{anchor_text, note_anchor, order_notes};
 
 fn sha_a() -> String {

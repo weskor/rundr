@@ -8,11 +8,12 @@ use std::time::Duration;
 
 use common::fake::*;
 use common::fixtures::*;
-use rundr_explain::diff;
+use rundr_git::diff;
 use rundr_explain::generator::prompt::RefSet;
 use rundr_explain::generator::rest::{NOT_PLACED_NOTE, NOT_PLACED_TITLE, NOT_SHOWN_TITLE, complete};
 use rundr_explain::generator::{GenOpts, Status, generate};
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use rundr_explain::store::read_walkthrough;
 use serde_json::{Value, json};
 

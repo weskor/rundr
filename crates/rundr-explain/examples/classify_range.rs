@@ -3,7 +3,7 @@
 //! `linguist-generated` attribute, classifies every changed file with the built-in rules, and prints each file with its kind and lines, then the files
 //! and lines per kind. Nothing is created or changed in the repository.
 
-use rundr_explain::git::{RunOptions, run_git};
+use rundr_git::git::{RunOptions, run_git};
 use rundr_explain::kinds::{self, Kind};
 use std::path::Path;
 
@@ -22,12 +22,12 @@ fn main() {
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     };
     let (base, head) = (full(&base), full(&head));
-    let (_, index) = rundr_explain::diff::load(repo, &base, &head).unwrap_or_else(|e| {
+    let (_, index) = rundr_git::diff::load(repo, &base, &head).unwrap_or_else(|e| {
         eprintln!("diff: {}", e.message);
         std::process::exit(1);
     });
     let paths: Vec<&str> = index.files.iter().map(|f| f.path.as_str()).collect();
-    let generated = kinds::generated_by_attrs(repo, &paths);
+    let generated = rundr_git::attrs::generated(repo, &paths);
     let kind_of = kinds::kinds_of(&index, &[], &generated);
     println!("range {}..{} ({} files)\n", &base[..12], &head[..12], index.files.len());
     for kind in Kind::ALL {

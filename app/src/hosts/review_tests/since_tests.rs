@@ -9,11 +9,11 @@ use rune::Tx;
 use crate::state::Rundr;
 use rundr_feature_review::traits::*;
 use rundr_change::commits::Source;
-use rundr_explain::snapshot::Kind;
+use rundr_git::snapshot::Kind;
 use crate::change::tests::{git, scene, worktree};
 use rundr_change::uncommitted::Job;
 use crate::change::*;
-use rundr_explain::snapshot;
+use rundr_git::snapshot;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

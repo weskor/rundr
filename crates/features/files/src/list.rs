@@ -10,8 +10,8 @@
 //! - **Nothing is statted** per entry: the kind comes with the directory read (`DirEntry::file_type`), so a folder of ten thousand names costs one read.
 
 use super::safe;
-use rundr_explain::git::{GitErrorCode, RunOptions, run_git};
-use rundr_explain::worktree::{self, Letter};
+use rundr_git::git::{GitErrorCode, RunOptions, run_git};
+use rundr_git::worktree::{self, Letter};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -260,7 +260,7 @@ fn walk(root: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use rundr_testkit::tmp::Tmp;
-    use rundr_explain::worktree::Changed;
+    use rundr_git::worktree::Changed;
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git").args(args).current_dir(dir).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().expect("git").status.success();

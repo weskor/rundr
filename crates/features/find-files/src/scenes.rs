@@ -3,7 +3,7 @@
 
 use crate::FindFilesHost;
 use crate::search::{Find, Run};
-use rundr_explain::find::{Backend, Done, GrepMatch};
+use rundr_git::find::{Backend, Done, GrepMatch};
 use rundr_kernel::host::SceneHost;
 use rundr_ui::story::Ctx;
 use rune::{El, el};
@@ -95,9 +95,9 @@ fn story_hit(path: &str, line: u32, text: &str, needle: &str) -> GrepMatch {
 /// The story's state: a finished search over the repository.
 pub fn open_find<H: Scene>(s: &mut H) {
     let hits = vec![
-        story_hit("crates/rundr-explain/src/find.rs", 41, "pub struct GrepOptions {", "Grep"),
-        story_hit("crates/rundr-explain/src/find.rs", 168, "    pub fn grep(repo: &Path, head: &Sha, query: &str, opts: GrepOptions)", "grep"),
-        story_hit("crates/rundr-explain/src/find.rs", 196, "    pub fn grep_worktree(repo: &Path, query: &str, opts: GrepOptions)", "grep"),
+        story_hit("crates/rundr-git/src/find.rs", 41, "pub struct GrepOptions {", "Grep"),
+        story_hit("crates/rundr-git/src/find.rs", 168, "    pub fn grep(repo: &Path, head: &Sha, query: &str, opts: GrepOptions)", "grep"),
+        story_hit("crates/rundr-git/src/find.rs", 196, "    pub fn grep_worktree(repo: &Path, query: &str, opts: GrepOptions)", "grep"),
         story_hit("app/src/change/files.rs", 262, "    pub fn change_grep_open(&mut self, n: usize, tx: &mut Tx) {", "grep"),
         story_hit("app/src/change/grep.rs", 3, "//! The repository search (`space g`, the command `change.grep`, `Panel::Grep`)", "grep"),
         story_hit("README.md", 88, "The Changes view has a repository grep: `space g`.", "grep"),

@@ -3,9 +3,9 @@
 
 use rundr_automations::legacy::{line_of, message};
 use rundr_automations::text::{MESSAGE_MAX, NAME_MAX, clean};
-use rundr_explain::forge::ReviewState;
-use rundr_explain::forge::events::{Event, Job};
-use rundr_explain::model::Forge;
+use rundr_forge::ReviewState;
+use rundr_forge::events::{Event, Job};
+use rundr_git::model::Forge;
 
 fn job(name: &str, stage: Option<&str>) -> Job {
     Job { name: name.into(), stage: stage.map(str::to_owned) }

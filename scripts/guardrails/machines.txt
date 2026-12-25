@@ -1,20 +1,20 @@
 # module | its transition-table test | note: the state machines (docs/architecture.md, "Explicit state machines"). Each exports a State (or Phase, or Nav), a pub enum Event
 # and a pub fn step, and its table test lists every state against every event (crates/rundr-testkit/src/machine_table.rs). A module with an enum Event and a fn step that is not here fails.
-crates/rundr-core/src/nav.rs | crates/rundr-core/src/nav_tests.rs | the back and forward history (Nav)
-crates/rundr-core/src/drag/mod.rs | crates/rundr-core/src/drag/table_tests.rs | dragging a tab or a pane
+crates/rundr-shell/src/nav.rs | crates/rundr-shell/src/nav_tests.rs | the back and forward history (Nav)
+crates/rundr-shell/src/drag/mod.rs | crates/rundr-shell/src/drag/table_tests.rs | dragging a tab or a pane
 crates/features/tips/src/lib.rs | crates/features/tips/src/table_tests.rs | the tips' pacing (Phase and History)
 crates/features/dictation/src/machine.rs | crates/features/dictation/src/machine/table_tests.rs | dictation (Phase)
-crates/rundr-core/src/narrow.rs | crates/rundr-core/src/narrow_tests.rs | the narrow window and its sidebar drawer
-crates/rundr-core/src/regions.rs | crates/rundr-core/src/regions_tests.rs | the window's regions: where F6 goes and what a region remembers
+crates/rundr-shell/src/narrow.rs | crates/rundr-shell/src/narrow_tests.rs | the narrow window and its sidebar drawer
+crates/rundr-shell/src/regions.rs | crates/rundr-shell/src/regions_tests.rs | the window's regions: where F6 goes and what a region remembers
 crates/rundr-settings/src/recorder.rs | crates/rundr-settings/src/recorder_tests.rs | the shortcut recorder and its line
 crates/features/settings/src/lit.rs | crates/features/settings/src/lit_tests.rs | the wash behind a revealed Settings row
 crates/features/settings/src/scroll.rs | crates/features/settings/src/scroll_tests.rs | the scroll the Settings page owes a row
 crates/rundr-change/src/notices/popover.rs | crates/rundr-change/src/notices/popover_tests.rs | the Changes view's notices popover
 crates/rundr-change/src/refresh/drift.rs | crates/rundr-change/src/refresh/drift_tests.rs | a view's pinned range against the repository's (a look, a refresh)
-crates/rundr-core/src/machine_add/target.rs | crates/rundr-core/src/machine_add/target_tests.rs | one machine being added
+crates/rundr-shell/src/machine_add/target.rs | crates/rundr-shell/src/machine_add/target_tests.rs | one machine being added
 crates/features/files/src/pass.rs | crates/features/files/src/pass_tests.rs | when the Files pane looks at the disk again
 crates/rundr-automations/src/phase.rs | crates/rundr-automations/src/phase_tests.rs | how a space's request polls are going: back-off, and given up after 8 hard failures (the window's watcher and the engine's)
-crates/rundr-core/src/overlays.rs | crates/rundr-core/src/overlays_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
+crates/rundr-shell/src/overlays.rs | crates/rundr-shell/src/overlays_tests.rs | the window's overlays: what is open, in what order, and where the keyboard goes when each closes
 crates/rundr-change/src/generate/machine.rs | crates/rundr-change/src/generate/machine_tests.rs | making a walkthrough: starting, running (stopping), what a run left (summary, kept, failed); one per view
 crates/rundr-change/src/plan/machine.rs | crates/rundr-change/src/plan/machine_tests.rs | which model a walkthrough run will use: looked for, found, stale, looked for again
 crates/rundr-change/src/uncommitted/look.rs | crates/rundr-change/src/uncommitted/look_tests.rs | the look at the working tree: nothing out, or a look out for one load of the range
@@ -36,9 +36,9 @@ crates/features/automations-ui/src/start.rs | crates/features/automations-ui/src
 crates/features/automations-ui/src/notice.rs | crates/features/automations-ui/src/notice_tests.rs | the first-quit notice that automations keep running: pending, owed (a close that could not hold it), showing, done
 crates/rundr-automations/src/sendrec.rs | crates/rundr-automations/src/sendrec_tests.rs | a send record (what a note or a question sent to an agent became): queued, sent, working, answered (only when the core's turn moved on), needs you, not started, gone, superseded, unknown
 crates/rundr-ui/src/loading.rs | crates/rundr-ui/src/loading_tests.rs | when a loading indicator is on screen: hidden, waiting (mounted, invisible for 0.25 s), holding (it showed: it stays 0.3 s from then)
-crates/rundr-core/src/boot.rs | crates/rundr-core/src/boot_tests.rs | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (it says Connecting… in the titlebar), live, failed (its card, over the dimmed preview when there is one)
+crates/rundr-shell/src/boot.rs | crates/rundr-shell/src/boot_tests.rs | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (it says Connecting… in the titlebar), live, failed (its card, over the dimmed preview when there is one)
 crates/features/automations-ui/src/calls.rs | crates/features/automations-ui/src/calls_tests.rs | one command to the automation engine: idle, pending (off the UI thread; 2 s to answer), failed (the row's error with Try again)
-crates/rundr-core/src/start.rs | crates/rundr-core/src/start_tests.rs | a pane that is starting a terminal: starting (typed text held for it), slow (Still starting…, Cancel), failed (Try again, Close); one per pane
+crates/rundr-shell/src/start.rs | crates/rundr-shell/src/start_tests.rs | a pane that is starting a terminal: starting (typed text held for it), slow (Still starting…, Cancel), failed (Try again, Close); one per pane
 crates/rundr-settings/src/rendering.rs | crates/rundr-settings/src/rendering_tests.rs | which mode the windows draw their text in (Text rendering): unapplied, applied, fell back and why
 crates/features/ports/src/poll.rs | crates/features/ports/src/poll_tests.rs | when the window looks for ports: resting, looking (one at a time), hidden (nothing is looked at), hidden with a look still out
 crates/features/float/src/machine.rs | crates/features/float/src/machine_tests.rs | a space's floating pane: docked, floating (and who has the keyboard), minimised

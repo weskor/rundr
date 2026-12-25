@@ -1,10 +1,11 @@
-//! Port of `tests/unit/gen/validate.test.ts`: one group per rule, and the JSON extraction.
+//! One group per rule, and the JSON extraction.
 use crate::common;
 
 use common::fixtures::*;
 use rundr_explain::generator::prompt::{PromptOptions, RefSet, build_prompt, random_token};
 use rundr_explain::generator::validate::{Checked, Partial, Rejected, extract_json, validate};
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use serde_json::{Value, json};
 
 // H1, by index: 0 context, 1 removed, 2 added, 3 blank added, 4 blank context, 5 context, 6 context.

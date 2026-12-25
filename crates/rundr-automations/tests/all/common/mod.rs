@@ -16,7 +16,7 @@ use rundr_automations::script::Space;
 use rundr_automations::store::Store;
 use rundr_automations::work::{self, Context};
 use rundr_automations::workspace::Workspace;
-use rundr_explain::forge::watch::Watched;
+use rundr_forge::watch::Watched;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -366,9 +366,9 @@ pub fn failed_event(job: &str, stage: &str, id: &str) -> Event {
 
 /// A request as one read of it shows it: `failing` jobs (name, stage) on the head commit `head`, the comments (id, login) and how many discussions are unresolved.
 pub fn watched(head: &str, failing: &[(&str, &str)], comments: &[(&str, &str)], unresolved: Option<u32>) -> Watched {
-    use rundr_explain::forge::watch::Remark;
-    use rundr_explain::forge::{Check, CheckStatus, RequestDetails, RequestState, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::watch::Remark;
+    use rundr_forge::{Check, CheckStatus, RequestDetails, RequestState, Review};
+    use rundr_git::model::Forge;
     Watched {
         details: RequestDetails {
             number: 565,

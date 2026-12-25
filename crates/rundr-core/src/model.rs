@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Clone, Debug)]
 pub struct Tab {
     pub id: String,
-    /// What a person named it, as stored and as the shared layout document has it: never cleaned and never cut. Private to the crate; what is drawn is [`Tab::name`].
+    /// What a person named it, as stored and as the shared layout document has it: never cleaned and never cut. Private to the crate, so that no view reads it; what is drawn is [`Tab::name`].
     pub(crate) name: String,
     /// The arrangement: a row/column tree of terminal blocks. Its id is the tab's.
     pub root: Node,
@@ -31,7 +31,7 @@ pub struct Tab {
 pub struct Space {
     pub id: String,
     /// The name someone gave it, as stored and as the shared layout document has it: never cleaned and never cut; empty: named after where its first terminal is (Herdr's way, `Model::space_name`).
-    /// Private to the crate; what is drawn is [`Space::name`].
+    /// Private to the crate, so that no view reads it; what is drawn is [`Space::name`].
     pub(crate) name: String,
     pub folder: String,
     /// The machine its terminals run on (`hc machine ls`); None: this one.
@@ -42,12 +42,28 @@ pub struct Space {
 }
 
 impl Space {
-    /// What the requests of the spaces are keyed by (`rundr_explain::forge::space_requests::requests`): its id, and a remote machine's space after the machine's name.
+    /// A space on this machine with no name yet (see [`Self::with_stored_name`]).
+    pub fn restored(id: &str, folder: &str, tabs: Vec<Tab>, active: Option<String>) -> Space {
+        Space { id: id.to_owned(), name: String::new(), folder: folder.to_owned(), machine: None, tabs, active }
+    }
+
+    /// What the requests of the spaces are keyed by (`rundr_forge::space_requests::requests`): its id, and a remote machine's space after the machine's name.
     pub fn request_key(&self) -> std::borrow::Cow<'_, str> {
         match &self.machine {
             Some(machine) => format!("{machine}/{}", self.id).into(),
             None => self.id.as_str().into(),
         }
+    }
+
+    /// The name as it is stored, for a file that saves it: not safe to draw (that is [`Self::name`]).
+    pub fn stored_name(&self) -> &str {
+        &self.name
+    }
+
+    /// The same, read back from a file: the name is taken as it was stored.
+    pub fn with_stored_name(mut self, name: &str) -> Self {
+        self.name = name.to_owned();
+        self
     }
 
     /// Its name as it is drawn (see [`Tab::name`]); empty when it has none to show. The one way a view reads a space's name.
@@ -150,6 +166,11 @@ pub fn priority(status: Option<&str>) -> u8 {
 }
 
 impl Tab {
+    /// A tab as a saved window has it, with no name yet (see [`Self::with_stored_name`]).
+    pub fn restored(id: &str, root: Node, focused: Option<String>, zoomed: Option<String>) -> Tab {
+        Tab { id: id.to_owned(), name: String::new(), root, focused, before: Vec::new(), zoomed, settled: None }
+    }
+
     /// A tab with one terminal pane.
     pub fn new(id: &str, name: &str, pane_id: &str, address: &str) -> Tab {
         Tab::with_pane(id, name, pane(pane_id, address))
@@ -166,6 +187,17 @@ impl Tab {
             zoomed: None,
             settled: None,
         }
+    }
+
+    /// The name as it is stored, for a file that saves it: not safe to draw (that is [`Self::name`]).
+    pub fn stored_name(&self) -> &str {
+        &self.name
+    }
+
+    /// The same, read back from a file: the name is taken as it was stored.
+    pub fn with_stored_name(mut self, name: &str) -> Self {
+        self.name = name.to_owned();
+        self
     }
 
     /// Its name as it is drawn: without controls, bidi overrides and zero-width characters, at most a row long. Empty when it has none to show. The one way a view reads a tab's name.

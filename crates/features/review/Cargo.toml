@@ -8,6 +8,8 @@ publish.workspace = true
 # A feature (layer `feature`, docs/architecture.md): it depends on the kernel, the settings, the ui foundation, the model and the domain crates it needs, never on another feature or on `rundr`.
 # Review: the diff of the Changes view, its file tree and filter, notes, threads and the composer, the sources (commits, since, the uncommitted changes), sending a review and telling the agent.
 [dependencies]
+rundr-forge.workspace = true
+rundr-git.workspace = true
 rundr-change.workspace = true
 rundr-core.workspace = true
 rundr-explain.workspace = true

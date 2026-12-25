@@ -2,7 +2,7 @@
 //!
 //! * **Off** unless the Settings switch "Allow shell actions in automations" is on (default off), and approved once by the person for this exact command, in the window; any edit to the
 //!   command needs approval again ([`crate::model::Definition::shell_approved`]; the engine refuses a command that is not the approved one). Neither an agent nor the command line can approve.
-//! * Runs in the **workspace folder**, through the process seam of the crate (`rundr_explain::git::run_tool`: an argument array, a cleaned environment, a cap on output, a timeout that
+//! * Runs in the **workspace folder**, through the process seam of the crate (`rundr_git::git::run_tool`: an argument array, a cleaned environment, a cap on output, a timeout that
 //!   kills the child), with **no stdin**, a **60 s timeout** ([`TIMEOUT`]) and at most **32 KiB** of output ([`OUTPUT_MAX`]): the history records the command, the exit code and the output tail.
 //! * The shell is chosen as OpenCode's `ShellSelect` does for "compat": `$SHELL` when it exists and is not one that cannot take POSIX commands (fish, nu), else the first such shell of
 //!   `/etc/shells`, else `/bin/sh`; on Windows PowerShell. It is started with `-c <command>`.
@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rundr_explain::git::{GitErrorCode, Overflow, RunOptions, run_tool};
+use rundr_git::git::{GitErrorCode, Overflow, RunOptions, run_tool};
 
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 pub const OUTPUT_MAX: usize = 32 * 1024;

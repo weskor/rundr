@@ -1,4 +1,4 @@
-//! The request's existing discussion (its review threads), read for the Change view's Review and Overview: `rundr_explain::forge::discussions`,
+//! The request's existing discussion (its review threads), read for the Change view's Review and Overview: `rundr_forge::discussions`,
 //! read-only like every forge call here, and where each thread sits against the view's diff (`rundr_explain::discussion::place_in_repo`).
 //!
 //! The same schedule as the details, in the same `Watcher`: nothing is read until Review or the Overview of the space has been shown (`want`), then

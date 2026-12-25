@@ -4,7 +4,7 @@
 
 use crate::state::Rundr;
 use rune::{El, Tx, el};
-use rundr_core::start::State;
+use rundr_shell::start::State;
 use rundr_ui::problem::{Failed, Waiting};
 use rune_kit::Kit;
 use serde_json::json;
@@ -36,7 +36,7 @@ pub fn body(s: &Rundr, k: &Kit, pane: &str) -> El {
         Some(State::Failed { why }) => {
             let id = pane.to_owned();
             // A timeout says it in a person's words; any other reason is the raw error, in the detail.
-            let timed_out = why == rundr_core::start::TIMED_OUT;
+            let timed_out = why == rundr_shell::start::TIMED_OUT;
             let said = if timed_out { "The terminal service didn\u{2019}t answer within 10 seconds." } else { "The terminal service could not start it." };
             let sentence = match notice {
                 Some(typed) => format!("{said} {typed}"),

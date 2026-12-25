@@ -1,7 +1,7 @@
 //! A region of the window as an element (`docs/design-system.md`, "Keyboard: regions, Tab and roving groups"): the sidebar, the titlebar, the pane headers of the shown tab, the side region and a page.
 //! The window names a region by wrapping what is in it, `region::wrap("sidebar", Fill::Height, sidebar)`; the wrapper is keyed `region-<word>` (`region::key`), takes no room of its own (it is as big as what it
 //! wraps, in the direction `Fill` says) and is what `focus.next_region` asks to focus ("the first stop in it") and what the window asks "has the keyboard somewhere in it". The words are
-//! `rundr_core::regions::Region::word`, which is also what a pose names (`Step::Region`).
+//! `rundr_shell::regions::Region::word`, which is also what a pose names (`Step::Region`).
 
 use rune::{El, col};
 

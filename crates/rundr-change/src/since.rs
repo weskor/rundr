@@ -1,12 +1,12 @@
 use crate::commits::Source;
-use rundr_explain::snapshot::{self, Brief, Kind, Manifest};
+use rundr_git::snapshot::{self, Brief, Kind, Manifest};
 use crate::{Change, Views};
 use crate::blobs::Blobs;
 use crate::{Extra, Loaded};
-use rundr_explain::model::ResolvedChange;
-use rundr_explain::snapshot::{Capped};
-use rundr_explain::worktree;
-use rundr_explain::{kinds, store};
+use rundr_git::model::ResolvedChange;
+use rundr_git::snapshot::Capped;
+use rundr_git::worktree;
+use rundr_explain::store;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -163,7 +163,7 @@ pub fn load(range: &ResolvedChange, root: &Path, want: &Want) -> Result<Loaded, 
         Err(e) => (None, Some(e.to_string())),
     };
     let paths: Vec<&str> = read.index.files.iter().map(|f| f.path.as_str()).collect();
-    let generated = kinds::generated_by_attrs(repo, &paths);
+    let generated = rundr_git::attrs::generated(repo, &paths);
     let notices = read.notices.iter().map(|n| (n.path.clone(), n.why.clone())).collect();
     let blobs = Blobs::Since { repo: repo.to_owned(), dir, manifest: Arc::new(manifest) };
     Ok(Loaded { change, patch: read.patch, index: read.index, blobs, session, warning, extra: Extra { notices, generated, print } })
@@ -193,7 +193,7 @@ impl Hub {
 
 /// Takes a snapshot of the working tree `folder` is in under `home`, and says what it is. Runs git and reads files; writes under `home` only.
 pub fn take(folder: &Path, home: &Path, kind: Kind, now_ms: u64) -> Result<Brief, String> {
-    let (root, key) = rundr_explain::change::work_tree_of(folder).ok_or("not in a git repository")?;
+    let (root, key) = rundr_git::change::work_tree_of(folder).ok_or("not in a git repository")?;
     let dir = snapshot::dir_for(home, &key, &root.to_string_lossy()).map_err(|e| e.message)?;
     snapshot::take(&root, &dir, kind, now_ms).map(|m| m.brief()).map_err(|e| e.message)
 }

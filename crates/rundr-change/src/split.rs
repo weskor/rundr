@@ -5,14 +5,14 @@
 //!
 //! Which lines share a row is the kit's own pairing (`Line::pair`, which is what puts the word marks on both), except where "hide
 //! whitespace changes" is on: a removed and an added line that differ in whitespace only are paired by that rule
-//! ([`rundr_explain::whitespace`]), so the pair shows as one untinted row, and the kit's partners of those two lines are left alone on
+//! ([`rundr_git::whitespace`]), so the pair shows as one untinted row, and the kit's partners of those two lines are left alone on
 //! rows of their own. A file with one side only (added or deleted) has no split: it is drawn in the unified layout, as the kit's
 //! `single_column` does.
 //!
 //! The hunk's rows are in the order of its lines, a pair standing where its removed line is: `-a -b -c +A +B` is the rows `a|A`, `b|B`,
 //! `c|` and every line of the hunk is on exactly one row.
 
-use rundr_explain::whitespace::Ws;
+use rundr_git::whitespace::Ws;
 use rune_kit::diff::{FileDiff, Hunk, LineKind};
 
 pub use rune_kit::diff::Side;

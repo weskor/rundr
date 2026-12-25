@@ -2,8 +2,8 @@
 
 use crate::model::Read;
 use crate::summary::{Summary, behind, due, people, speaks};
-use rundr_explain::forge::merged_requests::{Merged, MergedRequest};
-use rundr_explain::model::Forge;
+use rundr_forge::merged_requests::{Merged, MergedRequest};
+use rundr_git::model::Forge;
 
 fn read(rows: &[(u64, bool)]) -> Read {
     let requests = rows.iter().map(|(number, bot)| MergedRequest { number: *number, title: String::new(), author: String::new(), bot: *bot, at: 1, url: None }).collect();

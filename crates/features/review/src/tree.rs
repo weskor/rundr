@@ -1,6 +1,6 @@
 //! The file tree on the right of Review's diff: a side panel that follows the diff, built from the change's files (or every
 //! file at the head) on the kit's `TreeModel`. This module is what it knows and does: the model built from a
-//! [`DiffIndex`](rundr_explain::model::DiffIndex), the filter, the rule for what it follows, its width and when it hides itself, and
+//! [`DiffIndex`](rundr_git::model::DiffIndex), the filter, the rule for what it follows, its width and when it hides itself, and
 //! the keys and presses that jump the diff to a file. [`crate::treeview`] draws it.
 //!
 //! Ideas taken from Pierre's `@pierre/trees` (and the file tree beside `@pierre/diffs` on its pages), not code: a path-first model

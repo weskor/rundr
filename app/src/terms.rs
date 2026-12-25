@@ -261,7 +261,7 @@ impl Rundr {
                 let (typed, stale) = self.starts.take_typed(&slot_address, tx.clock());
                 core.input(a.channel, &typed);
                 if stale {
-                    self.toast("Not sent", rundr_core::start::NOT_SENT, false, None);
+                    self.toast("Not sent", rundr_shell::start::NOT_SENT, false, None);
                 }
             }
             // Gone for good (removed, finished, unknown) versus a connection problem.
@@ -277,7 +277,7 @@ impl Rundr {
             Err(e) => {
                 slot.ended = Some(format!("{e:#}"));
                 if self.starts.drop_typed(&slot_address) {
-                    self.toast("Not sent", rundr_core::start::NOT_SENT, false, None);
+                    self.toast("Not sent", rundr_shell::start::NOT_SENT, false, None);
                 }
             }
         }

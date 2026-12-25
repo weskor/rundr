@@ -76,7 +76,7 @@ pub(crate) fn press<H: PortsHost>(s: &mut H, pane: &str, address: &str, tx: &mut
         _ => {
             let mut menu = Menu::new("Ports").min_width(260.0);
             for p in &ports {
-                menu = menu.item(Item::new(p.port.to_string(), format!("{} \u{b7} {}", if p.host == rundr_core::ports::LOCALHOST { p.port.to_string() } else { p.address() }, p.process)));
+                menu = menu.item(Item::new(p.port.to_string(), format!("{} \u{b7} {}", if p.host == rundr_shell::ports::LOCALHOST { p.port.to_string() } else { p.address() }, p.process)));
             }
             let address = address.to_owned();
             s.show_menu(menu, &anchor(pane), tx, move |s: &mut H, picked: Option<&str>, _tx: &mut Tx| {

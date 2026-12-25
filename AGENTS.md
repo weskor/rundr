@@ -17,7 +17,10 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | a setting, `settings.json`, the keymap, a notification kind | `crates/rundr-settings/src/lib.rs` |
 | a colour, token, card, button, dialog preset, icon, story frame | `crates/rundr-ui/src/lib.rs` (tokens: `crates/rundr-ui/src/tokens/`) |
 | a `Command`, the registry, a host trait every feature shares | `crates/rundr-kernel/src/lib.rs` |
-| the herdr-core client, layout model, panes that are starting, git runner | `crates/rundr-core/src/lib.rs` |
+| the herdr-core client, the layout and the model of spaces, tabs and panes | `crates/rundr-core/src/lib.rs` |
+| what the window decides without drawing: its start, regions, overlays, drags, panes that are starting, the sidebar's lists | `crates/rundr-shell/src/lib.rs` |
+| what is read of a git repository: changes, diffs, commits, blame, search | `crates/rundr-git/src/lib.rs` |
+| the forge readers (`gh`, `glab`) | `crates/rundr-forge/src/lib.rs` |
 | the terminal grid and its rendering | `crates/rundr-term/src/lib.rs` |
 | what a change is (rows, sources, coverage, notes, threads, walkthrough state) | `crates/rundr-change/src/lib.rs` |
 | what an agent shows in the Agent panel: the spec and its check, the catalog, the answer, the table the engine keeps (the engine's half: `crates/rundr-automations/src/engine/show.rs`; `rundr show`: `crates/rundr-service/src/show_cli.rs`) | `crates/rundr-show/src/lib.rs` (`docs/agent-panel.md`) |
@@ -26,16 +29,15 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the Changes view's parts | `crates/features/{overview,review,walkthrough}/src/lib.rs` |
 | the Files pane, Search, Rewind, Tips, Dictation, Open in, New worktree | `crates/features/{files,find-files,rewind,tips,dictation,open-in,worktree}/src/lib.rs` |
 | the Settings page, the shortcut editor | `crates/features/settings/src/lib.rs` (rows that need the window: `app/src/settings_page/`) |
-| folders in the Spaces list, folding a repository's worktrees (the model: `crates/rundr-core/src/space_folders.rs`) | `crates/features/spaces/src/lib.rs` |
-| the Repositories page: open requests over every repository, Review (a worktree of a request's branch; the forge read: `crates/rundr-explain/src/forge/open_requests.rs`) | `crates/features/repositories/src/lib.rs` |
+| folders in the Spaces list, folding a repository's worktrees (the model: `crates/rundr-shell/src/space_folders.rs`) | `crates/features/spaces/src/lib.rs` |
+| the Repositories page: open requests over every repository, Review (a worktree of a request's branch; the forge read: `crates/rundr-forge/src/open_requests.rs`) | `crates/features/repositories/src/lib.rs` |
 | updates: the updater, the sidebar's row, the dialog, Settings › Updates | `crates/features/updates/src/lib.rs` (`engine.rs` does the work) |
 | the side region beside the terminals, the floating pane | `crates/features/side/src/lib.rs` (driver: `app/src/side/`), `crates/features/float/src/lib.rs` (driver: `app/src/float/`) |
-| the ports a terminal listens on (the finding: `crates/rundr-core/src/ports.rs`) | `crates/features/ports/src/lib.rs` |
-| updates: the updater, its feed and key, its row and dialog | `crates/features/updates/src/lib.rs` |
+| the ports a terminal listens on (the finding: `crates/rundr-shell/src/ports.rs`) | `crates/features/ports/src/lib.rs` |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |
 | the automation engine and its process | `crates/rundr-automations/src/lib.rs`, `crates/rundr-service/src/lib.rs` |
-| git, the forge readers, the model CLIs, the making of a walkthrough | `crates/rundr-explain/src/lib.rs` |
+| the walkthrough and its making, the model CLIs, what has been read of a change | `crates/rundr-explain/src/lib.rs` |
 | the window: titlebar, tabs, sidebar, palette, state root, command table, the hosts | `app/src/main.rs` (`views/`, `state.rs`, `commands.rs`, `dispatch.rs`, `hosts/`) |
 
 A new command goes in the command table, the palette and the shortcut editor; a new setting needs a row on the Settings page (`scripts/guardrails.sh tables-check` fails without them).

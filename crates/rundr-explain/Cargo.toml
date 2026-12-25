@@ -6,6 +6,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rundr-when.workspace = true
+rundr-forge.workspace = true
+rundr-git.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
@@ -17,6 +20,7 @@ rune-parts.workspace = true
 regex = "1"
 
 [dev-dependencies]
+rundr-testkit.workspace = true
 tempfile.workspace = true
 
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").

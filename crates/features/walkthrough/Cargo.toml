@@ -8,8 +8,8 @@ publish.workspace = true
 # A feature (layer `feature`, docs/architecture.md): it depends on the kernel, the settings, the ui foundation, the model and the domain crates it needs, never on another feature or on `rundr`.
 # The Walkthrough mode of the Changes view: Read, Play, the steps, the rest, the figures, making a walkthrough and the person's instructions for it.
 [dependencies]
+rundr-git.workspace = true
 rundr-change.workspace = true
-rundr-core.workspace = true
 rundr-explain.workspace = true
 rundr-automations.workspace = true
 rundr-kernel.workspace = true

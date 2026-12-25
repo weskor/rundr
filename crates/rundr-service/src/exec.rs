@@ -17,7 +17,7 @@ use rundr_automations::script::Space;
 use rundr_automations::sources::forge as forge_events;
 use rundr_automations::work::{self, Asks, Context};
 use rundr_core::calls::{If, Start, WaitOptions};
-use rundr_explain::forge;
+use rundr_forge as forge;
 use serde_json::{Value, json};
 
 use crate::log::plain;
@@ -103,7 +103,7 @@ impl Context for RunContext {
     }
 
     fn changed(&self) -> Result<(String, Vec<String>), String> {
-        let out = rundr_explain::git::run_git(&["diff-index", "--name-only", "HEAD"], rundr_explain::git::RunOptions::new(&self.dir)).map_err(|e| e.to_string())?;
+        let out = rundr_git::git::run_git(&["diff-index", "--name-only", "HEAD"], rundr_git::git::RunOptions::new(&self.dir)).map_err(|e| e.to_string())?;
         Ok(("the working tree against the last commit".to_owned(), out.text().lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()))
     }
 
@@ -112,7 +112,7 @@ impl Context for RunContext {
     }
 
     fn git_status(&self) -> Result<Value, String> {
-        let f = rundr_explain::change::target_facts(&self.dir).map_err(|e| e.to_string())?;
+        let f = rundr_git::change::target_facts(&self.dir).map_err(|e| e.to_string())?;
         Ok(json!({ "branch": f.branch, "head": f.head, "target": f.target, "behindTarget": f.behind, "dirty": f.dirty }))
     }
 

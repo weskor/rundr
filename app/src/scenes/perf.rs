@@ -112,7 +112,7 @@ pub fn overview_threads(s: &mut Rundr) {
 fn discussed(s: &mut Rundr, files: usize, threads: usize) {
     change_space(s, 3);
     let (loaded, discussions, placements, range) = rundr_change::fixture_stress::discussed(files, threads, rundr_core::model::now_ms());
-    found(s, "sp1", request(rundr_explain::model::Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", rundr_explain::forge::Checks::Running, rundr_explain::forge::Review::ChangesRequested, "main"));
+    found(s, "sp1", request(rundr_git::model::Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", rundr_forge::Checks::Running, rundr_forge::Review::ChangesRequested, "main"));
     s.requests.talks.insert("sp1".into(), rundr_change::discuss::Talk::new(discussions, placements, Some(range)));
     put_view(s, 1, loaded);
     s.sync_talks();

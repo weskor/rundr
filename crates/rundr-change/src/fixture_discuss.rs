@@ -6,8 +6,8 @@
 
 use super::fixture;
 use rundr_explain::discussion::{Placed, Placement, Why};
-use rundr_explain::forge::{Discussions, Note, Position, Resolution, Side, Thread};
-use rundr_explain::model::{DiffIndex, Forge};
+use rundr_forge::{Discussions, Note, Position, Resolution, Side, Thread};
+use rundr_git::model::{DiffIndex, Forge};
 
 /// The commit the outdated thread was written against.
 const OLD_HEAD: &str = "3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";

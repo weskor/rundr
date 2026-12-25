@@ -1,11 +1,11 @@
-//! The window's driver of the start (`rundr_core::boot`: the machine, the snapshot's format, and what is saved and not): the state it keeps, the restore at launch, the poll's tick, the save.
+//! The window's driver of the start (`rundr_shell::boot`: the machine, the snapshot's format, and what is saved and not): the state it keeps, the restore at launch, the poll's tick, the save.
 
 #[cfg(test)]
 mod tests;
 
 use crate::state::Rundr;
-use rundr_core::boot::{Effect, Event, FILE, Failure, Snapshot, State, step, write_private};
-use rundr_core::model::Model;
+use rundr_shell::boot::{Effect, Event, FILE, Snapshot, State, step, write_private};
+use rundr_core::{hc::Failure, model::Model};
 use rune::Tx;
 
 /// What the window keeps of its start.

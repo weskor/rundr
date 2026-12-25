@@ -1,5 +1,5 @@
 //! The merge request watcher: each space of this computer whose folder is a checkout on a branch with a GitHub or GitLab `origin` has
-//! the open request of that branch watched in the background (`rundr_explain::forge`, read-only `gh` and `glab`), so the sidebar's request line
+//! the open request of that branch watched in the background (`rundr_forge`, read-only `gh` and `glab`), so the sidebar's request line
 //! needs no `herdr-mr-watch` terminal.
 //!
 //! `Watcher` is the schedule and the memory, with no I/O and a clock passed in: when a space is polled, how many polls run, how a failure backs
@@ -14,8 +14,8 @@
 //! stop watching that request until `requests.refresh` ([`GIVE_UP_AFTER`]); and the events between two reads (`forge::events`) are what is told.
 
 use crate::state::Rundr;
-use rundr_explain::forge::events::Event;
-use rundr_explain::forge::{self, ForgeError, RequestInfo};
+use rundr_forge::events::Event;
+use rundr_forge::{self as forge, ForgeError, RequestInfo};
 use rune::Tx;
 use std::collections::HashMap;
 use std::path::Path;
@@ -228,8 +228,8 @@ impl Rundr {
 mod tests {
     use super::*;
     use rundr_change::watcher::fixture::*;
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, Review};
+    use rundr_git::model::Forge;
 
     /// A window over a folder of its own with the `change-review` scene's spaces: `sp1` a worktree on `feature/hunk-signatures`, `sp2` on `main`.
     fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {

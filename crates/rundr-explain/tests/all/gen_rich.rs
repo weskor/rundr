@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::fake::*;
 use common::fixtures::*;
-use rundr_explain::diff;
+use rundr_git::diff;
 use rundr_explain::generator::{GenOpts, Status, generate};
 use rundr_explain::model::*;
 use serde_json::{Value, json};

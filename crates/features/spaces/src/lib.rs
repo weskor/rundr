@@ -1,6 +1,6 @@
 //! The folders of the sidebar's Spaces list, and the fold of a checkout's worktrees: the commands ([`run`]), the rows of the menus ([`menu`]) and what the list draws for them ([`view`]).
 //!
-//! What a folder is and which rows a fold hides are `rundr_core::space_folders`; the list itself, its drags and `ui.json` are the window's (`app/src/views/sidebar/spaces.rs`), which implements
+//! What a folder is and which rows a fold hides are `rundr_shell::space_folders`; the list itself, its drags and `ui.json` are the window's (`app/src/views/sidebar/spaces.rs`), which implements
 //! [`SpacesHost`] and calls [`register`] once.
 
 #![forbid(unsafe_code)]
@@ -11,7 +11,7 @@ pub mod scenes;
 pub mod view;
 
 use rundr_core::model::Model;
-use rundr_core::space_folders::{Folders, folder_key, trees_key};
+use rundr_shell::space_folders::{Folders, folder_key, trees_key};
 use rundr_kernel::command::{Arg, arg, cmd, internal, opt, req};
 use rundr_kernel::host::SceneHost;
 use rundr_kernel::registry::Registry;

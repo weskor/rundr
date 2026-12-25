@@ -8,6 +8,7 @@ publish.workspace = true
 # What every feature may read of the person's choices (layer `settings` of docs/architecture.md): the typed `settings.json`, rundr's own folder and the files in it,
 # and the host trait that gives a feature its settings. It knows no window and no feature.
 [dependencies]
+rundr-forge.workspace = true
 rundr-core.workspace = true
 rundr-explain.workspace = true
 rundr-kernel.workspace = true

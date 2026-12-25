@@ -1,5 +1,5 @@
 //! Review on the Repositories page, in process: a checkout that was made becomes a space of its own with its Changes view in Review, over a real client of the fake core. The checkout itself is
-//! `crates/features/repositories`'s (against real git), what is read of the forges `rundr_explain::forge::open_requests`'s.
+//! `crates/features/repositories`'s (against real git), what is read of the forges `rundr_forge::open_requests`'s.
 
 use crate::state::{Host, Rundr};
 use rundr_core::fake::{self, Options};

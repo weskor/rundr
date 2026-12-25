@@ -29,76 +29,28 @@
 //! - [`spawn`]: starts programs without a console window on Windows.
 //! - [`scope`]: takes the updater's helper out of the systemd service rundr was started as (Linux).
 //! - [`git`]: the one runner of `git` (with a deadline, no optional locks) and what it says about a terminal's folder: branch, distance from upstream, which repository.
-//! - [`geometry`]: pane geometry from the rects a layout reported: the neighbour in a direction, where a dragged pane would land, how a divider drag resizes two siblings (pure).
 //!
-//! # API changes vs herdr-app
-//!
-//! - `hc::core_min()` reads `distribution/core-version` inside this crate
-//!   (same value, 0.1.11).
-//! - `core_bin` keeps `path`, `use_core`, `version`, `find(configured)`,
-//!   `fill_path` (macOS) and gains `home()`. `path()` now locates the core on
-//!   first use (herdr-app returned `hc` until `use_core`/`find` ran).
-//!   Removed: `install`, `update`, `update_to` (download logic) and
-//!   `install_cli_link` (herdr-app's own CLI link). `find` no longer has
-//!   settings.json to consult, so `configured` is a plain parameter.
-//! - `model::space_json` (the mods' space shape) is removed.
-//! - `layout`: only doc comments changed (no settings.json fallback).
-//! - Everything else (`hc::Core::{connect, call, call_timeout, run, subscribe,
-//!   attach, input, resize, focus, credit, detach, send, closed}`,
-//!   `hc::{Stream, Attached, EventLines, Pushed, RpcError, Mismatch}`,
-//!   `mirror`, `mirror_sync`, `layout_sync`) keeps its names and signatures.
-//!
-//! The smoke example (`cargo run -p rundr-core --example smoke`, run with an
-//! isolated `HC_SESSION`) exercises connect, subscribe, run, attach and the
-//! document round-trip against a real core.
+//! What the window makes of all this (its state machines, the sidebar's lists) is `rundr-shell`.
 
-pub mod activity;
-pub mod agents;
-pub mod boot;
+pub mod calls;
+pub mod closed;
 pub mod core_bin;
-pub mod drag;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 #[cfg(test)]
-mod boot_tests;
-#[cfg(test)]
 mod fake_tests;
 pub mod git;
-pub mod folders;
-pub mod geometry;
-pub mod goodbye;
-pub mod calls;
-pub mod closed;
-pub mod closing;
 pub mod hc;
 pub mod launch;
-pub mod listing;
 pub mod layout;
-#[cfg(target_os = "linux")]
-pub mod scope;
 pub mod layout_sync;
-pub mod machine_add;
+pub mod listing;
 pub mod machine_state;
 pub mod mirror;
 pub mod mirror_sync;
-pub mod space_folders;
-pub mod spaces;
-pub mod narrow;
-pub mod nav;
 pub mod model;
-pub mod ports;
-pub mod process_cwd;
 pub mod programs;
-pub mod overlays;
-pub mod regions;
-pub mod sound;
+#[cfg(target_os = "linux")]
+pub mod scope;
 pub mod spawn;
-pub mod start;
-#[cfg(test)]
-mod start_tests;
-pub mod starts;
-#[cfg(test)]
-mod starts_tests;
 pub mod titles;
-pub mod view_data;
-pub mod worktree;

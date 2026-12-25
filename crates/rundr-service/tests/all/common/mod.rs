@@ -175,7 +175,7 @@ impl Lab {
         let probes = Probes {
             forge: Arc::new(move |top, _| {
                 reads.lock().unwrap().push(top.to_string_lossy().into_owned());
-                Ok(rundr_service::forge::Reply { step: rundr_explain::forge::watch::Step::NoRequest, viewer: None })
+                Ok(rundr_service::forge::Reply { step: rundr_forge::watch::Step::NoRequest, viewer: None })
             }),
             git: Arc::new(|_| None),
             // Where the fake terminals say they work (`/work/rundr`) is a real folder under the lab's own, so a command that runs there has somewhere to run.

@@ -1,8 +1,6 @@
 //! Latest-state CAS flushing, with one request per machine and no operation queue.
-use crate::{
-    hc::{self, Core},
-    mirror::Document,
-};
+use crate::hc::{self, Core};
+use crate::mirror::Document;
 use serde_json::json;
 use std::{sync::mpsc, time::Duration};
 

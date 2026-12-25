@@ -214,16 +214,16 @@ impl Ledger {
 
 /// The store of the working tree `folder` is in under `home`: `None` where it is not in a git repository. Runs git.
 pub fn resolve(folder: &Path, home: &Path) -> Option<PathBuf> {
-    let (root, key) = rundr_explain::change::work_tree_of(folder)?;
-    rundr_explain::snapshot::dir_for(home, &key, &root.to_string_lossy()).ok()
+    let (root, key) = rundr_git::change::work_tree_of(folder)?;
+    rundr_git::snapshot::dir_for(home, &key, &root.to_string_lossy()).ok()
 }
 
-/// The tree of the working tree `folder` is in, just before a send: a snapshot ([`rundr_explain::snapshot::take_for_send`]), or the one the last send took when nothing changed since. Its id; `None` where there is no
+/// The tree of the working tree `folder` is in, just before a send: a snapshot ([`rundr_git::snapshot::take_for_send`]), or the one the last send took when nothing changed since. Its id; `None` where there is no
 /// repository or no commit yet (nothing was promised). Reads the repository and writes under `home` only.
 pub fn snapshot_before_send(folder: &Path, home: &Path, now: Ms) -> Option<String> {
-    let (root, key) = rundr_explain::change::work_tree_of(folder)?;
-    let dir = rundr_explain::snapshot::dir_for(home, &key, &root.to_string_lossy()).ok()?;
-    rundr_explain::snapshot::take_for_send(&root, &dir, now.max(0) as u64).ok().map(|m| m.id)
+    let (root, key) = rundr_git::change::work_tree_of(folder)?;
+    let dir = rundr_git::snapshot::dir_for(home, &key, &root.to_string_lossy()).ok()?;
+    rundr_git::snapshot::take_for_send(&root, &dir, now.max(0) as u64).ok().map(|m| m.id)
 }
 
 /// The engine delivered queued messages: each record that waited is given the core's answer and the snapshot taken just before (`d.uncertain`: the call did not come back, the text may have gone in: rundr cannot tell).
@@ -252,16 +252,16 @@ pub fn drop_queued(folder: &Path, home: &Path, now: Ms, id: &str) -> std::io::Re
 
 /// How many files differ between the snapshot `id` and the working tree of `folder` now: what changed since a send, counted when its turn ended. `None` where the snapshot is gone or the tree is not readable.
 pub fn changed_since(folder: &Path, home: &Path, id: &str, places: &[crate::sendrec::Place]) -> Option<(u32, Vec<u32>)> {
-    let (root, key) = rundr_explain::change::work_tree_of(folder)?;
-    let dir = rundr_explain::snapshot::dir_for(home, &key, &root.to_string_lossy()).ok()?;
-    let manifest = rundr_explain::snapshot::find(&dir, id)?;
-    let read = rundr_explain::snapshot::load(&root, &dir, &manifest).ok()?;
+    let (root, key) = rundr_git::change::work_tree_of(folder)?;
+    let dir = rundr_git::snapshot::dir_for(home, &key, &root.to_string_lossy()).ok()?;
+    let manifest = rundr_git::snapshot::find(&dir, id)?;
+    let read = rundr_git::snapshot::load(&root, &dir, &manifest).ok()?;
     Some((read.index.files.len() as u32, touched(places, &read.index)))
 }
 
 /// Which places were on lines the diff since the snapshot changed: a place on the new side is numbered as the file was when the send went (the snapshot's own), which is the old side of this diff. A place on
 /// removed lines (the old side) has no such lines to compare and is never touched; neither is a pure insertion beside it.
-pub fn touched(places: &[crate::sendrec::Place], since: &rundr_explain::model::DiffIndex) -> Vec<u32> {
+pub fn touched(places: &[crate::sendrec::Place], since: &rundr_git::model::DiffIndex) -> Vec<u32> {
     places
         .iter()
         .enumerate()

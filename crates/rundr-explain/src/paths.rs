@@ -1,14 +1,15 @@
-//! Where sessions live: `<data_home>/sessions/<repoKey>/<base12>..<head12>/`; a worktree's uncommitted changes (see [`crate::worktree`]) are at
+//! Where sessions live: `<data_home>/sessions/<repoKey>/<base12>..<head12>/`; a worktree's uncommitted changes (see [`rundr_git::worktree`]) are at
 //! `<repoKey>/<head12>..worktree`, which no pair of commit ids can be named. Nothing is ever written into the
 //! reviewed repository.
 
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use crate::change::is_sha;
-use crate::model::ResolvedChange;
+use rundr_git::change::is_sha;
+use rundr_git::model::ResolvedChange;
+use rundr_git::paths::is_repo_key;
 
 /// A change whose `repo_key`, `base` or `head` is unusable as a directory name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,13 +37,6 @@ pub fn data_home() -> PathBuf {
     rundr_home_from(std::env::var_os("RUNDR_HOME").as_deref(), &home).join("explain")
 }
 
-/// A repo key becomes a directory name, and a session file can come from outside.
-pub(crate) fn is_repo_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-        && !key.chars().all(|c| c == '.')
-}
-
 fn span(change: &ResolvedChange) -> Result<(String, String), KeyError> {
     if !is_repo_key(&change.repo_key) {
         return Err(KeyError("Invalid repository key.".to_string()));
@@ -51,7 +45,7 @@ fn span(change: &ResolvedChange) -> Result<(String, String), KeyError> {
         return Err(KeyError("A session needs two full commit ids.".to_string()));
     }
     if change.worktree {
-        // The uncommitted state has the commit HEAD is at for both ends; what is read against a snapshot (see `crate::snapshot`) has the snapshot's id as its
+        // The uncommitted state has the commit HEAD is at for both ends; what is read against a snapshot (see `rundr_git::snapshot`) has the snapshot's id as its
         // base, and its session is named by that alone (the commit HEAD moves on while an agent works).
         let span = if change.base == change.head { format!("{}..worktree", &change.head[..12]) } else { format!("{}..since", &change.base[..12]) };
         return Ok((change.repo_key.clone(), span));
@@ -74,21 +68,4 @@ pub fn session_dir_in(root: &Path, change: &ResolvedChange) -> Result<PathBuf, K
 /// `<data_home>/sessions/<repoKey>/<base12>..<head12>`.
 pub fn session_dir(change: &ResolvedChange) -> Result<PathBuf, KeyError> {
     session_dir_in(&data_home(), change)
-}
-
-/// `base` joined with `path` (which may be absolute), with `.` and `..` folded away without touching the disk.
-pub(crate) fn resolve_path(base: &Path, path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in base.join(path).components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(component);
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }

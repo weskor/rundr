@@ -21,11 +21,10 @@ use crate::cursor::CursorActs;
 use crate::prelude::*;
 use opencode_ui::palette::Pal;
 use rundr_change::rows::Row;
-use rundr_explain::whitespace::Ws;
+use rundr_git::whitespace::Ws;
 use rundr_ui::tokens::ty;
 use rune::{Cursor, El, Tx, el, row, text};
-use rune_kit::diff::Side;
-use rune_kit::diff::{DiffLine, DiffRowMeta, DiffState, DiffView, FileDiff, FileStatus, Line, LineKind};
+use rune_kit::diff::{Side, DiffLine, DiffRowMeta, DiffState, DiffView, FileDiff, FileStatus, Line, LineKind};
 use std::collections::{HashMap, HashSet};
 
 /// What a shadow is made from: when any of it changes, the shadow is made again.

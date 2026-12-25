@@ -1,7 +1,7 @@
 //! The start of the window (`boot`): the saved window drawn before the core answers, and the same window live; `boot-connecting` against `boot-live` is the swap.
 
 use super::*;
-use rundr_core::boot::{Snapshot, State};
+use rundr_shell::boot::{Snapshot, State};
 
 pub const SCENES: &[super::Scene] = &[
     ("boot-preview", preview),

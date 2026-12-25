@@ -501,7 +501,7 @@ pub struct Runtime {
     pub handled: Vec<String>,
     #[serde(default, skip_serializing_if = "is_none")]
     pub held: Option<Held>,
-    /// **rundr**: what the request looked like when this automation last listened (`rundr_explain::forge::events::Seen` as JSON): the cursor of a `forge` event watch. A watch that was not
+    /// **rundr**: what the request looked like when this automation last listened (`rundr_forge::events::Seen` as JSON): the cursor of a `forge` event watch. A watch that was not
     /// listening (paused, or rundr closed) replays from it on resume or start: what is still true and was not seen is delivered once, marked `replayed`.
     #[serde(default, skip_serializing_if = "is_none")]
     pub watch: Option<Value>,

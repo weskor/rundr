@@ -136,7 +136,7 @@ pub fn env_from(dir: Option<String>) -> Option<Vec<(String, String)>> {
 /// model of the Settings page, the person's instructions that apply to the change's repository (its own, else the global ones, read from `root` now;
 /// never a file inside the repository) and `env` (the test seam) when there is one.
 pub fn options(
-    change: rundr_explain::model::ResolvedChange,
+    change: rundr_git::model::ResolvedChange,
     root: &Path,
     force: bool,
     cancel: Cancel,

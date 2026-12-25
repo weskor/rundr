@@ -1,6 +1,6 @@
-use crate::rows;
-use crate::index_file;
-use rundr_explain::coverage::{LookEntry, Tick, is_countable, look_entries};
+use crate::{rows, index_file};
+use rundr_explain::coverage::{LookEntry, Tick, look_entries};
+use rundr_git::diff::is_countable;
 use rundr_explain::generator::rest::NOT_PLACED_TITLE;
 use rundr_explain::model::{RestGroup, WalkthroughKind};
 use crate::{Change, Views};

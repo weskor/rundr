@@ -156,11 +156,11 @@ a UI change follows.
 
 ### Temp folders
 
-Every test makes its folders through one guard (`crates/rundr-testkit/src/tmp.rs`, `rundr_testkit::tmp`, for the app's tests and every crate's; `crates/rundr-explain/tests/all/common/mod.rs` for that library's tests) that removes
+Every test makes its folders through one guard (`crates/rundr-testkit/src/tmp.rs`, `rundr_testkit::tmp`, for the app's tests and every crate's; `crates/rundr-testkit/src/repo.rs` for the tests that need a git repository) that removes
 the folder when the test ends, passing or panicking, and fails the test with the folder's name when it cannot remove it. The folders are made
 under `std::env::temp_dir()`, so `TMPDIR` says where, and a process ended by `SIGINT`, `SIGTERM` or `SIGHUP` (a run that is cancelled or timed out)
 ends what its tests started and removes the folders of the tests that were running. `SIGKILL` cannot be caught: a run ended that way leaves the
-folders of the tests that were running, named `rundr-<tag>-…` (the app), `rundr-explain-…` (the library) or `explain-mr-…` (the generator).
+folders of the tests that were running, named `rundr-<tag>-…` (the app), `rundr-repo-…` (the repositories of the git tests) or `explain-mr-…` (the generator).
 
 ```sh
 scripts/test.sh gate [cargo args]   # `full` once with TMPDIR at a fresh folder under /var/tmp, then that folder must be empty (the names are printed), then the guardrails, their tests and clippy
@@ -178,6 +178,7 @@ The workspace is layered (the rules, the Host traits and the numbers are in [`do
   layout documents, sync with the core).
 - `crates/rundr-term`: libghostty-vt screen state plus a rune element and a GPU pass (through `rune::wgpu`) that draws
   the grid.
+- `crates/rundr-shell`: what the window decides without drawing. `crates/rundr-git`, `crates/rundr-forge`: what is read of a repository and of its requests.
 - `crates/rundr-explain`, `crates/rundr-automations`: the walkthrough generator and the automation engine, no UI.
 - `crates/rundr-kernel`: what a feature may count on from the window with no UI (command descriptors, the registry a feature lists its commands and palette entries in, the host traits).
 - `crates/rundr-ui`: what every feature draws with (theme tokens, the scroller, the progress row, keycaps and the other small widgets).

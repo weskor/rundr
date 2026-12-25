@@ -1,5 +1,5 @@
 //! Search in files (`files.search`, the palette's "Search in files", Ctrl+Shift+G): a list dialog over one space's folder, on the engine the Changes view's repository search uses too
-//! (`rundr_explain::find`).
+//! (`rundr_git::find`).
 //!
 //! - [`search`]: the state ([`search::Find`]), what a query starts, the debounce, the batches that arrive, the ranking at the end and the keys of the field.
 //! - [`view`]: the dialog drawn (a large dialog, a sheet in a narrow window), generic over the window's state.

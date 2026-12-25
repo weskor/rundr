@@ -4,7 +4,7 @@
 //! place, zoom shows one pane alone.
 
 use opencode_ui::focus::FocusExt as _;
-use rundr_core::geometry;
+use rundr_shell::geometry;
 use crate::state::{DividerDrag, Rundr};
 use rundr_core::layout::{Axis, Content, Kind, Node, Size};
 use rundr_core::model::Tab;
@@ -87,7 +87,7 @@ fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32, skip: Option<&st
     };
     // In a row a slot is never narrower than the floors of the panes in it (`narrow::one_pane` shows one pane alone when they do not fit the room).
     if row {
-        slot = slot.min_w(rundr_core::narrow::slot_min(n, axis, skip, rundr_ui::tokens::space::SEAM));
+        slot = slot.min_w(rundr_shell::narrow::slot_min(n, axis, skip, rundr_ui::tokens::space::SEAM));
     } else if let Some(min) = n.min {
         slot = slot.min_h(min);
     }

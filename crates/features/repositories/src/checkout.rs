@@ -1,4 +1,4 @@
-//! A request's branch as a checkout of its own: fetched from `origin`, then a worktree beside the repository's others (`rundr_core::worktree`: `~/.herdr/worktrees/<repository>/<branch>`).
+//! A request's branch as a checkout of its own: fetched from `origin`, then a worktree beside the repository's others (`rundr_shell::worktree`: `~/.herdr/worktrees/<repository>/<branch>`).
 //!
 //! - A checkout that is already on the branch is used as it is: nothing is fetched into it and nothing in it moves.
 //! - A local branch that is behind the request is brought forward in its new worktree, by a fast-forward only. One with commits of its own is left alone, and that is said.
@@ -7,11 +7,11 @@
 //! Nothing is deleted, reset or forced, and nothing is pushed. Runs git, off the UI thread.
 
 use rundr_core::model::FolderInfo;
-use rundr_core::worktree::{self, Kind, Plan};
-use rundr_explain::forge::open_requests::OpenRequest;
-use rundr_explain::forge::validate_branch;
-use rundr_explain::git::{RunOptions, run_git};
-use rundr_explain::model::Forge;
+use rundr_shell::worktree::{self, Kind, Plan};
+use rundr_forge::open_requests::OpenRequest;
+use rundr_forge::validate_branch;
+use rundr_git::git::{RunOptions, run_git};
+use rundr_git::model::Forge;
 use std::path::Path;
 use std::time::Duration;
 

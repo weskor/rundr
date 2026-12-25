@@ -106,9 +106,9 @@ fn clean_strips_every_way_into_a_terminal() {
     assert_eq!(clean_block("one\ntwo\nthree\nfour", 12, true), "\u{2026}\nthree\nfour");
 }
 
-fn discussions() -> rundr_explain::forge::Discussions {
-    use rundr_explain::forge::{Discussions, Note, Position, Resolution, Side, Thread};
-    use rundr_explain::model::Forge;
+fn discussions() -> rundr_forge::Discussions {
+    use rundr_forge::{Discussions, Note, Position, Resolution, Side, Thread};
+    use rundr_git::model::Forge;
     let note = |author: &str, body: &str| Note { id: format!("n-{author}"), author: author.into(), created_at: None, body: body.into(), body_cut: false };
     Discussions {
         number: 565,

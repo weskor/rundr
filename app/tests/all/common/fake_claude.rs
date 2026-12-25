@@ -176,9 +176,9 @@ pub fn wait_for(secs: f64, mut test: impl FnMut() -> bool) -> bool {
 
 /// An answer that passes every check for `index`: three steps over the first hunks that may be quoted (not a lock file, a binary or a
 /// deleted file), each excerpt two lines from the hunk's first added line.
-pub fn good_answer(index: &rundr_explain::model::DiffIndex, title: &str) -> Value {
-    use rundr_explain::model::{FileStatus, Marker};
-    let usable: Vec<&rundr_explain::model::Hunk> = index.files.iter().filter(|f| !f.is_lock && !f.binary && f.status != FileStatus::Deleted).flat_map(|f| &f.hunks).collect();
+pub fn good_answer(index: &rundr_git::model::DiffIndex, title: &str) -> Value {
+    use rundr_git::model::{FileStatus, Marker};
+    let usable: Vec<&rundr_git::model::Hunk> = index.files.iter().filter(|f| !f.is_lock && !f.binary && f.status != FileStatus::Deleted).flat_map(|f| &f.hunks).collect();
     assert!(!usable.is_empty(), "good_answer needs a diff with a hunk that may be quoted");
     let steps: Vec<Value> = (0..3)
         .map(|i| {

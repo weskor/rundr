@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `cargo check` of the whole workspace for macOS (aarch64-apple-darwin), from any host, so a Mac-only build break (a `cfg(target_os = "macos")` item, a dependency a crate moved
-# without declaring: `process_cwd` went to rundr-core without its `libc` and nobody but a Mac found it) fails here and not on Wes's machine. Run it as `scripts/test.sh mac`.
+# without declaring: `process_cwd` went to another crate without its `libc` and nobody but a Mac found it) fails here and not on Wes's machine. Run it as `scripts/test.sh mac`.
 #
 #   scripts/test.sh mac [cargo args]     both runs below; the cargo arguments (`-j 2`) go to each
 #

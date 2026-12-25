@@ -13,7 +13,7 @@ use std::io::Read;
 
 use crate::instructions::sanitize;
 use crate::kinds::{self, Kind, KindRule};
-use crate::model::{DiffFile, DiffIndex, FileStatus, Hunk, ResolvedChange};
+use rundr_git::model::{DiffFile, DiffIndex, FileStatus, Hunk, ResolvedChange};
 
 use super::fallback::status_text;
 

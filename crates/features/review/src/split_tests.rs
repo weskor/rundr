@@ -11,7 +11,7 @@ use rundr_change::split::Side;
 use crate::test_views::{ChangeView, home};
 use crate::diff::DiffExt;
 use rundr_change::select;
-use rundr_explain::whitespace::Ws;
+use rundr_git::whitespace::Ws;
 use rundr_settings::ChangeLayout;
 
 const PAIR_F: u32 = 0;

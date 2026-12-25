@@ -8,11 +8,10 @@ use rundr_change::Mode;
 use rundr_settings::seq::Act;
 use crate::state::{Overlay, Rundr};
 use crate::starts::New;
-use rundr_core::launch;
+use rundr_core::{launch, layout::Axis};
 use rundr_kernel::command::{arg, argv, owned};
 use crate::{agents, commands, titles};
-use rundr_core::starts::Place;
-use rundr_core::layout::Axis;
+use rundr_shell::starts::Place;
 use rundr_core::model::{self, Tab};
 use rune::Tx;
 use serde_json::{Value, json};
@@ -62,7 +61,7 @@ impl Rundr {
             return json!({ "error": format!("unknown command {name:?}") });
         };
         // A saved copy of the window has no core behind it: only the window's own commands run until the layout is in.
-        if !self.boot_live() && !rundr_core::boot::allowed(name) {
+        if !self.boot_live() && !rundr_shell::boot::allowed(name) {
             self.boot_key_dropped();
             return json!({ "error": "Still connecting to herdr-core" });
         }
@@ -607,7 +606,7 @@ impl Rundr {
                     return;
                 }
                 // A pane that is starting has nothing to lose: it closes without asking (its start is cancelled, `starts`), the tab and the space with it when it was all they had.
-                if rundr_core::starts::is_starting(&self.model, &pane) {
+                if rundr_shell::starts::is_starting(&self.model, &pane) {
                     self.model.remove_pane(&pane);
                     return self.sync(tx);
                 }
@@ -1172,7 +1171,7 @@ impl Rundr {
                 if !self.keep_quit(arg(a, "notice").is_some()) {
                     return;
                 }
-                // The window quits at once: `on_quit` saves what is the window's and leaves the rest to the goodbye (`rundr_core::goodbye`).
+                // The window quits at once: `on_quit` saves what is the window's and leaves the rest to the goodbye (`rundr_shell::goodbye`).
                 self.change_flush(true);
                 tx.quit();
                 return;
@@ -1230,7 +1229,7 @@ impl Rundr {
             .filter(|n| n.is_pane() && n.id != from)
             .filter_map(|n| Some((n.id.clone(), *self.rects.get(&n.id)?)))
             .collect();
-        rundr_core::geometry::neighbor(cur, &candidates, dir).map(str::to_owned)
+        rundr_shell::geometry::neighbor(cur, &candidates, dir).map(str::to_owned)
     }
 
     /// The address of the terminal that has the keyboard: the focused pane's (or what's swapped into it).
@@ -1254,7 +1253,7 @@ mod tests {
         // The handle is only for posting to a window that never opens in a test.
         let app = rune::App::new(rune::AppSpec::new("test", (1.0, 1.0), || unreachable!("tests never open a window"), |_: &Rundr, _: &mut rune::Cx<Rundr>| rune::el()));
         let mut s = Rundr::new(crate::state::Host { handle: app.handle() });
-        s.boot.state = rundr_core::boot::State::Live;
+        s.boot.state = rundr_shell::boot::State::Live;
         (s, home)
     }
 

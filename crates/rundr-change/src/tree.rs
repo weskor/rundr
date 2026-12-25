@@ -2,7 +2,7 @@ use crate::{Change, Views};
 use crate::rows::Row;
 use crate::layout::PANEL_W;
 use rundr_explain::kinds::Kind;
-use rundr_explain::model::{DiffFile, DiffIndex, FileStatus};
+use rundr_git::model::{DiffFile, DiffIndex, FileStatus};
 use rune_kit::{FileNode, FileTree, TreeModel};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -129,7 +129,7 @@ pub struct Entry {
 
 impl Entry {
     fn of(file: &DiffFile, kind: Kind) -> Entry {
-        let dimmed = !rundr_explain::coverage::is_countable(file) || kind == Kind::Generated;
+        let dimmed = !rundr_git::diff::is_countable(file) || kind == Kind::Generated;
         Entry { mark: Some(Mark::of(file)), added: file.additions, removed: file.deletions, dimmed, changed_files: 0 }
     }
 }
@@ -277,7 +277,7 @@ impl<V: Views> Change<V> {
 mod tests {
     use super::*;
     use crate::fixture;
-    use rundr_explain::model::{DiffFile, FileStatus};
+    use rundr_git::model::{DiffFile, FileStatus};
 
     fn file(path: &str, status: FileStatus, adds: u32, dels: u32) -> DiffFile {
         DiffFile { path: path.to_owned(), old_path: None, status, binary: false, is_lock: false, typechange: false, additions: adds, deletions: dels, hunks: Vec::new() }

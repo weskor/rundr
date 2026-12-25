@@ -2,10 +2,10 @@
 //! event is never run twice and a new one with the same words is.
 
 use rundr_automations::sources::forge::translate;
-use rundr_explain::forge::events::{Event, Job};
-use rundr_explain::forge::watch::{Remark, Watched};
-use rundr_explain::forge::{Check, CheckStatus, RequestDetails, RequestState, Review, ReviewState};
-use rundr_explain::model::Forge;
+use rundr_forge::events::{Event, Job};
+use rundr_forge::watch::{Remark, Watched};
+use rundr_forge::{Check, CheckStatus, RequestDetails, RequestState, Review, ReviewState};
+use rundr_git::model::Forge;
 use serde_json::json;
 
 const NOW: i64 = 1_800_000_000_000;

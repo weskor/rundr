@@ -1,8 +1,8 @@
 //! What the watcher's tests (and the window's) are made of: the looks, the answers and the full reads a forge would give. No forge is asked.
 
 use super::*;
-use rundr_explain::forge::watch::Watched;
-use rundr_explain::forge::{Checks, Review};
+use rundr_forge::watch::Watched;
+use rundr_forge::{Checks, Review};
 
 pub fn at(t0: Instant, secs: u64) -> Instant {
     t0 + Duration::from_secs(secs)
@@ -83,7 +83,7 @@ pub fn watched_of(info: &RequestInfo) -> Watched {
 /// Where `info`'s request is: the project its address names.
 pub fn known_of(info: &RequestInfo) -> Known {
     let repo_arg = if info.host == "gitlab.com" || info.forge == Forge::Github { "a/b".to_string() } else { format!("https://{}/a/b", info.host) };
-    Known { origin: rundr_explain::change::Origin { forge: info.forge, repo_arg }, number: info.number }
+    Known { origin: rundr_git::change::Origin { forge: info.forge, repo_arg }, number: info.number }
 }
 
 pub fn step_of(read: Watched) -> Step {

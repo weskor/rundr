@@ -2,9 +2,9 @@
 
 use crate::model::{Place, Read, needs_you, page};
 use crate::scenes::request;
-use rundr_explain::forge::Checks;
-use rundr_explain::forge::open_requests::{Listed, OpenRequest};
-use rundr_explain::model::Forge;
+use rundr_forge::Checks;
+use rundr_forge::open_requests::{Listed, OpenRequest};
+use rundr_git::model::Forge;
 
 fn place(space: &str, repo: &str, branch: &str) -> Place {
     Place { space: space.into(), repo: repo.into(), name: repo.into(), top: format!("/{space}"), branch: Some(branch.into()) }

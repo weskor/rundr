@@ -1,13 +1,13 @@
 //! What the Change view says of the space's request (found by `requests::Watcher`): its number in the Overview's bar as a quiet link that opens it
 //! in the browser, what fails in it, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
-//! The view itself still compares with what `rundr_explain::change::for_space` says; this only tells.
+//! The view itself still compares with what `rundr_git::change::for_space` says; this only tells.
 
 use rundr_change::request::targets_elsewhere;
 use crate::state::Rundr;
 use rundr_ui::layout::{control, space};
 use rune::{Cursor, El, Tx, el, row, text};
 use rune_kit::Kit;
-use rundr_explain::forge::{self, RequestInfo};
+use rundr_forge::{self as forge, RequestInfo};
 use serde_json::json;
 
 /// What the Overview's bar says of the request: its number (`!565`, `#12`), a link where the address may be opened (`https://` on the origin's own host) and plain text where it may not, then

@@ -6,7 +6,8 @@
 
 use super::Loaded;
 use super::blobs::Blobs;
-use rundr_explain::model::{Cli, Commit, CoverageFile, DiffIndex, FileView, HunkCoverage, NodeKind, ResolvedChange, Step, Via, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use rundr_explain::model::{Cli, CoverageFile, FileView, HunkCoverage, NodeKind, Step, Via, WEdge, WNode, Walkthrough, WalkthroughKind, WalkthroughMeta};
+use rundr_git::model::{Commit, DiffIndex, ResolvedChange};
 use rundr_explain::{coverage, paths, store};
 use std::path::Path;
 
@@ -143,7 +144,7 @@ fn raw_z_for(pushed: bool) -> Vec<u8> {
 }
 
 pub fn index() -> DiffIndex {
-    rundr_explain::diff::parse(&patch(), &raw_z(), &BASE.to_owned(), &HEAD.to_owned())
+    rundr_git::diff::parse(&patch(), &raw_z(), &BASE.to_owned(), &HEAD.to_owned())
 }
 
 pub fn change() -> ResolvedChange {
@@ -273,7 +274,7 @@ pub fn pushed(root: &Path) -> Loaded {
     let mut change = change();
     change.head = HEAD_PUSHED.into();
     let patch = patch_for(true);
-    let index = rundr_explain::diff::parse(&patch, &raw_z_for(true), &BASE.to_owned(), &HEAD_PUSHED.to_owned());
+    let index = rundr_git::diff::parse(&patch, &raw_z_for(true), &BASE.to_owned(), &HEAD_PUSHED.to_owned());
     let (session, warning) = match store::open_session(root, &change, &index) {
         Ok(session) => (Some(session), None),
         Err(e) => (None, Some(e.to_string())),

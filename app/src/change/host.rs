@@ -18,7 +18,7 @@ use rune_knobs::Knobs;
 use rune_theme_opencode::icons as ic;
 use serde_json::json;
 
-pub use rundr_core::overlays::SINK;
+pub use rundr_shell::overlays::SINK;
 
 /// What a toast's button does: the buttons the toasts of the app have (`ToastView`'s `show`, `open` and `agent`), and a failure's "Copy details".
 #[derive(Clone, Debug, PartialEq)]

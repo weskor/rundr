@@ -2,7 +2,7 @@
 //!
 //! - rewind (`rundr_feature_rewind`): the layout debugger (Settings › Developer, `app.rewind`): freezes the window over the last minute of its frames.
 //! - the tips (`rundr_feature_tips`): the paced tip cards (at most one a day), an explicit state machine over an injectable clock.
-//! - search in files (`rundr_feature_find_files`): "Search in files", the list dialog over one space's folder, on the engine the Changes view's repository search uses too (`rundr_explain::find`).
+//! - search in files (`rundr_feature_find_files`): "Search in files", the list dialog over one space's folder, on the engine the Changes view's repository search uses too (`rundr_git::find`).
 //! - dictation (`rundr_feature_dictation`): hold to talk through the Hex app, where it is installed and running, into the focused terminal or text field.
 //!
 //! Adapted from OpenCode (Rune): `surfaces/glitch` (the rewind host), `features/tips`, `features/dictation` and `crates/hex-client` (`THIRD_PARTY_NOTICES.md`).

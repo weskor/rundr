@@ -44,7 +44,8 @@ mod toolbox;
 mod views;
 
 use rundr_feature_walkthrough::traits::*;
-use rundr_core::{agents, process_cwd, programs, titles};
+use rundr_shell::{agents, process_cwd};
+use rundr_core::{programs, titles};
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};
 
@@ -140,9 +141,9 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.save_boot(true);
     // The Automations page, if it is in front, is left: "since you were last here" counts from now.
     rundr_feature_automations_ui::close_autos(s);
-    let mut bye = rundr_core::goodbye::Goodbye::default();
+    let mut bye = rundr_shell::goodbye::Goodbye::default();
     s.keep_closing(&mut bye);
-    rundr_core::closing::quit(s, &mut bye);
+    rundr_shell::closing::quit(s, &mut bye);
     s.drain_documents(&mut bye);
     s.speech_stop();
     s.change_generate_stop_all();
@@ -151,7 +152,7 @@ fn on_quit(s: &mut Rundr, _tx: &mut Tx) {
     s.notices_close();
     s.save_ui();
     // Everything that must last is written. What is left (the last layout write to the core, the stop of an engine this window started) runs after the window has closed, for at most a second.
-    rundr_core::goodbye::hold(bye.start());
+    rundr_shell::goodbye::hold(bye.start());
 }
 
 fn main() {
@@ -269,8 +270,8 @@ fn main() {
     let _ = MAIN.set(app.handle());
     measuring.run(app);
     // The window is gone: the goodbye (`on_quit`) has at most a second left.
-    let cut = rundr_core::goodbye::finish();
+    let cut = rundr_shell::goodbye::finish();
     if !cut.is_empty() {
-        eprintln!("rundr: the goodbye was cut after {:?}: {}", rundr_core::goodbye::CAP, cut.join(", "));
+        eprintln!("rundr: the goodbye was cut after {:?}: {}", rundr_shell::goodbye::CAP, cut.join(", "));
     }
 }

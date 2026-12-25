@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::git::{RunOptions, run_git};
+use rundr_git::git::{RunOptions, run_git};
 use crate::model::{InstructionsMeta, InstructionsScope};
-use crate::paths::is_repo_key;
+use rundr_git::paths::is_repo_key;
 use crate::store::write_atomic;
 
 /// The most characters of instructions a run is given.

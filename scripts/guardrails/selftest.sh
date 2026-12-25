@@ -1567,6 +1567,26 @@ arch_edit() {
     process.stdout.write(JSON.stringify(m));
   ' "$T/arch-meta.json" "$1" | put arch-meta.next && mv "$T/arch-meta.next" "$T/arch-meta.json"
 }
+# Two domain crates know each other only where arch-layers.txt says so.
+arch_domain() {
+  arch_tree
+  printf 'rundr-git | domain | git\n%s' "$1" >>"$T/scripts/guardrails/arch-layers.txt"
+  GUARD_EDIT="$2" node -e '
+    const fs = require("fs"); const f = process.argv[1]; const m = JSON.parse(fs.readFileSync(f, "utf8"));
+    m.packages.push({ name: "rundr-git", manifest_path: "crates/rundr-git/Cargo.toml", dependencies: process.env.GUARD_EDIT ? [{ name: process.env.GUARD_EDIT, kind: null }] : [] });
+    fs.writeFileSync(f, JSON.stringify(m));
+  ' "$T/arch-meta.json"
+}
+arch_domain '' rundr-core
+run arch
+fails "arch: a domain crate depending on another domain crate fails unless it is listed" "rundr-git (domain) depends on rundr-core (domain)"
+arch_domain $'rundr-git -> rundr-core | edge | why\n' rundr-core
+run arch
+passes "arch: a listed edge between two domain crates passes"
+arch_domain $'rundr-git -> rundr-core | edge | why\n' ''
+run arch
+fails "arch: a listed edge that is no dependency fails" "lists rundr-git -> rundr-core, which is not a dependency"
+
 # A base crate (rundr-when) is pure: it depends on no workspace crate; the layers above the kernel reach a time through the kernel, never through the crate.
 arch_base() { # arch_base <edit over m, by(name), edge(from, to)>
   arch_tree

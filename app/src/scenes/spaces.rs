@@ -82,8 +82,8 @@ pub fn sidebar_local(s: &mut Rundr) {
 
 /// `requests-native` with the shown space among those with a request (`refunds-as-a-joined-table`, failing checks), one request a draft and one with conflicts (the blocked colour).
 pub fn requests_states(s: &mut Rundr) {
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, Review};
+    use rundr_git::model::Forge;
     requests_native(s);
     let mut draft = request(Forge::Gitlab, 565, "Carry the section git prints", "acme/payments-api", Checks::Running, Review::Pending, "main");
     draft.draft = true;

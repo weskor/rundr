@@ -27,7 +27,7 @@ fn hidden_first(name: &str) -> ChangeView {
     parts.swap(0, 1);
     loaded.patch = parts.concat();
     let raw: Vec<u8> = [TESTS, fixture_ws::RENDER, fixture_ws::TABLE].iter().flat_map(|path| format!(":100644 100644 0000000 0000000 M\0{path}\0").into_bytes()).collect();
-    loaded.index = rundr_explain::diff::parse(&loaded.patch, &raw, &fixture_ws::BASE.to_owned(), &fixture_ws::HEAD.to_owned());
+    loaded.index = rundr_git::diff::parse(&loaded.patch, &raw, &fixture_ws::BASE.to_owned(), &fixture_ws::HEAD.to_owned());
     let mut v = ChangeView::ready(1, loaded, None);
     assert!(v.set_hide_whitespace(true));
     assert!(v.set_hide_tests(true));

@@ -1,5 +1,5 @@
 //! Reading that adds up between the whole range and its commits. An added line of the range was introduced by one commit of it
-//! ([`crate::blame`]): that is its origin, and the same line shows in that commit's own diff. A line read in either view counts as
+//! ([`rundr_git::blame`]): that is its origin, and the same line shows in that commit's own diff. A line read in either view counts as
 //! read in the other, and only that: a line a later commit rewrote has the later commit as its origin, so what an earlier commit's
 //! reader saw of it gives the range nothing. Removed and context lines are never credited, and text is never compared.
 //!
@@ -9,8 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::blame::OriginTable;
-use crate::model::{CoverageFile, DiffFile, DiffIndex, Hunk, HunkId, Marker, Note, NoteScope, Sha};
+use rundr_git::blame::OriginTable;
+use crate::model::{CoverageFile, Note, NoteScope};
+use rundr_git::model::{DiffFile, DiffIndex, Hunk, HunkId, Marker, Sha};
 
 /// Lines credited to a view, per hunk of that view: indices into `hunk.lines`, of added lines.
 pub type Credits = BTreeMap<HunkId, BTreeSet<u32>>;

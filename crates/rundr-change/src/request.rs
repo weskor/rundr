@@ -1,6 +1,6 @@
 //! What the Change view knows of the space's request, as data: where a read of its details stands ([`Fetch`]). The watcher that reads it, and the page that shows it, are the window's.
 
-use rundr_explain::forge::{ForgeError, RequestDetails, RequestInfo};
+use rundr_forge::{ForgeError, RequestDetails, RequestInfo};
 use std::time::Duration;
 
 /// Where a space's details stand.

@@ -8,6 +8,7 @@ use rundr_explain::generator::rest;
 use rundr_explain::generator::validate::{Checked, Rejected, validate};
 use rundr_explain::generator::prompt::RefSet;
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use serde_json::{Value, json};
 
 // H1, by index: 0 context, 1 removed, 2 added, 3 blank added, 4 blank context, 5 context, 6 context.

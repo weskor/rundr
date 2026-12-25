@@ -18,7 +18,7 @@ use rundr_change::uncommitted::Job;
 use crate::change::*;
 use rundr_explain::store;
 use rune::Runtime;
-use rundr_explain::worktree as lib;
+use rundr_git::worktree as lib;
 use std::path::PathBuf;
 
 /// A window over a real worktree (three commits ahead of `origin/main`) whose view the real loader made, with the range's commits not read (the ring

@@ -97,8 +97,8 @@ impl Kind {
     }
 
     /// The kind of a request's event.
-    pub fn of_event(event: &rundr_explain::forge::events::Event) -> Kind {
-        use rundr_explain::forge::events::Event;
+    pub fn of_event(event: &rundr_forge::events::Event) -> Kind {
+        use rundr_forge::events::Event;
         match event {
             Event::ChecksFailed { .. } | Event::ChecksFinished { .. } => Kind::ChecksFailed,
             Event::ChecksPassed { .. } => Kind::ChecksPassed,

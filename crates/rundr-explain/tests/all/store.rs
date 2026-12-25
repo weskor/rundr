@@ -1,4 +1,4 @@
-//! Port of `tests/unit/core/store.test.ts` (the paths and the store).
+//! The paths of a session and its files.
 use crate::common;
 
 use std::fs;
@@ -7,8 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use common::{Temp, commit_all, make_repo, temp_dir, write};
-use rundr_explain::change::resolve;
+use rundr_git::change::resolve;
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use rundr_explain::paths::{rundr_home_from, session_dir_in, session_id};
 use rundr_explain::store::*;
 
@@ -177,7 +178,7 @@ fn read_json_returns_the_value_of_a_good_file_and_leaves_it_alone() {
 }
 
 fn index_of(change: &ResolvedChange) -> DiffIndex {
-    rundr_explain::diff::load(Path::new(&change.repo_root), &change.base, &change.head).expect("diff").1
+    rundr_git::diff::load(Path::new(&change.repo_root), &change.base, &change.head).expect("diff").1
 }
 
 #[test]

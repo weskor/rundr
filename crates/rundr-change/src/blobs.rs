@@ -8,10 +8,9 @@
 //! git's hunks came back exactly. So the file keeps git's hunks, their signatures and ids (the index and coverage
 //! stay true to what is on screen) and only gains its texts.
 
-use rundr_explain::model::Sha;
-use rundr_explain::find::{self, GrepMatch, GrepOptions, GrepResult};
-use rundr_explain::search;
-use rundr_explain::{snapshot, worktree};
+use rundr_git::model::Sha;
+use rundr_git::find::{self, GrepMatch, GrepOptions, GrepResult};
+use rundr_git::{search, snapshot, worktree};
 use rune_kit::diff::{FileDiff, LineKind, Side, parse};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,12 +49,12 @@ pub struct FileText {
 /// two texts (to open its unchanged lines), the list of every file at the head, one file's text and a grep.
 #[derive(Clone, Debug)]
 pub enum Blobs {
-    /// The repository's object database at the change's two ends (`rundr_explain::search`): runs git.
+    /// The repository's object database at the change's two ends (`rundr_git::search`): runs git.
     Git { repo: PathBuf, base: Sha, head: Sha },
-    /// The commit HEAD is at and the working tree (`rundr_explain::worktree`, the uncommitted changes): the old text from the object database and the
+    /// The commit HEAD is at and the working tree (`rundr_git::worktree`, the uncommitted changes): the old text from the object database and the
     /// new from the disk, which is read and never written, and never through a symbolic link. Runs git and reads files.
     Worktree { repo: PathBuf, head: Sha },
-    /// The working tree and a snapshot of it (`rundr_explain::snapshot`, see `since`): the old text is the copy the snapshot kept (or the commit's, for a file
+    /// The working tree and a snapshot of it (`rundr_git::snapshot`, see `since`): the old text is the copy the snapshot kept (or the commit's, for a file
     /// that was not changed when it was taken), the new from the disk. Runs git and reads files; writes nothing.
     Since { repo: PathBuf, dir: PathBuf, manifest: Arc<snapshot::Manifest> },
     /// Files given up front, for a scene and for tests: no git.
@@ -162,7 +161,7 @@ impl Blobs {
         }
     }
 
-    /// What a person typed in the grep panel (see [`find::parse_query`]) looked for in every file at the head: the shared engine (`rundr_explain::find`), `git grep` over the
+    /// What a person typed in the grep panel (see [`find::parse_query`]) looked for in every file at the head: the shared engine (`rundr_git::find`), `git grep` over the
     /// commit or the working tree.
     pub fn grep(&self, typed: &str) -> Result<GrepResult, String> {
         let Some((pattern, opts)) = find::parse_query(typed) else { return Ok(GrepResult::default()) };

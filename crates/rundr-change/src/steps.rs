@@ -3,7 +3,8 @@
 //! excerpts ([`Step::excerpts`]); each rule here looks at all of them.
 
 use rundr_explain::coverage::{Excluded, step_done};
-use rundr_explain::model::{CoverageFile, DiffIndex, ExcerptRef, Hunk, Step, Walkthrough, WalkthroughKind};
+use rundr_explain::model::{CoverageFile, ExcerptRef, Step, Walkthrough, WalkthroughKind};
+use rundr_git::model::{DiffIndex, Hunk};
 
 /// The steps of a walkthrough Review can list: the session's `walkthrough.json` when it is one (a `summary` has no steps).
 pub fn of(walkthrough: Option<&Walkthrough>) -> &[Step] {

@@ -10,6 +10,7 @@ use common::{commit_all, git, make_repo, write};
 use rundr_explain::coverage::{Excluded, step_done};
 use rundr_explain::lineage::{NEW_SINCE_TITLE, carry, find_source, refit};
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use rundr_explain::paths::session_dir_in;
 use rundr_explain::store::{self, WALKTHROUGH_FILE};
 
@@ -441,7 +442,7 @@ fn carry_writes_a_refitted_copy_into_the_new_session_and_leaves_the_original_byt
     let base = r.head();
     write(&r.repo.path, "src/a.rs", ["x", "y", "z"].map(|l| format!("{l}\n")).concat());
     let first = commit_all(&r.repo.path, "first");
-    let (_, index) = rundr_explain::diff::load(&r.repo.path, &base, &first).expect("diff");
+    let (_, index) = rundr_git::diff::load(&r.repo.path, &base, &first).expect("diff");
     let hunk = &index.files[0].hunks[0];
     let old = walkthrough(vec![step("s1", vec![excerpt("src/a.rs", hunk, 0, 1)])], vec![], &base, &first);
     let source_change = r.change(&base, &first, Some("feature"));
@@ -453,7 +454,7 @@ fn carry_writes_a_refitted_copy_into_the_new_session_and_leaves_the_original_byt
     write(&r.repo.path, "src/a.rs", ["X", "y", "z"].map(|l| format!("{l}\n")).concat());
     write(&r.repo.path, "new.rs", "n\n");
     let second = commit_all(&r.repo.path, "second");
-    let (_, new_index) = rundr_explain::diff::load(&r.repo.path, &base, &second).expect("diff");
+    let (_, new_index) = rundr_git::diff::load(&r.repo.path, &base, &second).expect("diff");
     let change = r.change(&base, &second, Some("feature"));
     let carried = carry(r.home.path.as_path(), &change, &new_index).expect("carry").expect("something was carried");
     assert_eq!(carried.walkthrough.stale_excerpts(), 1, "the lines it quoted changed");
@@ -474,7 +475,7 @@ fn carry_never_replaces_a_file_that_is_there_and_does_not_read_it() {
     r.session(&r.change(&base, &first, Some("feature")), "2026-11-20T09:00:00.000Z", WalkthroughKind::Walkthrough);
     write(&r.repo.path, "b.txt", "two\n");
     let second = commit_all(&r.repo.path, "second");
-    let (_, index) = rundr_explain::diff::load(&r.repo.path, &base, &second).expect("diff");
+    let (_, index) = rundr_git::diff::load(&r.repo.path, &base, &second).expect("diff");
     let change = r.change(&base, &second, Some("feature"));
     let dir = session_dir_in(r.home.path.as_path(), &change).expect("dir");
     fs::create_dir_all(&dir).expect("dir");

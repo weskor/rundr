@@ -1,5 +1,3 @@
-//! Port of `tests/unit/gen/env.test.ts`.
-
 use rundr_explain::generator::env::child_env;
 
 fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {

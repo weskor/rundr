@@ -7,7 +7,7 @@ use crate::state::{Rundr, Ui};
 /// What every scene starts from: running, with the shipped keys and settings and an empty
 /// layout the core has delivered.
 pub(crate) fn base(s: &mut Rundr) {
-    s.boot.state = rundr_core::boot::State::Live;
+    s.boot.state = rundr_shell::boot::State::Live;
     crate::dev::frames_off();
     // A scene draws what the app draws with nothing in `settings.json`: every setting is `Settings::default()` (the code font OpenMono, the diff's lines wrapped, the
     // Walkthrough as Read, the text rendering the platform's default), except what a seam asks for. A scene that is about another value sets it itself, and a view is

@@ -2,16 +2,16 @@
 //! words comes up grouped by file, each match with its line and the words lit; Return (or a press) opens the file at that line in the Files pane; a right press has the editor's
 //! rows too.
 //!
-//! The engine is the Changes view's repository search's (`rundr_explain::find`): `rg` when there is one, else the built-in matcher; `.gitignore` honoured, the dotfiles and the
+//! The engine is the Changes view's repository search's (`rundr_git::find`): `rg` when there is one, else the built-in matcher; `.gitignore` honoured, the dotfiles and the
 //! ignored files only as the Files pane's own two switches say; at most 2000 matches and 20 seconds; cancelled the moment the query changes or the dialog closes. It runs on a
 //! thread of its own and its matches arrive in batches while it runs; the window is never waiting for it. A space on another machine has no folder here: the dialog says so
 //! and searches nothing.
 //!
-//! Ranking: while it runs the files are in the order their first match came; when it ends they are ranked ([`rundr_explain::find::ranked`]: a file whose name holds the query, then
+//! Ranking: while it runs the files are in the order their first match came; when it ends they are ranked ([`rundr_git::find::ranked`]: a file whose name holds the query, then
 //! one whose folder does, then the most matches, the shallowest, the shortest name).
 
 use crate::FindFilesHost;
-use rundr_explain::find::{self, Backend, Cancel, Done, GrepMatch, GrepOptions, Group, Scope};
+use rundr_git::find::{self, Backend, Cancel, Done, GrepMatch, GrepOptions, Group, Scope};
 use rundr_ui::post::Post;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use std::path::PathBuf;

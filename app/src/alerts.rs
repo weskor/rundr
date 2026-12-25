@@ -70,7 +70,7 @@ pub fn play(alert: Alert) {
         return;
     }
     std::thread::spawn(move || {
-        if let Err(e) = rundr_core::sound::play_alert(alert) {
+        if let Err(e) = rundr_shell::sound::play_alert(alert) {
             tracing::warn!("alert sound: {e}");
         }
     });

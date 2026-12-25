@@ -7,6 +7,7 @@ publish.workspace = true
 
 # A feature (layer `feature`, docs/architecture.md): it depends on the kernel, the settings and the ui foundation, never on another feature or on `rundr`.
 [dependencies]
+rundr-shell.workspace = true
 rundr-core.workspace = true
 rundr-kernel.workspace = true
 rundr-ui.workspace = true

@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::change::{validate_pr, validate_rev};
-use crate::model::{ChangeSpec, Target};
-use crate::paths::resolve_path;
+use rundr_git::change::{validate_pr, validate_rev};
+use rundr_git::model::{ChangeSpec, Target};
+use rundr_git::paths::resolve_path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParsedArgs {

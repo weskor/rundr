@@ -4,9 +4,10 @@ use crate::common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::hunks::{file_at, hunk_at, index_of, sha};
-use rundr_explain::blame::{Origin, OriginTable};
+use rundr_git::blame::{Origin, OriginTable};
 use rundr_explain::credit::{CommitNote, Credited, Credits, credits, link, map_notes, with_credits};
-use rundr_explain::model::{CoverageFile, DiffIndex, FileView, HunkCoverage, Note, NoteScope, Via};
+use rundr_explain::model::{CoverageFile, FileView, HunkCoverage, Note, NoteScope, Via};
+use rundr_git::model::DiffIndex;
 
 fn c() -> String {
     sha('c')

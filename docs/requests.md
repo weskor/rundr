@@ -2,7 +2,7 @@
 
 rundr watches the open request (a GitHub pull request or a GitLab merge request) of every space on this computer that is a checkout on a branch with a GitHub or
 GitLab `origin`. Everything it does on its own is a read: `gh pr list|view`, `gh api user`, `gh api graphql` with a query, `glab mr list|view`, `glab api` GETs, `glab api graphql`
-with a query and `glab auth status`. `crates/rundr-explain/tests/forge.rs` and `forge_glab.rs` fail if any call names a write subcommand or posts
+with a query and `glab auth status`. `crates/rundr-forge/tests/forge.rs` and `forge_glab.rs` fail if any call names a write subcommand or posts
 anything but a query: rundr writes nothing to a forge. The design follows t3code's watch (MIT, T3 Tools Inc.); `guide.md` and `window-features.md` ("Requests, found by rundr") give the details.
 
 ## What it watches and how often
@@ -80,7 +80,7 @@ Your own questions are your own act and need no automation: **asking the agent a
 
 The review threads a request already has are shown in the Changes view (Review, the Read layout, the Overview), read-only: `guide.md` ("The request's discussion") and `window-features.md` say what they look like. What is read, and when:
 
-- **The call** (`rundr_explain::forge::discussions`, the same read-only rule: `crates/rundr-explain/tests/all/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
+- **The call** (`rundr_forge::discussions`, the same read-only rule: `crates/rundr-forge/tests/all/forge_discussions.rs` fails on a write subcommand, a method that is not GET, a GraphQL `mutation` or any variable but the four it knows). GitLab: `glab api --method GET [--hostname <h>]
   "projects/<encoded path>/merge_requests/<iid>/discussions?per_page=100&page=N"` until a page is short, at most 20 pages (then the list says it was cut). GitHub: one `gh api graphql` query of `reviewThreads(first: 100, after: …)` with each thread's first 100 comments, the same
   cap. A note's body is Markdown text cut at 20 KB; system notes are dropped; a thread keeps its id, whether it is resolved, unresolved or cannot be resolved, its notes (login, time, body) and, when it has one, its position: path (new and old), side, line (and the first line of a
   range) and the commits it was made against.
@@ -95,7 +95,7 @@ The review threads a request already has are shown in the Changes view (Review, 
 ## GitLab: what is and is not known
 
 GitLab support follows `glab` as t3code uses it: its `--output json` lists, `api graphql` queries, REST endpoints and `glab auth status` parsing, and its
-failure words (`glab auth login`, `invalid_grant`, `API rate limit exceeded`, a bare 404). The JSON in `crates/rundr-explain/tests/fixtures/glab/` is t3code's
+failure words (`glab auth login`, `invalid_grant`, `API rate limit exceeded`, a bare 404). The JSON in `crates/rundr-forge/tests/fixtures/glab/` is t3code's
 test data (`ORIGIN.md` says where each file comes from). **It has not been run against a real GitLab from the machine it was written on**: glab is not installed
 there. Unverified: that every GraphQL field rundr asks beyond t3code's (`discussions`, a note's `createdAt`, a reviewer's `mergeRequestInteraction.approved`) exists on
 every GitLab version (a host that refuses the query is asked a leaner one and then REST, and remembered for an hour), and what `glab` exits with. GitHub's two GraphQL

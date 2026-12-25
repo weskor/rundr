@@ -5,7 +5,7 @@
 use crate::model::Read;
 use crate::{RepositoriesHost, summing};
 use rundr_change::generate::product_words;
-use rundr_explain::forge::merged_requests::MergedRequest;
+use rundr_forge::merged_requests::MergedRequest;
 use rundr_explain::generator::digest::{Digest, DigestError, DigestOptions, Repo, digest};
 use rundr_explain::generator::llm::{Cancel, Reason};
 use rundr_explain::generator::{process_env, tmp_in};

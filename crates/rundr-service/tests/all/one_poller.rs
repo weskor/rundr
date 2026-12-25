@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use rundr_automations::ipc::Client;
 use rundr_automations::requests;
-use rundr_explain::forge::watch::{Fingerprint, Step, Watched};
-use rundr_explain::forge::{self, Checks, Known, RequestInfo, Review};
-use rundr_explain::model::Forge;
+use rundr_forge::watch::{Fingerprint, Step, Watched};
+use rundr_forge::{self as forge, Checks, Known, RequestInfo, Review};
+use rundr_git::model::Forge;
 use rundr_service::forge::Reply;
 
 use crate::common::*;
@@ -49,7 +49,7 @@ fn first_read() -> Step {
         unresolved: None,
         reads: None,
     };
-    let known = Known { origin: rundr_explain::change::Origin { forge: Forge::Github, repo_arg: "a/b".into() }, number: i.number };
+    let known = Known { origin: rundr_git::change::Origin { forge: Forge::Github, repo_arg: "a/b".into() }, number: i.number };
     Step::Read { known, fingerprint: Some(Fingerprint { status: "passing".into(), remarks: String::new() }), read: Box::new(read) }
 }
 

@@ -1,9 +1,8 @@
-//! Port of `tests/unit/gen/prompt.test.ts`.
 use crate::common;
 
 use common::fixtures::*;
 use rundr_explain::generator::prompt::*;
-use rundr_explain::model::*;
+use rundr_git::model::*;
 
 fn h1() -> Hunk {
     hunk_of("H1", &[" async function drain() {", "-  await job.run();", "+  await retry(job.run);", " }"])

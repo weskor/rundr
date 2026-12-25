@@ -12,7 +12,7 @@ use rundr_settings::Settings;
 use crate::state::{Overlay, Rundr};
 use crate::terms::TermSlot;
 use rundr_core::layout::Axis;
-use rundr_explain::forge::fixture::request;
+use rundr_forge::fixture::request;
 use rundr_core::model::{FolderInfo, Tab};
 use rundr_term::Terminal;
 use serde_json::json;
@@ -523,15 +523,15 @@ fn aged(s: &mut Rundr, address: &str, status: &str, hours: f64) {
 }
 
 /// A request as the native watcher found it, for a scene (which never calls a forge).
-fn found(s: &mut Rundr, space: &str, request: rundr_explain::forge::RequestInfo) {
+fn found(s: &mut Rundr, space: &str, request: rundr_forge::RequestInfo) {
     s.requests.found.insert(space.to_owned(), request);
 }
 
 /// The sidebar with requests from both sources: two found by the native watcher (`refunds-as-a-joined-table`: failing checks on GitLab;
 /// `Shop App`: approved, on GitHub) and one a `herdr-mr-watch` terminal reports by its labels (`holiday-banner`, `!565 in review`).
 fn requests_native(s: &mut Rundr) {
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, Review};
+    use rundr_git::model::Forge;
     sidebar_local(s);
     found(s, "sp3", request(Forge::Gitlab, 561, "Make the refund tables joinable", "acme/payments-api", Checks::Failing, Review::Pending, "main"));
     found(s, "sp5", request(Forge::Github, 212, "Emit the order events", "acme/storefront-app", Checks::Passing, Review::Approved, "main"));
@@ -540,8 +540,8 @@ fn requests_native(s: &mut Rundr) {
 /// `change-review` for a worktree whose merge request is aimed at `develop`, not `origin/main` (what the view compares with): the request's
 /// number is a link in the header, and a notice says where the request goes.
 fn change_request(s: &mut Rundr) {
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, Review};
+    use rundr_git::model::Forge;
     change_review(s);
     found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::Pending, "develop"));
 }
@@ -576,8 +576,8 @@ pub fn overview(s: &mut Rundr, scene: rundr_feature_overview::scenes::Scene) {
 /// stages and every status, failing first, over the commits (`rundr_change::fixture_overview`). The request is fixed data: a scene calls no forge.
 fn change_overview(s: &mut Rundr) {
     use rundr_change::fixture_overview;
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, Review};
+    use rundr_git::model::Forge;
     change_commits(s);
     in_overview(s);
     found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Failing, Review::ChangesRequested, "develop"));
@@ -587,8 +587,8 @@ fn change_overview(s: &mut Rundr) {
 /// `change-overview` with every check passing: the Checks section is its heading and one summary line (a press on the heading opens the list).
 fn change_overview_passing(s: &mut Rundr) {
     use rundr_change::fixture_overview;
-    use rundr_explain::forge::{Checks, CheckStatus, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, CheckStatus, Review};
+    use rundr_git::model::Forge;
     change_overview(s);
     found(s, "sp1", request(Forge::Gitlab, fixture_overview::NUMBER, fixture_overview::TITLE, "acme/rundr", Checks::Passing, Review::ChangesRequested, "develop"));
     if let Some(details) = s.requests.details.get_mut("sp1").and_then(|d| d.details.as_mut()) {
@@ -618,8 +618,8 @@ fn change_overview_none(s: &mut Rundr) {
 /// (put in the scene): the threads are placed against its diff by hand and the view takes them. A scene never calls a forge.
 fn with_discussion(s: &mut Rundr, v: crate::change::ChangeView) {
     use rundr_change::fixture_discuss;
-    use rundr_explain::forge::{Checks, Review};
-    use rundr_explain::model::Forge;
+    use rundr_forge::{Checks, Review};
+    use rundr_git::model::Forge;
     found(s, "sp1", request(Forge::Gitlab, 565, "Carry the section git prints after the second @@", "acme/rundr", Checks::Running, Review::ChangesRequested, "main"));
     let index = v.subject.index.clone().unwrap_or_else(|| unreachable!("the scene's view has loaded"));
     let range = (index.base.clone(), index.head.clone());
@@ -1228,7 +1228,7 @@ fn change_empty(s: &mut Rundr) {
     change.commits.clear();
     change.head = change.base.clone();
     change.title = change.label.clone();
-    let index = rundr_explain::diff::parse("", &[], &change.base, &change.head);
+    let index = rundr_git::diff::parse("", &[], &change.base, &change.head);
     let loaded = Loaded { change, patch: String::new(), index, blobs: rundr_change::blobs::Blobs::fixed(Vec::new()), session: None, warning: None, extra: Default::default() };
     put_view(s, 1, loaded);
 }

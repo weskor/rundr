@@ -13,14 +13,15 @@
 //!   another window just carried) is never touched, and the original stays in its own session.
 
 use std::collections::HashSet;
-use std::fs;
-use std::io;
+use std::{fs, io};
 use std::path::{Path, PathBuf};
 
-use crate::change::is_sha;
-use crate::git::{RunOptions, run_git};
-use crate::model::{DiffFile, DiffIndex, Excerpt, ExcerptRef, Hunk, ResolvedChange, RestGroup, StaleFrom, Step, Walkthrough, WalkthroughKind};
-use crate::paths::{self, is_repo_key};
+use rundr_git::change::is_sha;
+use rundr_git::git::{RunOptions, run_git};
+use rundr_git::model::{DiffFile, DiffIndex, Hunk, ResolvedChange};
+use crate::model::{Excerpt, ExcerptRef, RestGroup, StaleFrom, Step, Walkthrough, WalkthroughKind};
+use crate::paths;
+use rundr_git::paths::is_repo_key;
 use crate::store::{self, SESSION_FILE, StoreError, WALKTHROUGH_FILE};
 
 /// The title of the rest group that holds the files the diff has and the walkthrough, written before them, does not mention.

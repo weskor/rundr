@@ -1,12 +1,12 @@
-//! The window's overlays as one explicit state machine: the machine is `rundr_core::overlays` (what is open, in what order, and who gets the keyboard when each closes); this is
+//! The window's overlays as one explicit state machine: the machine is `rundr_shell::overlays` (what is open, in what order, and who gets the keyboard when each closes); this is
 //! it over the window's [`Overlay`]. The table test of the machine is beside it, in `rundr-core`.
 
 use crate::state::Overlay;
 
-pub use rundr_core::overlays::{Back, Effect, How, Kind, opener_of};
+pub use rundr_shell::overlays::{Back, Effect, How, Kind, opener_of};
 
-pub type State = rundr_core::overlays::State<Overlay>;
-pub type Event = rundr_core::overlays::Event<Overlay>;
+pub type State = rundr_shell::overlays::State<Overlay>;
+pub type Event = rundr_shell::overlays::Event<Overlay>;
 
 impl Overlay {
     pub fn kind(&self) -> Kind {

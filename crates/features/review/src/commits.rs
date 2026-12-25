@@ -5,7 +5,7 @@
 //! on screen without knowing about sources, and only what is the range's (its load, its refresh, its walkthrough, the sidebar's chip) goes to
 //! [`ChangeView::all_ref`] and [`ChangeView::all_mut`].
 //!
-//! **Reading adds up.** An added line of the range was written by one commit of it (`git blame`, [`rundr_explain::blame`]); the same line is in
+//! **Reading adds up.** An added line of the range was written by one commit of it (`git blame`, [`rundr_git::blame`]); the same line is in
 //! that commit's diff. A line read in one view counts as read in the other, and only that (`rundr_explain::credit`): a line a later commit
 //! rewrote has the later commit as its origin, and removed lines are never credited. Credits are not stored. They are made again from the
 //! origins whenever either side was read ([`ChangeView::refresh_credits`], run by the poll), so a rebase, which changes the origins, cannot leave
@@ -24,7 +24,7 @@ use rundr_change::cover::Cover;
 use rundr_change::notes::Notes;
 use rundr_change::{Loaded, Mode};
 use rune::Tx;
-use rundr_explain::commits::CommitInfo;
+use rundr_git::commits::CommitInfo;
 use std::path::PathBuf;
 // ---- what the workers read ------------------------------------------------------------------------------------------------
 
@@ -147,7 +147,7 @@ pub trait CommitsActs: ReviewHost {
                 if all.subject.commits.state != Listing::Ready {
                     return Err("the commits of the change are still being read".into());
                 }
-                let info = all.subject.commits.list.iter().find(|c| c.sha == sha).cloned().ok_or_else(|| format!("{} is not one of the first {} commits of the change", short(&sha), rundr_explain::commits::PICKER_MAX))?;
+                let info = all.subject.commits.list.iter().find(|c| c.sha == sha).cloned().ok_or_else(|| format!("{} is not one of the first {} commits of the change", short(&sha), rundr_git::commits::PICKER_MAX))?;
                 let (Some(loader), Some(change)) = (all.subject.commits.loader.clone(), all.subject.change.clone()) else { return Err("the change is not loaded".into()) };
                 let load_id = self.next_load();
                 if let Some(all) = self.change_all_mut(space) {
@@ -290,9 +290,9 @@ pub trait CommitsActs: ReviewHost {
             }
             "all" => self.change_pick_source(&space, Pick::All, tx),
             "worktree" => self.change_pick_source(&space, Pick::Worktree, tx),
-            rundr_change::since::STOPPED_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Stopped), tx),
-            rundr_change::since::LOOK_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Look), tx),
-            rundr_change::since::SEND_ID => self.change_pick_source(&space, Pick::Since(rundr_explain::snapshot::Kind::Send), tx),
+            rundr_change::since::STOPPED_ID => self.change_pick_source(&space, Pick::Since(rundr_git::snapshot::Kind::Stopped), tx),
+            rundr_change::since::LOOK_ID => self.change_pick_source(&space, Pick::Since(rundr_git::snapshot::Kind::Look), tx),
+            rundr_change::since::SEND_ID => self.change_pick_source(&space, Pick::Since(rundr_git::snapshot::Kind::Send), tx),
             prefix => {
                 let all = self.view(&space).map(Change::all_ref).ok_or("the change is not loaded")?;
                 let mut found = all.subject.commits.list.iter().filter(|c| prefix.len() >= 4 && c.sha.starts_with(prefix));

@@ -3,5 +3,7 @@
 
 pub mod clock;
 pub mod command_args;
+pub mod hunks;
 pub mod machine_table;
+pub mod repo;
 pub mod tmp;

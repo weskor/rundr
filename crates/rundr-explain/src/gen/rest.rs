@@ -8,7 +8,8 @@
 
 use std::collections::HashSet;
 
-use crate::model::{DiffFile, DiffIndex, RestGroup, Step};
+use rundr_git::model::{DiffFile, DiffIndex};
+use crate::model::{RestGroup, Step};
 
 use super::prompt::{RefSet, withheld};
 

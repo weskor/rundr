@@ -156,7 +156,7 @@ impl Rundr {
             let root = root.clone();
             self.host.spawn("rundr-change-chip", move |host: Host| {
                 let probed = probe_session(Path::new(&folder), &root, hide_ws);
-                let repo = rundr_explain::change::repo_key_of(Path::new(&folder));
+                let repo = rundr_git::change::repo_key_of(Path::new(&folder));
                 host.post(move |s: &mut Rundr, _tx: &mut Tx| {
                     if let Some(chip) = s.changes.chips.get_mut(&id).filter(|c| c.look == look) {
                         chip.session = probed.map(|p| p.session);

@@ -2,9 +2,9 @@
 //! (`check failed: "test" (stage test)`, `alice approved`) and `[rundr] !565: <clauses>. See Overview.` Every name is cut to [`crate::text::NAME_MAX`], the message to
 //! [`crate::text::MESSAGE_MAX`]. This is the one place forge text is put in instruction text: the migration promised the same effect, and these names are short and cleaned.
 
-use rundr_explain::forge::ReviewState;
-use rundr_explain::forge::events::{Event, Job};
-use rundr_explain::model::Forge;
+use rundr_forge::ReviewState;
+use rundr_forge::events::{Event, Job};
+use rundr_git::model::Forge;
 
 use crate::text::{MESSAGE_MAX, NAME_MAX, clean};
 

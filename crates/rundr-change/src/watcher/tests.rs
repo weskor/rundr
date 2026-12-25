@@ -2,8 +2,8 @@
 
 use super::fixture::*;
 use super::*;
-use rundr_explain::forge::watch::Watched;
-use rundr_explain::forge::{Checks, Review};
+use rundr_forge::watch::Watched;
+use rundr_forge::{Checks, Review};
 
 #[test]
 fn a_space_is_looked_at_when_it_first_appears_and_not_again_while_that_look_runs() {

@@ -1,14 +1,14 @@
-//! Forge events: what the request watcher found between two reads (`rundr_explain::forge::events`), as the events of the `forge` server, each with an id that is unique to
+//! Forge events: what the request watcher found between two reads (`rundr_forge::events`), as the events of the `forge` server, each with an id that is unique to
 //! what happened (the request, its head commit, what changed) so the cursor and the dedupe can tell one from another, and a payload with the request's reference, the jobs, who.
 //!
 //! Every word in a payload is the forge's and untrusted; [`crate::prompt`] and [`crate::script`] clean them before they reach a prompt or a script. A comment's **body** is not here
 //! at all: it is fetched only when a template asks for the thread, and only the bodies of logins on the allowlist are kept ([`thread_view`]).
 
-use rundr_explain::forge::{Check, CheckStatus, Discussions, Resolution, ReviewState, Thread};
-use rundr_explain::forge::events::{Event, Job};
-use rundr_explain::forge::watch::Watched;
-use rundr_explain::forge::reference;
-use rundr_explain::model::Forge;
+use rundr_forge::{Check, CheckStatus, Discussions, Resolution, ReviewState, Thread};
+use rundr_forge::events::{Event, Job};
+use rundr_forge::watch::Watched;
+use rundr_forge::reference;
+use rundr_git::model::Forge;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 

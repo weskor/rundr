@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sha1::{Digest, Sha1};
 
-use crate::model::{
-    CoverageFile, DiffFile, DiffIndex, ExcerptRef, FileStatus, FileView, Hunk, HunkCoverage, HunkId, NotesFile, Step,
-};
-use crate::whitespace::{Ws, classify_hunk};
+use crate::model::{CoverageFile, ExcerptRef, FileView, HunkCoverage, NotesFile, Step};
+use rundr_git::diff::is_countable;
+use rundr_git::model::{DiffFile, DiffIndex, Hunk, HunkId};
+use rundr_git::whitespace::{Ws, classify_hunk};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {
@@ -67,11 +67,6 @@ pub struct Summary {
 pub enum SeenVia {
     Review,
     Walkthrough,
-}
-
-/// Files whose hunks count toward coverage: not lock files, deleted files, binary files or files whose type changed.
-pub fn is_countable(file: &DiffFile) -> bool {
-    !file.is_lock && file.status != FileStatus::Deleted && !file.binary && !file.typechange
 }
 
 /// Digest of a file's hunks: the first 12 hex of sha1 over the hunk ids in order joined by `\n`. A tick taken at one
@@ -476,7 +471,7 @@ pub fn excerpt_place(diff: &DiffIndex, excerpt: &ExcerptRef) -> String {
     let Some(hunk) = find_hunk(diff, excerpt.hunk_id) else { return path.to_string() };
     let end = (excerpt.line_end as usize).min(hunk.lines.len().saturating_sub(1));
     let lines = hunk.lines.get(excerpt.line_start as usize..=end).unwrap_or(&[]);
-    let numbers = |pick: fn(&crate::model::DiffLine) -> Option<u32>| {
+    let numbers = |pick: fn(&rundr_git::model::DiffLine) -> Option<u32>| {
         let all: Vec<u32> = lines.iter().filter_map(pick).collect();
         all.iter().min().copied().zip(all.iter().max().copied())
     };

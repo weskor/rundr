@@ -1,4 +1,4 @@
-//! Port of `tests/unit/gen/generate.test.ts`: one generator run against the fake `claude` and a real repository.
+//! One generator run against the fake `claude` and a real repository.
 use crate::common;
 
 use std::cell::RefCell;
@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use common::fake::*;
 use common::fixtures::*;
-use rundr_explain::diff;
+use rundr_git::diff;
 use rundr_explain::generator::llm::{Cancel, Reason};
 use rundr_explain::generator::{GenError, GenOpts, Outcome, Phase, Progress, Status, generate};
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use serde_json::{Value, json};
 
 const EXISTING: &str = "{\"version\":1,\"kind\":\"walkthrough\",\"title\":\"The walkthrough Wes already has\"}\n  trailing bytes\n";

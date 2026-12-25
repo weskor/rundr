@@ -29,7 +29,8 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use crate::model::{AlsoFile, DiffFile, DiffIndex, Excerpt, ExcerptNote, Hunk, Look, LookKind, NodeKind, RestGroup, Step, WEdge, WNode};
+use crate::model::{AlsoFile, Excerpt, ExcerptNote, Look, LookKind, NodeKind, RestGroup, Step, WEdge, WNode};
+use rundr_git::model::{DiffFile, DiffIndex, Hunk};
 
 use super::prompt::RefSet;
 

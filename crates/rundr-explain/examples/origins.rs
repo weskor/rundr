@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rundr_explain::blame::origin_table;
-use rundr_explain::change::resolve;
-use rundr_explain::commits::list;
-use rundr_explain::coverage::is_countable;
-use rundr_explain::diff;
-use rundr_explain::model::{ChangeSpec, Marker, Target};
+use rundr_git::blame::origin_table;
+use rundr_git::change::resolve;
+use rundr_git::commits::list;
+use rundr_git::diff::is_countable;
+use rundr_git::diff;
+use rundr_git::model::{ChangeSpec, Marker, Target};
 
 fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]

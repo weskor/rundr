@@ -9,8 +9,7 @@ use rundr_change::notes::Scope;
 use rundr_change::rows::Row;
 use super::tests::{git, runtime, scene, worktree};
 use super::*;
-use rundr_change::steps;
-use rundr_change::walk;
+use rundr_change::{steps, walk};
 use rundr_change::fixture;
 use rundr_explain::{paths, store};
 use crate::state::{Overlay, Rundr};
@@ -824,7 +823,7 @@ fn a_commit_after_the_load_raises_the_notice_and_refreshing_carries_coverage_and
     };
     // Nothing happened yet: the look finds the same range, and no notice shows.
     let (folder, id) = w.s.begin_check_newer("sp1").unwrap();
-    w.s.change_newer_checked("sp1", id, rundr_explain::change::for_space(&folder).map_err(|e| e.message().to_owned()));
+    w.s.change_newer_checked("sp1", id, rundr_git::change::for_space(&folder).map_err(|e| e.message().to_owned()));
     assert!(w.view().subject.range.newer().is_none() && !w.view().subject.range.is_checking());
     // A commit lands: b.rs grows, so its hunk is another hunk; a.rs is as it was.
     std::fs::write(w.wt.join("b.rs"), "fn b() {}\nfn c() {}\nfn d() {}\n").unwrap();
@@ -986,7 +985,7 @@ fn refreshing(name: &str) -> (Win, rundr_feature_review::refresh::Refresh) {
 }
 
 /// The kit's file number of `path` and the index's first hunk of it.
-fn first_hunk(v: &ChangeView, path: &str) -> (u32, rundr_explain::model::DiffFile, rundr_explain::model::Hunk) {
+fn first_hunk(v: &ChangeView, path: &str) -> (u32, rundr_git::model::DiffFile, rundr_git::model::Hunk) {
     let index = v.subject.index.as_ref().unwrap();
     let file = index.files.iter().find(|f| f.path == path).unwrap().clone();
     let hunk = file.hunks[0].clone();

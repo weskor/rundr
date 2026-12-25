@@ -1,6 +1,6 @@
-//! JSON written by the TypeScript code (literal fixtures written from `shared/types.ts`) must load, and writing it
-//! back must give equivalent JSON.
+//! The JSON on disk (literal fixtures, as explain-mr wrote it too) must load, and writing it back must give equivalent JSON.
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -385,3 +385,13 @@ fn set_excerpts_makes_the_flat_fields_the_first_one_and_stores_nothing_extra_for
     assert_eq!(step.path, "d.rs");
 }
 
+#[test]
+fn a_session_saved_without_against_still_loads() {
+    let change = crate::common::fixtures::change_of();
+    let mut json = serde_json::to_value(&change).expect("serialise");
+    assert!(json.get("against").is_none(), "an unset target is not written");
+    let back: ResolvedChange = serde_json::from_value(json.clone()).expect("an old file");
+    assert_eq!(back, change);
+    json["against"] = "origin/main".into();
+    assert_eq!(serde_json::from_value::<ResolvedChange>(json).expect("a new file").against.as_deref(), Some("origin/main"));
+}

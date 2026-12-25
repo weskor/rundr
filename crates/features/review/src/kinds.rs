@@ -11,7 +11,7 @@
 //! - **The breakdown** ([`ChangeView::breakdown`]): files, lines and lines seen by kind, for the Overview and the closing summary.
 //! - **The tree's kind filter** is in `tree` and `treeview`: it narrows the tree, never the diff.
 //!
-//! No option hides source files, and the kind never changes what counts toward coverage (`coverage::is_countable`: lockfiles out, every other
+//! No option hides source files, and the kind never changes what counts toward coverage (`rundr_git::diff::is_countable`: lockfiles out, every other
 //! generated file in).
 
 use crate::prelude::*;

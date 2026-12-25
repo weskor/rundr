@@ -13,7 +13,7 @@ use rundr_change::notes::Scope;
 use rundr_change::rows::Row;
 use crate::change::tests::{git, scene, worktree};
 use crate::change::*;
-use rundr_explain::model::Marker;
+use rundr_git::model::Marker;
 
 fn at(v: &ChangeView) -> (&str, usize) {
     (v.commit().map_or("all", |c| c.sha.as_str()), v.body.rows.len())
@@ -201,7 +201,7 @@ fn a_commit_that_is_not_in_the_range_any_more_gives_nothing_and_a_shown_one_goes
     v.relink();
     assert_eq!(seen(v), (0, 27), "the credit of a commit that is not in the range is dropped");
     // Its session is where it was (kept on disk, not credited).
-    let dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), &rundr_explain::commits::change_of(v.subject.change.as_ref().unwrap(), &rundr_change::fixture_commits::infos()[1])).unwrap();
+    let dir = rundr_explain::paths::session_dir_in(&rundr_settings::home_dir().join("explain"), &rundr_git::commits::change_of(v.subject.change.as_ref().unwrap(), &rundr_change::fixture_commits::infos()[1])).unwrap();
     assert!(dir.join(rundr_explain::store::COVERAGE_FILE).is_file());
 }
 

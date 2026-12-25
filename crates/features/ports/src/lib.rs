@@ -1,7 +1,7 @@
 //! Ports: the TCP ports the programs of a terminal listen on, shown as a quiet chip in the pane's header ("localhost:5173", or the first and "+2"), in the tooltip of the agent's row in the
 //! sidebar, and by the palette's "Open the port of this terminal…". A press opens `http://localhost:<port>` in the browser; a right press opens a menu under the chip that offers Copy address.
 //!
-//! **This computer only.** A terminal on another machine shows nothing (no remote probing). **A terminal's own programs only**: the finding (`rundr_core::ports`) takes the process tree under
+//! **This computer only.** A terminal on another machine shows nothing (no remote probing). **A terminal's own programs only**: the finding (`rundr_shell::ports`) takes the process tree under
 //! the terminal's pid and the LISTEN sockets those processes hold, so an unrelated process's port is never a terminal's. **Quiet**: the window looks at most every two seconds (`poll`), only
 //! at the terminals of the space on screen and only while the window is shown (a hidden window does no work), on a worker; a port shows once two looks in a row found it and goes at
 //! the first that does not (`looks`).
@@ -15,7 +15,7 @@ pub mod scenes;
 mod view;
 
 use looks::Looks;
-pub use rundr_core::ports::Port;
+pub use rundr_shell::ports::Port;
 use rundr_kernel::host::{Opener, SceneHost, ShellHost};
 use rundr_kernel::registry::Area;
 use rundr_ui::post::WorkIf;
@@ -101,7 +101,7 @@ pub fn poll<H: PortsHost>(s: &mut H, tx: &mut Tx) -> bool {
     s.spawn_check(
         "rundr-ports",
         Box::new(move |post| {
-            let found = rundr_core::ports::probe(&targets);
+            let found = rundr_shell::ports::probe(&targets);
             post(Box::new(move |s: &mut H, tx: &mut Tx| answered(s, found, tx.clock())));
         }),
     );
@@ -138,7 +138,7 @@ pub fn register<H: PortsHost + SceneHost + 'static>(r: &mut Registry<H>) {
     r.scene("ports-one", scenes::one::<H>);
     r.scene("ports-several", scenes::several::<H>);
     r.scene("ports-context", scenes::context::<H>);
-    r.area(Area { name: "ports", about: "ports: the chip in a pane's header, its menus", paths: &["crates/features/ports/", "crates/rundr-core/src/ports"], scenes: &["ports-*"], stories: &[] });
+    r.area(Area { name: "ports", about: "ports: the chip in a pane's header, its menus", paths: &["crates/features/ports/", "crates/rundr-shell/src/ports"], scenes: &["ports-*"], stories: &[] });
 }
 
 #[cfg(test)]

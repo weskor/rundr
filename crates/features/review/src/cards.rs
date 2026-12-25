@@ -24,7 +24,7 @@ use rune_kit::{Markdown, MarkdownStyle, TextArea};
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
 use rundr_ui::menu::cmd;
 use rune_theme_opencode::icons as ic;
-use rundr_explain::forge::Note;
+use rundr_forge::Note;
 use rundr_explain::notes::note_anchor;
 
 /// The chord that adds a note: the platform's main modifier and Enter (`widgets::spell` writes it).
@@ -405,8 +405,8 @@ fn thread<H: ReviewHost>(v: &CV<H>, p: &Pal, at: Row, t: usize, here: bool) -> E
 
 fn forge_words<V: ReviewViews>(v: &Change<V>) -> &'static str {
     match v.discuss.forge {
-        Some(rundr_explain::model::Forge::Gitlab) => "GitLab",
-        Some(rundr_explain::model::Forge::Github) => "GitHub",
+        Some(rundr_git::model::Forge::Gitlab) => "GitLab",
+        Some(rundr_git::model::Forge::Github) => "GitHub",
         None => "The request",
     }
 }

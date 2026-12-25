@@ -260,7 +260,7 @@ pub struct Record {
     pub at: Ms,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core: Option<Core>,
-    /// The tree just before it was sent: a snapshot ([`rundr_explain::snapshot::Kind::Send`]).
+    /// The tree just before it was sent: a snapshot ([`rundr_git::snapshot::Kind::Send`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<String>,
     pub state: State,

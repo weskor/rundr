@@ -83,11 +83,11 @@ pub fn entries<V: Views>(v: &Change<V>, now_ms: u64, clock: &dyn Fn(u64) -> Stri
     }
     // "Since the agent last stopped" and "Since my last look", after the uncommitted changes and before the commits: pickable once a snapshot is recorded (or
     // while shown), "Not recorded yet" and disabled before.
-    for kind in rundr_explain::snapshot::Kind::ALL {
+    for kind in rundr_git::snapshot::Kind::ALL {
         let brief = all.subject.worktree.since.brief(kind);
         let shown = v.subject.source == crate::commits::Source::Since(kind);
         // "Since your note 14:02" is there once a note's status offered it: the person's own send is not a snapshot every space has.
-        if kind == rundr_explain::snapshot::Kind::Send && brief.is_none() && !shown {
+        if kind == rundr_git::snapshot::Kind::Send && brief.is_none() && !shown {
             continue;
         }
         out.push(Entry {

@@ -1,5 +1,5 @@
 //! The merge request watcher: each space of this computer whose folder is a checkout on a branch with a GitHub or GitLab `origin` has
-//! the open request of that branch watched in the background (`rundr_explain::forge`, read-only `gh` and `glab`), so the sidebar's request line
+//! the open request of that branch watched in the background (`rundr_forge`, read-only `gh` and `glab`), so the sidebar's request line
 //! needs no `herdr-mr-watch` terminal.
 //!
 //! `Watcher` is the schedule and the memory, with no I/O and a clock passed in: when a space is polled, how many polls run, how a failure backs
@@ -13,10 +13,10 @@
 //! because fingerprints miss some edits; a rate limit pauses the host (30 s, doubling to 15 minutes) and is no failure; 8 hard failures in a row
 //! stop watching that request until `requests.refresh` ([`GIVE_UP_AFTER`]); and the events between two reads (`forge::events`) are what is told.
 
-use rundr_explain::forge::events::{Event, Seen};
-use rundr_explain::forge::watch::{Fingerprint, Step};
-use rundr_explain::forge::{self, ForgeError, Known, RequestInfo};
-use rundr_explain::model::Forge;
+use rundr_forge::events::{Event, Seen};
+use rundr_forge::watch::{Fingerprint, Step};
+use rundr_forge::{self as forge, ForgeError, Known, RequestInfo};
+use rundr_git::model::Forge;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};

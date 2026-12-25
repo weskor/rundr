@@ -1,10 +1,10 @@
 //! What the sidebar's spaces list knows, ported from herdr-app's `defaults/mods/spaces/main.js`: worktree spaces nested
-//! under their main checkout's space, the words after a space's name, machine groups (`rundr_core::spaces`), and the request line some worktrees carry (the data of herdr-app's
+//! under their main checkout's space, the words after a space's name, machine groups (`rundr_shell::spaces`), and the request line some worktrees carry (the data of herdr-app's
 //! `spaces-mr` mod), what holds a new space back, and the window's commands that move a space. Pure data in, rows out.
 
 use crate::state::Rundr;
-use rundr_core::spaces::{Item, Placed, Shift, block_items, can_shift, head_of, machine_groups, ordered, relocate, shift};
-use rundr_core::space_folders::Folders;
+use rundr_shell::spaces::{Item, Placed, Shift, block_items, can_shift, head_of, machine_groups, ordered, relocate, shift};
+use rundr_shell::space_folders::Folders;
 use rundr_feature_spaces::SpacesHost;
 use std::time::Instant;
 
@@ -38,7 +38,7 @@ impl Rundr {
         self.model.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: self.model.space_info(sp), shown: self.held.shown(&sp.id), folder: self.ui.folders.place(&sp.id) }).collect()
     }
 
-    /// Holds a new space back until git has said where it belongs (`rundr_core::spaces::Held`), and wakes the window when the wait ends.
+    /// Holds a new space back until git has said where it belongs (`rundr_shell::spaces::Held`), and wakes the window when the wait ends.
     pub fn hold_new_spaces(&mut self) {
         let spaces: Vec<(&str, bool)> = self.model.spaces.iter().map(|sp| (sp.id.as_str(), self.model.space_info(sp).is_some())).collect();
         let Some(wait) = self.held.update(&spaces, Instant::now()) else {

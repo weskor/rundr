@@ -79,7 +79,7 @@ pub trait Connect: Send + Sync {
 pub type Clock = Arc<dyn Fn() -> Ms + Send + Sync>;
 
 /// A poll of a workspace's request ([`forge::poll_forge`]).
-pub type ForgeProbe = dyn Fn(&std::path::Path, &forge::Ask) -> Result<forge::Reply, rundr_explain::forge::ForgeError> + Send + Sync;
+pub type ForgeProbe = dyn Fn(&std::path::Path, &forge::Ask) -> Result<forge::Reply, rundr_forge::ForgeError> + Send + Sync;
 
 /// What git says of a checkout, for the `git` source.
 pub type GitProbe = dyn Fn(&std::path::Path) -> Option<rundr_automations::sources::git::Facts> + Send + Sync;
@@ -166,7 +166,7 @@ pub fn real_probes() -> Probes {
     Probes {
         forge: Arc::new(forge::poll_forge),
         git: Arc::new(|dir| {
-            let f = rundr_explain::change::target_facts(dir).ok()?;
+            let f = rundr_git::change::target_facts(dir).ok()?;
             Some(rundr_automations::sources::git::Facts { head: f.head, branch: f.branch, target: f.target, target_sha: f.target_sha, behind: f.behind, dirty: f.dirty })
         }),
         folder: Arc::new(|cwd| rundr_core::git::local(cwd).0),

@@ -5,8 +5,8 @@
 
 use super::fixture::{at, ids, info, look, step_of, watched_of, wants};
 use super::*;
-use rundr_explain::forge::watch::Remark;
-use rundr_explain::forge::{Checks, Review, ReviewState, Reviewer};
+use rundr_forge::watch::Remark;
+use rundr_forge::{Checks, Review, ReviewState, Reviewer};
 
 fn read_of(checks: Checks) -> forge::watch::Watched {
     watched_of(&info(Forge::Gitlab, 565, checks, Review::Pending))

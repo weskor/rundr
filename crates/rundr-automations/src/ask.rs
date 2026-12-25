@@ -2,7 +2,7 @@
 //! `deliver`'s; the window's side, which knows the terminals, is `app/src/requests/ask.rs`): the lines a question is about ([`About`]), the terminals of a space that run an agent
 //! ([`Agent`]) and which of them a text goes to ([`Choice`], [`choose`]), the text that waits while the person picks one ([`Pending`]) and what of asking is on screen ([`Ask`]).
 
-use rundr_explain::model::Sha;
+use rundr_git::model::Sha;
 
 /// Which side of the diff a range's numbers are on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

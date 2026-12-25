@@ -7,8 +7,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 const HEADER: usize = 9;
@@ -480,24 +479,38 @@ impl Drop for Core {
     }
 }
 
+/// Why the core cannot be used, in words a person can act on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub title: String,
+    /// The raw error or the facts (`muted` mono, behind the sentence).
+    pub detail: String,
+    /// What to do, one sentence with a full stop.
+    pub hint: String,
+    /// The command whose running is the fix, shown as a block with a copy button.
+    pub command: Option<String>,
+    /// A newer rundr is the fix: when one is ready, the card offers it in place of "Try again".
+    pub old_rundr: bool,
+}
+
 /// Why rundr can't use the core it found, from the core's hello.
-pub fn mismatch_failure(m: &Mismatch) -> crate::boot::Failure {
+pub fn mismatch_failure(m: &Mismatch) -> Failure {
     match m {
-        Mismatch::TooOld { have, need } => crate::boot::Failure {
+        Mismatch::TooOld { have, need } => Failure {
             title: "The terminal service is too old".into(),
             detail: format!("herdr-core {have} is running; rundr needs {need} or newer."),
             hint: "Update the terminal service, then try again. Your terminals keep running.".into(),
             command: None,
             old_rundr: false,
         },
-        Mismatch::Newer { generation } => crate::boot::Failure {
+        Mismatch::Newer { generation } => Failure {
             title: "rundr is too old for the terminal service".into(),
             detail: format!("The service speaks API generation {generation}; this rundr speaks {}.", GENERATION),
             hint: "Update rundr, then try again.".into(),
             command: None,
             old_rundr: true,
         },
-        Mismatch::Missing(methods) => crate::boot::Failure {
+        Mismatch::Missing(methods) => Failure {
             title: "The terminal service lacks what rundr needs".into(),
             detail: format!("It has no {}.", methods.join(", ")),
             hint: "Update the terminal service to a regular release, then try again.".into(),
@@ -508,10 +521,10 @@ pub fn mismatch_failure(m: &Mismatch) -> crate::boot::Failure {
 }
 
 /// Why connecting failed, as the view shows it.
-pub fn connect_failure(error: &anyhow::Error) -> crate::boot::Failure {
+pub fn connect_failure(error: &anyhow::Error) -> Failure {
     let detail = format!("{error:#}");
     let missing = detail.contains("is herdr-core installed") || detail.contains("No such file");
-    crate::boot::Failure {
+    Failure {
         title: if missing { "The terminal service isn't installed".into() } else { "Couldn\u{2019}t reach the terminal service".to_owned() },
         detail,
         hint: if missing {

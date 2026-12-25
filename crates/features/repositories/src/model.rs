@@ -2,9 +2,9 @@
 
 use crate::checkout::local_branch;
 use rundr_core::model::Model;
-use rundr_explain::forge::merged_requests::Merged;
-use rundr_explain::forge::open_requests::{Listed, OpenRequest};
-use rundr_explain::forge::{Checks, Review, reference};
+use rundr_forge::merged_requests::Merged;
+use rundr_forge::open_requests::{Listed, OpenRequest};
+use rundr_forge::{Checks, Review, reference};
 
 /// Where an open request stands, the one thing its row says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

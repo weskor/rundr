@@ -21,7 +21,7 @@ struct World {
 
 fn world(calls: impl FnOnce(&str, &str) -> Vec<Call>) -> World {
     let repo = gen_repo();
-    let (_, diff) = rundr_explain::diff::load(&repo.repo.path, &repo.base, &repo.head).expect("diff");
+    let (_, diff) = rundr_git::diff::load(&repo.repo.path, &repo.base, &repo.head).expect("diff");
     let answer = good_answer(&diff);
     let mut broken = answer.clone();
     broken["steps"][1]["excerpt"] = json!("+this line is in no hunk");

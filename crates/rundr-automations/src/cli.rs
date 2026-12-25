@@ -495,7 +495,7 @@ fn delete(store: &Store, args: &[String], io: &mut Io) -> i32 {
 }
 
 fn git_top(cwd: &std::path::Path) -> Option<String> {
-    let out = rundr_explain::git::run_git(&["rev-parse", "--show-toplevel"], rundr_explain::git::RunOptions::new(cwd).timeout(std::time::Duration::from_secs(10))).ok()?;
+    let out = rundr_git::git::run_git(&["rev-parse", "--show-toplevel"], rundr_git::git::RunOptions::new(cwd).timeout(std::time::Duration::from_secs(10))).ok()?;
     let top = out.text().trim().to_owned();
     (!top.is_empty()).then_some(top)
 }

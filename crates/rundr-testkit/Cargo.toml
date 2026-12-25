@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 tempfile.workspace = true
 rundr-kernel.workspace = true
+rundr-git.workspace = true
 libc = "0.2"
 
 # No doctest is run: the examples in the docs are not tests (docs/architecture.md, "Testing").

@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use rundr_explain::model::*;
+use rundr_git::model::*;
 use serde_json::{Value, json};
 
 use super::{Temp, commit_all, git, temp_dir, write};

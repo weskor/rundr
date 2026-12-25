@@ -10,6 +10,9 @@ name = "rundr"
 path = "src/main.rs"
 
 [dependencies]
+rundr-forge.workspace = true
+rundr-git.workspace = true
+rundr-shell.workspace = true
 rundr-core.workspace = true
 rundr-term.workspace = true
 rundr-explain.workspace = true

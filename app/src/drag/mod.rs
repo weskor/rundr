@@ -1,4 +1,4 @@
-//! The drags of tabs and of panes: [`machine`] is the state machine (`rundr_core::drag`: OpenCode's drag machine, adapted: see its header, with what a pointer is over),
+//! The drags of tabs and of panes: [`machine`] is the state machine (`rundr_shell::drag`: OpenCode's drag machine, adapted: see its header, with what a pointer is over),
 //! [`commands`] the commands each result is (`tab.move`, `tab.to_space`, `tab.merge`, `pane.move`, `pane.to_tab`; their keyboard forms `tab.shift`,
 //! `pane.dock` and the rest), [`view`] the drawing of the lifted tab and of the target. This file wires the machine to the window: the handlers the tabs
 //! and pane headers carry, the geometry the last layout reported, the clock for the dwell and the commit.
@@ -8,8 +8,8 @@
 //! tab in its place and a copy that follows the pointer; both go with the state).
 
 pub mod commands;
-/// The machine and what a pointer is over (`rundr_core::drag`: pure, with its table test).
-pub use rundr_core::drag as machine;
+/// The machine and what a pointer is over (`rundr_shell::drag`: pure, with its table test).
+pub use rundr_shell::drag as machine;
 mod view;
 #[cfg(test)]
 mod tests;
@@ -40,7 +40,7 @@ pub struct Drags {
     rects: HashMap<String, Rect>,
     /// The spaces' rows the last build of the sidebar made (a folded machine's rows are not built, and their rects, from before, are not a target).
     rows: RefCell<HashSet<String>>,
-    /// Of those, the rows that a drag of a space's row may land among (a row that has a place to go to: `rundr_core::spaces::can_shift`).
+    /// Of those, the rows that a drag of a space's row may land among (a row that has a place to go to: `rundr_shell::spaces::can_shift`).
     movable: RefCell<HashSet<String>>,
 }
 
@@ -213,7 +213,7 @@ impl Rundr {
             // In the order the list draws them (a worktree under its checkout), each with the checkout it hangs under.
             let items = self.space_items();
             let mut parent: Option<&str> = None;
-            rundr_core::spaces::ordered(&items)
+            rundr_shell::spaces::ordered(&items)
                 .into_iter()
                 .filter_map(|row| {
                     let sp = &self.model.spaces[row.item];
@@ -232,7 +232,7 @@ impl Rundr {
                 .collect()
         };
         // The folders' heads the sidebar built; a drop goes to those of its own machine.
-        let head = |f: &rundr_core::space_folders::Folder| {
+        let head = |f: &rundr_shell::space_folders::Folder| {
             let rect = self.drag.rows.borrow().contains(&f.id).then(|| rects.rect(&format!("folder:{}", f.id)))??;
             Some(FolderRow { folder: f.id.clone(), rect, accepts: true })
         };

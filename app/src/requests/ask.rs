@@ -28,7 +28,7 @@ impl Rundr {
     pub(crate) fn ask_agents_where(&self, space: &str, keep: impl Fn(&Value) -> bool) -> Vec<Agent> {
         let Some(space) = self.model.space(space) else { return Vec::new() };
         let front = space.active_tab().map(|t| t.id.as_str());
-        let titles = rundr_core::view_data::tab_titles(&self.model, space, &self.live);
+        let titles = rundr_shell::view_data::tab_titles(&self.model, space, &self.live);
         let mut tabs: Vec<(&Tab, &String)> = space.tabs.iter().zip(&titles).collect();
         tabs.sort_by_key(|(t, _)| Some(t.id.as_str()) != front);
         let mut out = Vec::new();

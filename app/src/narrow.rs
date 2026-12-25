@@ -1,7 +1,7 @@
 //! The narrow window, the whole app's (OpenCode's `features/narrow`, `opencode-ui/src/sheet.rs`): under [`BREAKPOINT`] points of window width (the window's
 //! width over the zoom, as OpenCode measures CSS pixels) the sidebar is not beside the panes but a drawer over them; Settings' rail is a selector at the top
 //! (`settings_page::narrow`); the palette and the dialogs are sheets (`palette`, `change::dialog`); a tab whose panes would each be under
-//! [`rundr_core::narrow::PANE_MIN_W`] shows its focused pane alone under a switcher; and the Changes and Files panes fold their trees into sheets and lists at the same
+//! [`rundr_shell::narrow::PANE_MIN_W`] shows its focused pane alone under a switcher; and the Changes and Files panes fold their trees into sheets and lists at the same
 //! breakpoint (`change::review`, `files::view`), which is the same constant.
 //!
 //! The drawer is [`Drawer`], one enum and one [`step`] (OpenCode's `TabsDrawer`, which keeps the same events: the trigger, a press outside, Escape, a choice,
@@ -20,7 +20,7 @@ use rune::{Cx, El, SpringPair, Transition, Tx, col, el, row, text};
 use rune_kit::Kit;
 use std::cell::{Cell, RefCell};
 
-pub use rundr_core::narrow::{Effect, Event, State, step};
+pub use rundr_shell::narrow::{Effect, Event, State, step};
 
 #[cfg(test)]
 mod window_tests;
@@ -42,7 +42,7 @@ pub struct Narrow {
     state: Cell<State>,
     pending: RefCell<Vec<Effect>>,
     /// What the window's regions remember of the keyboard (`nav`, `focus.next_region`).
-    pub regions: rundr_core::regions::State,
+    pub regions: rundr_shell::regions::State,
 }
 
 impl Narrow {
@@ -111,7 +111,7 @@ impl Rundr {
     }
 }
 
-/// The pane of `tab` that is shown alone: its focused one, when the panes' floors ([`rundr_core::narrow::PANE_MIN_W`] each) and the seams between them do not fit the room the terminals have (the window less the sidebar, or what the side
+/// The pane of `tab` that is shown alone: its focused one, when the panes' floors ([`rundr_shell::narrow::PANE_MIN_W`] each) and the seams between them do not fit the room the terminals have (the window less the sidebar, or what the side
 /// region leaves them), whatever the window's width. Panes whose floors fit side by side stay side by side. The floating pane is not one of them: when it has the tab's focus, the first pane the
 /// tree draws is shown.
 pub fn one_pane(s: &Rundr, tab: &Tab) -> Option<String> {
@@ -119,12 +119,12 @@ pub fn one_pane(s: &Rundr, tab: &Tab) -> Option<String> {
         return None;
     }
     let room = if s.side_state().is_open() && !s.narrow.is_narrow() { s.side_widths().terminal } else { s.narrow.width() - s.sidebar_taken() - MARGIN };
-    let widths = rundr_core::narrow::pane_widths(&tab.root, room, s.float_pane(), GAP);
+    let widths = rundr_shell::narrow::pane_widths(&tab.root, room, s.float_pane(), GAP);
     if widths.len() < 2 {
         return None;
     }
     // Every pane is held at its floor while the floors and the seams fit the room (`slot_size` gives each slot its `min_w`); only when they do not is one pane shown alone.
-    if rundr_core::narrow::min_width(&tab.root, s.float_pane(), GAP) <= room {
+    if rundr_shell::narrow::min_width(&tab.root, s.float_pane(), GAP) <= room {
         return None;
     }
     tab.focused_pane().filter(|f| widths.iter().any(|(id, _)| id == f)).or_else(|| widths.into_iter().next().map(|(id, _)| id))

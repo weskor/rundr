@@ -14,7 +14,7 @@ use opencode_code_view::notes::{LineRange, PlusRest, comment_bg, diff_range, plu
 use opencode_ui::palette::Pal;
 use rundr_change::ids::row_key;
 use rundr_change::rows::Row;
-use rundr_explain::whitespace::Ws;
+use rundr_git::whitespace::Ws;
 use rundr_ui::kitdiff::marks::{LineMarks, Part, code_col, hold, drawn_h, mark_line, plus_at_part};
 use rundr_ui::tokens::ty;
 use rune::memo::memo;

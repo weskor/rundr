@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 
 use common::{commit_all, git, make_repo, write};
 use rundr_explain::coverage::{Excluded, summarize};
-use rundr_explain::kinds::{Breakdown, Kind, KindRule, KindTally, breakdown, builtin, classify, generated_by_attrs, kinds_of};
-use rundr_explain::model::{CoverageFile, DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, HunkCoverage, Marker};
+use rundr_explain::kinds::{Breakdown, Kind, KindRule, KindTally, breakdown, builtin, classify, kinds_of};
+use rundr_explain::model::{CoverageFile, HunkCoverage};
+use rundr_git::model::{DiffFile, DiffIndex, DiffLine, FileStatus, Hunk, Marker};
 
 use Kind::{Config, Docs, Generated, Source, Tests};
 
@@ -189,11 +190,11 @@ fn git_check_attr_says_which_files_are_linguist_generated_and_writes_nothing() {
     write(&repo.path, "plain.rs", "p\n");
     commit_all(&repo.path, "base");
     let before = git(&repo.path, &["--no-optional-locks", "status", "--porcelain=v2"]);
-    let found = generated_by_attrs(&repo.path, &["a.gen", "keep.gen", "src/b.gen", "plain.rs", "a\nb"]);
+    let found = rundr_git::attrs::generated(&repo.path, &["a.gen", "keep.gen", "src/b.gen", "plain.rs", "a\nb"]);
     assert_eq!(found.into_iter().collect::<Vec<_>>(), vec!["a.gen".to_owned()]);
-    assert!(generated_by_attrs(&repo.path, &[]).is_empty());
+    assert!(rundr_git::attrs::generated(&repo.path, &[]).is_empty());
     assert_eq!(git(&repo.path, &["--no-optional-locks", "status", "--porcelain=v2"]), before);
-    assert!(generated_by_attrs(&repo.path.join("missing"), &["a.gen"]).is_empty(), "git cannot say: none");
+    assert!(rundr_git::attrs::generated(&repo.path.join("missing"), &["a.gen"]).is_empty(), "git cannot say: none");
 }
 
 fn hunk(id: &str, lines: &[(Marker, u32)]) -> Hunk {
@@ -203,7 +204,7 @@ fn hunk(id: &str, lines: &[(Marker, u32)]) -> Hunk {
 
 fn file(path: &str, status: FileStatus, hunks: Vec<Hunk>) -> DiffFile {
     let count = |m: Marker| hunks.iter().flat_map(|h| &h.lines).filter(|l| l.marker == m).count() as u32;
-    DiffFile { path: path.into(), old_path: None, status, binary: false, is_lock: rundr_explain::lockfiles::is_lockfile(path), typechange: false, additions: count(Marker::Add), deletions: count(Marker::Del), hunks }
+    DiffFile { path: path.into(), old_path: None, status, binary: false, is_lock: rundr_git::lockfiles::is_lockfile(path), typechange: false, additions: count(Marker::Add), deletions: count(Marker::Del), hunks }
 }
 
 #[test]

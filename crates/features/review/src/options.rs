@@ -4,7 +4,7 @@
 //! `space v`) and the command `change.option` the palette lists.
 //!
 //! Hiding whitespace changes is a display filter: the diff, its hunk ids, the notes and what is stored of the coverage are the same
-//! with it on or off. Its rules are `rundr_explain::whitespace` (what a whitespace-only line is) and `rundr_explain::coverage` (such lines
+//! with it on or off. Its rules are `rundr_git::whitespace` (what a whitespace-only line is) and `rundr_explain::coverage` (such lines
 //! are in no total while it is on); how the rows show it is `rows::Quiet`.
 use crate::prelude::*;
 use rundr_change::options::{Opt, flag, other_layout};

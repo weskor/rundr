@@ -11,7 +11,7 @@
 //! pose with the window not in front, the focus ring gone, `--pose-nofocus` without the steps that move the keyboard; `scripts/census-focus.mjs` compares the renders within 4 pt of the element).
 
 use crate::registry::Registry;
-use rundr_core::regions::Region;
+use rundr_shell::regions::Region;
 
 /// One input of a pose. A key is the key of an element (`Hover("header-p2")`); the pointer goes to its centre.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub enum Step {
     /// Where the keyboard must be when the pose is drawn, after the keys before it (a `Focus` and an arrow: the roving group's next row; F6: the region's stop). No input: the run fails when the tree says another place
     /// (`scripts/pose-check.mjs`), so a pose of the arrows cannot quietly draw the wrong row.
     Expect(&'static str),
-    /// The keyboard in a region of the window (`rundr_core::regions::Region::word`: `sidebar`, `titlebar`, `headers`, `side`, `page`, `tips`), on its first stop: Ctrl+F6 pressed as often as it takes from the window's start
+    /// The keyboard in a region of the window (`rundr_shell::regions::Region::word`: `sidebar`, `titlebar`, `headers`, `side`, `page`, `tips`), on its first stop: Ctrl+F6 pressed as often as it takes from the window's start
     /// for the first four (the regions before it must be on screen in the scene), Ctrl+Shift+F6 once for the page and the tip card (the last region on screen), so a `Focus` after it counts its Tabs from there.
     Region(&'static str),
     /// The primary button goes down on the element and stays down (the pressed state).

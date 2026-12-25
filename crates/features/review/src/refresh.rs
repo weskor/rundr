@@ -15,18 +15,17 @@
 //!   none [`load`] carries the lineage's latest one into it, re-fitted to the new diff (`rundr_explain::lineage`, and `stale`).
 
 use crate::prelude::*;
-use rundr_change::Left;
-use rundr_change::{Loaded, load};
+use rundr_change::{Left, Loaded, load};
 use rundr_change::refresh::{Newer, drift};
 use drift::{Effect, Event};
 use rune::{TextEdit, Tx};
-use rundr_explain::model::ResolvedChange;
+use rundr_git::model::ResolvedChange;
 use std::path::{Path, PathBuf};
 
 
 /// The worktree's range as it is now.
 pub fn newer_of(folder: &Path) -> Result<ResolvedChange, String> {
-    rundr_explain::change::for_space(folder).map_err(|e| e.message().to_owned())
+    rundr_git::change::for_space(folder).map_err(|e| e.message().to_owned())
 }
 
 /// A refresh to run off the UI thread: the space and load it answers, where the worktree is and the session root.

@@ -2,7 +2,7 @@
 //! 24 pt rows, in the same anatomy as the lists: the agent's last activity line and its sub-agents (a lead slot of 20 pt that holds an `agent_mark`, the title with its muted detail after it
 //! in the same run, the run time in its own tabular column at the end). What they say comes from `activity::derive`; nothing here reads the core.
 
-use rundr_core::activity::{Activity, Sub};
+use rundr_shell::activity::{Activity, Sub};
 use crate::agents::Kid;
 use crate::state::Rundr;
 use rundr_ui::theme;

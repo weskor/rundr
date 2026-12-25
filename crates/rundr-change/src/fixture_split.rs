@@ -9,7 +9,7 @@
 
 use super::blobs::{Blobs, Pair};
 use super::Loaded;
-use rundr_explain::model::{Commit, DiffIndex, ResolvedChange};
+use rundr_git::model::{Commit, DiffIndex, ResolvedChange};
 use rundr_explain::store;
 use std::path::Path;
 
@@ -163,7 +163,7 @@ pub fn raw_z() -> Vec<u8> {
 }
 
 pub fn index() -> DiffIndex {
-    rundr_explain::diff::parse(&patch(), &raw_z(), &BASE.to_owned(), &HEAD.to_owned())
+    rundr_git::diff::parse(&patch(), &raw_z(), &BASE.to_owned(), &HEAD.to_owned())
 }
 
 /// The two texts of `pair.rs`, and the new text of the added file.

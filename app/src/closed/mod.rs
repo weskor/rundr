@@ -1,11 +1,10 @@
-//! The window's side of the pending closes (`rundr_core::closing`, docs/window-features.md, "Undo a close"): what the driver asks of the window, and the commands' entry points.
+//! The window's side of the pending closes (`rundr_shell::closing`, docs/window-features.md, "Undo a close"): what the driver asks of the window, and the commands' entry points.
 
 use crate::change::host::ToastAct;
 use crate::state::Rundr;
 use opencode_ui::toast::{self, Entry, ToastAction};
-use rundr_core::closing::{self, Window};
-use rundr_core::hc::Core;
-use rundr_core::model::Model;
+use rundr_shell::closing::{self, Window};
+use rundr_core::{hc::Core, model::Model};
 use rune::Tx;
 use serde_json::Value;
 use std::collections::HashMap;
