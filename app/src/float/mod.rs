@@ -11,7 +11,7 @@ use rundr_core::model::Tab;
 use rundr_feature_float::grip::{self, Grip};
 use rundr_feature_float::{Effect, Event, FloatHost, State};
 use rune::{Phase, Tx};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// The area when none has been laid out yet (a command before the first frame).
 const FIRST_AREA: [f32; 2] = [1000.0, 700.0];
@@ -115,36 +115,39 @@ impl Rundr {
         true
     }
 
-    /// `pane.float`: float a pane (the one with the keyboard, else the focused one), or dock it back where it floats already; another pane that floats docks first.
-    pub fn float_command(&mut self, name: &str, a: &Value, tx: &mut Tx) -> Result<(), String> {
-        let state = self.float_state().clone();
-        match name {
-            "pane.float" => {
-                let pane = a.get("pane").and_then(Value::as_str).map(str::to_owned).or_else(|| self.float_keys().map(str::to_owned)).or_else(|| self.model.focused_pane()).ok_or("no pane to float")?;
-                if self.model.tab_of(&pane).is_none() || self.model.address_of(&pane).is_none() {
-                    return Err(format!("no terminal pane {pane:?}"));
-                }
-                if state.pane() == Some(pane.as_str()) {
-                    self.float_event(Event::Dock, tx);
-                } else {
-                    self.float_event(Event::Dock, tx);
-                    let size = self.ui.float.size();
-                    let area = if size[0] > 0.0 && size[1] > 0.0 { size } else { FIRST_AREA };
-                    self.float_event(Event::Float { pane, area }, tx);
-                }
-            }
-            "float.minimise" => match state {
-                State::Floating { .. } => self.float_event(Event::Minimise, tx),
-                State::Minimised { .. } => self.float_event(Event::Restore, tx),
-                State::Docked { .. } => return Err("no pane floats: float one with pane.float".to_owned()),
-            },
-            _ => {
-                if state.pane().is_none() {
-                    return Err("no pane floats".to_owned());
-                }
-                self.float_event(Event::Dock, tx);
-            }
+    /// `pane.float`: the pane floats, or docks when it is the one that does.
+    pub fn float_pane_command(&mut self, pane: Option<String>, tx: &mut Tx) -> Result<(), String> {
+        let pane = pane.or_else(|| self.float_keys().map(str::to_owned)).or_else(|| self.model.focused_pane()).ok_or("no pane to float")?;
+        if self.model.tab_of(&pane).is_none() || self.model.address_of(&pane).is_none() {
+            return Err(format!("no terminal pane {pane:?}"));
         }
+        let docks = self.float_state().pane() == Some(pane.as_str());
+        self.float_event(Event::Dock, tx);
+        if !docks {
+            let size = self.ui.float.size();
+            let area = if size[0] > 0.0 && size[1] > 0.0 { size } else { FIRST_AREA };
+            self.float_event(Event::Float { pane, area }, tx);
+        }
+        Ok(())
+    }
+
+    /// `float.minimise`: the card goes to its strip, or comes back from it.
+    pub fn float_minimise_command(&mut self, tx: &mut Tx) -> Result<(), String> {
+        let event = match self.float_state() {
+            State::Floating { .. } => Event::Minimise,
+            State::Minimised { .. } => Event::Restore,
+            State::Docked { .. } => return Err("no pane floats: float one with pane.float".to_owned()),
+        };
+        self.float_event(event, tx);
+        Ok(())
+    }
+
+    /// `float.dock`.
+    pub fn float_dock_command(&mut self, tx: &mut Tx) -> Result<(), String> {
+        if self.float_state().pane().is_none() {
+            return Err("no pane floats".to_owned());
+        }
+        self.float_event(Event::Dock, tx);
         Ok(())
     }
 

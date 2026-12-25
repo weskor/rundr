@@ -20,6 +20,7 @@ pub mod host;
 pub mod poses;
 pub mod registry;
 pub mod scene_text;
+pub mod window_command;
 pub mod window_commands;
 /// The one way a time is written: `rundr-when`, re-exported here for the crates above the kernel.
 pub use rundr_when as when;

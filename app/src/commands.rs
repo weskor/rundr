@@ -131,6 +131,9 @@ mod tests {
         for (title, action) in palette_entries() {
             let (c, args) = parse_action(&action).unwrap_or_else(|e| panic!("{title}: {e}"));
             assert_eq!(missing(c, &args), None, "{title} needs {:?}", missing(c, &args));
+            // A rename asks the person for the name first (`ask_name`); every other entry runs as it stands.
+            let refused = matches!(rundr_kernel::window_command::WindowCommand::read(c.name, &args), Some(Err(_)));
+            assert!(!refused || c.name.ends_with(".rename"), "{title}: {action} is refused");
         }
     }
 

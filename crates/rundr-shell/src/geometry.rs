@@ -13,7 +13,7 @@ fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
 
 /// The nearest of `candidates` in a direction (`left`, `right`, `up`, `down`) from `from`, by what's
 /// on screen: the smallest gap, among those that share some of its edge, the most shared.
-pub fn neighbor<'a>(from: Rect, candidates: &'a [(String, Rect)], dir: &str) -> Option<&'a str> {
+pub fn neighbor<'a>(from: Rect, candidates: &'a [(String, Rect)], dir: Edge) -> Option<&'a str> {
     let [cx, cy, cw, ch] = from;
     let (cl, ct, cr, cb) = (cx, cy, cx + cw, cy + ch);
     candidates
@@ -22,10 +22,10 @@ pub fn neighbor<'a>(from: Rect, candidates: &'a [(String, Rect)], dir: &str) -> 
             let [x, y, w, h] = *r;
             let (l, t, rr, b) = (x, y, x + w, y + h);
             let (gap, ov) = match dir {
-                "left" => (cl - rr, overlap(ct, cb, t, b)),
-                "right" => (l - cr, overlap(ct, cb, t, b)),
-                "up" => (ct - b, overlap(cl, cr, l, rr)),
-                _ => (t - cb, overlap(cl, cr, l, rr)),
+                Edge::Left => (cl - rr, overlap(ct, cb, t, b)),
+                Edge::Right => (l - cr, overlap(ct, cb, t, b)),
+                Edge::Top => (ct - b, overlap(cl, cr, l, rr)),
+                Edge::Bottom => (t - cb, overlap(cl, cr, l, rr)),
             };
             (gap > -2.0 && ov > 0.0).then_some((gap, -ov, id.as_str()))
         })

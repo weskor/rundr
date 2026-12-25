@@ -2,14 +2,14 @@
 //! them (`run`), each producing what it made or why not. Ported from herdr-app's `window.rs`
 //! (`run_as`, `dispatch`, the creating helpers) without the mod and layout commands.
 
-use rundr_feature_review::traits::*;
-use rundr_feature_walkthrough::traits::*;
-use rundr_change::Mode;
-use rundr_settings::seq::Act;
+mod features;
+mod window;
+
 use crate::state::{Overlay, Rundr};
 use crate::starts::New;
-use rundr_core::{launch, layout::Axis};
-use rundr_kernel::command::{arg, argv, owned};
+use rundr_core::{launch, layout::{Axis, Edge}};
+use rundr_kernel::command::{arg, owned};
+use rundr_kernel::window_command::{self, NewSpace, NewTab, WindowCommand};
 use crate::{agents, commands, titles};
 use rundr_shell::starts::Place;
 use rundr_core::model::{self, Tab};
@@ -104,7 +104,11 @@ impl Rundr {
             }
         }
         self.reply = None;
-        self.dispatch(name, &args, person, tx);
+        match WindowCommand::read(name, &args) {
+            Some(Ok(command)) => self.dispatch(command, person, tx),
+            Some(Err(why)) => self.fail(why),
+            None => self.dispatch_feature(name, &args, tx),
+        }
         // A terminal asked for (a tab shown, a pane or an agent chosen) has the keyboard, and the region's panel stays beside it; a maximised panel gives the room back.
         let failed = self.reply.as_ref().is_some_and(|r| r.get("error").is_some());
         if !failed && !(name == "pane.focus" && self.float_keys().is_some()) && matches!(name, "tab.new" | "tab.select" | "tab.next" | "tab.prev" | "terminal.open" | "agent.focus" | "agent.next" | "agent.prev" | "pane.focus" | "pane.go" | "pane.to_tab" | "tab.merge") {
@@ -187,8 +191,8 @@ impl Rundr {
 
     /// A space with its first tab and terminal, shown at once: the pane is a placeholder (`starts`) while herdr-core is asked, off the UI thread, for its terminal.
     /// `machine`: another machine (`hc machine ls`); its space starts in that machine's home.
-    pub fn new_space(&mut self, a: &Value, tx: &mut Tx) -> Result<Value, String> {
-        let (name, folder, ctx_name, argv, task, machine) = (arg(a, "name").unwrap_or_default(), owned(a, "folder"), arg(a, "tab"), argv(a), arg(a, "task"), owned(a, "machine").filter(|m| !m.is_empty()));
+    fn new_space(&mut self, new: NewSpace, tx: &mut Tx) -> Result<Value, String> {
+        let NewSpace { name, folder, tab, argv, task, machine } = new;
         let on = machine.as_deref();
         // The focused pane's folder only means something on its own machine.
         let here = || {
@@ -200,15 +204,17 @@ impl Rundr {
         };
         let folder = folder.or_else(here).unwrap_or_else(|| if on.is_some() { String::new() } else { self.home() });
         let (space, ctx, pane) = (self.model.fresh_id_on("sp", on), self.model.fresh_id_on("tb", on), self.model.fresh_id_on("p", on));
-        let ctx_name = ctx_name.map(str::trim).unwrap_or_default();
-        let place = Place::Space { space: space.clone(), tab: ctx.clone(), name: name.trim().to_owned(), folder: folder.clone(), machine: machine.clone(), tab_name: ctx_name.to_owned() };
-        let run = launch::agent_argv(self.taught(&argv, on), task, on).or(argv.clone());
+        let ctx_name = tab.as_deref().map(str::trim).unwrap_or_default();
+        let place = Place::Space { space: space.clone(), tab: ctx.clone(), name: name.as_deref().unwrap_or_default().trim().to_owned(), folder: folder.clone(), machine: machine.clone(), tab_name: ctx_name.to_owned() };
+        let run = launch::agent_argv(self.taught(&argv, on), task.as_deref(), on).or(argv.clone());
         self.start_terminal(New { pane: &pane, place, asked: argv, run, name: ctx_name, cwd: folder, space: &space, ctx: &ctx, on }, json!({}), tx)?;
         Ok(json!({ "space": space, "tab": ctx, "pane": pane, "pending": true }))
     }
 
     /// A tab in a space (default: the shown one), shown at once.
-    fn new_tab(&mut self, space: Option<String>, name: &str, folder: Option<String>, argv: Option<Vec<String>>, task: Option<&str>, tx: &mut Tx) -> Result<Value, String> {
+    fn new_tab(&mut self, new: NewTab, tx: &mut Tx) -> Result<Value, String> {
+        let NewTab { name, space, folder, argv, task } = new;
+        let name = name.as_deref().unwrap_or_default().trim();
         let space = space.or_else(|| self.model.active_space().map(|p| p.id.clone())).ok_or("no space yet: make one first (space.new)")?;
         if self.model.space(&space).is_none() {
             return Err(format!("no space {space:?}"));
@@ -216,9 +222,9 @@ impl Rundr {
         let folder = folder.unwrap_or_else(|| self.folder_for(&space));
         let on = self.machine_of(&space);
         let (ctx, pane) = (self.model.fresh_id_on("tb", on.as_deref()), self.model.fresh_id_on("p", on.as_deref()));
-        let place = Place::Tab { space: space.clone(), tab: ctx.clone(), tab_name: name.trim().to_owned() };
-        let run = launch::agent_argv(self.taught(&argv, on.as_deref()), task, on.as_deref()).or(argv.clone());
-        self.start_terminal(New { pane: &pane, place, asked: argv, run, name: name.trim(), cwd: folder, space: &space, ctx: &ctx, on: on.as_deref() }, json!({}), tx)?;
+        let place = Place::Tab { space: space.clone(), tab: ctx.clone(), tab_name: name.to_owned() };
+        let run = launch::agent_argv(self.taught(&argv, on.as_deref()), task.as_deref(), on.as_deref()).or(argv.clone());
+        self.start_terminal(New { pane: &pane, place, asked: argv, run, name, cwd: folder, space: &space, ctx: &ctx, on: on.as_deref() }, json!({}), tx)?;
         Ok(json!({ "space": space, "tab": ctx, "pane": pane, "pending": true }))
     }
 
@@ -238,7 +244,7 @@ impl Rundr {
 
     /// Gives a running terminal without a pane (a sub-agent, say) one in the shown space and
     /// focuses it; already in a pane: focuses that.
-    fn keep_terminal(&mut self, addr: &str, place: &str) -> Result<Value, String> {
+    fn keep_terminal(&mut self, addr: &str, place: window_command::Place) -> Result<Value, String> {
         if let Some(p) = self.model.pane_of(addr) {
             self.model.focus_pane(&p);
             return Ok(json!({ "pane": p }));
@@ -255,7 +261,7 @@ impl Rundr {
             return Err("A terminal's pane must stay on its own machine.".into());
         }
         self.require_document(machine.as_deref())?;
-        let target = matches!(place, "right" | "down").then(|| self.model.focused_pane()).flatten();
+        let target = matches!(place, window_command::Place::Beside(_)).then(|| self.model.focused_pane()).flatten();
         let ctx = target.as_deref().and_then(|p| self.model.tab_of(p)).map(|t| t.id.clone()).unwrap_or_else(|| self.model.fresh_id_on("tb", machine.as_deref()));
         let pane = self.model.fresh_id_on("p", machine.as_deref());
         let name = self
@@ -266,7 +272,7 @@ impl Rundr {
             .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(titles::agent_name))
             .unwrap_or_else(|| addr.to_owned());
         let reply = json!({"pending":true,"terminal":addr,"pane":pane,"tab":ctx});
-        self.start_terminal_change(addr.to_owned(), TerminalChange::Keep { space, tab: ctx, pane, name, target, axis: if place == "right" { Axis::Row } else { Axis::Column } });
+        self.start_terminal_change(addr.to_owned(), TerminalChange::Keep { space, tab: ctx, pane, name, target, axis: if let window_command::Place::Beside(axis) = place { axis } else { Axis::Column } });
         Ok(reply)
     }
 
@@ -419,779 +425,6 @@ impl Rundr {
         }
     }
 
-    // ---- the commands -------------------------------------------------------
-
-    fn dispatch(&mut self, name: &str, a: &Value, person: bool, tx: &mut Tx) {
-        let active_ctx = self.model.active_tab().map(|c| c.id.clone());
-        match name {
-            // ---- spaces
-            "space.new" => {
-                let r = self.new_space(a, tx);
-                self.answer(r);
-            }
-            "space.close" => {
-                let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to close") };
-                let Some(p) = self.model.space(&id) else { return self.fail(format!("no space {id:?}")) };
-                if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
-                    if !person {
-                        return self.fail("space.close ends its terminals: pass confirmed: true");
-                    }
-                    let panes: usize = p.tabs.iter().map(|c| c.root.panes().len()).sum();
-                    let (tabs, undo) = (p.tabs.len(), self.settings.terminal_keep_closed.secs());
-                    let mut detail = format!("Ends the {panes} terminal{} in {} ({tabs} tab{}).{}", if panes == 1 { "" } else { "s" }, self.model.space_name(p, &self.home()), if tabs == 1 { "" } else { "s" }, if undo > 0 { format!(" You can undo for {undo} s.") } else { String::new() });
-                    if let Some(line) = rundr_feature_automations_ui::autos_space_forgetting(self, &id) {
-                        detail.push_str(&format!("\n{line}"));
-                    }
-                    self.confirm("Close space?", &detail, "Close space", "space.close", json!({ "id": id, "confirmed": true }));
-                    return;
-                }
-                // Its automations' own overrides and state go with it when the close ends (the confirm said so); Undo brings the space back with them.
-                self.auto_forget_when_ended(&id);
-                self.close_space(&id, tx);
-            }
-            "space.rename" => {
-                let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to rename") };
-                let Some(name) = arg(a, "name") else { return self.fail("space.rename needs name (empty: automatic)") };
-                let Some(p) = self.model.space_mut(&id) else { return self.fail(format!("no space {id:?}")) };
-                p.rename(name);
-            }
-            "space.move" => {
-                let (Some(id), Some(target)) = (arg(a, "id"), arg(a, "target")) else { return self.fail("space.move needs id and target") };
-                if let Err(error) = self.space_move(id, target, a.get("before").and_then(Value::as_bool).unwrap_or(true)) {
-                    return self.fail(error);
-                }
-            }
-            "space.shift" => {
-                let up = match arg(a, "to") {
-                    Some("up") => true,
-                    Some("down") => false,
-                    _ => return self.fail("space.shift needs to: \"up\" or \"down\""),
-                };
-                let Some(id) = owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to move") };
-                if let Err(error) = self.space_shift(&id, up) {
-                    return self.fail(error);
-                }
-            }
-            "space.fold" | "folder.new" | "folder.rename" | "folder.remove" | "folder.put" | "folder.move" | "folder.shift" => {
-                let r = rundr_feature_spaces::run(self, name, a);
-                self.answer(r);
-            }
-            "space.select" => {
-                // By id, or by position among the spaces (the rail's numbers).
-                let id = owned(a, "id").or_else(|| {
-                    let i = a.get("index").and_then(Value::as_u64)? as usize;
-                    self.space_order().get(i.checked_sub(1)?).cloned()
-                });
-                match id.filter(|id| self.model.space(id).is_some()) {
-                    Some(id) => self.model.active = Some(id),
-                    None => return self.fail("no such space"),
-                }
-            }
-            "space.next" | "space.prev" => {
-                let order = self.space_order();
-                let n = order.len();
-                let at = self.model.active.as_ref().and_then(|id| order.iter().position(|o| o == id));
-                if n > 0 {
-                    let j = match at {
-                        Some(i) if name == "space.next" => (i + 1) % n,
-                        Some(i) => (i + n - 1) % n,
-                        None => 0,
-                    };
-                    self.model.active = Some(order[j].clone());
-                }
-            }
-            // ---- tabs
-            "tab.new" => {
-                let name = arg(a, "name").unwrap_or_default();
-                let r = self.new_tab(owned(a, "space"), name, owned(a, "folder"), argv(a), arg(a, "task"), tx);
-                self.answer(r);
-            }
-            "tab.close" => {
-                let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
-                let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
-                // The last tab takes its space with it: ask like closing the space.
-                if p.tabs.len() == 1 {
-                    let mut args = json!({ "id": p.id });
-                    args["confirmed"] = a.get("confirmed").cloned().unwrap_or(Value::Null);
-                    return self.dispatch("space.close", &args, person, tx);
-                }
-                self.close_tab(&id, tx);
-            }
-            "tab.close_others" => {
-                let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to keep") };
-                let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
-                let others: Vec<(String, usize)> = p.tabs.iter().filter(|t| t.id != id).map(|t| (t.id.clone(), t.root.panes().len())).collect();
-                if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
-                    if !person { return self.fail("tab.close_others ends their terminals: pass confirmed: true") }
-                    let Some((title, detail)) = rundr_ui::menus::close_others_words(others.len(), others.iter().map(|o| o.1).sum()) else { return self.fail("this space has no other tab") };
-                    return self.confirm(&title, &detail, "Close tabs", name, json!({ "id": id, "confirmed": true }));
-                }
-                others.iter().for_each(|(other, _)| self.close_tab(other, tx));
-            }
-            "tab.rename" => {
-                let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };
-                let Some(name) = arg(a, "name") else { return self.fail("tab.rename needs name (empty: its number)") };
-                let Some(c) = self.model.tab_mut(&id) else { return self.fail(format!("no tab {id:?}")) };
-                c.rename(name);
-            }
-            "tab.move" => {
-                let (Some(id), Some(i)) = (arg(a, "id"), a.get("index").and_then(Value::as_u64)) else { return self.fail("tab.move needs id and index") };
-                let Some(pid) = self.model.space_of(id).map(|p| p.id.clone()) else { return self.fail(format!("no tab {id:?}")) };
-                let p = self.model.space_mut(&pid).unwrap();
-                let from = p.tabs.iter().position(|c| c.id == id).unwrap();
-                let c = p.tabs.remove(from);
-                let to = (i as usize).saturating_sub(1).min(p.tabs.len());
-                p.tabs.insert(to, c);
-            }
-            "tab.settle" | "tab.unsettle" => {
-                let Some(id) = owned(a, "id").or(active_ctx) else { return self.fail("no tab") };
-                let found = if name == "tab.settle" {
-                    self.model.settle(&id, model::now_ms())
-                } else {
-                    self.model.tab(&id).is_some() && {
-                        self.model.unsettle(&id);
-                        true
-                    }
-                };
-                if !found {
-                    return self.fail(format!("no tab {id:?}"));
-                }
-            }
-            "tab.select" => {
-                // By position among the tabs the lists show (settled ones are put away).
-                let id = match owned(a, "id") {
-                    Some(id) => Some(id),
-                    None => a.get("index").and_then(Value::as_u64).and_then(|i| {
-                        let k = (i as usize).checked_sub(1)?;
-                        self.model.active_space()?.tabs.iter().filter(|c| c.settled.is_none()).nth(k).map(|tab| tab.id.clone())
-                    }),
-                };
-                if !id.is_some_and(|id| self.model.select_tab(&id)) {
-                    return self.fail("no such tab");
-                }
-            }
-            "tab.next" | "tab.prev" => {
-                // The strip's order: the real tabs it draws; it wraps.
-                let Some(space) = self.model.active_space() else { return };
-                let shown = space.active_tab().map(|t| t.id.clone());
-                let tabs: Vec<String> = space.tabs.iter().filter(|t| t.settled.is_none() || Some(&t.id) == shown.as_ref()).map(|t| t.id.clone()).collect();
-                if let Some(i) = tabs.iter().position(|t| Some(t) == shown.as_ref()) {
-                    let n = tabs.len();
-                    let j = if name == "tab.next" { (i + 1) % n } else { (i + n - 1) % n };
-                    if j != i {
-                        self.model.select_tab(&tabs[j]);
-                    }
-                }
-            }
-            // ---- panes
-            "pane.split" => {
-                let axis = match arg(a, "direction") {
-                    Some("right") => Axis::Row,
-                    Some("down") => Axis::Column,
-                    other => return self.fail(format!("pane.split direction is \"right\" or \"down\", not {other:?}")),
-                };
-                let r = self.split(owned(a, "pane"), axis, argv(a), tx);
-                self.answer(r);
-            }
-            "pane.float" | "float.minimise" | "float.dock" => {
-                if let Err(e) = self.float_command(name, a, tx) {
-                    return self.fail(e);
-                }
-            }
-            "pane.close" => {
-                let Some(pane) = owned(a, "pane").or_else(|| self.float_keys().map(str::to_owned)).or_else(|| self.model.focused_pane()) else { return self.fail("no pane to close") };
-                let Some(c) = self.model.tab_of(&pane) else { return self.fail(format!("no pane {pane:?}")) };
-                if c.root.find(&pane).is_some_and(|n| !n.closable()) {
-                    return;
-                }
-                // A pane that is starting has nothing to lose: it closes without asking (its start is cancelled, `starts`), the tab and the space with it when it was all they had.
-                if rundr_shell::starts::is_starting(&self.model, &pane) {
-                    self.model.remove_pane(&pane);
-                    return self.sync(tx);
-                }
-                if c.root.panes().len() == 1 {
-                    let id = c.id.clone();
-                    return self.dispatch("tab.close", &json!({ "id": id }), person, tx);
-                }
-                self.close_pane(&pane, tx);
-            }
-            "pane.zoom" => {
-                let pane = owned(a, "pane").or_else(|| self.model.focused_pane());
-                // The card draws the floating pane: zoom is of the panes the tree draws.
-                if pane.as_deref().is_some_and(|p| self.float_pane() == Some(p)) {
-                    return self.fail("The pane floats: dock it back to zoom it");
-                }
-                if let Some(pane) = pane
-                    && let Some(ctx) = self.model.tab_of(&pane).map(|c| c.id.clone())
-                    && let Some(c) = self.model.tab_mut(&ctx)
-                    && c.root.panes().len() > 1
-                {
-                    c.zoomed = if c.zoomed.as_deref() == Some(pane.as_str()) { None } else { Some(pane.clone()) };
-                    // The terminals are drawn again where the zoom puts them, and the zoomed pane is the focused one (the others are not shown): a keyboard that was in a terminal follows to it.
-                    if self.model.focus_pane(&pane) && tx.focused().is_some_and(|k| k.starts_with("rundr-term")) { self.focus_element(tx) }
-                }
-            }
-            "pane.focus" => {
-                let pane = owned(a, "pane").or_else(|| arg(a, "terminal").and_then(|t| self.model.pane_of(t)));
-                let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else { return self.fail("no such pane") };
-                if self.float_focus(&p, tx) {
-                    return;
-                }
-                self.model.focus_pane(&p);
-                self.swapped.remove(&p);
-            }
-            "pane.go" | "pane.swap" => {
-                let dir = arg(a, "direction").unwrap_or_default();
-                if !matches!(dir, "left" | "right" | "up" | "down") {
-                    return self.fail(format!("{name} direction is left, right, up or down, not {dir:?}"));
-                }
-                if let Some(from) = self.model.focused_pane()
-                    && let Some(to) = self.neighbor(&from, dir)
-                {
-                    if name == "pane.swap" {
-                        if let Some(ctx) = self.model.tab_of(&from).map(|c| c.id.clone())
-                            && let Some(c) = self.model.tab_mut(&ctx)
-                        {
-                            c.root.swap(&from, &to);
-                        }
-                    } else {
-                        self.model.focus_pane(&to);
-                    }
-                }
-            }
-            // ---- arranging (what dragging tabs and panes does, from the keyboard) and the history
-            "tab.shift" | "tab.to_space" | "tab.merge" | "pane.move" | "pane.to_tab" | "pane.dock" => self.arrange(name, a),
-            "nav.back" | "nav.forward" => {
-                let r = self.nav_go(name == "nav.forward", tx);
-                self.answer(r);
-            }
-            // ---- terminals
-            "terminal.open" => {
-                let argv = argv(a);
-                let r = match arg(a, "place").unwrap_or("tab") {
-                    "right" => self.split(None, Axis::Row, argv, tx),
-                    "down" => self.split(None, Axis::Column, argv, tx),
-                    _ => {
-                        let name = owned(a, "name")
-                            .or_else(|| argv.as_ref().and_then(|v| v.first()).map(|p| p.rsplit('/').next().unwrap_or(p).to_owned()))
-                            .unwrap_or_else(|| "shell".into());
-                        self.new_tab(None, &name, owned(a, "folder"), argv, None, tx)
-                    }
-                };
-                self.answer(r);
-            }
-            "terminal.keep" => {
-                let r = self.keep_terminal(arg(a, "terminal").unwrap_or_default(), arg(a, "place").unwrap_or("tab"));
-                self.answer(r);
-            }
-            "closed.reopen" => self.closed_undo(None, tx),
-            "terminal.park" => {
-                let r = self.park_terminal(arg(a, "terminal").unwrap_or_default());
-                self.answer(r);
-            }
-            "terminal.right_click" => {
-                let to = match arg(a, "to") {
-                    Some("program") => "program",
-                    Some("menu") => "",
-                    other => return self.fail(format!("terminal.right_click to is \"program\" or \"menu\", not {other:?}")),
-                };
-                let t = owned(a, "terminal").or_else(|| self.focused_address());
-                let Some(t) = t.filter(|t| self.live.contains_key(t)) else { return self.fail("no such running terminal") };
-                if let Some(core) = self.core.clone() {
-                    self.host.spawn("rundr-label", move |_| {
-                        if let Err(e) = core.call("terminal.label", json!({ "terminal": t, "labels": { "herdr.right-click": to } })) {
-                            tracing::warn!("right-click label: {e:#}");
-                        }
-                    });
-                }
-            }
-            "terminal.kill" => {
-                let t = arg(a, "terminal").unwrap_or_default();
-                if !self.live.contains_key(t) {
-                    return self.fail(format!("no running terminal {t:?}"));
-                }
-                self.kill(&[t.to_owned()]);
-            }
-            "terminal.peek" => {
-                let t = arg(a, "terminal").unwrap_or_default();
-                if !self.live.contains_key(t) {
-                    return self.fail(format!("no running terminal {t:?}"));
-                }
-                self.open_overlay(Overlay::Peek { address: t.to_owned() });
-            }
-            "terminal.show" => {
-                let pane = owned(a, "pane").or_else(|| self.model.focused_pane());
-                let target = arg(a, "terminal").filter(|t| self.live.contains_key(*t)).map(str::to_owned);
-                if let Some(p) = pane {
-                    match target {
-                        // One with a pane of its own is shown there.
-                        Some(t) if let Some(own) = self.model.pane_of(&t) => {
-                            self.swapped.remove(&p);
-                            self.model.focus_pane(&own);
-                        }
-                        Some(t) => {
-                            self.swapped.insert(p.clone(), t);
-                            self.model.focus_pane(&p);
-                        }
-                        None => {
-                            self.swapped.remove(&p);
-                        }
-                    }
-                }
-            }
-            "terminal.copy" => {
-                self.copy_selection(tx);
-                return;
-            }
-            "terminal.paste" => {
-                self.paste(tx);
-                return;
-            }
-            "terminal.paste_image" => {
-                self.paste_image(None, tx);
-                return;
-            }
-            "terminal.find" => {
-                rundr_feature_terminal_safety::term_find_open(self, tx);
-                return;
-            }
-            "terminal.prompt-prev" => {
-                rundr_feature_terminal_safety::term_prompt_jump(self, -1);
-                return;
-            }
-            "terminal.prompt-next" => {
-                rundr_feature_terminal_safety::term_prompt_jump(self, 1);
-                return;
-            }
-            // The terminals' colours (Settings › Terminal › Colours): an import with no path asks for the file first.
-            "terminal.colors" | "terminal.colors-import" | "terminal.colors-ghostty" => {
-                if name == "terminal.colors-import" && arg(a, "path").is_none() {
-                    self.prompt = rune::TextEdit::new("");
-                    self.prompt.focused = true;
-                    return self.open_overlay(Overlay::Prompt { title: "Import a colour scheme".into(), hint: "The path of a Ghostty theme or config, or an iTerm2 .itermcolors file".into(), command: name.into(), args: json!({}) });
-                }
-                if let Err(e) = rundr_feature_settings::colours::run(self, name, a) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            // ---- agents
-            "agent.focus" => {
-                let t = arg(a, "terminal").unwrap_or_default().to_owned();
-                if !self.live.contains_key(&t) {
-                    return self.fail(format!("no running terminal {t:?}"));
-                }
-                self.focus_agent(&t);
-            }
-            "agent.next" | "agent.prev" => {
-                let order = self.agent_order();
-                if order.is_empty() {
-                    return;
-                }
-                let current = self.shown_agent().map(|a| self.root_agent(&a));
-                let n = order.len();
-                let next = match current.and_then(|c| order.iter().position(|a| *a == c)) {
-                    Some(i) if name == "agent.next" => (i + 1) % n,
-                    Some(i) => (i + n - 1) % n,
-                    None if name == "agent.next" => 0,
-                    None => n - 1,
-                };
-                let addr = order[next].clone();
-                self.focus_agent(&addr);
-            }
-            // The tools of the window (`toolbox`): frame rewind, search in files (before the Files pane's own `files.*`), dictation.
-            "app.rewind" | "files.search" | "app.dictate" | "terminal.open-port" | "repositories.open" | "app.update" => {
-                if let Err(e) = crate::toolbox::run(self, name, tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            // ---- the Change view
-            name if name.starts_with("files.") => {
-                if let Err(e) = rundr_feature_files::files_command(self, name, a, tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.open" => {
-                if let Err(e) = self.open_change(owned(a, "space"), tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.close" => {
-                self.close_change(tx);
-                return;
-            }
-            "side.toggle" | "side.focus" | "side.maximize" | "side.close" | "agent.open" | "agent.close" => {
-                if let Err(e) = self.side_command(name, a, tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.instructions" => {
-                if let Err(e) = self.open_instructions(owned(a, "space"), tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.generate" => {
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                let confirmed = a.get("confirmed").and_then(Value::as_bool) == Some(true);
-                if let Err(e) = self.change_generate(confirmed) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.refresh" => {
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                if let Err(e) = self.change_refresh() {
-                    return self.fail(e);
-                }
-                return;
-            }
-            // `q` takes off what Escape would and, with none of it left, closes the panel; Escape with none of it left gives the keyboard back to the terminals and keeps the panel.
-            "change.back" | "change.peel" => {
-                let close = name == "change.back";
-                let peeled = if rundr_feature_files::files_front(self).is_some() {
-                    rundr_feature_files::files_back(self, close, tx)
-                } else if self.change_front().is_some() {
-                    if close {
-                        self.change_back(tx);
-                        true
-                    } else {
-                        self.change_peel(tx)
-                    }
-                } else {
-                    return self.fail("no Change view is shown");
-                };
-                if !peeled {
-                    self.side_leave(tx);
-                }
-                return;
-            }
-            "change.move" | "change.search" | "change.expand" | "change.toggle_file" | "change.mark" | "change.select" | "change.note" | "change.notes" | "change.ask" | "change.files" | "change.grep" | "change.summary" | "change.tree" => {
-                let act = match name {
-                    "change.move" => arg(a, "to").and_then(Act::motion),
-                    "change.search" => arg(a, "to").and_then(Act::search),
-                    "change.mark" => arg(a, "scope").and_then(Act::mark),
-                    "change.select" => arg(a, "to").and_then(Act::select),
-                    "change.note" => arg(a, "scope").and_then(Act::note),
-                    "change.notes" => Some(Act::OpenNotes),
-                    "change.ask" => Some(Act::Ask),
-                    "change.files" => Some(Act::OpenFiles),
-                    "change.grep" => Some(Act::OpenGrep),
-                    "change.summary" => Some(Act::OpenSummary),
-                    "change.tree" => match arg(a, "to") {
-                        None | Some("toggle") => Some(Act::TreeToggle),
-                        Some("focus") => Some(Act::TreeFocus),
-                        _ => None,
-                    },
-                    "change.expand" => Some(Act::Activate),
-                    _ => Some(Act::FoldFile),
-                };
-                let Some(act) = act else { return self.fail(format!("{name}: no such motion {:?}", arg(a, "to").or_else(|| arg(a, "scope")).unwrap_or_default())) };
-                if rundr_feature_files::files_front(self).is_some() {
-                    rundr_feature_files::files_act(self, act, tx);
-                    return;
-                }
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                self.change_act(act, tx);
-                return;
-            }
-            "change.note_delete" => {
-                self.change_note_delete_cmd(a, tx);
-                return;
-            }
-            "change.option" => {
-                let Some(opt) = arg(a, "name").and_then(rundr_change::options::Opt::parse) else { return self.fail("change.option: name is \"whitespace\", \"tests\", \"wrap\", \"style\", \"layout\" or \"discussion\"") };
-                if arg(a, "name") == Some("wrap") && let Some(space) = rundr_feature_files::files_front(self).map(str::to_owned) {
-                    rundr_feature_files::files_toggle_wrap(self, &space, tx);
-                    return;
-                }
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                if let Err(e) = self.change_set_option(opt, arg(a, "value"), tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.commits" => {
-                let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
-                self.change_open_commits(&id);
-                return;
-            }
-            "change.reload" => {
-                if let Err(e) = self.change_reload_uncommitted() {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "sends.show_changes" | "sends.show_terminal" => {
-                if let Err(e) = self.record_command(name, arg(a, "record"), tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "sends.queue" => {
-                let held = self.focused_address().and_then(|address| self.automations.as_ref()?.client.queued_for(&address)).or_else(|| {
-                    let space = self.model.active_space()?;
-                    let key = self.auto_workspace(space).key;
-                    self.automations.as_ref()?.client.queued_in(&key).into_iter().next()
-                });
-                match held {
-                    Some(held) => self.queue_open(&held.workspace, &held.terminal, tx),
-                    None => self.toast("Nothing is queued", "Send a note or a question to an agent that is working and choose Send when it\u{2019}s idle", false, None),
-                }
-                return;
-            }
-            "change.tell_notes" => {
-                self.change_tell_notes(None, tx);
-                return;
-            }
-            "change.commit" => {
-                if let Err(e) = self.change_commit_command(arg(a, "to").unwrap_or_default(), tx) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "change.mode" => {
-                let Some(mode) = arg(a, "mode").and_then(Mode::parse) else { return self.fail("change.mode is \"overview\", \"walkthrough\" or \"review\"") };
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                self.change_mode(mode, tx);
-                return;
-            }
-            "change.discussion" => {
-                if arg(a, "to").is_some_and(|to| to != "unresolved") {
-                    return self.fail("change.discussion: to is \"unresolved\"");
-                }
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                return self.change_discussion_jump(tx);
-            }
-            "change.unseen" => return rundr_feature_review::summary::show_unseen(self, tx),
-            "change.overview" => {
-                let Some(section) = arg(a, "section").and_then(rundr_feature_overview::Section::parse) else { return self.fail("change.overview: section is \"description\", \"discussion\", \"checks\" or \"commits\"") };
-                let Some(id) = self.change_front().map(str::to_owned) else { return self.fail("no Change view is shown") };
-                // The page is shown first; the jump is made once it has been laid out.
-                if self.changes.get(&id).is_none_or(|v| v.mode != Mode::Overview) {
-                    self.change_mode(Mode::Overview, tx);
-                }
-                if let Some(v) = self.changes.get_mut(&id) {
-                    v.views.overview.pending = Some(section);
-                }
-                return;
-            }
-            "change.walk" => {
-                let to = arg(a, "to").unwrap_or_default();
-                if rundr_feature_walkthrough::playback::WalkAct::parse(to).is_none() {
-                    return self.fail(format!("change.walk: no such action {to:?}: layout, layout-read, layout-play, map, steps, up, down, play, next, previous, replay, faster, slower, speed, mute, open, pan-left, pan-right, pan-up, pan-down, recentre, code-grow, code-shrink, code-auto, here"));
-                }
-                if self.change_front().is_none() {
-                    return self.fail("no Change view is shown");
-                }
-                self.change_walk(to, tx);
-                return;
-            }
-            // ---- merge requests
-            "request.open" => {
-                let Some(id) = owned(a, "space").or_else(|| self.model.active.clone()) else { return self.fail("no space to open a request for") };
-                if let Err(e) = self.open_request(&id) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "requests.refresh" => {
-                if let Err(e) = self.refresh_requests() {
-                    return self.fail(e);
-                }
-                return;
-            }
-            // ---- the app
-            "sidebar.toggle" => {
-                self.toggle_sidebar();
-                self.narrow_effects(tx);
-            }
-            "focus.next_region" | "focus.prev_region" => self.focus_region(name == "focus.next_region", tx),
-            "app.help" => self.open_overlay(Overlay::Help),
-            #[cfg(feature = "dev")]
-            "app.frame_times" => {
-                if let Err(why) = rundr_perf::frames::toggle() {
-                    return self.fail(why);
-                }
-            }
-            "app.machines" => self.open_overlay(Overlay::Machines),
-            "app.open_in" => {
-                if rundr_feature_open_in::menu::open_given(self, a) { return; }
-                if let Err(e) = self.open_in_command(arg(a, "with")) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "machine.add" => self.open_machine_add(),
-            "worktree.new" => {
-                if let Err(e) = self.open_worktree(owned(a, "space")) {
-                    return self.fail(e);
-                }
-                return;
-            }
-            "app.palette" => {
-                self.palette = Default::default();
-                self.page.shortcuts.rebind = rundr_settings::recorder::State::Idle;
-                self.open_overlay(Overlay::Palette);
-                return;
-            }
-            "app.settings" => {
-                let section = arg(a, "section");
-                // The key and the sidebar's row open the page, and press again to go back; a section asked for opens at it.
-                if self.page.open && section.is_none() {
-                    rundr_feature_settings::close_settings(self);
-                } else {
-                    rundr_feature_settings::open_settings(self, section);
-                }
-                return;
-            }
-            "automations.open" => {
-                let space = arg(a, "space").map(str::to_owned);
-                // The key and the sidebar's row open the page, and press again to go back; a space asked for opens on its own layer.
-                let activity = arg(a, "tab") == Some("activity");
-                if self.autos.is_open() && space.is_none() && !activity {
-                    rundr_feature_automations_ui::close_autos(self);
-                } else {
-                    let workspace = space.as_deref().and_then(|sp| rundr_feature_automations_ui::autos_key_of_space(self, sp));
-                    if activity { rundr_feature_automations_ui::trace::autos_activity(self, workspace) } else { rundr_feature_automations_ui::open_autos(self, workspace) }
-                }
-                return;
-            }
-            "automations.pause_all" => {
-                rundr_feature_automations_ui::autos_run_all(self, false);
-                return;
-            }
-            "automations.resume_all" => {
-                rundr_feature_automations_ui::autos_run_all(self, true);
-                return;
-            }
-            "automations.start_engine" => {
-                self.engine_ask();
-                return;
-            }
-            "automations.why" => {
-                self.why_focused(tx);
-                return;
-            }
-            "automation.ask_done" => {
-                self.finish_overlay(crate::overlay::machine::Kind::Palette);
-                return;
-            }
-            "automation.answer" => {
-                self.ask_answer();
-                return;
-            }
-            "automation.run" => {
-                // The workspace of the space in front, and no event: what the Run now dialog of the page last loaded is for the page's run.
-                let id = arg(a, "id").unwrap_or_default().to_owned();
-                let workspace = self.model.active_space().and_then(|sp| self.automations.as_ref()?.workspace_key(&sp.id));
-                rundr_feature_automations_ui::autos_run_by_hand(self, &id, workspace);
-                return;
-            }
-            "automations.held_send" | "automations.held_edit" | "automations.held_discard" => {
-                let focused = self.focused_address();
-                let held = match rundr_feature_automations_ui::autos_held_target(self, name, arg(a, "workspace"), arg(a, "terminal"), focused.as_deref()) {
-                    Ok(held) => held,
-                    Err(why) => return self.fail(why),
-                };
-                let Some((workspace, terminal)) = held else { return self.toast("Nothing is held for this terminal", "An automation that holds for you keeps its message for the agent; none has one for the terminal that has the keyboard", false, None) };
-                // What the person was shown (the strip or the row names it as `held`), else what the window holds now: a message that came after is refused, in words, to the caller.
-                let Ok(asked) = rundr_feature_automations_ui::autos_held_asked(self, name, &workspace, &terminal, arg(a, "held")).map_err(|why| self.fail(why)) else { return };
-                let asked = asked.as_deref();
-                match name {
-                    "automations.held_send" => rundr_feature_automations_ui::autos_held_send(self, &workspace, &terminal, asked),
-                    "automations.held_edit" => rundr_feature_automations_ui::autos_held_edit(self, &workspace, &terminal, asked, tx),
-                    _ if a.get("confirmed").and_then(Value::as_bool) == Some(true) => {
-                        rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
-                        // The message's strip goes with it. Asked from the strip with a key (the keyboard was on one of its buttons), the question hands the keyboard back to a button that is gone; asked with a press, the keyboard may be nowhere. Either way the strip's own terminal has it (never nothing, never Close pane).
-                        let strip = self.model.pane_of(&terminal).is_some_and(|pane| self.overlays.owed_opener().is_some_and(|k| k.starts_with("held-") && k.ends_with(&format!("-{pane}"))));
-                        if strip || self.focused_address().as_deref() == Some(terminal.as_str()) { self.model.focus_pane_of(&terminal); self.follow_focus(tx); self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
-                    }
-                    _ => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),
-                }
-                // The engine answers off the UI thread, and may still refuse (what it holds is newer than the window's copy): the caller is told it was asked, not that it was done. A refusal is the strip's words.
-                self.answer(Ok(json!({ "pending": true })));
-                return;
-            }
-            "app.reset" if a.get("confirmed").and_then(Value::as_bool) != Some(true) => self.confirm("Reset keys and view?", "keys.json and the saved view are set aside, kept next to the files with the time in their names, and the keys and the view go back to the defaults.", "Reset", "app.reset", json!({ "confirmed": true })),
-            "app.reset" => self.reset(),
-            "app.theme" => {
-                let name = arg(a, "name").unwrap_or_default();
-                let Some(theme) = rundr_settings::Theme::parse(name) else { return self.fail(format!("no theme {name:?}: dark, light or system")) };
-                self.settings.theme = theme;
-                self.write_settings();
-            }
-            "app.color_theme" => match arg(a, "name") {
-                None => {
-                    self.open_theme_picker(tx);
-                    return;
-                }
-                Some(id) => {
-                    if rundr_ui::theme::known(id) != id {
-                        return self.fail(format!("no colour theme {id:?}: see Theme\u{2026} in the palette for the list"));
-                    }
-                    self.choose_color_theme(id);
-                }
-            },
-            "app.text_rendering" => {
-                let (facts, now) = (rundr_settings::rendering::Facts::here(), self.settings.text_renderer);
-                let next = arg(a, "name").map_or(Some(now.cycle(facts)), |n| Some(rundr_settings::rendering::TextRenderer::parse(n)).filter(|r| r.name() == n));
-                let Some(next) = next else { return self.fail("no such text rendering: see Settings \u{203a} Appearance \u{203a} Text rendering for the list".to_owned()) };
-                self.settings.text_renderer = next;
-                self.write_settings();
-            }
-            "app.zoom_in" | "app.zoom_out" | "app.zoom_reset" => {
-                let steps = match name {
-                    "app.zoom_in" => 1,
-                    "app.zoom_out" => -1,
-                    _ => 0,
-                };
-                self.settings.zoom = rundr_settings::next_zoom(self.settings.zoom, steps);
-                self.write_settings();
-            }
-            "app.quit" => {
-                // The first time the window is quit with automations running on without it, the person is told so: the quit waits for the dialog's own "Quit".
-                if !self.keep_quit(arg(a, "notice").is_some()) {
-                    return;
-                }
-                // The window quits at once: `on_quit` saves what is the window's and leaves the rest to the goodbye (`rundr_shell::goodbye`).
-                self.change_flush(true);
-                tx.quit();
-                return;
-            }
-            "window.close" => {
-                tx.close_window();
-                return;
-            }
-            "window.minimize" => {
-                tx.minimize();
-                return;
-            }
-            "window.maximize" => {
-                tx.toggle_maximized();
-                return;
-            }
-            other => return self.fail(format!("command {other:?} is listed but not handled")),
-        }
-        self.sync(tx);
-    }
-
     /// The escape hatch: set keys.json and the saved view aside, back to the default screen.
     fn reset(&mut self) {
         for name in ["keys.json", "view.json", "ui.json"] {
@@ -1212,12 +445,12 @@ impl Rundr {
     }
 
     /// The nearest visible pane in a direction, by what's on screen.
-    fn neighbor(&self, from: &str, dir: &str) -> Option<String> {
+    fn neighbor(&self, from: &str, dir: Edge) -> Option<String> {
         // A narrow window shows the focused pane alone (`narrow::one_pane`), so what is on screen has no neighbours: they are the panes before and after it.
         if let Some(tab) = self.model.active_tab().filter(|tab| crate::narrow::one_pane(self, tab).is_some()) {
             let panes: Vec<&str> = self.tree_blocks(tab).iter().filter(|n| n.is_pane()).map(|n| n.id.as_str()).collect();
             let at = panes.iter().position(|p| *p == from)?;
-            let to = if matches!(dir, "left" | "up") { at.checked_sub(1)? } else { at + 1 };
+            let to = if matches!(dir, Edge::Left | Edge::Top) { at.checked_sub(1)? } else { at + 1 };
             return panes.get(to).map(|p| (*p).to_owned());
         }
         let cur = *self.rects.get(from)?;
@@ -1265,7 +498,10 @@ mod tests {
         let mut tx = Tx::default();
         for c in commands::all() {
             s.reply = None;
-            s.dispatch(c.name, &json!({}), false, &mut tx);
+            match WindowCommand::read(c.name, &json!({})) {
+                Some(read) => drop(read.map(|command| s.dispatch(command, false, &mut tx))),
+                None => s.dispatch_feature(c.name, &json!({}), &mut tx),
+            }
             let answer = s.reply.take().unwrap_or_else(|| json!({ "ok": true }));
             let error = answer["error"].as_str().unwrap_or_default();
             assert!(!error.contains("not handled"), "{}: {error}", c.name);

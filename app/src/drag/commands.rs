@@ -14,37 +14,19 @@
 
 use crate::state::Rundr;
 use rundr_core::layout::Edge;
+use rundr_kernel::window_command::{Arrange, Shift};
 use serde_json::{Value, json};
-
-fn edge_of(word: &str) -> Option<Edge> {
-    match word {
-        "left" => Some(Edge::Left),
-        "right" => Some(Edge::Right),
-        "up" | "top" => Some(Edge::Top),
-        "down" | "bottom" => Some(Edge::Bottom),
-        _ => None,
-    }
-}
-
-fn arg<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
-    a.get(k).and_then(Value::as_str)
-}
-
-fn place_arg(a: &Value) -> Option<usize> {
-    a.get("index").and_then(Value::as_u64).map(|i| (i as usize).saturating_sub(1))
-}
 
 impl Rundr {
     /// The commands of this file. What they answer is `Rundr::reply` (read by `run_as`).
-    pub(crate) fn arrange(&mut self, name: &str, a: &Value) {
-        let result = match name {
-            "tab.shift" => self.arrange_shift(a),
-            "tab.to_space" => self.arrange_to_space(a),
-            "tab.merge" => self.arrange_merge(a),
-            "pane.move" => self.arrange_move(a),
-            "pane.to_tab" => self.arrange_to_tab(a),
-            "pane.dock" => self.arrange_dock(a),
-            _ => Err(format!("unknown command {name:?}")),
+    pub(crate) fn arrange(&mut self, arrange: Arrange) {
+        let result = match arrange {
+            Arrange::TabShift { id, to } => self.arrange_shift(id, to),
+            Arrange::TabToSpace { id, space } => self.arrange_to_space(id, &space),
+            Arrange::TabMerge { id, into, pane, edge } => self.arrange_merge(id, &into, pane.as_deref(), edge.unwrap_or(Edge::Right)),
+            Arrange::PaneMove { pane, target, edge } => self.arrange_move(pane, &target, edge),
+            Arrange::PaneToTab { pane, at } => self.arrange_to_tab(pane, at),
+            Arrange::PaneDock { pane, edge } => self.arrange_dock(pane, edge),
         };
         self.reply = Some(match result {
             Ok(v) => v,
@@ -52,12 +34,12 @@ impl Rundr {
         });
     }
 
-    fn shown_tab(&self, a: &Value) -> Result<String, String> {
-        arg(a, "id").map(str::to_owned).or_else(|| self.model.active_tab().map(|t| t.id.clone())).ok_or_else(|| "no tab".to_owned())
+    fn shown_tab(&self, id: Option<String>) -> Result<String, String> {
+        id.or_else(|| self.model.active_tab().map(|t| t.id.clone())).ok_or_else(|| "no tab".to_owned())
     }
 
-    fn pane_arg(&self, a: &Value) -> Result<String, String> {
-        arg(a, "pane").map(str::to_owned).or_else(|| self.model.focused_pane()).ok_or_else(|| "no pane".to_owned())
+    fn pane_or_focused(&self, pane: Option<String>) -> Result<String, String> {
+        pane.or_else(|| self.model.focused_pane()).ok_or_else(|| "no pane".to_owned())
     }
 
     /// Tells the core where terminals are now (its labels are how they are found again after a restart): `tab` of `space`.
@@ -79,18 +61,16 @@ impl Rundr {
         self.model.tab(tab).map(|t| rundr_core::model::addresses(&t.root)).unwrap_or_default()
     }
 
-    fn arrange_shift(&mut self, a: &Value) -> Result<Value, String> {
-        let id = self.shown_tab(a)?;
-        let to = arg(a, "to").ok_or("tab.shift needs to")?;
+    fn arrange_shift(&mut self, id: Option<String>, to: Shift) -> Result<Value, String> {
+        let id = self.shown_tab(id)?;
         let space = self.model.space_of(&id).ok_or_else(|| format!("no tab {id:?}"))?;
         let at = space.tabs.iter().position(|t| t.id == id).unwrap_or(0);
         let last = space.tabs.len().saturating_sub(1);
         let target = match to {
-            "left" => at.saturating_sub(1),
-            "right" => (at + 1).min(last),
-            "first" => 0,
-            "last" => last,
-            other => return Err(format!("tab.shift to is \"left\", \"right\", \"first\" or \"last\", not {other:?}")),
+            Shift::Left => at.saturating_sub(1),
+            Shift::Right => (at + 1).min(last),
+            Shift::First => 0,
+            Shift::Last => last,
         };
         self.model.place_tab(&id, target);
         Ok(json!({ "tab": id, "index": target + 1 }))
@@ -113,10 +93,10 @@ impl Rundr {
         }
     }
 
-    fn arrange_to_space(&mut self, a: &Value) -> Result<Value, String> {
-        let id = self.shown_tab(a)?;
+    fn arrange_to_space(&mut self, id: Option<String>, space: &str) -> Result<Value, String> {
+        let id = self.shown_tab(id)?;
         let from = self.model.space_of(&id).map(|s| s.id.clone()).ok_or_else(|| format!("no tab {id:?}"))?;
-        let to = self.space_for(arg(a, "space").ok_or("tab.to_space needs space")?, &from)?;
+        let to = self.space_for(space, &from)?;
         let addresses = self.addresses_of_tab(&id);
         self.model.move_tab_to_space(&id, &to, None)?;
         self.relabel(addresses, &to, &id);
@@ -139,49 +119,38 @@ impl Rundr {
         }
     }
 
-    fn arrange_merge(&mut self, a: &Value) -> Result<Value, String> {
-        let id = self.shown_tab(a)?;
-        let into = self.tab_for(arg(a, "into").ok_or("tab.merge needs into")?, &id)?;
-        let edge = match arg(a, "edge") {
-            None => Edge::Right,
-            Some(word) => edge_of(word).ok_or_else(|| format!("edge is left, right, up or down, not {word:?}"))?,
-        };
+    fn arrange_merge(&mut self, id: Option<String>, into: &str, beside: Option<&str>, edge: Edge) -> Result<Value, String> {
+        let id = self.shown_tab(id)?;
+        let into = self.tab_for(into, &id)?;
         let space = self.model.space_of(&id).map(|s| s.id.clone()).ok_or_else(|| format!("no tab {id:?}"))?;
         let machine = self.machine_of(&space);
         let container = self.model.fresh_id_on("s", machine.as_deref());
         let addresses = self.addresses_of_tab(&id);
-        self.model.merge_tab(&id, &into, arg(a, "pane"), edge, &container)?;
+        self.model.merge_tab(&id, &into, beside, edge, &container)?;
         self.relabel(addresses, &space, &into);
         Ok(json!({ "tab": into }))
     }
 
-    fn arrange_move(&mut self, a: &Value) -> Result<Value, String> {
-        let pane = self.pane_arg(a)?;
-        let target = arg(a, "target").ok_or("pane.move needs target")?.to_owned();
-        let edge = match arg(a, "edge") {
-            None => None,
-            Some(word) => Some(edge_of(word).ok_or_else(|| format!("edge is left, right, up or down, not {word:?}"))?),
-        };
-        if self.model.move_pane(&pane, &target, edge) { Ok(json!({ "pane": pane })) } else { Err(format!("{pane:?} cannot go there: both must be panes of one tab")) }
+    fn arrange_move(&mut self, pane: Option<String>, target: &str, edge: Option<Edge>) -> Result<Value, String> {
+        let pane = self.pane_or_focused(pane)?;
+        if self.model.move_pane(&pane, target, edge) { Ok(json!({ "pane": pane })) } else { Err(format!("{pane:?} cannot go there: both must be panes of one tab")) }
     }
 
-    fn arrange_to_tab(&mut self, a: &Value) -> Result<Value, String> {
-        let pane = self.pane_arg(a)?;
+    fn arrange_to_tab(&mut self, pane: Option<String>, at: Option<usize>) -> Result<Value, String> {
+        let pane = self.pane_or_focused(pane)?;
         let space = self.model.space_of(&pane).map(|s| s.id.clone()).ok_or_else(|| format!("no pane {pane:?}"))?;
         let machine = self.machine_of(&space);
         let tab = self.model.fresh_id_on("tb", machine.as_deref());
         let address = self.model.address_of(&pane);
-        self.model.pane_to_tab(&pane, &tab, place_arg(a))?;
+        self.model.pane_to_tab(&pane, &tab, at)?;
         if let Some(address) = address {
             self.relabel(vec![address], &space, &tab);
         }
         Ok(json!({ "tab": tab, "pane": pane }))
     }
 
-    fn arrange_dock(&mut self, a: &Value) -> Result<Value, String> {
-        let pane = self.pane_arg(a)?;
-        let word = arg(a, "direction").ok_or("pane.dock needs direction")?;
-        let edge = edge_of(word).ok_or_else(|| format!("pane.dock direction is left, right, up or down, not {word:?}"))?;
+    fn arrange_dock(&mut self, pane: Option<String>, edge: Edge) -> Result<Value, String> {
+        let pane = self.pane_or_focused(pane)?;
         let target = self.model.dock_target(&pane, edge).ok_or("there is no other pane to dock beside")?;
         if self.model.move_pane(&pane, &target, Some(edge)) { Ok(json!({ "pane": pane })) } else { Err("the pane could not be docked".into()) }
     }
