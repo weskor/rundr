@@ -88,7 +88,9 @@ pub const LOADING_FADE: f64 = 0.15;
 /// Once an indicator has shown, it stays this long (seconds) from the moment it showed, even when the work ends first: content that lands at 0.26 s does not flash a skeleton for one frame.
 /// OpenCode has no such hold (its placeholder only waits, `branches.rs:22`); 0.3 s is rundr's own (`loading.rs`).
 pub const LOADING_HOLD: f64 = 0.3;
-const LOADING_BEATS: &[Beat] = &[Beat::new(0.0).opacity(0.0), Beat::new(LOADING_FADE).opacity(1.0).easing(Easing::EASE_OUT)];
+/// What cannot be seen and is still drawn: rune leaves out what is wholly transparent, and does not take it up again for a fade alone (rune 6e57ad774), so an indicator that began at 0 never came.
+const UNSEEN: f32 = 0.004;
+const LOADING_BEATS: &[Beat] = &[Beat::new(0.0).opacity(UNSEEN), Beat::new(LOADING_FADE).opacity(1.0).easing(Easing::EASE_OUT)];
 
 /// The keyframes of an indicator that shows late: invisible for [`LOADING_DELAY`], then in.
 pub fn loading_in() -> Sequence {
