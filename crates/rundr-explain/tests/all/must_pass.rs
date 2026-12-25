@@ -1,4 +1,4 @@
-//! The must-pass rules of ARCHITECTURE.md section 9 that concern the generator, one named test each. Rules 1, 2, 3
+//! The rules the walkthrough generator must never break, one named test each. Rules 1, 2, 3
 //! and 5 run the `rundr explain generate` command in-process against the fake `claude`; rule 4 runs the checks.
 use crate::common;
 

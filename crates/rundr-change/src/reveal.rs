@@ -1,5 +1,5 @@
 //! Which parts of the diagram show at which step, pure. The layout never changes between steps ([`super::diagram`]); only
-//! these states do. Port of `tools/explain-mr/src/renderer/walkthrough/reveal.ts`, with the times in seconds.
+//! these states do. Times are in seconds.
 //!
 //! A node enters at the first step that focuses it or draws an edge to it; an edge enters at the first step that lists it.
 //! What no step ever names joins quietly: a node at the last step, an edge once both its ends show.

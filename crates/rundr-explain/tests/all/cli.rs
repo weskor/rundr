@@ -1,4 +1,4 @@
-//! Port of `tests/unit/gen/cli.test.ts` (without the Electron `open` command) plus `import`: the commands run
+//! The `rundr explain` commands (`generate`, `import`) run
 //! in-process against the fake `claude` and a real repository.
 use crate::common;
 
@@ -279,7 +279,7 @@ mod usage {
 mod import {
     use super::*;
 
-    /// An Electron-style data folder with two sessions.
+    /// An explain-mr data folder with two sessions.
     fn electron_tree(root: &Path) -> PathBuf {
         let dir = root.join("electron");
         let a = dir.join("sessions/repo-aaaaaaaa/111111111111..222222222222");
@@ -317,20 +317,20 @@ mod import {
         let src = electron_tree(&w.repo.work.path);
         let mine = w.repo.work.path.join("home/explain/sessions/repo-aaaaaaaa/111111111111..222222222222");
         fs::create_dir_all(&mine).expect("mine");
-        fs::write(mine.join("walkthrough.json"), "MINE, newer than the Electron one\n").expect("mine file");
+        fs::write(mine.join("walkthrough.json"), "MINE, newer than the imported one\n").expect("mine file");
 
         let ran = w.cli(&["import", src.to_str().expect("utf-8"), "--json"]);
         assert_eq!(ran.code, 0, "{}", ran.stderr);
         let result = &Ran::json_lines(&ran.stdout)[0];
         assert_eq!((&result["copied"], &result["existing"]), (&json!(2), &json!(1)));
-        assert_eq!(fs::read_to_string(mine.join("walkthrough.json")).expect("kept"), "MINE, newer than the Electron one\n");
+        assert_eq!(fs::read_to_string(mine.join("walkthrough.json")).expect("kept"), "MINE, newer than the imported one\n");
         assert!(mine.join("coverage.json").is_file());
 
         // A second import changes nothing and says so.
         let again = w.cli(&["import", src.to_str().expect("utf-8"), "--json"]);
         let result = &Ran::json_lines(&again.stdout)[0];
         assert_eq!((&result["copied"], &result["existing"]), (&json!(0), &json!(3)));
-        assert_eq!(fs::read_to_string(mine.join("walkthrough.json")).expect("kept"), "MINE, newer than the Electron one\n");
+        assert_eq!(fs::read_to_string(mine.join("walkthrough.json")).expect("kept"), "MINE, newer than the imported one\n");
     }
 
     #[test]

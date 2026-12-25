@@ -106,7 +106,7 @@ if [ "$tier" = changed ]; then
     fi
   done <<<"$choice"
   if [ ${#chosen[@]} -eq 0 ]; then
-    echo "changed: no crate's files changed (docs, scripts and tools/ have no crate tests: scripts/guardrails.sh checks them); no test to run"
+    echo "changed: no crate's files changed (docs and scripts have no crate tests: scripts/guardrails.sh checks them); no test to run"
     LOOK_CARGO_ARGS="${cargo_args[*]:-}" exec scripts/census.sh --changed --jobs 4
   fi
   # `--features rundr/dev` (the developer build: the fake core and the rest) names a package that must be selected, and rundr depends on every crate, so it is always one.

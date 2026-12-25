@@ -1,9 +1,8 @@
-//! The data of a change review, as serde structs that read and write the same JSON as the TypeScript
-//! reference (`tools/explain-mr/src/shared/types.ts`): same field names, `camelCase` where the TS has it,
-//! optional fields left out when empty. A file written by either side loads on the other.
+//! The data of a change review, as serde structs. The JSON is a format people have on disk (explain-mr, the tool this
+//! grew out of, wrote it too, and `rundr explain import` reads its files): `camelCase` names, optional fields left out
+//! when empty.
 //!
-//! Three differences from the TS types, none visible in the JSON: `DiffModel` is [`DiffIndex`], `Hunk.ref` is the
-//! field `ref_`, and `version: 1` is the type [`Version`], which only accepts that one number.
+//! Two names differ from the JSON: `ref` is the field `ref_`, and `version: 1` is the type [`Version`], which only accepts that one number.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -123,7 +122,7 @@ pub struct DiffFile {
     pub hunks: Vec<Hunk>,
 }
 
-/// The diff between two commits (`DiffModel` in the TS).
+/// The diff between two commits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffIndex {
     pub base: Sha,

@@ -23,8 +23,7 @@
 //!     most 120 characters;
 //! 14. a step's optional `questions` is 0 to 3 texts of at most 160 characters.
 //!
-//! Every failed rule adds one reason that names the step, node or edge. Port of
-//! `tools/explain-mr/src/core/gen/validate.ts`, with rules 8 to 14 added.
+//! Every failed rule adds one reason that names the step, node or edge.
 
 use std::collections::HashSet;
 

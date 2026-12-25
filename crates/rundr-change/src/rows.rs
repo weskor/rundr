@@ -1,7 +1,6 @@
 //! The Review buffer as data, pure. A diff becomes one flat list of rows (file, hunk, collapsed bar, revealed
 //! unchanged line, changed line); every motion and every search step is a function from the rows and a cursor
-//! index to a new cursor index. Nothing here draws or touches the window. Port of
-//! `tools/explain-mr/src/renderer/review/rows.ts`.
+//! index to a new cursor index. Nothing here draws or touches the window.
 //!
 //! The rows come from the kit's [`DiffState`] (its files, which are collapsed, how many lines of each unchanged
 //! range are still hidden) and [`Reveals`], the app's own record of how many lines of each range were opened from

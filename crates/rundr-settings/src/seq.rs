@@ -1,7 +1,6 @@
 //! The Change view's keys that are more than one key: `gg`, `]c`, `[c`, `]g`, `[g`, `z o`, `z a`, `d d`, the bare `]` and `[`, and the
 //! `space` keys (`space s` the steps, `space n` the notes, `space f` files, `space c` the commit picker, `space g` the repository, `space e` the summary, `space t` the file tree, `space o` the keys into it, `space u` mute, `space m` the Map, `space p` the Read | Play layout, `space r` the notices). A `rune::Chord` is one key, so these live here, with fixed defaults
-//! (they are not remappable; the single keys are, in the `change` section of keys.json). Port of the sequencer in
-//! `tools/explain-mr/src/renderer/keys.ts`, which decides the rules:
+//! (they are not remappable; the single keys are, in the `change` section of keys.json). The rules:
 //!
 //! - A key that is also the start of a longer sequence (`]` next to `] c`) waits [`HELD`] for the next key. When
 //!   that key does not continue the sequence, the short one fires at once and the key is then handled on its own:
@@ -10,8 +9,7 @@
 //! - The time is the window's clock in seconds (`Tx::clock`, which a headless run steps virtually), so a script
 //!   and a person see the same waits.
 //!
-//! One rule differs from the reference: Escape with keys pending drops them and does nothing else (the reference
-//! drops them and then also acts as Escape, which here would take a selection or a panel off the view on the way out of a half-typed `g`).
+//! Escape with keys pending drops them and does nothing else (acting as Escape too would take a selection or a panel off the view on the way out of a half-typed `g`).
 
 use rune::{Key, KeyEvent};
 

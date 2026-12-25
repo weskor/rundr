@@ -168,49 +168,11 @@ The window is a client: the store is the truth, `live.json` in the same folder c
 
 ### Which crate do I touch
 
-| To change … | Touch |
-|---|---|
-| a setting, `settings.json`, the keymap, a notification kind, a row of a settings page | `crates/rundr-settings` |
-| a colour, a token, the card, a button, a dialog preset, a story's frame, the icons, the diagram views | `crates/rundr-ui` |
-| what a feature may list or ask of the window (`Command`, `Registry`, the host traits) | `crates/rundr-kernel` |
-| the Files pane (tree, tabs, previews, file jump, "ask the agent" about lines) | `crates/features/files` |
-| Search in files, Rewind, Tips, Dictation | `crates/features/{find-files,rewind,tips,dictation}` |
-| the folders of the sidebar's Spaces list and the fold of a repository's worktrees (commands, menu rows, heads; the model is `rundr_core::space_folders`) | `crates/features/spaces`, `crates/rundr-core/src/space_folders.rs`; the list is `app/src/views/sidebar/spaces.rs` |
-| the Repositories page (the open requests of every repository with a space, the poll, the checkout of a request; git's half is `rundr_core::worktree`, shared with New worktree) | `crates/features/repositories`, `crates/rundr-core/src/worktree.rs`, `crates/rundr-explain/src/forge/open_requests.rs` |
-| updates (the updater, its feed and key, `--install-linux`, the sidebar's row, the dialog, the version row of Settings) | `crates/features/updates` over Rune's `rune-update`; the window's part is one start in `app/src/main.rs` |
-| the ports a terminal listens on (the chip in the pane's header, its poll, the finding is `rundr_core::ports`) | `crates/features/ports`, `crates/rundr-core/src/ports.rs` |
-| Open in (editors, the menu rows), the New worktree dialog | `crates/features/{open-in,worktree}` |
-| the Automations page (list, inspector, editor, Test panel, marks) | `crates/features/automations-ui`; the engine is `crates/rundr-automations` and runs as its own process (`crates/rundr-service`, `rundr automation serve`); the window is its client (`app/src/automations.rs`: it reads the store, watches it and sends commands over one channel) |
-| the skills rundr carries, `rundr skill …`, installing them for agents | `crates/rundr-skills` (`docs/skills.md`); the window's part is one line in `app/src/main.rs` |
-| the Agent panel (what an agent shows in the side region and the answers a person gives, `docs/agent-panel.md`) | `crates/features/agent-panel` (the window's half: `app/src/hosts/agent_panel.rs`); the content is `crates/rundr-show`, the engine keeps it (`crates/rundr-automations/src/engine/show.rs`, `src/showfile.rs`) and `rundr show` is `crates/rundr-service/src/show.rs`, `show_cli.rs` |
-| the Settings page, its search, the shortcut editor, `keys.json` | `crates/features/settings`; the rows of Open in, Walkthrough, tools and Automations are `app/src/settings_page/` |
-| the paste rule and its question, the link question, find in a terminal | `crates/features/terminal-safety` |
-| what a change is: the rows, the sources, coverage, notes, threads, the walkthrough's state and player, what is safe to draw of a forge's text, the machines of a load | `crates/rundr-change` |
-| the Overview of the Changes view (the request, its checks, the discussion, the description, the commits) | `crates/features/overview` |
-| Review (the diff, the file tree and filter, notes, threads and the composer, the sources: commits, "Since…", the uncommitted changes, telling the agent) | `crates/features/review` |
-| the Walkthrough (Read, Play, the steps and the rest, the figures, making a walkthrough, the person's instructions for it) | `crates/features/walkthrough` |
-| the side region (the Changes and Files panels beside the terminals: its machine, the divider, the widths, the held resizes, what `ui.json` keeps of it, its strip and card) | `crates/features/side`; its driver in the window is `app/src/side/` |
-| the floating pane (its machine, the gesture on its card, what `ui.json` keeps, the card and the capsule); its driver in the window is `app/src/float/` | `crates/features/float` |
-| how the three modes make one view (the card's content and its header, the keys' one `match`, the notices, the poll), the sidebar, the command table | `app/src/` (`change/`, `views/`, `commands.rs`, `dispatch.rs`) |
+The table is in `AGENTS.md`, "Which crate do I touch": one table, kept there because it is what a person or an agent reads first.
 
-### What is a crate and what is not (yet)
+### What a feature asks of the window
 
-| Crate | Host trait (what each method is for) |
-|---|---|
-| `rundr-feature-open-in` | `OpenInHost: SettingsHost`: `open_in_pane` (the "Open in rundr" row asks the Files pane) |
-| `rundr-feature-worktree` | `WorktreeHost: ShellHost + DialogHost`: the state, the overlay stack, the model of spaces, `space.new`, the work off the UI thread |
-| `rundr-feature-tips`, `-rewind`, `-dictation`, `-find-files` | `TipsHost`, `RewindHost` (`send_to_agent`), `DictationHost` (`input_field`, `paste_into_terminal`, `spawn`), `FindFilesHost` (`hit_menu`, `open_file`, `space_folder`, the overlay) |
-| `rundr-feature-files` | `FilesHost: SettingsHost + DialogHost + DiagramHost`: the pane's state and what `ui.json` keeps, where a space's folder is, the drawn menus, the open-in rows (`open_in_rows`, `open_in_pick`, `open_in_editor`), the agent prompt's shared field, the threads (`spawn`, `spawn_check`) |
-| `rundr-feature-automations-ui` | `AutosHost: SettingsHost + DialogHost + Commands`: the page's state, the engine, the clock, the engine as a `Client` (a read-only copy of the store and the one way to ask for a change), starting it, the terminals that are live, the menus |
-| `rundr-feature-settings` | `PageHost: SettingsHost + DialogHost` and `PageView` (the page's entries): the page's state (`Page<A>`), what happens when it opens, the machines, the keys the editor made the window's (`set_keys`); the keys' commands are `rundr_settings::keys::Catalog`, installed by the window |
-| `rundr-feature-overview` | `OverviewHost: ChangeHost + RequestFacts + Commands + Opener + SettingsHost + DiagramHost` (3 methods): what a row opens in Review (`goto_thread`, `pick_commit`, `open_worktree`). The Change view of a space, the request watcher's facts (`request(space)`: one value), "Try again" and the request in the browser (`run`) and the system's opener are the shared traits; the page's own state and the diagrams' zoom are data of the view (`OverviewViews`); the scenes' state is `OverviewScenes` |
-| `rundr-feature-walkthrough` | `WalkHost: ChangeHost + Effects + WalkReview + WalkSpeech + WalkDialogs + SettingsHost + DialogHost + DiagramHost + PopupHost` (6 methods): the window-level state (`walk`), the keyboard's rule (`view_is_free`), the Play divider (`set_walk_split`), the note field it shares with Review (`note_edit`). `WalkReview` (10): what Review shows for it (`show_step`, `open_in_review` and its kin, `change_step`, `open_summary`, `ask_the_agent`, `line_card`); `WalkSpeech` (2): the narration's voice (`speech_sync`, `voice`: AVSpeech stays in the window); `WalkDialogs` (4): the dialogs on the overlay stack; `WalkScenes` (1): the scenes' state |
-| `rundr-feature-review` | `ReviewHost: ChangeHost + RequestFacts + ReviewRequests + ReviewAgents + ReviewDialogs + ReviewModes + Effects + Opener + SettingsHost + DialogHost + PopupHost` (12 methods): the window-level state and the map of Change views (`review`, `views_map`, `change_fresh_view`, `next_load`, `forget_chips`), the folders of spaces (`folder_for`), what floats over the view (`window_floats`), Open in (`open_in_menu`), the view's keys (`close_change`, `change_key`, `change_sequence`). `ReviewRequests` (3): reading and refreshing the request, the account's login; `ReviewAgents` (8): the agents a question reaches; `ReviewDialogs` (8): the preview of telling the agent, the review being sent; `ReviewModes` (5): what Review asks of the Walkthrough and the Overview; `ReviewScenes` (1): the scenes' state |
-| `rundr-feature-spaces` | `SpacesHost` (5 methods): the model, the folders and folds `ui.json` keeps, saving them, and which spaces move with a space |
-| `rundr-feature-ports` | `PortsHost: Effects + Opener + ShellHost` (5 methods): the state (`ports`, `ports_mut`), which terminals are worth looking at (`port_targets`: the space on screen, this computer's, with the core's pid), the pane that has the keyboard (`focused`), the worker whose answer draws a frame only on a change (`spawn_check`) |
-| `rundr-feature-terminal-safety` | `SafetyHost: SettingsHost + DialogHost`: the state, the terminal of a slot, the keyboard, the two questions on the overlay stack (`Gate`) |
-| `rundr-feature-side` | `SideHost` (8 methods: the region's own controls, each a verb the window turns into events of the machine) and, below it, `rundr_ui::window::Panels` (5: which panel is in front, whether the keyboard is in the region, how wide it is laid out, open and close a panel), which `FilesHost` extends and the Changes features reach through `ChangeHost::change_front`. The state is `Ui.side` (what `ui.json` keeps, per space) and `Rundr.side` (the divider's gesture, the held resizes); the hooks of a panel that comes in front or goes (`panel_shown`, `panel_hidden`, `panel_closed`) are the window's, in `app/src/side/mod.rs` |
-
+A feature's host trait is declared in its own `src/lib.rs` (or `src/host.rs`) and says at each method what it is for; `scripts/guardrails/arch-hosts.txt` lists them all with their sizes, and `app/src/hosts/` holds the window's side.
 What the three features that draw the Changes view share is declared once, below them, and implemented once in `app/src/hosts/change.rs`:
 
 | Trait | Where | What it is (methods) |

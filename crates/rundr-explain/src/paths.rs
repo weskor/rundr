@@ -1,6 +1,6 @@
 //! Where sessions live: `<data_home>/sessions/<repoKey>/<base12>..<head12>/`; a worktree's uncommitted changes (see [`crate::worktree`]) are at
 //! `<repoKey>/<head12>..worktree`, which no pair of commit ids can be named. Nothing is ever written into the
-//! reviewed repository. Port of `tools/explain-mr/src/core/paths.ts`, with rundr's own home as the root.
+//! reviewed repository.
 
 use std::error::Error;
 use std::ffi::OsStr;

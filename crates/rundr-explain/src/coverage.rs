@@ -1,6 +1,6 @@
 //! Read coverage, pure. The unit is a changed line (`+` or `-`). Lockfiles, deleted files and binary files are
-//! outside every total, and so are files with no changed lines at all. Port of
-//! `tools/explain-mr/src/shared/coverage.ts`, plus the walkthrough step check and the closing summary.
+//! outside every total, and so are files with no changed lines at all. Also the walkthrough step check and
+//! the closing summary.
 
 use std::collections::{BTreeMap, BTreeSet};
 

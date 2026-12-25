@@ -1,6 +1,6 @@
 //! Session files on disk: `session.json`, `walkthrough.json`, `coverage.json`, `notes.json`. Writes are atomic (temp
 //! file in the same directory, fsync, rename); two windows on one session race as last writer wins. A file that
-//! cannot be used is renamed aside, never silently overwritten. Port of `tools/explain-mr/src/core/store.ts`.
+//! cannot be used is renamed aside, never silently overwritten.
 //!
 //! Functions take the session directory (see [`crate::paths::session_dir`]), so a test or another root needs no
 //! environment variable.

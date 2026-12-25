@@ -1,6 +1,5 @@
 //! Every child process this crate starts goes through [`run_git`] or [`run_tool`]: `std::process::Command` with an
 //! argument array (never a shell), a cleaned environment, a byte cap on stdout and a timeout that kills the child.
-//! Port of `tools/explain-mr/src/core/git.ts`.
 
 use std::collections::BTreeMap;
 use std::error::Error;

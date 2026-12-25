@@ -1,8 +1,7 @@
 //! The Walkthrough player's state and clock, pure. A narration becomes words with start and end times ([`schedule`]); one
 //! [`Walk`] holds the current step, whether it plays, how it was arrived at and the position inside it; the window's side
 //! ([`super::playback`]) feeds it the app clock (`Tx::clock`, which a headless run steps virtually) and draws it
-//! ([`super::player`]). Port of `tools/explain-mr/src/renderer/walkthrough/` (`schedule.ts`, `clock.ts`, `arrival.ts`),
-//! with the times in seconds.
+//! ([`super::player`]). Times are in seconds.
 //!
 //! - **Schedule**: a word of five letters lasts one beat (`60 / wpm`); shorter and longer words scale with their letters,
 //!   inside a floor and a ceiling, and a word that ends a sentence or a clause is followed by a pause.

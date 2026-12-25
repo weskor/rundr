@@ -1,5 +1,4 @@
 //! Dependency lockfiles: their hunks stay in the diff but are outside every coverage total.
-//! Port of `tools/explain-mr/src/shared/lockfiles.ts`.
 
 const LOCKFILES: [&str; 19] = [
     "Cargo.lock",

@@ -1,7 +1,7 @@
 //! The Review dwell rule, pure: a changed line counts as seen once it has stayed inside the viewport for the dwell time
 //! without a break. The tracker knows lines and clock readings only; the caller decides when watching is allowed at all
 //! (window active, view in front in Review, nothing floating over it, a key pressed) and clears the tracker when it is
-//! not. Port of `tools/explain-mr/src/renderer/review/dwell.ts`.
+//! not.
 //!
 //! The time is the window's clock in seconds (`Tx::clock`, which a headless run steps virtually), so a script and a
 //! person see the same waits. A line is due when `now >= since + dwell`: computed the same way where the caller asks for

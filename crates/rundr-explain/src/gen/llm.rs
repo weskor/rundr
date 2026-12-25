@@ -1,7 +1,7 @@
 //! The place `claude` is run: `claude -p` with every tool, MCP server, slash command and setting source off,
 //! the prompt on stdin, in an empty scratch directory, with the stripped environment from [`super::env`]. The child
 //! leads its own process group so a timeout, a cancel or a runaway answer takes down everything it started (the
-//! `claude` on PATH may be a wrapper script). Port of `tools/explain-mr/src/core/gen/llm.ts`. The pieces that run any
+//! `claude` on PATH may be a wrapper script). The pieces that run any
 //! CLI (`run`, the scratch directory, the error type) are shared with [`super::omp`], which runs omp.
 //!
 //! Everything blocks. A run polls its [`Cancel`] and its deadline every few milliseconds, so the cancelling side is

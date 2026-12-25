@@ -1,9 +1,8 @@
 //! The core of rundr's change review ("explain MR"): the data model, git access, diff parsing, sessions on disk,
-//! coverage, note anchors, repository search and the flag parser. A Rust port of the logic of
-//! `tools/explain-mr/` (the Electron reference). No UI and no async: every call blocks, so the app runs them on a
+//! coverage, note anchors, repository search and the flag parser. No UI and no async: every call blocks, so the app runs them on a
 //! worker thread. No dependency on rune.
 //!
-//! - [`model`]: serde structs that read and write the reference's JSON.
+//! - [`model`]: serde structs that read and write the JSON on disk.
 //! - [`git`]: every child process (`run_git`, `run_tool`): argument arrays, cleaned env, byte cap, timeout.
 //! - [`diff`]: [`diff::parse`] and [`diff::load`] build a [`model::DiffIndex`]; hunk ids and refs are defined there.
 //! - [`change`]: [`change::resolve`] (commit, range, PR) and [`change::for_space`] (a worktree's committed work).

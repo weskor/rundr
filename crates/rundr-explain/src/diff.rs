@@ -1,6 +1,5 @@
 //! The diff between two commits as a [`DiffIndex`]. Paths and statuses come from `git diff --raw -z` (never
 //! unquoted from the patch text); hunks come from the patch, matched to the raw entries in order.
-//! Port of `tools/explain-mr/src/core/diff.ts`.
 
 use std::fmt::Write as _;
 use std::path::Path;

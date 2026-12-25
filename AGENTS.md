@@ -4,7 +4,7 @@ rundr is a desktop client, in Rust with the rune UI framework, for herdr-core (`
 keep running in the core when the window closes. Its Changes view is where a person reads and reviews what an agent changed (diff, notes, threads, a generated walkthrough, the request on the forge).
 Automations run without the window: `rundr automation serve` is the same binary as a process of its own. `README.md` is the product, `docs/guide.md` what it does in detail, `docs/development.md` the build; this file is the shortest road into the code.
 
-Read this file, then only the section of a long doc your task names: `docs/architecture.md` ("Explicit state machines", "Crate map", "Which crate do I touch", "Testing") and `docs/design-system.md`
+Read this file, then only the section of a long doc your task names: `docs/architecture.md` ("Explicit state machines", "Crate map", "Testing") and `docs/design-system.md`
 ("Tokens", "Rules", "Verification"). Do not read either end to end.
 
 ## Which crate do I touch
@@ -29,11 +29,13 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | folders in the Spaces list, folding a repository's worktrees (the model: `crates/rundr-core/src/space_folders.rs`) | `crates/features/spaces/src/lib.rs` |
 | the Repositories page: open requests over every repository, Review (a worktree of a request's branch; the forge read: `crates/rundr-explain/src/forge/open_requests.rs`) | `crates/features/repositories/src/lib.rs` |
 | updates: the updater, the sidebar's row, the dialog, Settings › Updates | `crates/features/updates/src/lib.rs` (`engine.rs` does the work) |
-| the side region beside the terminals | `crates/features/side/src/lib.rs` (driver: `app/src/side/`) |
+| the side region beside the terminals, the floating pane | `crates/features/side/src/lib.rs` (driver: `app/src/side/`), `crates/features/float/src/lib.rs` (driver: `app/src/float/`) |
+| the ports a terminal listens on (the finding: `crates/rundr-core/src/ports.rs`) | `crates/features/ports/src/lib.rs` |
+| updates: the updater, its feed and key, its row and dialog | `crates/features/updates/src/lib.rs` |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |
 | the automation engine and its process | `crates/rundr-automations/src/lib.rs`, `crates/rundr-service/src/lib.rs` |
-| model CLIs, forge readers, explain-mr logic | `crates/rundr-explain/src/lib.rs` |
+| git, the forge readers, the model CLIs, the making of a walkthrough | `crates/rundr-explain/src/lib.rs` |
 | the window: titlebar, tabs, sidebar, palette, state root, command table, the hosts | `app/src/main.rs` (`views/`, `state.rs`, `commands.rs`, `dispatch.rs`, `hosts/`) |
 
 A new command goes in the command table, the palette and the shortcut editor; a new setting needs a row on the Settings page (`scripts/guardrails.sh tables-check` fails without them).

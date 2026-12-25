@@ -1,5 +1,4 @@
 //! The one parser for the flags that name a change (`--repo --ref --pr --title --description`, or `--change`).
-//! Port of `tools/explain-mr/src/core/args.ts`.
 
 use std::path::{Path, PathBuf};
 

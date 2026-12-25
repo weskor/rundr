@@ -6,7 +6,7 @@
 //
 // A file belongs to the crate whose folder is its longest prefix (`cargo metadata --no-deps`). A crate that depends on a chosen one, through any dependency (normal, build, dev: its tests
 // use the changed code too), is chosen with it, transitively. The manifests that every crate reads (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/`) choose every crate.
-// A file that belongs to no crate (docs, scripts, tools/) chooses nothing.
+// A file that belongs to no crate (docs, scripts) chooses nothing.
 // Prints one line per chosen crate, `crate<TAB>test|vendor<TAB>why` (a vendored OpenCode crate is not a test target of the workspace: the gate leaves it out too, its dependents carry the test),
 // in the order of the workspace; and, on stderr, the files that chose nothing.
 import { execFileSync } from "node:child_process";

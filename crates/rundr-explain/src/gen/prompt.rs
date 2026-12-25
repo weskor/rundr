@@ -1,10 +1,9 @@
 //! Builds the one prompt of a run. Everything that comes from the repository or the forge (title, description,
 //! commit messages, paths, diff lines) sits inside a block fenced by a delimiter that is random per prompt and
 //! checked not to occur in what it fences; the instructions say the block is material to explain, never
-//! instructions. Port of `tools/explain-mr/src/core/gen/prompt.ts`.
+//! instructions.
 //!
-//! Lengths are counted in characters, where the TypeScript counted UTF-16 units; the two agree on everything but
-//! characters outside the Basic Multilingual Plane.
+//! Lengths are counted in characters.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;

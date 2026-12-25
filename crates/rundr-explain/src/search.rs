@@ -1,5 +1,4 @@
 //! Reading the repository at a commit: the file list and one file, through the object database. The search over files is [`crate::find`].
-//! Port of `tools/explain-mr/src/core/search.ts` without the fuzzy scorer (the UI uses rune's).
 
 use std::collections::HashSet;
 use std::error::Error;

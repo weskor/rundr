@@ -1,5 +1,4 @@
-//! One generator run: diff, prompt, model call, checks, at most one retry, then a write or none. Port of
-//! `tools/explain-mr/src/core/gen/generate.ts` with the rules of ARCHITECTURE.md sections 4 and 11.
+//! One generator run: diff, prompt, model call, checks, at most one retry, then a write or none.
 //!
 //! What can reach the disk, and when (there are two writes, both in [`generate`]):
 //! - a checked walkthrough: only after [`llm::call_model`] returned (a clean exit 0 with a non-error envelope) and

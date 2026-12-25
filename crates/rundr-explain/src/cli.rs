@@ -1,6 +1,6 @@
 //! The `rundr explain` command line: `generate` and `import`. Free of process globals (streams, environment, working
 //! directory and the cancel flag live in [`Io`]) so tests run it in-process; [`Io::from_process`] binds it to the
-//! real ones and to SIGTERM/SIGINT. Port of `tools/explain-mr/src/cli/run.ts`.
+//! real ones and to SIGTERM/SIGINT.
 //!
 //! Exit codes: 0 a walkthrough was written, or a change with no hunk to quote got its summary (and `import` copied
 //! what it could); 1 usage or change-resolution error; 2 model CLI failure (cancel included); 3 a walkthrough
@@ -63,7 +63,7 @@ reviewed (exit 1 if it is: repository content is not trusted) and is at most 200
 ($RUNDR_HOME/explain/instructions/<repoKey>.md, edited in the app), else the global ones (settings.json, explain_instructions); --no-instructions ignores all of
 them. The walkthrough records where they came from and a SHA-256 of the text, never the text.
 
-import copies the sessions of an Electron explain-mr data folder (<dir>/sessions/**) into rundr's own, and never
+import copies the sessions of an explain-mr data folder (<dir>/sessions/**) into rundr's own, and never
 overwrites a file that is already there.
 
 models prints what a run can use, for support: the providers omp lists (`omp models --json`) with how each can be used (oauth: `omp token <provider> --list`

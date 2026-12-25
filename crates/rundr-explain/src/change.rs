@@ -1,6 +1,6 @@
 //! Turns what the user typed (a commit, a range, a PR number) or the folder of a space into two full commit ids.
 //! User text reaches git only as the operand of `rev-parse --verify --end-of-options`; every later command gets the
-//! 40-hex ids that came back. Port of `tools/explain-mr/src/core/change.ts`, plus [`for_space`].
+//! 40-hex ids that came back.
 
 use std::error::Error;
 use std::fmt;

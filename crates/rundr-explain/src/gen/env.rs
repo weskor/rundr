@@ -1,6 +1,6 @@
 //! The environment the model CLI runs in. An allowlist first (only what a subscription login needs to start: where
 //! the binary and its config live, locale, proxy and CA settings), then a denylist over what is left, so a key can
-//! never arrive under a name the allowlist lets through. Port of `tools/explain-mr/src/core/gen/env.ts`.
+//! never arrive under a name the allowlist lets through.
 
 use std::path::Path;
 
