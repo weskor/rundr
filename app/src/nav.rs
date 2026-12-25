@@ -110,7 +110,7 @@ impl Rundr {
 impl Rundr {
     /// The regions on screen: what `focus.next_region` walks. A dialog, the palette or a menu holds the keyboard until it closes, so with one open there are none.
     fn regions_present(&self) -> Vec<Region> {
-        if !self.overlays.is_empty() || self.change_menu_open() {
+        if !self.over.overlays.is_empty() || self.change_menu_open() {
             return Vec::new();
         }
         let page = self.page_front();

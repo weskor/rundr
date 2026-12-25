@@ -118,7 +118,7 @@ fn send_types_the_path_into_the_front_spaces_agent_without_enter_and_puts_the_sc
     let space = rt.state.model.active.clone().unwrap();
     rt.state.pump_toasts(&mut Tx::default());
     let text = rt.state.delivery.sent.last(&space).cloned().unwrap_or_else(|| {
-        let screen: Vec<String> = rt.state.terms.values().flat_map(|t| t.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>()).collect();
+        let screen: Vec<String> = rt.state.panes.terms.values().flat_map(|t| t.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>()).collect();
         panic!("typed into the agent: toasts {:?}, asked {:?}, screens {screen:#?}", rt.state.toast_titles(), rt.state.sends.asked)
     });
     let folder = std::fs::read_dir(home.join("rewind")).unwrap().flatten().next().unwrap().path();

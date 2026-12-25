@@ -44,7 +44,7 @@ impl Rundr {
 
     /// Tells the core where terminals are now (its labels are how they are found again after a restart): `tab` of `space`.
     fn relabel(&self, addresses: Vec<String>, space: &str, tab: &str) {
-        let Some(core) = self.core.clone() else { return };
+        let Some(core) = self.link.core.clone() else { return };
         let (space, tab) = (space.to_owned(), tab.to_owned());
         self.host.spawn("rundr-relabel", move |_| {
             for address in addresses {

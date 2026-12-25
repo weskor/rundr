@@ -208,7 +208,7 @@ impl Rundr {
                     return;
                 }
                 self.model.focus_pane(&p);
-                self.swapped.remove(&p);
+                self.panes.swapped.remove(&p);
             }
             C::PaneGo(to) => {
                 if let Some(to) = self.model.focused_pane().and_then(|from| self.neighbor(&from, to)) {
@@ -255,8 +255,8 @@ impl Rundr {
             C::TerminalRightClick { to_program, terminal } => {
                 let to = if to_program { "program" } else { "" };
                 let t = terminal.or_else(|| self.focused_address());
-                let Some(t) = t.filter(|t| self.live.contains_key(t)) else { return self.fail("no such running terminal") };
-                if let Some(core) = self.core.clone() {
+                let Some(t) = t.filter(|t| self.known.live.contains_key(t)) else { return self.fail("no such running terminal") };
+                if let Some(core) = self.link.core.clone() {
                     self.host.spawn("rundr-label", move |_| {
                         if let Err(e) = core.call("terminal.label", json!({ "terminal": t, "labels": { "herdr.right-click": to } })) {
                             tracing::warn!("right-click label: {e:#}");
@@ -265,33 +265,33 @@ impl Rundr {
                 }
             }
             C::TerminalKill { terminal } => {
-                if !self.live.contains_key(&terminal) {
+                if !self.known.live.contains_key(&terminal) {
                     return self.fail(format!("no running terminal {terminal:?}"));
                 }
                 self.kill(&[terminal]);
             }
             C::TerminalPeek { terminal } => {
-                if !self.live.contains_key(&terminal) {
+                if !self.known.live.contains_key(&terminal) {
                     return self.fail(format!("no running terminal {terminal:?}"));
                 }
                 self.open_overlay(Overlay::Peek { address: terminal });
             }
             C::TerminalShow { terminal, pane } => {
                 let pane = pane.or_else(|| self.model.focused_pane());
-                let target = terminal.filter(|t| self.live.contains_key(t));
+                let target = terminal.filter(|t| self.known.live.contains_key(t));
                 if let Some(p) = pane {
                     match target {
                         // One with a pane of its own is shown there.
                         Some(t) if let Some(own) = self.model.pane_of(&t) => {
-                            self.swapped.remove(&p);
+                            self.panes.swapped.remove(&p);
                             self.model.focus_pane(&own);
                         }
                         Some(t) => {
-                            self.swapped.insert(p.clone(), t);
+                            self.panes.swapped.insert(p.clone(), t);
                             self.model.focus_pane(&p);
                         }
                         None => {
-                            self.swapped.remove(&p);
+                            self.panes.swapped.remove(&p);
                         }
                     }
                 }
@@ -318,7 +318,7 @@ impl Rundr {
             }
             // ---- agents
             C::AgentFocus { terminal } => {
-                if !self.live.contains_key(&terminal) {
+                if !self.known.live.contains_key(&terminal) {
                     return self.fail(format!("no running terminal {terminal:?}"));
                 }
                 self.focus_agent(&terminal);
@@ -412,7 +412,7 @@ impl Rundr {
             C::Machines => self.open_overlay(Overlay::Machines),
             C::MachineAdd => self.open_machine_add(),
             C::Palette => {
-                self.palette = Default::default();
+                self.over.palette = Default::default();
                 self.page.shortcuts.rebind = rundr_settings::recorder::State::Idle;
                 self.open_overlay(Overlay::Palette);
                 return;
@@ -479,7 +479,7 @@ impl Rundr {
                     HeldAct::Discard { confirmed: true } => {
                         rundr_feature_automations_ui::autos_held_discard_confirmed(self, &workspace, &terminal, asked);
                         // The message's strip goes with it. Asked from the strip with a key (the keyboard was on one of its buttons), the question hands the keyboard back to a button that is gone; asked with a press, the keyboard may be nowhere. Either way the strip's own terminal has it (never nothing, never Close pane).
-                        let strip = self.model.pane_of(&terminal).is_some_and(|pane| self.overlays.owed_opener().is_some_and(|k| k.starts_with("held-") && k.ends_with(&format!("-{pane}"))));
+                        let strip = self.model.pane_of(&terminal).is_some_and(|pane| self.over.overlays.owed_opener().is_some_and(|k| k.starts_with("held-") && k.ends_with(&format!("-{pane}"))));
                         if strip || self.focused_address().as_deref() == Some(terminal.as_str()) { self.model.focus_pane_of(&terminal); self.follow_focus(tx); self.focus_element_ringed(tx, false) } else { self.keyboard_back(tx) }
                     }
                     HeldAct::Discard { .. } => return self.confirm("Discard the held message?", "It is dropped and never sent; the history says it was discarded.", "Discard", "automations.held_discard", json!({ "workspace": workspace, "terminal": terminal, "held": asked, "confirmed": true })),

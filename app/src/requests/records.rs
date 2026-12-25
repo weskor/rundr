@@ -188,7 +188,7 @@ impl Rundr {
             });
         }
         // An answer the person has had in front of them for a few seconds (the Changes panel shown, the window active) is seen: its dot goes and the Overview's list lets it go.
-        if self.window_active && !crate::scenes::requested() && let Some(space) = self.change_front().map(str::to_owned) {
+        if self.look.window_active && !crate::scenes::requested() && let Some(space) = self.change_front().map(str::to_owned) {
             let now = rundr_service::system_now();
             let seen: Vec<String> = self.sends.ledger.records(&space).iter().filter(|r| matches!(r.state, State::Answered { at, .. } if now - at >= 6_000) && r.unseen_answer()).map(|r| r.id.clone()).collect();
             for id in seen {
@@ -201,9 +201,9 @@ impl Rundr {
 
     /// The core's record of each terminal moves the records that follow a turn on: called when the core's terminals were listed or one reported, and by the poll.
     pub fn records_follow(&mut self, tx: &mut Tx) {
-        let listed = self.listed_once && self.core.is_some() || crate::scenes::seams_allowed();
+        let listed = self.link.listed_once && self.link.core.is_some() || crate::scenes::seams_allowed();
         let now = rundr_service::system_now();
-        let live = self.live.clone();
+        let live = self.known.live.clone();
         let terminal = |a: &str| fact_of(&live, a);
         // Records kept in memory (no repository, or a scene): the same events.
         for (space, id, event) in self.sends.ledger.memory_events(listed, &terminal) {
@@ -319,7 +319,7 @@ impl Rundr {
         if count == 0 {
             return None;
         }
-        let record = self.live.get(&held.terminal);
+        let record = self.known.live.get(&held.terminal);
         let agent = record.and_then(|r| r.program_name()).unwrap_or("the agent").to_owned();
         let waiting = match record.and_then(|r| r.status()) {
             Some("working") => Some("waiting for it to finish".to_owned()),

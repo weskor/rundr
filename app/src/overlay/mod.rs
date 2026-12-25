@@ -36,7 +36,7 @@ impl Rundr {
 
     /// The peek of the terminal `address` closes because the terminal has gone or has become a tab (a peek of another terminal stays).
     pub fn finish_peek(&mut self, address: &str) {
-        if self.overlays.iter().any(|o| matches!(o, Overlay::Peek { address: a } if a == address)) {
+        if self.over.overlays.iter().any(|o| matches!(o, Overlay::Peek { address: a } if a == address)) {
             self.finish_overlay(Kind::Peek);
         }
     }
@@ -48,33 +48,33 @@ impl Rundr {
     }
 
     fn overlay_event(&mut self, event: Event) {
-        for effect in self.overlays.send(event) {
+        for effect in self.over.overlays.send(event) {
             if effect == Effect::ResetHelp {
-                self.help_search = rune::TextEdit::new("");
+                self.over.help_search = rune::TextEdit::new("");
             }
         }
     }
 
     /// What the last view build found: the controls an overlay would return the keyboard to that are not in the window. The next turn hears of them.
     pub fn overlay_openers_missing(&self, keys: Vec<String>) {
-        *self.overlay_gone.borrow_mut() = keys;
+        *self.over.gone.borrow_mut() = keys;
     }
 
     /// The window's turn (every poll): the overlays opened since the last one learn what held the keyboard, and one that closed without doing anything gives it back.
     /// True when the keyboard was moved.
     pub fn overlays_turn(&mut self, tx: &mut Tx) -> bool {
-        if self.overlay_drawn.take() {
-            self.overlays.send(Event::Drawn);
+        if self.over.drawn.take() {
+            self.over.overlays.send(Event::Drawn);
         }
-        for key in self.overlay_gone.take() {
-            self.overlays.send(Event::Gone(key));
+        for key in self.over.gone.take() {
+            self.over.overlays.send(Event::Gone(key));
         }
-        if !self.overlays.wants_turn() {
+        if !self.over.overlays.wants_turn() {
             return false;
         }
         let focused = tx.focused().map(str::to_owned);
         let mut moved = false;
-        for effect in self.overlays.send(Event::Turn { focused }) {
+        for effect in self.over.overlays.send(Event::Turn { focused }) {
             match effect {
                 Effect::Return(key) => tx.return_focus(key, false),
                 Effect::Blur => tx.blur(),

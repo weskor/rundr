@@ -67,7 +67,7 @@ fn typed(_rt: &Runtime<Rundr>) -> Vec<(String, Vec<u8>)> {
 }
 
 fn open_dialog(rt: &Runtime<Rundr>, which: fn(&Overlay) -> bool) -> bool {
-    rt.state.overlays.iter().any(which)
+    rt.state.over.overlays.iter().any(which)
 }
 
 fn paste_open(rt: &Runtime<Rundr>) -> bool {
@@ -161,7 +161,7 @@ fn dont_ask_again_writes_the_setting_and_the_next_paste_goes_straight_through() 
 #[test]
 fn a_program_that_asked_for_bracketed_paste_takes_a_script_whole_but_the_end_marker_asks() {
     let (mut rt, _home) = window("pane");
-    rt.state.terms["p1"].term.write(b"\x1b[?2004h");
+    rt.state.panes.terms["p1"].term.write(b"\x1b[?2004h");
     paste(&mut rt, "a\nb\x1b[31m\n");
     assert!(!paste_open(&rt), "several lines and an escape are the program's to take whole");
     assert_eq!(typed(&rt), [("p1".to_owned(), b"\x1b[200~a\nb\x1b[31m\n\x1b[201~".to_vec())]);
@@ -324,7 +324,7 @@ fn an_osc_8_link_in_the_grid_carries_its_text_to_the_question() {
     let (mut rt, _home) = window("pane");
     let opened = recorder();
     let (target, shown) = {
-        let term = &rt.state.terms["p1"].term;
+        let term = &rt.state.panes.terms["p1"].term;
         term.write(b"\x1b[H\x1b[2J\x1b]8;;https://evil.example/login\x07https://bank.example\x1b]8;;\x07");
         let cell = (30.0, term.cell_px().1 as f32 / 2.0);
         term.link_with_text_at(cell).expect("the link is under the pointer")
@@ -353,23 +353,23 @@ fn the_find_bar_opens_over_the_terminal_searches_the_scrollback_and_keeps_every_
     assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some("term-find-input")).unwrap().focused, "its field has the keys");
     rt.paste("warning");
     frames(&mut rt, 3);
-    let status = rt.state.terms["p1"].term.find_status().expect("a find is on");
+    let status = rt.state.panes.terms["p1"].term.find_status().expect("a find is on");
     assert_eq!((status.total, status.current), (9, Some(0)), "nine matches in the screen and the scrollback, the newest first");
     assert_eq!((text_of(&rt, "term-find-at"), text_of(&rt, "term-find-total")), ("1".to_owned(), "9".to_owned()));
     // Enter goes older, Shift Enter newer, and past the ends it goes round.
     press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().current, Some(1));
+    assert_eq!(rt.state.panes.terms["p1"].term.find_status().unwrap().current, Some(1));
     assert_eq!(text_of(&rt, "term-find-at"), "2");
     rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
     rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
     frames(&mut rt, 3);
-    assert_eq!(rt.state.terms["p1"].term.find_status().unwrap().current, Some(8), "back from the newest is the oldest");
+    assert_eq!(rt.state.panes.terms["p1"].term.find_status().unwrap().current, Some(8), "back from the newest is the oldest");
     assert!(typed(&rt).is_empty(), "nothing typed in the bar went to the shell");
     // Escape closes it, takes the lights off and the keys are the terminal's again.
     press(&mut rt, Key::Escape);
     assert!(!has(&rt, "term-find"));
-    assert_eq!(rt.state.terms["p1"].term.find_status(), None, "the matches are no longer lit");
-    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some(rt.state.terms["p1"].term.key().as_str())).unwrap().focused, "the terminal has the keys");
+    assert_eq!(rt.state.panes.terms["p1"].term.find_status(), None, "the matches are no longer lit");
+    assert!(rt.elements().iter().find(|e| e.key.as_deref() == Some(rt.state.panes.terms["p1"].term.key().as_str())).unwrap().focused, "the terminal has the keys");
     press(&mut rt, Key::Text("x".into()));
     assert_eq!(typed(&rt), [("p1".to_owned(), b"x".to_vec())], "and now a key goes to the shell");
 }
@@ -500,7 +500,7 @@ fn a_path_outside_the_space_folder_asks_before_anything_of_it_is_shown() {
     let (mut rt, _home) = window("files-tree");
     rt.update(|s, tx| s.run("files.open", serde_json::json!({ "path": "/etc/hosts", "line": 1 }), tx));
     frames(&mut rt, 3);
-    assert!(!rt.state.overlays.is_empty(), "the question is on the stack");
+    assert!(!rt.state.over.overlays.is_empty(), "the question is on the stack");
     assert!(rt.state.files.panes["sp1"].tabs.list.is_empty(), "no tab, so nothing was read");
 }
 
@@ -508,10 +508,10 @@ fn a_path_outside_the_space_folder_asks_before_anything_of_it_is_shown() {
 #[test]
 fn a_path_outside_the_space_asks_before_it_goes_to_the_editor() {
     let (mut rt, _home) = window("split");
-    let key = rt.state.terms.iter().find(|(_, t)| !t.address.contains('/') && rt.state.space_of_address(&t.address).is_some()).map(|(k, _)| k.clone()).expect("a terminal of a space on this computer");
+    let key = rt.state.panes.terms.iter().find(|(_, t)| !t.address.contains('/') && rt.state.space_of_address(&t.address).is_some()).map(|(k, _)| k.clone()).expect("a terminal of a space on this computer");
     let link = rundr_term::PathLink { shown: "/etc/hosts".into(), real: "/etc/hosts".into(), rel: None, dir: false, spot: Default::default() };
     rt.update(|s, tx| s.open_path(&key, &link, true, tx));
-    let asked = rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::Confirm { command, .. } if command == "app.open_in"));
+    let asked = rt.state.over.overlays.iter().any(|o| matches!(o, crate::state::Overlay::Confirm { command, .. } if command == "app.open_in"));
     assert!(asked, "the question is on the stack, and nothing ran before it");
 }
 
@@ -541,9 +541,9 @@ fn with_broken_keys(rt: &mut Runtime<Rundr>) -> std::path::PathBuf {
     rt.update(|s, _| {
         let (keymap, problems) = crate::keys::load();
         s.set_keymap(keymap);
-        s.keys_problems = problems;
+        s.keys.problems = problems;
     });
-    assert!(!rt.state.keys_problems.is_empty(), "the loader named a problem");
+    assert!(!rt.state.keys.problems.is_empty(), "the loader named a problem");
     path
 }
 
@@ -564,7 +564,7 @@ fn the_reserved_key_resets_a_broken_keymap_at_once_and_asks_nothing() {
     frames(&mut rt, 3);
     assert!(taken && !has(&rt, "confirm-ok"), "no dialog stands in the way");
     assert!(!path.exists() && set_aside(&path) == 1, "keys.json was set aside, not deleted");
-    assert!(rt.state.keys_problems.is_empty(), "the default keys are in: {:?}", rt.state.keys_problems);
+    assert!(rt.state.keys.problems.is_empty(), "the default keys are in: {:?}", rt.state.keys.problems);
 }
 
 /// The palette's "Reset keys and view" asks first: Cancel changes nothing, the danger button resets.
@@ -572,7 +572,7 @@ fn the_reserved_key_resets_a_broken_keymap_at_once_and_asks_nothing() {
 fn the_palettes_reset_asks_first_cancel_changes_nothing_and_the_danger_button_resets() {
     let (mut rt, _home) = window("automations-empty");
     let path = with_broken_keys(&mut rt);
-    let problems = rt.state.keys_problems.clone();
+    let problems = rt.state.keys.problems.clone();
     let choose = |rt: &mut Runtime<Rundr>| {
         rt.update(|s, tx| s.choose_palette(rundr_ui::palette_list::Pick::Action("app.reset".into()), tx));
         frames(rt, 3);
@@ -580,8 +580,8 @@ fn the_palettes_reset_asks_first_cancel_changes_nothing_and_the_danger_button_re
     choose(&mut rt);
     assert!(has(&rt, "confirm-ok") && path.exists() && set_aside(&path) == 0, "asked, and nothing is touched yet");
     tap(&mut rt, "confirm-cancel");
-    assert!(!has(&rt, "confirm-ok") && path.exists() && set_aside(&path) == 0 && rt.state.keys_problems == problems, "Cancel changes nothing");
+    assert!(!has(&rt, "confirm-ok") && path.exists() && set_aside(&path) == 0 && rt.state.keys.problems == problems, "Cancel changes nothing");
     choose(&mut rt);
     tap(&mut rt, "confirm-ok");
-    assert!(!path.exists() && set_aside(&path) == 1 && rt.state.keys_problems.is_empty(), "the danger button resets");
+    assert!(!path.exists() && set_aside(&path) == 1 && rt.state.keys.problems.is_empty(), "the danger button resets");
 }

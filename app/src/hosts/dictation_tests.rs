@@ -97,7 +97,7 @@ fn several_lines_into_a_shell_ask_first_like_any_paste_and_nothing_is_typed_unti
     with_fake(&mut s, "x");
     s.toolbox.dictation.force(Phase::Transcribing { attempt: 1, stopped: 0.0 });
     on_heard(&mut s, 1, Heard::Words("first\nsecond\nthird".into()));
-    assert!(matches!(s.overlays.last(), Some(Overlay::PasteGuard)), "the paste question is asked");
+    assert!(matches!(s.over.overlays.last(), Some(Overlay::PasteGuard)), "the paste question is asked");
     assert!(crate::terms::typed().is_empty());
     assert!(s.safety.paste.as_ref().is_some_and(|p| p.text == "first\nsecond\nthird"));
 }
@@ -106,13 +106,13 @@ fn several_lines_into_a_shell_ask_first_like_any_paste_and_nothing_is_typed_unti
 fn words_go_into_the_text_field_that_has_the_keyboard_with_a_space_from_what_is_there() {
     let mut s = state("palette");
     with_fake(&mut s, "x");
-    s.palette.edit = TextEdit::new("go to");
-    s.palette.edit.anchor = 5;
-    s.palette.edit.focus = 5;
-    assert!(matches!(s.overlays.last(), Some(Overlay::Palette)));
+    s.over.palette.edit = TextEdit::new("go to");
+    s.over.palette.edit.anchor = 5;
+    s.over.palette.edit.focus = 5;
+    assert!(matches!(s.over.overlays.last(), Some(Overlay::Palette)));
     s.toolbox.dictation.force(Phase::Transcribing { attempt: 1, stopped: 0.0 });
     on_heard(&mut s, 1, Heard::Words(" the settings ".into()));
-    assert_eq!(s.palette.edit.text, "go to the settings");
+    assert_eq!(s.over.palette.edit.text, "go to the settings");
     assert!(crate::terms::typed().is_empty(), "not into the terminal behind it");
     assert_eq!(*s.toolbox.dictation.phase(), Phase::Idle);
 }

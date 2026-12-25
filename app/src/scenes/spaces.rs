@@ -14,12 +14,11 @@ pub fn rail(s: &mut Rundr) {
 pub fn sidebar(s: &mut Rundr) {
     sidebar_local(s);
     // A second machine with one space, and a third the core knows that is asleep.
-    s.machines = vec![json!({ "name": "vps", "state": "connected" }), json!({ "name": "nas", "state": "asleep" })];
+    s.link.machines = vec![json!({ "name": "vps", "state": "connected" }), json!({ "name": "nas", "state": "asleep" })];
     let agent = json!({ "address": "vps/t20", "argv": ["codex"], "title": "Rotate the keys", "state": "live", "status": { "state": "working", "app": "codex" } });
-    let mut live = s.live.clone();
+    let mut live = s.known.live.clone();
     live.extend(rundr_core::listing::shape_listing(&json!({ "terminals": [agent] })));
-    s.live = live;
-    *s.live_addresses.borrow_mut() = s.live.keys().cloned().collect();
+    s.known.set(live);
     s.model.add_space("vps/sp20", "edge", "/srv/edge", Tab::new("vps/tab20", "main", "vps/p20", "vps/t20"));
     s.model.space_mut("vps/sp20").unwrap().machine = Some("vps".into());
     s.model.set_word("vps/t20", Some("working".into()), Some("codex".into()), true);

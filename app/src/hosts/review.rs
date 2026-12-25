@@ -44,7 +44,7 @@ impl ReviewHost for Rundr {
     }
 
     fn window_floats(&self) -> bool {
-        !self.overlays.is_empty() || self.change_menu_open() || self.change_notices_showing()
+        !self.over.overlays.is_empty() || self.change_menu_open() || self.change_notices_showing()
     }
 
     fn open_in_menu(&mut self, spot: OpenSpot, at: [f32; 2], tx: &mut Tx) {

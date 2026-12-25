@@ -27,7 +27,7 @@ fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
     let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "change-review").unwrap();
     build(&mut s);
     s.settings.notifications = false;
-    s.activity_clock.pin(T0 as u64);
+    s.lists.clock.pin(T0 as u64);
     (s, home)
 }
 
@@ -43,9 +43,9 @@ fn terminal(s: &mut Rundr, pane: &str, address: &str, record: TerminalRecord, ag
     if let Some(word) = record.status() {
         s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
     }
-    s.live.insert(address.to_owned(), record);
+    s.known.live.insert(address.to_owned(), record);
     let term = rundr_term::Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
-    s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
+    s.panes.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
     crate::scenes::agent::install(s, address, agent);
 }
 
@@ -71,7 +71,7 @@ fn send(s: &mut Rundr, agent: &Agent, text: &str) {
 }
 
 fn dialog(s: &Rundr) -> bool {
-    s.overlays.iter().any(|o| matches!(o, Overlay::SendRefused))
+    s.over.overlays.iter().any(|o| matches!(o, Overlay::SendRefused))
 }
 
 fn asked(s: &Rundr) -> Option<(Cause, bool)> {
@@ -264,7 +264,7 @@ fn held_by_the_core() -> (Rundr, rundr_core::fake::Fake, Agent, rundr_testkit::t
     let (core, fake) = fake::start(Options { timing: Timing::REAL, ..Options::default() }).expect("a fake core");
     fake.add_terminal("t1", &["claude"], "/work/rundr", json!({}));
     fake.report("t1", "claude-code", "idle");
-    s.core = Some(core.clone());
+    s.link.core = Some(core.clone());
     let a = idle(&mut s, SceneAgent::idle());
     let viewer = core.attach("t1", 80, 24, json!({})).expect("a viewer");
     core.input(viewer.channel, b"half a sentence");

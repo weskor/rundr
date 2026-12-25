@@ -82,7 +82,7 @@ fn closing_the_panel_ends_no_terminal_and_needs_no_layout_while_a_real_tab_does(
     assert_eq!(s.model.space("sp1").unwrap().tabs.len(), tabs - 1);
     assert!(s.change_front().is_some());
     // With the core's layout gone the panel still closes (it is not in the layout); a real tab does not.
-    s.documents.get_mut("").unwrap().available = false;
+    s.link.documents.get_mut("").unwrap().available = false;
     assert!(is_ok(&run(&mut s, "side.close", Value::Null)));
     assert_eq!(s.side_state(), State::Closed);
     assert!(!is_ok(&run(&mut s, "tab.close", json!({ "id": "tab1" }))), "a real tab needs the layout");
@@ -142,7 +142,7 @@ fn commands_that_need_a_pane_refuse_while_the_panel_is_maximised_over_them_and_a
         let answer = s.run_as(name, args.clone(), true, &mut Tx::default());
         let error = answer["error"].as_str().unwrap_or_else(|| panic!("{name} {args}: {answer}"));
         assert!(error.contains("the side panel is maximised"), "{name}: {error}");
-        assert!(s.overlays.is_empty(), "{name}: no prompt was opened for a pane that is not shown");
+        assert!(s.over.overlays.is_empty(), "{name}: no prompt was opened for a pane that is not shown");
         assert_eq!(written(&s), before, "{name}: the layout is as it was");
         assert_eq!(s.model.focused_pane(), focus, "{name}: the focus is where it was");
     }

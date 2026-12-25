@@ -32,7 +32,7 @@ impl AutosHost for Rundr {
     }
 
     fn now_ms(&self) -> Ms {
-        self.activity_clock.now() as Ms
+        self.lists.clock.now() as Ms
     }
 
     fn workspace_key(&self, space: &str) -> Option<String> {
@@ -44,7 +44,7 @@ impl AutosHost for Rundr {
     }
 
     fn terminal_label(&self, address: &str, cap: usize) -> Option<String> {
-        rundr_core::titles::terminal_label(&self.model, self.live.get(address), address, cap)
+        rundr_core::titles::terminal_label(&self.model, self.known.live.get(address), address, cap)
     }
 
     fn startable(&self) -> Vec<(String, String)> {

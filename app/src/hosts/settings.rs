@@ -41,15 +41,15 @@ impl Rundr {
 
     /// How a machine (`None`: this computer) is reached, as the sidebar and the lists say it: the core's word, and whether its spaces have come.
     pub fn machine_reach(&self, name: Option<&str>) -> Reach {
-        let state = name.and_then(|n| self.machines.iter().find(|m| m["name"] == n).and_then(|m| m["state"].as_str())).unwrap_or("connected");
-        Reach::of(state, name.is_none() || self.documents.get(name.unwrap_or_default()).is_some_and(|sl| sl.layout() == "ready"))
+        let state = name.and_then(|n| self.link.machines.iter().find(|m| m["name"] == n).and_then(|m| m["state"].as_str())).unwrap_or("connected");
+        Reach::of(state, name.is_none() || self.link.documents.get(name.unwrap_or_default()).is_some_and(|sl| sl.layout() == "ready"))
     }
 
     /// This computer first, then the machines of the layout documents, then the ones core lists that have none.
     pub fn machine_list(&self) -> Vec<Machine> {
     let mut names: Vec<Option<String>> = vec![None];
-    names.extend(self.documents.keys().filter(|m| !m.is_empty()).map(|m| Some(m.clone())));
-    for m in self.machines.iter().filter_map(|m| m["name"].as_str()) {
+    names.extend(self.link.documents.keys().filter(|m| !m.is_empty()).map(|m| Some(m.clone())));
+    for m in self.link.machines.iter().filter_map(|m| m["name"].as_str()) {
         if !names.iter().any(|n| n.as_deref() == Some(m)) {
             names.push(Some(m.to_owned()));
         }
@@ -58,8 +58,8 @@ impl Rundr {
         .into_iter()
         .map(|name| {
             let key = name.clone().unwrap_or_default();
-            let slot = self.documents.get(&key);
-            let state = name.as_ref().and_then(|n| self.machines.iter().find(|m| m["name"] == n.as_str()).and_then(|m| m["state"].as_str())).unwrap_or("connected").to_owned();
+            let slot = self.link.documents.get(&key);
+            let state = name.as_ref().and_then(|n| self.link.machines.iter().find(|m| m["name"] == n.as_str()).and_then(|m| m["state"].as_str())).unwrap_or("connected").to_owned();
             let reach = self.machine_reach(name.as_deref());
             let error = slot.and_then(|sl| sl.error.clone());
             let detail = match &error {
@@ -129,17 +129,17 @@ impl PageHost for Rundr {
     }
 
     fn settings_error(&self) -> Option<&str> {
-        self.settings_error.as_deref()
+        self.settings_file.error.as_deref()
     }
 
     fn keys_problems(&self) -> &[String] {
-        &self.keys_problems
+        &self.keys.problems
     }
 
     fn set_keys(&mut self, keymap: Keymap, problems: Vec<String>, stamp: Option<std::time::SystemTime>) {
-        self.keys_stamp = stamp;
+        self.keys.stamp = stamp;
         self.set_keymap(keymap);
-        self.keys_problems = problems;
+        self.keys.problems = problems;
     }
 
     fn choose_color_theme(&mut self, id: &str) {

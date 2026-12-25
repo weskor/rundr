@@ -40,8 +40,8 @@ fn world() -> World {
     let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "automations-empty").expect("the scene");
     build(&mut s);
     let (core, fake) = fake::start(Options::default()).expect("a fake core");
-    s.core = Some(core);
-    s.documents.entry(String::new()).or_default().available = true;
+    s.link.core = Some(core);
+    s.link.documents.entry(String::new()).or_default().available = true;
     fake.add_terminal("t1", &["claude"], "/work/rundr", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" }));
     fake.report("t1", "claude-code", "idle");
     fake.add_terminal("t2", &["claude"], "/work/herdr-core", json!({ "herdr.space": "sp2", "herdr.tab": "tab2" }));
@@ -68,7 +68,7 @@ fn drive(fake: &Fake, address: &str, agent: SceneAgent) -> Arc<Mutex<SceneAgent>
 impl World {
     /// What the core says of its terminals, as the window's own listing shapes it.
     fn refresh(&mut self) {
-        self.s.live = rundr_core::listing::shape_listing(&self.fake.live());
+        self.s.known.live = rundr_core::listing::shape_listing(&self.fake.live());
     }
 
     /// Polls the window as its clock does until `done`, for at most `secs`.
@@ -93,7 +93,7 @@ impl World {
     }
 
     fn pin(&mut self, ms: Ms) {
-        self.s.activity_clock.pin(ms as u64);
+        self.s.lists.clock.pin(ms as u64);
     }
 }
 
@@ -143,7 +143,7 @@ fn a_persons_send_to_a_blocked_agent_is_refused_in_a_dialog_with_copy_and_never_
 fn a_persons_send_to_an_agent_that_never_reported_asks_first_and_type_anyway_is_the_same_call_without_force() {
     let mut w = world();
     w.pin(T0);
-    let record = w.s.live.get_mut("t1").expect("a record for t1");
+    let record = w.s.known.live.get_mut("t1").expect("a record for t1");
     record.status = None;
     record.program = rundr_core::programs::Program { key: "claude".into(), name: "Claude Code".into(), ..Default::default() };
     let a = rundr_automations::ask::Agent { key: "p1".into(), address: "t1".into(), name: "Claude Code".into(), icon: None, tint: false, tab: "tab1".into(), tab_title: "main".into(), main: false, queueable: false };
@@ -176,7 +176,7 @@ fn the_agent_a_person_made_the_workspaces_own_is_the_one_and_a_label_on_a_gone_t
         other => panic!("{other:?}"),
     }
     // The labelled terminal is gone: the label is not found, and asking is back.
-    w.s.live.remove("t5");
+    w.s.known.live.remove("t5");
     w.s.model.remove_tab("tab5");
     assert!(w.s.ask_agents("sp1").iter().all(|a| !a.main), "no agent carries the label any more");
     assert!(!matches!(rundr_automations::ask::choose(w.s.ask_agents("sp1")), rundr_automations::ask::Choice::Many(_)), "one agent is left: it is the one");

@@ -114,15 +114,15 @@ fn dialog_tall(ctx: &Ctx, layer: &mut Vec<El>) -> El {
 use rundr_settings::recorder::{At, Line, State as Recorder};
 
 fn open_palette(s: &mut Rundr) {
-    s.palette = Default::default();
-    s.palette.edit.text = "sp".to_owned();
+    s.over.palette = Default::default();
+    s.over.palette.edit.text = "sp".to_owned();
     s.open_overlay(Overlay::Palette);
 }
 
 /// The palette with "new tab" lit and the recorder in `state`.
 fn open_palette_on(s: &mut Rundr, state: Recorder) {
-    s.palette = Default::default();
-    s.palette.edit.text = "new tab".to_owned();
+    s.over.palette = Default::default();
+    s.over.palette.edit.text = "new tab".to_owned();
     s.page.shortcuts.rebind = state;
     s.open_overlay(Overlay::Palette);
 }

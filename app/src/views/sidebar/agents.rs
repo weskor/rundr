@@ -39,7 +39,7 @@ pub(super) fn section(cx: &Ctx, above: f32) -> El {
     let details = agents::details(&spaces_and_labels);
     let mut rows: Vec<El> = Vec::new();
     for g in &arranged.groups {
-        let folded = s.folded_agents.contains(&g.id);
+        let folded = s.lists.folded_agents.contains(&g.id);
         let members = g.members.iter().map(|i| &arranged.list[*i]);
         let words: Vec<&'static str> = members.map(|a| agents::family_status(&s.tracker, a, cx.kids, &listed)).collect();
         rows.push(moving(format!("agents-group-{}", g.id), group_header(cx, g, folded, by_priority, &words), Reason::Status));
@@ -68,7 +68,7 @@ pub(super) fn section(cx: &Ctx, above: f32) -> El {
 pub(in crate::views) fn label_of(s: &Rundr, a: &Agent) -> String {
     let tab = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| (t.name(), rundr_core::model::Model::tab_name(sp, t))));
     let (stored, shown) = tab.unwrap_or_default();
-    let rec = s.live.get(&a.address);
+    let rec = s.known.live.get(&a.address);
     let title = rec.map(|r| crate::titles::shown_title(&r.title)).unwrap_or_default();
     crate::titles::agent_label(&stored, &shown, rec.and_then(|r| r.program_name()), rec.and_then(|r| r.program_key()), title, crate::titles::ROW)
 }
@@ -85,8 +85,8 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
     }
     let id = g.id.clone();
     head.build(k).label(format!("{} {}", g.label, g.members.len())).on_press(move |s: &mut Rundr| {
-        if !s.folded_agents.remove(&id) {
-            s.folded_agents.insert(id.clone());
+        if !s.lists.folded_agents.remove(&id) {
+            s.lists.folded_agents.insert(id.clone());
         }
     })
 }
@@ -95,7 +95,7 @@ fn group_header(cx: &Ctx, g: &agents::Group, folded: bool, by_priority: bool, wo
 fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool, listed: &HashMap<&str, &str>) -> Vec<El> {
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
-    let rec = s.live.get(&a.address);
+    let rec = s.known.live.get(&a.address);
     let lead = match rec.and_then(|r| r.program.icon.as_deref()) {
         Some(icon) => crate::views::program_icon(s, k, icon, rec.is_none_or(|r| r.program.tint), space::ICON, c.text),
         None => el().size(space::ICON, space::ICON),
@@ -108,7 +108,7 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let row_words = full.then(|| a.space_name.clone());
     let said_words = [Some(a.space_name.as_str()), program_name].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let since = s.tracker.since(&a.address);
-    let age = (since > 0).then(|| s.activity_clock.drawn().saturating_sub(since));
+    let age = (since > 0).then(|| s.lists.clock.drawn().saturating_sub(since));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);
     let mark = match status {
         "working" | "blocked" | "done" => Mark::State(AgentState::from_word(status).unwrap_or(AgentState::Idle)),

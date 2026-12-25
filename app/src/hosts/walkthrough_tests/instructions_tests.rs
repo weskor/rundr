@@ -141,7 +141,7 @@ fn reload_settings_picks_up_a_hand_edit_of_the_instructions_and_what_applies_is_
     // A hand edit that empties it.
     std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(home("reload").join("settings.json"), r#"{ "explain_instructions": "" }"#).unwrap();
-    s.settings_stamp = None;
+    s.settings_file.stamp = None;
     s.reload_settings();
     assert_eq!(s.settings.explain_instructions, "");
     assert_eq!(s.changes.walk.instructions.applying(KEY), Some(&None));
@@ -192,7 +192,7 @@ fn file_of(key: &str) -> PathBuf {
 }
 
 fn open_dialog(rt: &Runtime<Rundr>) -> bool {
-    rt.state.overlays.iter().any(|o| matches!(o, Overlay::Instructions { .. }))
+    rt.state.over.overlays.iter().any(|o| matches!(o, Overlay::Instructions { .. }))
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn the_dialog_s_text_is_cut_at_the_cap_and_a_second_opening_is_one_dialog() {
     assert_eq!(std::fs::read_to_string(file_of(KEY)).unwrap().chars().count(), MAX_CHARS, "what is written is cut at the cap");
     rt.state.run_as("change.instructions", json!({ "space": "sp1" }), true, &mut Tx::default());
     rt.state.run_as("change.instructions", json!({ "space": "sp1" }), true, &mut Tx::default());
-    assert_eq!(rt.state.overlays.iter().filter(|o| matches!(o, Overlay::Instructions { .. })).count(), 1);
+    assert_eq!(rt.state.over.overlays.iter().filter(|o| matches!(o, Overlay::Instructions { .. })).count(), 1);
 }
 
 // ---- the ways in ---------------------------------------------------------------------------------------------------------------------
@@ -286,17 +286,17 @@ fn the_command_needs_a_space_on_this_computer_that_is_in_a_repository_and_the_pa
     assert_eq!(s.instructions_repo("sp2"), None, "nothing is known of its folder");
     let refused = s.run_as("change.instructions", json!({ "space": "sp2" }), true, &mut Tx::default());
     assert!(refused["error"].as_str().unwrap().contains("not in a git repository"), "{refused}");
-    assert!(s.overlays.is_empty());
+    assert!(s.over.overlays.is_empty());
     // Once the sidebar's reading found a repository for it, it has one.
     s.instructions_note_repo("sp2", Some("herdr-core-0a1b2c3d".into()));
     assert_eq!(s.instructions_repo("sp2").as_deref(), Some("herdr-core-0a1b2c3d"));
     assert_eq!(s.run_as("change.instructions", json!({ "space": "sp2" }), true, &mut Tx::default())["ok"], true);
-    assert!(matches!(s.overlays.last(), Some(Overlay::Instructions { repo_key, name }) if repo_key == "herdr-core-0a1b2c3d" && name == "herdr-core"));
+    assert!(matches!(s.over.overlays.last(), Some(Overlay::Instructions { repo_key, name }) if repo_key == "herdr-core-0a1b2c3d" && name == "herdr-core"));
     s.close_overlay();
     // With no space named it is the selected one.
     s.model.active = Some("sp1".into());
     assert_eq!(s.run_as("change.instructions", Value::Null, true, &mut Tx::default())["ok"], true);
-    assert!(matches!(s.overlays.last(), Some(Overlay::Instructions { repo_key, .. }) if repo_key == KEY));
+    assert!(matches!(s.over.overlays.last(), Some(Overlay::Instructions { repo_key, .. }) if repo_key == KEY));
     s.close_overlay();
     // A space on another machine has no repository here, whatever it was thought to be in.
     s.model.space_mut("sp2").unwrap().machine = Some("vps".into());

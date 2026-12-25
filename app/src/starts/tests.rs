@@ -28,10 +28,10 @@ fn world(reply: RunReply) -> (Rundr, Fake, Tmp) {
     let (_, build) = crate::scenes::table().iter().find(|(n, _)| *n == "automations-empty").expect("the scene");
     build(&mut s);
     let (core, fake) = fake::start(Options { run_reply: reply, ..Options::default() }).expect("a fake core");
-    s.core = Some(core);
-    s.documents.entry(String::new()).or_default().available = true;
+    s.link.core = Some(core);
+    s.link.documents.entry(String::new()).or_default().available = true;
     fake.add_terminal("t1", &["sh"], "/work/rundr", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" }));
-    s.live = rundr_core::listing::shape_listing(&fake.live());
+    s.known.live = rundr_core::listing::shape_listing(&fake.live());
     (s, fake, home)
 }
 
@@ -99,11 +99,11 @@ fn what_was_typed_goes_to_the_terminal_of_its_pane_when_the_core_answers_in_time
     let address = s.model.address_of(&pane).expect("the pane is the terminal now");
     assert_eq!(fake.runs().len(), 1);
     // Its attach (a worker's, answered by a posted update that a window test cannot take) lands: what was typed is written once, to this terminal.
-    let core = s.core.clone().expect("a core");
+    let core = s.link.core.clone().expect("a core");
     s.model.focus_pane(&pane);
     let key = s.pane_key(&pane);
     s.sync_terms();
-    let token = s.terms[&key].token;
+    let token = s.panes.terms[&key].token;
     let attached = core.attach(&address, 80, 24, json!({}));
     s.attached(&key, token, (80, 24), attached, &mut Tx::default());
     assert!(fake.wait_until(Duration::from_secs(5), |f| f.typed(&address) == b"ls\r"), "typed: {:?}", fake.typed(&address));
@@ -123,10 +123,10 @@ fn nothing_typed_is_delivered_by_a_core_that_answers_after_the_pane_said_still_s
     std::thread::sleep(Duration::from_millis(50));
     s.starts_answered(&mut Tx::default());
     let address = s.model.address_of(&pane).expect("a late yes still fills the pane");
-    let core = s.core.clone().expect("a core");
+    let core = s.link.core.clone().expect("a core");
     let key = s.pane_key(&pane);
     s.sync_terms();
-    let token = s.terms[&key].token;
+    let token = s.panes.terms[&key].token;
     s.attached(&key, token, (80, 24), core.attach(&address, 80, 24, json!({})), &mut Tx::default());
     std::thread::sleep(Duration::from_millis(100));
     assert!(fake.typed(&address).is_empty() && fake.typed("t1").is_empty(), "nothing typed in the wait was sent anywhere");
@@ -175,7 +175,7 @@ fn quitting_returns_at_once_and_the_goodbye_writes_the_last_layout_after_the_win
     let (mut s, fake, _home) = world(RunReply::Now);
     let first = rundr_core::mirror::Document::capture(&s.model, None);
     fake.set_document(serde_json::to_value(&first).expect("a document"));
-    let slot = s.documents.get_mut("").expect("the local machine");
+    let slot = s.link.documents.get_mut("").expect("the local machine");
     slot.version = 1;
     slot.document = Some(first);
     // A tab is made and answered; the layout has not been written yet.
@@ -184,14 +184,14 @@ fn quitting_returns_at_once_and_the_goodbye_writes_the_last_layout_after_the_win
     std::thread::sleep(Duration::from_millis(50));
     s.starts_answered(&mut Tx::default());
     let address = s.model.address_of(&pane).expect("the terminal");
-    s.documents.get_mut("").expect("the local machine").pending = None;
+    s.link.documents.get_mut("").expect("the local machine").pending = None;
     let mut bye = rundr_shell::goodbye::Goodbye::default();
     let at = Instant::now();
     s.drain_documents(&mut bye);
     assert!(at.elapsed() < AT_ONCE, "the window's quit took {:?}", at.elapsed());
     assert!(!bye.is_empty(), "the last write is left to the goodbye");
     assert!(bye.start().wait().is_empty(), "and it is done within the cap");
-    let written = s.core.clone().expect("a core").call("doc.get", json!({ "name": "herdr-app" })).expect("the document");
+    let written = s.link.core.clone().expect("a core").call("doc.get", json!({ "name": "herdr-app" })).expect("the document");
     assert!(written.to_string().contains(&format!("\"{address}\"")), "the core has the layout with the new terminal: {written}");
 }
 
@@ -227,7 +227,7 @@ fn started(rt: &mut rune::Runtime<Rundr>, fake: &Fake, n: usize, name: &str, arg
 fn asked(rt: &mut rune::Runtime<Rundr>, name: &str, args: Value) -> String {
     rt.update(|s, tx| s.run(name, args, tx));
     frames(rt);
-    let pane = rt.state.focused_key.clone().expect("the new pane is the focused one");
+    let pane = rt.state.panes.focused_key.clone().expect("the new pane is the focused one");
     assert_eq!(keyboard(rt), crate::starts::element_key(&pane), "{name}: the pane that is starting holds the keyboard");
     pane
 }
@@ -237,24 +237,24 @@ fn landed(rt: &mut rune::Runtime<Rundr>, fake: &Fake, n: usize, pane: &str, list
     assert!(fake.wait_until(Duration::from_secs(5), |f| f.runs().len() > n && f.live()["terminals"].as_array().map_or(0, Vec::len) > n + 1), "the core made the terminal");
     if listing_first {
         rt.update(|s, tx| {
-            s.live = rundr_core::listing::shape_listing(&fake.live());
+            s.known.live = rundr_core::listing::shape_listing(&fake.live());
             let token = s.starts.get(pane).expect("the pane waits").token.clone();
-            let address = s.live.iter().find(|(_, r)| r.label("rundr.start") == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
+            let address = s.known.live.iter().find(|(_, r)| r.label("rundr.start") == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
             assert!(s.start_claims(&token, &address, tx), "the terminal is for the pane that waits");
         });
     }
     // The worker's answer is in the mailbox when its thread has put it there: it is asked for until the pane has its terminal.
     let until = Instant::now() + Duration::from_secs(5);
-    while !rt.state.terms.contains_key(pane) && Instant::now() < until {
+    while !rt.state.panes.terms.contains_key(pane) && Instant::now() < until {
         rt.update(|s, tx| s.starts_answered(tx));
         std::thread::sleep(Duration::from_millis(5));
     }
     frames(rt);
-    assert!(rt.state.terms.contains_key(pane), "the pane has its terminal");
+    assert!(rt.state.panes.terms.contains_key(pane), "the pane has its terminal");
 }
 
 fn terminal_of(rt: &rune::Runtime<Rundr>, pane: &str) -> String {
-    rt.state.terms.get(pane).map(|slot| slot.term.key().to_owned()).expect("the pane has its terminal")
+    rt.state.panes.terms.get(pane).map(|slot| slot.term.key().to_owned()).expect("the pane has its terminal")
 }
 
 /// The terminal of a new tab and of a split has the keyboard when it is there, whichever comes first: the worker's answer, or the core's listing with the terminal in it. When the listing came first the

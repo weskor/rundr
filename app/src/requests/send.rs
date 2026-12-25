@@ -103,16 +103,16 @@ impl Sends {
 impl Rundr {
     /// Whether `address` is a terminal that runs a known agent program that has never reported a status: the window does not list it as an agent, but it is one.
     pub(crate) fn is_silent_agent(&self, address: &str) -> bool {
-        self.live.get(address).is_some_and(crate::automations::silent_record)
+        self.known.live.get(address).is_some_and(crate::automations::silent_record)
     }
 
     /// What the core's record says of the terminal a person's send goes to, for [`explicit::Event::Start`]: `Err` where it is not a known agent, never reported a status, or cannot be reached.
     /// Working, or asking something, is not a reason here: the core decides what it refuses.
     fn send_record(&self, a: &Agent) -> Result<(), Why> {
-        let is_agent = self.live.get(&a.address).is_some_and(|r| r.program.agent);
+        let is_agent = self.known.live.get(&a.address).is_some_and(|r| r.program.agent);
         if !is_agent && !self.is_silent_agent(&a.address) {
             // What it is now, not what it was when the send was asked for: the program may have ended since (a shell is in its place).
-            let now = self.live.get(&a.address).and_then(|r| r.program_name());
+            let now = self.known.live.get(&a.address).and_then(|r| r.program_name());
             let words = now.map_or_else(|| "this terminal is not running a known agent".to_owned(), |n| format!("this terminal runs {n}, which is not a known agent"));
             return Err(Why::new(Cause::NotAgent, words));
         }
@@ -145,7 +145,7 @@ impl Rundr {
     pub fn poll_sends(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
         if let Some(asked) = self.sends.asked.clone()
-            && !self.overlays.iter().any(|o| matches!(o, Overlay::SendRefused))
+            && !self.over.overlays.iter().any(|o| matches!(o, Overlay::SendRefused))
         {
             self.sends.asked = None;
             if let Some(next) = self.sends.waiting.pop_front() {
@@ -243,7 +243,7 @@ impl Rundr {
         match effect {
             Effect::Send { ticket, terminal, text } => {
                 let Some((name, about, space)) = self.sends.sends.get(&ticket).map(|(s, _)| (s.agent.name.clone(), s.payload.seed.is_some(), s.space.clone())) else { return };
-                let Some(core) = self.core.clone() else {
+                let Some(core) = self.link.core.clone() else {
                     let result = self.scene_send(&terminal, &text, None);
                     queue.push_back(Event::Sent { result });
                     return;

@@ -47,10 +47,10 @@ pub fn prompt(s: &Rundr, p: &'static Pal, title: &str, hint: &str, command: &str
     let ok = if command.starts_with("terminal.colors") { "Import" } else if command == "folder.new" { "Create" } else { "Rename" };
     let (command, args) = (command.to_owned(), args.clone());
     let again = (command.clone(), args.clone());
-    let input = TextInput::new(&s.prompt)
+    let input = TextInput::new(&s.over.prompt)
         .placeholder(hint.to_owned())
         .label(title.to_owned())
-        .on_edit(|s: &mut Rundr| &mut s.prompt)
+        .on_edit(|s: &mut Rundr| &mut s.over.prompt)
         .on_key(|s: &mut Rundr, ev: &rune::KeyEvent, _tx: &mut Tx| s.prompt_key(ev))
         .on_submit(move |s: &mut Rundr, tx: &mut Tx| s.commit_prompt(&again.0, &again.1, tx))
         .build(kit(p))
@@ -77,9 +77,9 @@ fn search(p: &Pal, key: &'static str, edit: &rune::TextEdit, placeholder: &str) 
 /// The keys help (`?`): grouped under headings, each key one row (what it does, and its keys as keycaps at the right), found in by
 /// typing (what a row does, or its keys). The rows are the keymap's real bindings and the table the view's dispatch is built on (`views::overlays::help_groups`).
 pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
-    let query = s.help_search.text.trim().to_lowercase();
-    let (shell, field) = search(p, "help-search", &s.help_search, "Search keyboard shortcuts\u{2026}");
-    let field = field.on_edit(|s: &mut Rundr| &mut s.help_search).autofocus();
+    let query = s.over.help_search.text.trim().to_lowercase();
+    let (shell, field) = search(p, "help-search", &s.over.help_search, "Search keyboard shortcuts\u{2026}");
+    let field = field.on_edit(|s: &mut Rundr| &mut s.over.help_search).autofocus();
     let mut rows: Vec<El> = Vec::new();
     for group in crate::views::overlays::help_groups(s) {
         let kept: Vec<_> = group.rows.iter().filter(|(_, keys, about)| query.is_empty() || about.to_lowercase().contains(&query) || keys.to_lowercase().contains(&query)).collect();
@@ -117,12 +117,12 @@ pub fn help(s: &Rundr, p: &'static Pal) -> Vec<El> {
         }
     }
     if rows.is_empty() {
-        rows.push(text(format!("No key matches \u{201c}{}\u{201d}.", s.help_search.text.trim())).font(ty::BODY).color(p.muted).key("help-none"));
+        rows.push(text(format!("No key matches \u{201c}{}\u{201d}.", s.over.help_search.text.trim())).font(ty::BODY).color(p.muted).key("help-none"));
     }
     let small = ty::NOTE;
     let mut notes = col().key("help-notes").w_full().pt(12.0).gap(6.0);
-    if !s.keys_problems.is_empty() {
-        notes = notes.child(text(format!("keys.json: {}", s.keys_problems.join("; "))).font(small).color(rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)).wrap());
+    if !s.keys.problems.is_empty() {
+        notes = notes.child(text(format!("keys.json: {}", s.keys.problems.join("; "))).font(small).color(rundr_ui::tokens::colors(p.dark).words_on(rundr_ui::tokens::Hue::Danger, rundr_ui::tokens::Surface::Layer1, rundr_ui::tokens::Ground::Base)).wrap());
     }
     notes = notes.child(text("Inside a list, tabs or a row of controls \u{2191} \u{2193} \u{2190} \u{2192} move, Enter acts and Esc goes back to the terminal.").font(small).color(p.muted).key("help-arrows").wrap());
     notes = notes.child(text("Override them in keys.json in rundr\u{2019}s folder (herdr-app\u{2019}s format).").font(small).color(p.muted).wrap());

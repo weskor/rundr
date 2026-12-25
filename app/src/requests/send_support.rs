@@ -13,7 +13,7 @@ pub const T0: i64 = 1_800_000_000_000;
 pub fn reporting(s: &mut Rundr, address: &str, program: &str) {
     let key = program.to_lowercase().replace(' ', "-");
     s.model.set_word(address, Some("idle".into()), Some("claude-code".into()), true);
-    s.live.insert(
+    s.known.live.insert(
         address.to_owned(),
         TerminalRecord {
             title: address.into(),
@@ -30,9 +30,9 @@ pub fn reporting(s: &mut Rundr, address: &str, program: &str) {
 /// The window's own terminal for `pane`, showing `agent`'s screen (a scene's stand-in for Claude Code): what a send reads its screen from and types into.
 pub fn show(s: &mut Rundr, pane: &str, address: &str, agent: SceneAgent) {
     // A window has fitted its terminal to the pane already: keep it (a new one is resized by the next frame, and a screen that reflows between two looks is a screen that is changing).
-    if s.terms.get(pane).is_none_or(|slot| slot.address != address) {
+    if s.panes.terms.get(pane).is_none_or(|slot| slot.address != address) {
         let term = rundr_term::Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
-        s.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
+        s.panes.terms.insert(pane.to_owned(), crate::terms::TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() });
     }
     crate::scenes::agent::install(s, address, agent);
 }

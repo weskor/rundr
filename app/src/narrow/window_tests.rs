@@ -27,7 +27,7 @@ fn panes_shown(rt: &Runtime<Rundr>) -> Vec<String> {
 fn the_switcher_shows_another_pane_and_the_focus_follows_it_without_closing_or_resizing_any_in_the_core() {
     // 1280 wide: 320 pt each fit in a split whose second half is halved again (the sidebar takes 240), so all three are shown.
     let mut rt = window("split-three", (1280.0, 800.0));
-    let size = |rt: &Runtime<Rundr>, pane: &str| rt.state.terms[pane].term.size();
+    let size = |rt: &Runtime<Rundr>, pane: &str| rt.state.panes.terms[pane].term.size();
     let wide: Vec<(u16, u16)> = ["p1", "p2", "p3"].iter().map(|p| size(&rt, p)).collect();
     let terminals = rt.state.model.all_addresses().len();
     rt.set_viewport((640.0, 800.0), 1.0);

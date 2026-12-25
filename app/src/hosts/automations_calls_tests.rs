@@ -75,7 +75,7 @@ fn window(version: Version) -> (Rundr, Tmp, Silent) {
     rundr_settings::set_test_home(home.to_path_buf());
     let app = rune::App::new(AppSpec::new("test", (1.0, 1.0), no_state, crate::views::view));
     let mut s = Rundr::new(Host { handle: app.handle() });
-    s.activity_clock.pin(T0 as u64);
+    s.lists.clock.pin(T0 as u64);
     let store = Store::at_home(&home);
     let silent = Silent::at(&rundr_automations::ipc::socket_path(store.root()));
     let me = Record { owner: "engine".into(), pid: std::process::id(), started: T0, heartbeat: T0, version, ..Record::default() };
@@ -92,7 +92,7 @@ fn request() -> Request {
 }
 
 fn at(s: &mut Rundr, ms: Ms) {
-    s.activity_clock.pin(ms as u64);
+    s.lists.clock.pin(ms as u64);
 }
 
 /// Every command the page sends: one control, one key.

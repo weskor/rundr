@@ -18,7 +18,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | a colour, token, card, button, dialog preset, icon, story frame | `crates/rundr-ui/src/lib.rs` (tokens: `crates/rundr-ui/src/tokens/`) |
 | a `Command`, the registry, a host trait every feature shares; a command of the window's own: its line in the table (`window_commands.rs`) and its variant (`window_command.rs`) | `crates/rundr-kernel/src/lib.rs` |
 | the herdr-core client, the layout and the model of spaces, tabs and panes | `crates/rundr-core/src/lib.rs` |
-| what the window decides without drawing: its start, regions, overlays, drags, panes that are starting, the sidebar's lists | `crates/rundr-shell/src/lib.rs` |
+| what the window knows and decides without drawing: the link to the core (`link.rs`), the terminals that run (`known.rs`), its start, regions, overlays, drags, panes that are starting, the sidebar's lists | `crates/rundr-shell/src/lib.rs` |
 | what is read of a git repository: changes, diffs, commits, blame, search | `crates/rundr-git/src/lib.rs` |
 | the forge readers (`gh`, `glab`) | `crates/rundr-forge/src/lib.rs` |
 | the terminal grid and its rendering | `crates/rundr-term/src/lib.rs` |
@@ -38,7 +38,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the Automations page | `crates/features/automations-ui/src/lib.rs` |
 | the automation engine and its process | `crates/rundr-automations/src/lib.rs`, `crates/rundr-service/src/lib.rs` |
 | the walkthrough and its making, the model CLIs, what has been read of a change | `crates/rundr-explain/src/lib.rs` |
-| the window: titlebar, tabs, sidebar, palette, state root, command table, the hosts | `app/src/main.rs` (`views/`, `state.rs`, `commands.rs`, `dispatch.rs` and `dispatch/`, `hosts/`) |
+| the window: titlebar, tabs, sidebar, palette, state root, command table, the hosts | `app/src/main.rs` (`views/`, `state.rs` and its parts in `state/`, `commands.rs`, `dispatch.rs` and `dispatch/`, `hosts/`) |
 
 A new command goes in the command table, the palette and the shortcut editor; a new setting needs a row on the Settings page (`scripts/guardrails.sh tables-check` fails without them).
 

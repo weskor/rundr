@@ -158,13 +158,13 @@ fn left_button(s: &Rundr, k: &Kit, space: &str) -> Option<El> {
             s.run("change.open", Value::Null, tx);
             s.run("change.mode", json!({ "mode": "review" }), tx);
         });
-    Some(rundr_settings::keys::tip_keys(&s.keymap, rundr_ui::buttons::member(button, rundr_ui::theme::pal(k.dark)), &format!("Review: {tip}"), Some("change.open")))
+    Some(rundr_settings::keys::tip_keys(&s.keys.map, rundr_ui::buttons::member(button, rundr_ui::theme::pal(k.dark)), &format!("Review: {tip}"), Some("change.open")))
 }
 
 /// [`end_button`] that runs `command`, with its tooltip's label and key.
 fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, command: &'static str) -> El {
     let button = end_button(k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
-    rundr_settings::keys::tip_keys(&s.keymap, button, label, Some(command))
+    rundr_settings::keys::tip_keys(&s.keys.map, button, label, Some(command))
 }
 
 /// The one button of the side region, in the window's corner: it opens the region as it was, or closes it. A dot on it while the region is closed and an agent shows something nobody looked at
@@ -185,7 +185,7 @@ impl Rundr {
         let Some(space) = self.model.active_space() else { return };
         let mut menu = Menu::new("Tabs").width(260.0);
         let words = crate::agents::family_words(&self.agent_rows(), &self.kids(), &self.tracker);
-        for t in data::tab_infos(&self.model, space, &self.live) {
+        for t in data::tab_infos(&self.model, space, &self.known.live) {
             let item = Item::new(t.id.clone(), t.name.clone()).checked(t.active);
             menu = menu.item(match status_of(self, &t.id, &words) {
                 Some("working") => item.status(Indicator::Connecting),
@@ -204,7 +204,7 @@ impl Rundr {
 }
 
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights: f32) -> El {
-    let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.live)).unwrap_or_default();
+    let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.known.live)).unwrap_or_default();
     let words = crate::agents::family_words(&s.agent_rows(), &s.kids(), &s.tracker);
     let active = infos.iter().find(|t| t.active).map(|t| t.id.as_str());
     let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
@@ -214,7 +214,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
         .viewport_width(cx.layout_size("tabs").map(|z| z[0]))
         .intrinsic_widths(true)
         .overflow(TabOverflow::ShrinkThenScroll { min_width: TAB_MIN, max_width: TAB_MAX, pinned_width: 36.0, fade_width: 24.0 })
-        .drag_state(&s.tabs, |s: &mut Rundr| &mut s.tabs)
+        .drag_state(&s.strip.tabs, |s: &mut Rundr| &mut s.strip.tabs)
         .close_icon(&ic::XMARK_SMALL).help_when_truncated(false).overflow_chevrons(false) // rundr's own hover card and "All tabs" button do those
         .busy_indicator(|_| el().size(MarkSize::Dot.boxed(), MarkSize::Dot.boxed()))
         .words(TabWords { close: "Close tab", busy: "Working", attention: "Needs you", unread: "Done", failed: "Failed", saved: "Saved" })

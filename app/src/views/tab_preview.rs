@@ -12,7 +12,7 @@ use rundr_ui::tab_preview::{Effect, Event};
 impl Rundr {
     /// Gives the preview machine `event` and does what comes of it: a card coming or going is drawn at once, a count is woken for.
     pub fn preview_step(&mut self, event: Event, tx: &mut Tx) {
-        for effect in self.preview.step(event) {
+        for effect in self.strip.preview.step(event) {
             match effect {
                 Effect::Draw => tx.instant(),
                 Effect::WakeAt(at) => tx.wake_at(at),
@@ -23,7 +23,7 @@ impl Rundr {
     /// A key, a press, a menu or a window that lost the pointer: the card goes and does not come back for the tab the pointer is on. A key nothing takes
     /// is no frame, so a card that goes asks for the poll that draws it.
     pub fn preview_dismiss(&mut self, tx: &mut Tx) {
-        let up = self.preview.state.shown().is_some();
+        let up = self.strip.preview.state.shown().is_some();
         self.preview_step(Event::Dismiss, tx);
         if up {
             tx.request_poll();
@@ -41,28 +41,28 @@ impl Rundr {
 
     /// The count's end, and the change a key made: true when a card came or went since the last poll.
     pub fn poll_preview(&mut self, tx: &mut Tx) -> bool {
-        if !self.preview.state.is_quiet() {
+        if !self.strip.preview.state.is_quiet() {
             self.preview_step(Event::Tick { now: tx.clock() }, tx);
         }
-        self.preview.take_owed()
+        self.strip.preview.take_owed()
     }
 }
 
 /// The card, while the machine shows one and nothing else has the pointer: not while a tab, a pane or a row is being dragged.
 pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
-    let id = s.preview.state.shown().filter(|_| matches!(s.drag.state, crate::drag::machine::State::Idle))?;
+    let id = s.strip.preview.state.shown().filter(|_| matches!(s.drag.state, crate::drag::machine::State::Idle))?;
     let space = s.model.space_of(id)?;
-    let info = rundr_shell::view_data::tab_infos(&s.model, space, &s.live).into_iter().find(|t| t.id == id)?;
+    let info = rundr_shell::view_data::tab_infos(&s.model, space, &s.known.live).into_iter().find(|t| t.id == id)?;
     let tab = space.tabs.iter().find(|t| t.id == id)?;
     let kids = s.kids();
-    let now = s.activity_clock.drawn();
+    let now = s.lists.clock.drawn();
     let lines = tab
         .root
         .panes()
         .into_iter()
         .filter_map(|n| {
             let address = n.terminal()?;
-            let rec = s.live.get(address);
+            let rec = s.known.live.get(address);
             let agent = rec.is_some_and(|r| r.program.agent);
             let word = s.model.rollup(&[address.to_owned()]).unwrap_or("idle");
             let mark = match word {

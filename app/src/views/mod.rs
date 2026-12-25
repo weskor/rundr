@@ -40,7 +40,7 @@ pub(crate) fn force_reduced_motion() -> bool {
 /// glyph (`tint`); the brand marks keep their own. Empty until the picture has been rasterised.
 pub fn program_icon(s: &Rundr, _k: &Kit, icon: &str, tint: bool, size: f32, color: Color) -> El {
     let frame = el().size(size, size);
-    match s.icons.get(icon, tint, color, size, s.pixel_scale.get()) {
+    match s.look.icons.get(icon, tint, color, size, s.look.pixel_scale.get()) {
         Some(image) => frame.pixels(image.pixels()),
         None => frame,
     }
@@ -67,21 +67,21 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     // The pill lands on whole device pixels, as Chromium places a native thumb.
     opencode_ui::scroller::set_device_scale(cx.env().scale);
     // The system's look is known here only: the state takes it before anything is built (the views that read `dark()` agree with the chrome in this very build, as the first frame is), and the terminals are coloured by it.
-    if s.system_dark.replace(cx.system_dark()) != cx.system_dark() {
+    if s.look.system_dark.replace(cx.system_dark()) != cx.system_dark() {
         s.host.post(|s, _| s.restyle_terminals());
     }
     let dark = s.dark();
     // A colour theme chosen or previewed since the terminals were coloured: they take its ground, ink and selection.
-    if s.theme_seen.get() != rundr_ui::theme::version() {
-        s.theme_seen.set(rundr_ui::theme::version());
+    if s.look.theme_seen.get() != rundr_ui::theme::version() {
+        s.look.theme_seen.set(rundr_ui::theme::version());
         s.host.post(|s, _| s.restyle_terminals());
     }
     let k = rundr_ui::theme::kit(dark);
     let zoom = s.settings.zoom;
-    s.pixel_scale.set(cx.env().scale * zoom);
+    s.look.pixel_scale.set(cx.env().scale * zoom);
     // Before anything is laid out: the rail is as wide as the window's controls need.
     let lights = titlebar::lights(cx, zoom);
-    s.lights.set(lights);
+    s.look.lights.set(lights);
     cx.titlebar_height((titlebar::HEIGHT * zoom).max(30.0));
     // The window's size in layout points (what the zoom leaves of it): under the breakpoint of its width the layout is narrow (`narrow`); its height is what a menu is fitted to. The element keyed
     // `window` is laid out inside the zoom's box, so its size is that already; in the one build before the box exists (`root`) it is the window's own size, and is taken over the zoom here.
@@ -171,7 +171,7 @@ fn keys_stay_with_the_view_when_the_file_jump_closes(s: &mut Rundr, ev: &rune::K
     s.preview_dismiss(tx);
     // F6 is the window's region move, never Rune's own (it cycles the "landmarks": the toast stack is one while a card holds buttons), also when the person unbound it and also under an open menu (where
     // the regions answer "none" and the key is only taken). A terminal with the keyboard gets it for its program (`keys.json`, `terminal`), and so does a pane that is still starting (`start_key`).
-    if ev.key == rune::Key::Function(6) && !tx.focused().is_some_and(|f| s.terms.values().any(|t| t.term.key() == f) || s.keyboard_element().as_deref() == Some(f)) {
+    if ev.key == rune::Key::Function(6) && !tx.focused().is_some_and(|f| s.panes.terms.values().any(|t| t.term.key() == f) || s.keyboard_element().as_deref() == Some(f)) {
         return s.handle_key(ev, tx, false) || !(ev.mods.ctrl || ev.mods.alt || ev.mods.cmd || ev.mods.logo);
     }
     // A menu of `opencode-ui` keeps the keys it uses and hands every other one to the view (`Rundr::menu_key`).

@@ -16,8 +16,8 @@ fn a_requests_checkout_opens_as_a_space_in_review_and_one_that_failed_opens_noth
     let mut s = Rundr::new(Host { handle: app.handle() });
     (crate::scenes::table().iter().find(|(n, _)| *n == "repositories").expect("the scene").1)(&mut s);
     let (core, _fake) = fake::start(Options::default()).expect("a fake core");
-    s.core = Some(core);
-    s.documents.entry(String::new()).or_default().available = true;
+    s.link.core = Some(core);
+    s.link.documents.entry(String::new()).or_default().available = true;
     let place = s.repository_places().remove(0);
     let request = s.repositories().first_request(&place.repo).expect("the scene's");
     let (spaces, tx) = (s.model.spaces.len(), &mut Tx::default());

@@ -76,7 +76,7 @@ fn one_press_types_the_exact_text_into_the_one_agent_and_marks_the_notes_and_a_s
     let shown = draft(&s).text;
     assert_eq!(typed(&mut s), None);
     press(&mut s);
-    assert!(s.overlays.is_empty(), "no dialog stands between the press and the send");
+    assert!(s.over.overlays.is_empty(), "no dialog stands between the press and the send");
     assert_eq!(typed(&mut s), Some(shown.clone()), "what the notes say is what was typed, byte for byte");
     assert!(!shown.bytes().any(|b| b < 0x20), "no control character");
     let shown_toasts = toasts(&mut s);
@@ -209,7 +209,7 @@ fn a_second_press_while_the_first_send_is_held_by_the_core_sends_nothing_and_the
     let (core, fake) = fake::start(Options { timing: Timing::REAL, ..Options::default() }).expect("a fake core");
     fake.add_terminal("t2", &["claude"], "/work/rundr", json!({}));
     fake.report("t2", "claude-code", "idle");
-    s.core = Some(core.clone());
+    s.link.core = Some(core.clone());
     agent(&mut s, "t2", "Claude Code");
     // The person is typing in the terminal: the core holds the send for their draft, so it is not finished.
     let viewer = core.attach("t2", 80, 24, json!({})).expect("a viewer");
@@ -411,7 +411,7 @@ fn a_send_that_lands_while_a_commits_view_is_shown_stamps_the_notes_of_every_ses
     let (core, fake) = fake::start(Options { timing: Timing::REAL, ..Options::default() }).expect("a fake core");
     fake.add_terminal("t1", &["agent"], "/work/rundr", json!({}));
     fake.report("t1", "claude-code", "idle");
-    s.core = Some(core.clone());
+    s.link.core = Some(core.clone());
     agent(&mut s, "t1", "Claude Code");
     let viewer = core.attach("t1", 80, 24, json!({})).expect("a viewer");
     core.input(viewer.channel, b"half a sentence");
@@ -452,7 +452,7 @@ fn no_default_key_and_no_sequence_sends_to_an_agent_and_the_palette_entries_and_
             v.mode = mode;
             v.reset_layers();
             v.nav.search.open = false;
-            s.overlays.clear();
+            s.over.overlays.clear();
             for ev in keys {
                 now += 0.01;
                 s.poll_change_at(now, &mut tx);

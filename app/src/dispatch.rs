@@ -177,9 +177,9 @@ impl Rundr {
             args["id"] = json!(id);
             ("Rename tab", "empty: its number", current)
         };
-        self.prompt = rune::TextEdit::new(current.unwrap_or_default());
-        self.prompt.anchor = 0;
-        self.prompt.focused = true;
+        self.over.prompt = rune::TextEdit::new(current.unwrap_or_default());
+        self.over.prompt.anchor = 0;
+        self.over.prompt.focused = true;
         self.open_overlay(Overlay::Prompt { title: title.into(), hint: hint.into(), command: name.into(), args });
     }
 
@@ -200,7 +200,7 @@ impl Rundr {
                 .focused_pane()
                 .and_then(|p| self.model.address_of(&p))
                 .filter(|a| a.split_once('/').map(|(m, _)| m) == on)
-                .and_then(|a| self.cwds.get(&a).cloned())
+                .and_then(|a| self.known.cwds.get(&a).cloned())
         };
         let folder = folder.or_else(here).unwrap_or_else(|| if on.is_some() { String::new() } else { self.home() });
         let (space, ctx, pane) = (self.model.fresh_id_on("sp", on), self.model.fresh_id_on("tb", on), self.model.fresh_id_on("p", on));
@@ -233,7 +233,7 @@ impl Rundr {
         let (Some(p), Some(c)) = (self.model.space_of(&target), self.model.tab_of(&target)) else { return Err(format!("no pane {target:?}")) };
         let (space, ctx, folder) = (p.id.clone(), c.id.clone(), p.folder.clone());
         let target_addr = self.model.address_of(&target);
-        let cwd = target_addr.as_ref().and_then(|a| self.cwds.get(a).cloned()).unwrap_or(folder);
+        let cwd = target_addr.as_ref().and_then(|a| self.known.cwds.get(a).cloned()).unwrap_or(folder);
         // A split stays on the machine of the pane it splits (else its space's).
         let on = target_addr.and_then(|a| a.split_once('/').map(|(m, _)| m.to_owned())).or_else(|| self.machine_of(&space));
         let new = self.model.fresh_id_on("p", on.as_deref());
@@ -249,10 +249,10 @@ impl Rundr {
             self.model.focus_pane(&p);
             return Ok(json!({ "pane": p }));
         }
-        if !self.live.contains_key(addr) {
+        if !self.known.live.contains_key(addr) {
             return Err(format!("no running terminal {addr:?}"));
         }
-        if self.changing_terminals.contains(addr) {
+        if self.known.changing.contains(addr) {
             return Err("This terminal already has a pane change in progress.".into());
         }
         let space = self.model.active_space().map(|p| p.id.clone()).ok_or("no space to keep it in")?;
@@ -265,7 +265,7 @@ impl Rundr {
         let ctx = target.as_deref().and_then(|p| self.model.tab_of(p)).map(|t| t.id.clone()).unwrap_or_else(|| self.model.fresh_id_on("tb", machine.as_deref()));
         let pane = self.model.fresh_id_on("p", machine.as_deref());
         let name = self
-            .live
+            .known.live
             .get(addr)
             .map(|r| r.name.clone())
             .filter(|s| !s.is_empty())
@@ -279,7 +279,7 @@ impl Rundr {
     /// Parking changes labels/keep in the background; only a successful reply removes the pane.
     fn park_terminal(&mut self, addr: &str) -> Result<Value, String> {
         self.require_document(addr.split_once('/').map(|(m, _)| m))?;
-        if self.changing_terminals.contains(addr) {
+        if self.known.changing.contains(addr) {
             return Err("This terminal already has a pane change in progress.".into());
         }
         self.start_terminal_change(addr.to_owned(), TerminalChange::Park);
@@ -287,7 +287,7 @@ impl Rundr {
     }
 
     fn start_terminal_change(&mut self, address: String, change: TerminalChange) {
-        let core = self.core.clone();
+        let core = self.link.core.clone();
         // A scene has no core: its changes just succeed.
         if core.is_none() && !crate::scenes::requested() {
             return;
@@ -300,11 +300,11 @@ impl Rundr {
             ),
             TerminalChange::Park => (false, json!({"herdr.space":"","herdr.tab":""})),
         };
-        self.changing_terminals.insert(address.clone());
+        self.known.changing.insert(address.clone());
         if let TerminalChange::Keep { tab, target: None, .. } = &change {
-            self.keeping.insert(address.clone(), tab.clone());
+            self.known.keeping.insert(address.clone(), tab.clone());
         }
-        let generation = self.generation;
+        let generation = self.link.generation;
         self.host.spawn("rundr-change", move |host| {
             let result = (|| {
                 if let Some(core) = &core {
@@ -315,7 +315,7 @@ impl Rundr {
             })()
             .map_err(|e| format!("{e:#}"));
             host.post(move |s, tx| {
-                if generation == s.generation {
+                if generation == s.link.generation {
                     s.apply_terminal_change(address, change, result, tx);
                 }
             });
@@ -323,8 +323,8 @@ impl Rundr {
     }
 
     fn apply_terminal_change(&mut self, address: String, change: TerminalChange, result: Result<(), String>, tx: &mut Tx) {
-        self.changing_terminals.remove(&address);
-        self.keeping.remove(&address);
+        self.known.changing.remove(&address);
+        self.known.keeping.remove(&address);
         if let Err(error) = result {
             tracing::error!("terminal change for {address} failed: {error}");
             self.toast("Could not change terminal pane", error, true, None);
@@ -335,7 +335,7 @@ impl Rundr {
                 // The peek showing it closes with the answer, whatever it is; when the pane
                 // arrives the card flies into it.
                 self.finish_peek(&address);
-                if !self.live.contains_key(&address) {
+                if !self.known.live.contains_key(&address) {
                     return;
                 }
                 if self.model.space(&space).is_none() {
@@ -375,7 +375,7 @@ impl Rundr {
     /// running when its parent dies; closing one here means done with its whole tree. Kept
     /// sub-agents (given a tab) are the person's: spared.
     pub fn kill(&self, addresses: &[String]) {
-        let Some(core) = self.core.clone() else { return };
+        let Some(core) = self.link.core.clone() else { return };
         let doomed = self.doomed(addresses);
         // Off the UI thread: a kill waits for the program to go, and for slow machines. The pane is gone at once; a kill the core refused says so, and the terminal, still running with its labels, comes back
         // in its tab by the adoption of terminals by their labels (`core_sync::reconcile`).
@@ -389,7 +389,7 @@ impl Rundr {
 
     /// The terminals to end for `addresses`: themselves and the sub-agents under them, all the way down.
     pub(crate) fn doomed(&self, addresses: &[String]) -> Vec<String> {
-        agents::doomed(&self.live, addresses)
+        agents::doomed(&self.known.live, addresses)
     }
 
     // ---- the agent list's order ---------------------------------------------
@@ -401,7 +401,7 @@ impl Rundr {
 
     /// Every terminal core lists, for the sub-agent trees.
     pub fn kids(&self) -> Vec<agents::Kid> {
-        agents::kids(&self.live)
+        agents::kids(&self.known.live)
     }
 
     /// The order agent.next and agent.prev walk: the list as shown.
@@ -419,7 +419,7 @@ impl Rundr {
     pub fn focus_agent(&mut self, addr: &str) {
         if let Some(p) = self.model.pane_of(addr) {
             self.model.focus_pane(&p);
-            self.swapped.remove(&p);
+            self.panes.swapped.remove(&p);
         } else {
             self.open_overlay(Overlay::Peek { address: addr.to_owned() });
         }
@@ -436,11 +436,10 @@ impl Rundr {
         }
         let (keymap, problems) = crate::keys::load();
         self.set_keymap(keymap);
-        self.keys_problems = problems;
+        self.keys.problems = problems;
         self.ui = Default::default();
         self.save_ui();
-        self.initial_view = None;
-        self.written_view.clear();
+        self.link.forget_view();
         self.toast("Reset", "keys.json and the saved view were set aside.", false, None);
     }
 
@@ -453,13 +452,13 @@ impl Rundr {
             let to = if matches!(dir, Edge::Left | Edge::Top) { at.checked_sub(1)? } else { at + 1 };
             return panes.get(to).map(|p| (*p).to_owned());
         }
-        let cur = *self.rects.get(from)?;
+        let cur = *self.panes.rects.get(from)?;
         let tab = self.model.active_tab()?;
         let candidates: Vec<(String, [f32; 4])> = self
             .tree_blocks(tab)
             .iter()
             .filter(|n| n.is_pane() && n.id != from)
-            .filter_map(|n| Some((n.id.clone(), *self.rects.get(&n.id)?)))
+            .filter_map(|n| Some((n.id.clone(), *self.panes.rects.get(&n.id)?)))
             .collect();
         rundr_shell::geometry::neighbor(cur, &candidates, dir).map(str::to_owned)
     }
@@ -470,7 +469,7 @@ impl Rundr {
             return Some(a.to_owned());
         }
         let pane = self.model.focused_pane()?;
-        self.swapped.get(&pane).cloned().or_else(|| self.model.address_of(&pane))
+        self.panes.swapped.get(&pane).cloned().or_else(|| self.model.address_of(&pane))
     }
 }
 

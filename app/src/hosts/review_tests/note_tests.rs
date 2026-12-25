@@ -48,7 +48,7 @@ fn the_plus_of_a_dragged_range_writes_the_note_on_the_range_and_one_outside_it_o
 }
 
 fn confirm(s: &Rundr) -> Option<(Value, String)> {
-    s.overlays.iter().find_map(|o| match o {
+    s.over.overlays.iter().find_map(|o| match o {
         Overlay::Confirm { command, args, .. } => Some((args.clone(), command.clone())),
         _ => None,
     })
@@ -74,7 +74,7 @@ fn deleting_a_note_asks_whether_it_is_d_d_the_menu_or_the_command_and_refuses_an
     assert_eq!(count(&s), two, "asking deletes nothing");
     let first = args["note"].as_str().unwrap().to_owned();
     // The cursor moves to the other note before Delete is pressed: the answer is refused in words, and nothing is lost.
-    s.overlays.clear();
+    s.over.overlays.clear();
     on_note(&mut s, 1);
     s.run("change.note_delete", args.clone(), &mut tx);
     assert_eq!(count(&s), two, "the question was about another note");
@@ -99,10 +99,10 @@ fn the_delete_question_says_where_the_note_already_went() {
     let mut s = scene("delete-says-where", "change-notes");
     let mut tx = Tx::default();
     let ask = |s: &mut Rundr, tx: &mut Tx| {
-        s.overlays.clear();
+        s.over.overlays.clear();
         on_note(s, 0);
         s.run("change.note_delete", Value::Null, tx);
-        s.overlays.iter().find_map(|o| match o {
+        s.over.overlays.iter().find_map(|o| match o {
             Overlay::Confirm { detail, args, .. } => Some((detail.clone(), args["note"].as_str().unwrap().to_owned())),
             _ => None,
         })

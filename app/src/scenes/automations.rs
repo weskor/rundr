@@ -35,13 +35,13 @@ const MIN: Ms = 60_000;
 const HOUR: Ms = 60 * MIN;
 
 fn pin(s: &mut Rundr, ms: Ms) {
-    s.activity_clock.pin(ms as u64);
+    s.lists.clock.pin(ms as u64);
 }
 
 /// What the core says of the agent at `address`: `word` (and `kind` for a block), reported three minutes before the scenes' instant.
 pub(super) fn report_as(s: &mut Rundr, address: &str, word: &str, kind: Option<&str>) {
     s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
-    if let Some(record) = s.live.get_mut(address) {
+    if let Some(record) = s.known.live.get_mut(address) {
         record.status = Some(word.into());
         record.status_ms = Some((now() - 3 * MIN) as u64);
         record.report = Report { app: Some("claude-code".into()), kind: kind.map(str::to_owned) };
@@ -536,7 +536,7 @@ pub fn blocked_row(s: &mut Rundr) {
 /// An agent CLI that does not report a status at all (Claude Code without the status integration): rundr cannot tell where it is, so nothing is sent.
 pub fn unknown_row(s: &mut Rundr) {
     reviewer(s, "unknown", Mode::Send, |s| {
-        if let Some(record) = s.live.get_mut("t2") {
+        if let Some(record) = s.known.live.get_mut("t2") {
             super::never_reported(record);
         }
     });
@@ -599,9 +599,9 @@ pub fn unavailable_row(s: &mut Rundr) {
         sp.machine = Some("vps".to_owned());
     }
     s.model.active = Some("sp2".to_owned());
-    s.machines = vec![serde_json::json!({ "name": "vps", "state": "unreachable" })];
-    s.live.insert("vps/t7".to_owned(), TerminalRecord { address: "vps/t7".into(), live: true, status: Some("idle".into()), title: "box".into(), cols: 120, rows: 40, program: Program { agent: true, name: "Claude Code".into(), key: "claude".into(), ..Default::default() }, ..Default::default() });
-    let slot = s.documents.entry("vps".to_owned()).or_default();
+    s.link.machines = vec![serde_json::json!({ "name": "vps", "state": "unreachable" })];
+    s.known.live.insert("vps/t7".to_owned(), TerminalRecord { address: "vps/t7".into(), live: true, status: Some("idle".into()), title: "box".into(), cols: 120, rows: 40, program: Program { agent: true, name: "Claude Code".into(), key: "claude".into(), ..Default::default() }, ..Default::default() });
+    let slot = s.link.documents.entry("vps".to_owned()).or_default();
     slot.available = false;
     slot.error = Some("ssh: connection reset by peer".to_owned());
     s.poll_automations();
@@ -865,7 +865,7 @@ pub fn by_hand_palette(s: &mut Rundr) {
     make(s, request("Send to agent\u{2026}", Trigger::Manual, Action::Code { code: ASK_INPUT.to_owned(), args: None, to: None }, Scope::All, Mode::Send), 0);
     make(s, request("Summarise since yesterday", Trigger::Manual, Action::Code { code: ASK_PICK.to_owned(), args: None, to: None }, Scope::All, Mode::Send), 0);
     s.poll_automations();
-    s.palette.edit = TextEdit::new("run");
+    s.over.palette.edit = TextEdit::new("run");
     s.open_overlay(crate::state::Overlay::Palette);
 }
 

@@ -126,7 +126,7 @@ const WORDS: [&str; 4] = ["working", "blocked", "done", "idle"];
 /// What the core says of agent `address` now: its record's word and report, and the model's.
 fn say(s: &mut Rundr, address: &str, word: &str) {
     s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
-    if let Some(record) = s.live.get_mut(address) {
+    if let Some(record) = s.known.live.get_mut(address) {
         record.status = Some(word.into());
         record.report = Report { app: Some("claude-code".into()), kind: None };
     }
@@ -169,7 +169,7 @@ pub fn grid(s: &mut Rundr) {
     screen(s, "p1", "t1", "");
     focus(s, "p1");
     set_drive(|s, frame, _| {
-        let Some(slot) = s.terms.get("p1") else { return false };
+        let Some(slot) = s.panes.terms.get("p1") else { return false };
         let (cols, rows) = slot.term.size();
         let mut bytes = String::with_capacity(cols as usize * rows as usize * 4);
         bytes.push_str("\x1b[H");
@@ -232,11 +232,11 @@ pub fn motion_status(s: &mut Rundr) {
 
 /// A list of results lands at 0.26 s, a hair after its skeleton began to show: the skeleton is held for its minimum and then gives way to the rows at once.
 pub fn motion_results(s: &mut Rundr) {
-    s.machine_add.hosts = None;
+    s.over.machine_add.hosts = None;
     super::with_machines(s);
     s.open_overlay(super::Overlay::AddMachine);
     once_at(0.26, |s| {
-        s.machine_add.hosts = Some(crate::machine_add::parse_config("Host vps\n  HostName 203.0.113.7\n  User deploy\nHost mini\n  HostName mini.local\nHost box\n  HostName 192.168.1.20\n  User wes\n"));
+        s.over.machine_add.hosts = Some(crate::machine_add::parse_config("Host vps\n  HostName 203.0.113.7\n  User deploy\nHost mini\n  HostName mini.local\nHost box\n  HostName 192.168.1.20\n  User wes\n"));
     });
 }
 

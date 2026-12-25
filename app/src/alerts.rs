@@ -113,10 +113,10 @@ fn attention() {
 
 impl Rundr {
     /// What the window calls the agent in terminal `addr` (`listing::agent_display_name`).
-    pub fn agent_display_name(&self, addr: &str) -> String { listing::agent_display_name(&self.live, &self.model.agents, addr) }
+    pub fn agent_display_name(&self, addr: &str) -> String { listing::agent_display_name(&self.known.live, &self.model.agents, addr) }
 
     /// The top of an agent's family: a sub-agent lives where its top agent does.
-    pub fn root_agent(&self, addr: &str) -> String { listing::root_agent(&self.live, addr) }
+    pub fn root_agent(&self, addr: &str) -> String { listing::root_agent(&self.known.live, addr) }
 
     /// Tells the person an agent needs them or finished: a sound, a system notification and
     /// a toast (click it to go there) unless they're looking at that agent. A notification is of the `posted` kind, and an agent that is blocked or asks
@@ -136,14 +136,14 @@ impl Rundr {
             return;
         }
         let name = self.agent_display_name(addr);
-        let place = listing::alert_place(&self.model, &self.live, &self.home(), addr);
+        let place = listing::alert_place(&self.model, &self.known.live, &self.home(), addr);
         let (title, _) = words(alert, &name);
         let (body, notification, space) = place.unwrap_or_default();
         if self.settings.notifications && choice.notify {
             let goes = if posted == Posted::Ask { Goes::Ask } else { Goes::Agent };
             notify(&posted.id(addr), &title, &notification, goes(addr.to_owned()), &listing::space_group(&space), alert == Alert::Blocked);
             self.model.note_posted(addr, posted);
-            if alert == Alert::Blocked && !self.window_active {
+            if alert == Alert::Blocked && !self.look.window_active {
                 attention();
             }
         }
@@ -153,7 +153,7 @@ impl Rundr {
     /// The person pressed a notification: what it was about is shown, as a toast's button shows it. A terminal or a space that is gone meanwhile leaves the window as it is.
     pub fn pressed_notice(&mut self, goes: Goes, tx: &mut Tx) {
         match goes {
-            Goes::Agent(t) | Goes::Ask(t) if !self.live.contains_key(&t) => {}
+            Goes::Agent(t) | Goes::Ask(t) if !self.known.live.contains_key(&t) => {}
             Goes::Agent(t) => self.run("agent.focus", json!({ "terminal": t }), tx),
             Goes::Ask(t) => {
                 self.run("agent.focus", json!({ "terminal": t }), tx);
@@ -185,7 +185,7 @@ impl Rundr {
 
     /// The core no longer lists some terminals: their notices go.
     pub fn notices_gone(&mut self) {
-        let live = &self.live;
+        let live = &self.known.live;
         let ids = self.model.take_gone(|a| live.contains_key(a));
         remove_all(&ids);
     }

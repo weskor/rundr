@@ -69,7 +69,7 @@ pub const ENTRIES: &[Entry<Rundr>] = &[
 ];
 
 fn rewind(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let key = s.keymap.sentence_for("app.rewind").map_or_else(|| "The Rewind command in the palette".to_owned(), |l| l.to_owned());
+    let key = s.keys.map.sentence_for("app.rewind").map_or_else(|| "The Rewind command in the palette".to_owned(), |l| l.to_owned());
     let detail = format!("A minute of element positions, never pixels or text; {key} freezes it");
     vec![switch::<Rundr>(k, "dev-rewind", "Frame rewind", &detail, s.settings.dev_rewind, |st| st.dev_rewind = !st.dev_rewind)]
 }
@@ -79,7 +79,7 @@ fn tips(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
 }
 
 fn dictation(s: &Rundr, k: &Kit, _layer: &mut Vec<El>) -> Vec<El> {
-    let key = s.keymap.sentence_for("app.dictate").map_or_else(|| "The Dictate command in the palette".to_owned(), |l| l.to_owned());
+    let key = s.keys.map.sentence_for("app.dictate").map_or_else(|| "The Dictate command in the palette".to_owned(), |l| l.to_owned());
     let detail = format!("{key}: hold it to talk, or press once to start and once to stop; the words go to the focused field");
     let mut rows = vec![switch::<Rundr>(k, "dictation", "Dictation", &detail, s.settings.dictation, |st| st.dictation = !st.dictation)];
     // What it is and where to get it: text only. rundr does not download, install or start Hex.

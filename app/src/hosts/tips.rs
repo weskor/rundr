@@ -18,7 +18,7 @@ impl TipsHost for Rundr {
     }
 
     fn window_active(&self) -> bool {
-        self.window_active
+        self.look.window_active
     }
 
     fn dialog_open(&self) -> bool {

@@ -38,7 +38,7 @@ impl Rundr {
     /// Types text into the terminal as a paste (bracketed when the program asked for that), and shows its end. What the person pastes goes through
     /// [`Rundr::paste_text`] first (the paste guard); this is what it ends in.
     pub(crate) fn paste_into(&self, key: &str, text: &str) {
-        let Some(slot) = self.terms.get(key) else { return };
+        let Some(slot) = self.panes.terms.get(key) else { return };
         let bytes = slot.term.paste_bytes(text);
         slot.term.scroll_to_bottom();
         self.terminal_input(key, &bytes);
@@ -66,7 +66,7 @@ impl Rundr {
     /// went on): the terminal that offered it sends it itself.
     pub fn paste_image(&mut self, pressed: Option<Pressed>, tx: &mut Tx) -> bool {
         let Some(key) = self.keyboard_key() else { return false };
-        let remote = self.terms.get(&key).is_some_and(|s| s.address.contains('/'));
+        let remote = self.panes.terms.get(&key).is_some_and(|s| s.address.contains('/'));
         if !remote {
             if pressed.is_some() {
                 return false;
@@ -83,7 +83,7 @@ impl Rundr {
     }
 
     fn press(&self, key: &str, pressed: &Pressed) {
-        let Some(slot) = self.terms.get(key) else { return };
+        let Some(slot) = self.panes.terms.get(key) else { return };
         slot.term.key_down(&pressed.event, pressed.physical, pressed.base);
         let bytes = slot.term.take_outgoing();
         self.terminal_input(key, &bytes);
@@ -91,7 +91,7 @@ impl Rundr {
 
     /// An image from the clipboard: a program is typed at, so the picture goes to a file and its path is pasted, as a dropped file's is. On this computer the file is rundr's own (`pasted`); for a terminal on another machine it is sent there, where its agent reads.
     fn send_image(&mut self, key: &str, image: &rune::clipboard::ClipboardImage) {
-        if !self.terms.get(key).is_some_and(|s| s.address.contains('/')) {
+        if !self.panes.terms.get(key).is_some_and(|s| s.address.contains('/')) {
             return rundr_feature_terminal_safety::paste_image(self, key, image.clone());
         }
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -101,7 +101,7 @@ impl Rundr {
     /// Files dropped on a terminal: their paths typed in, quoted, as a paste. A terminal on
     /// another machine gets each file copied there first, and its path there.
     pub fn dropped(&mut self, key: &str, paths: &[PathBuf]) {
-        let Some(slot) = self.terms.get(key) else { return };
+        let Some(slot) = self.panes.terms.get(key) else { return };
         if !slot.address.contains('/') {
             let text = rundr_feature_terminal_safety::quote_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
             return rundr_feature_terminal_safety::paste_text(self, key, &text);
@@ -112,7 +112,7 @@ impl Rundr {
 
     /// Sends files beside a terminal on another machine and pastes where they landed. A file is read, and its size looked at first, on the worker that sends it: never on the window's thread.
     fn put_there(&mut self, key: &str, files: Vec<(String, Put)>) {
-        let (Some(core), Some(slot)) = (self.core.clone(), self.terms.get(key)) else { return };
+        let (Some(core), Some(slot)) = (self.link.core.clone(), self.panes.terms.get(key)) else { return };
         let (address, key) = (slot.address.clone(), key.to_owned());
         self.host.spawn("rundr-put", move |host| {
             let asked = files.len();

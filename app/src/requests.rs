@@ -57,7 +57,7 @@ impl Rundr {
 
     /// The polls to start now (see [`Watcher::plan`]); none under `--scene`, which never calls a forge, and none with the setting off.
     pub fn request_starts(&mut self, now: Instant) -> Vec<(String, Look)> {
-        self.requests.note_window(self.window_active, now);
+        self.requests.note_window(self.look.window_active, now);
         if crate::scenes::requested() {
             return Vec::new();
         }

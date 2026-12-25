@@ -57,11 +57,11 @@ impl FilesHost for Rundr {
     }
 
     fn floating_over_panes(&self) -> bool {
-        self.page_front() || !self.overlays.is_empty() || self.change_menu_open()
+        self.page_front() || !self.over.overlays.is_empty() || self.change_menu_open()
     }
 
     fn window_active(&self) -> bool {
-        self.window_active
+        self.look.window_active
     }
 
     fn headless(&self) -> bool {

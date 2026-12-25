@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 pub(super) fn head(cx: &Ctx) -> El {
     let (s, k) = (cx.s, cx.k);
     let new = small_action(k, &ic::PLUS, "New space", "space-new", super::run("space.new"));
-    Head::new("spaces-head", "Spaces").action(rundr_settings::keys::tip_keys(&s.keymap, new, "New space", Some("space.new"))).build(k)
+    Head::new("spaces-head", "Spaces").action(rundr_settings::keys::tip_keys(&s.keys.map, new, "New space", Some("space.new"))).build(k)
 }
 
 /// The rail's head: New space, under the toggle above it (the toggle is in the head row on a rail that the traffic lights fill).
@@ -42,7 +42,7 @@ pub(super) fn rail_head(cx: &Ctx, lights: bool) -> El {
     if lights {
         tools = tools.child(super::toggle(s, k));
     }
-    row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(rundr_settings::keys::tip_keys(&s.keymap, new, "New space", Some("space.new"))))
+    row().key("spaces-head").w_full().h(space::H_SEARCH).center().child(tools.child(rundr_settings::keys::tip_keys(&s.keys.map, new, "New space", Some("space.new"))))
 }
 
 /// A space's row (`kind` `space`) as a place a tab can be dropped, and a space can be moved beside, or a folder's head (`folder`) (`drag`): the sidebar says it built the row, and layout says where it is.
@@ -277,7 +277,7 @@ fn space_menu(e: El, space: String, request: bool) -> El {
 // ---- machines ------------------------------------------------------------------
 
 fn machine_state<'a>(s: &'a Rundr, name: &str) -> Option<&'a str> {
-    s.machines.iter().find(|m| m["name"] == name).and_then(|m| m["state"].as_str())
+    s.link.machines.iter().find(|m| m["name"] == name).and_then(|m| m["state"].as_str())
 }
 
 /// A machine's head (`None`: this computer): its name and how many spaces, folding it; one that is connected has its own New space on hover, one that is not says "not connected" or

@@ -28,15 +28,15 @@ impl Rundr {
     pub(crate) fn ask_agents_where(&self, space: &str, keep: impl Fn(&TerminalRecord) -> bool) -> Vec<Agent> {
         let Some(space) = self.model.space(space) else { return Vec::new() };
         let front = space.active_tab().map(|t| t.id.as_str());
-        let titles = rundr_shell::view_data::tab_titles(&self.model, space, &self.live);
+        let titles = rundr_shell::view_data::tab_titles(&self.model, space, &self.known.live);
         let mut tabs: Vec<(&Tab, &String)> = space.tabs.iter().zip(&titles).collect();
         tabs.sort_by_key(|(t, _)| Some(t.id.as_str()) != front);
         let mut out = Vec::new();
         for (tab, tab_title) in tabs {
             for pane in tab.pane_order() {
                 let Some(own) = tab.root.find(&pane).and_then(|n| n.terminal()) else { continue };
-                let address = self.swapped.get(&pane).map_or(own, String::as_str);
-                let Some(record) = self.live.get(address).filter(|r| keep(r)) else { continue };
+                let address = self.panes.swapped.get(&pane).map_or(own, String::as_str);
+                let Some(record) = self.known.live.get(address).filter(|r| keep(r)) else { continue };
                 let name = record.program_name().unwrap_or("agent");
                 let key = self.pane_key(&pane);
                 out.push(Agent {

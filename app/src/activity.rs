@@ -26,7 +26,7 @@ impl Rundr {
 
     /// What `address` unfolds to now.
     pub fn activity(&self, kids: &[Kid], address: &str) -> Activity {
-        derive(&self.live, kids, address, self.activity_clock.drawn(), self.tracker.since(address))
+        derive(&self.known.live, kids, address, self.lists.clock.drawn(), self.tracker.since(address))
     }
 
     /// Runs twice a second: true when a time an unfolded row shows reads differently from the last look, so the window draws it (the odometer rolls the digits
@@ -36,17 +36,17 @@ impl Rundr {
         if self.ui.agents_open.is_empty() || self.rail() {
             return false;
         }
-        let second = self.activity_clock.now() / 1000;
-        if second == self.activity_clock.second {
+        let second = self.lists.clock.now() / 1000;
+        if second == self.lists.clock.second {
             return false;
         }
-        self.activity_clock.second = second;
+        self.lists.clock.second = second;
         let kids = self.kids();
-        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| derive(&self.live, &kids, a, self.activity_clock.now(), self.tracker.since(a)).times()).map(rundr_ui::when::short).collect();
-        if shown == self.activity_clock.shown {
+        let shown: Vec<String> = self.ui.agents_open.iter().flat_map(|a| derive(&self.known.live, &kids, a, self.lists.clock.now(), self.tracker.since(a)).times()).map(rundr_ui::when::short).collect();
+        if shown == self.lists.clock.shown {
             return false;
         }
-        self.activity_clock.shown = shown;
+        self.lists.clock.shown = shown;
         true
     }
 }

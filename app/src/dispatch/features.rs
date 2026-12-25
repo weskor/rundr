@@ -21,8 +21,8 @@ impl Rundr {
             // The terminals' colours (Settings › Terminal › Colours): an import with no path asks for the file first.
             "terminal.colors" | "terminal.colors-import" | "terminal.colors-ghostty" => {
                 if name == "terminal.colors-import" && arg(a, "path").is_none() {
-                    self.prompt = rune::TextEdit::new("");
-                    self.prompt.focused = true;
+                    self.over.prompt = rune::TextEdit::new("");
+                    self.over.prompt.focused = true;
                     return self.open_overlay(Overlay::Prompt { title: "Import a colour scheme".into(), hint: "The path of a Ghostty theme or config, or an iTerm2 .itermcolors file".into(), command: name.into(), args: json!({}) });
                 }
                 if let Err(e) = rundr_feature_settings::colours::run(self, name, a) {

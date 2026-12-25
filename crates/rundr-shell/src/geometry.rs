@@ -13,7 +13,7 @@ fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
 
 /// The nearest of `candidates` in a direction (`left`, `right`, `up`, `down`) from `from`, by what's
 /// on screen: the smallest gap, among those that share some of its edge, the most shared.
-pub fn neighbor<'a>(from: Rect, candidates: &'a [(String, Rect)], dir: Edge) -> Option<&'a str> {
+pub fn neighbor(from: Rect, candidates: &[(String, Rect)], dir: Edge) -> Option<&str> {
     let [cx, cy, cw, ch] = from;
     let (cl, ct, cr, cb) = (cx, cy, cx + cw, cy + ch);
     candidates

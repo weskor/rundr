@@ -47,7 +47,7 @@ impl Rundr {
     /// The terminal the float's pane shows, as `wanted_terms` lists terminals: kept attached in every tab of its space.
     pub fn float_wanted(&self) -> Option<(String, String)> {
         let pane = self.float_pane()?;
-        let address = self.swapped.get(pane).cloned().or_else(|| self.model.tabs().find_map(|t| t.root.find(pane)).and_then(|n| n.terminal().map(str::to_owned)))?;
+        let address = self.panes.swapped.get(pane).cloned().or_else(|| self.model.tabs().find_map(|t| t.root.find(pane)).and_then(|n| n.terminal().map(str::to_owned)))?;
         Some((self.pane_key(pane), address))
     }
 

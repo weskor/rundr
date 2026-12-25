@@ -27,7 +27,7 @@ fn real_folders(s: &mut Rundr) {
             p.folder = folder.clone();
         }
         for t in terminals {
-            s.cwds.insert(t, folder.clone());
+            s.known.cwds.insert(t, folder.clone());
         }
     }
 }

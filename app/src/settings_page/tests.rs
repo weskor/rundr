@@ -465,7 +465,7 @@ fn a_keys_file_that_cannot_be_written_is_said_under_its_row_and_changes_neither_
     assert!(key(&mut rt, k, m));
     assert_eq!(rt.state.page.shortcuts.recording(), Some("pane.zoom"), "still recording: the next key tries again");
     assert!(texts_in(&rt, "shortcut-notice").iter().any(|t| t.contains("keys.json could not be written")), "{:?}", texts_in(&rt, "shortcut-notice"));
-    assert!(!rt.state.keymap.listing().iter().any(|(_, label, a)| a == "pane.zoom" && label.to_lowercase().contains('y')), "the window's keys are as they were");
+    assert!(!rt.state.keys.map.listing().iter().any(|(_, label, a)| a == "pane.zoom" && label.to_lowercase().contains('y')), "the window's keys are as they were");
     let row = rt.state.page.shortcuts.editor.as_ref().and_then(|e| e.row("pane.zoom")).expect("the row");
     assert!(!row.changed && !has(&rt, "shortcut-pane.zoom-reset"), "the page shows the key the window has");
     // Unbinding fails the same way and says so instead of "has one key fewer".
@@ -482,10 +482,10 @@ fn a_persons_old_keys_file_loads_and_shows_in_the_editor_and_a_file_that_does_no
     std::fs::write(home.join("keys.json"), r#"{"global": {"ctrl-j": "tab.next", "cmd-t": "terminal.open"}}"#).unwrap();
     rt.update(|s, _| s.reload_keys());
     frames(&mut rt, 3);
-    assert!(rt.state.keys_problems.is_empty(), "{:?}", rt.state.keys_problems);
+    assert!(rt.state.keys.problems.is_empty(), "{:?}", rt.state.keys.problems);
     assert!(shortcut("tab.next").keys.iter().any(|k| k.label.to_lowercase().contains('j')), "the person's own key is in the row");
     assert!(shortcut("tab.next").changed);
-    assert!(rt.state.keymap.listing().iter().any(|(_, label, action)| action == "tab.next" && label.to_lowercase().contains('j')), "and the window answers to it");
+    assert!(rt.state.keys.map.listing().iter().any(|(_, label, action)| action == "tab.next" && label.to_lowercase().contains('j')), "and the window answers to it");
     assert!(has(&rt, "shortcut-tab.next-reset"), "a row the file changed can be reset");
     // A file that does not read is said, and not written over.
     std::fs::write(home.join("keys.json"), "{ nope").unwrap();
@@ -523,7 +523,7 @@ fn looking_takes_back_that_terminals_notification_and_attention_is_asked_for_a_w
         s.sync(tx);
         assert!(take_sent().is_empty(), "taken back once");
         // Not in front: a waiting agent asks, a finished one does not, and a kind that is off does not.
-        s.window_active = false;
+        s.look.window_active = false;
         s.alert("t5", Alert::Blocked, false, Posted::Status);
         s.alert("t8", Alert::Done, false, Posted::Status);
         let sent = take_sent();
@@ -546,7 +546,7 @@ fn a_pressed_notification_shows_its_own_terminal_and_a_gone_one_moves_nothing() 
     rt.update(|s, tx| {
         crate::scenes::shell::tabs_many(s);
         let shown = |s: &crate::state::Rundr| s.model.focused_pane().and_then(|p| s.model.address_of(&p));
-        s.live = (1..=12).map(|n| (format!("t{n}"), Default::default())).collect();
+        s.known.live = (1..=12).map(|n| (format!("t{n}"), Default::default())).collect();
         assert_eq!(shown(s).as_deref(), Some("t4"));
         for goes in [Goes::Agent("t99".into()), Goes::Ask("t99".into()), Goes::Space("gone".into()), Goes::Window] {
             s.pressed_notice(goes, tx);
@@ -581,7 +581,7 @@ fn a_needs_you_notification_goes_with_the_block_the_terminal_and_the_window() {
     let (mut rt, _home) = window("needs-you-goes", Section::Notifications);
     rt.update(|s, tx| {
         crate::scenes::shell::tabs_many(s);
-        s.listed_once = true;
+        s.link.listed_once = true;
         s.terminals_listed(listed_with(&[(5, "blocked"), (6, "blocked"), (7, "blocked")]), tx);
         let _ = take_sent();
         for t in ["t5", "t6", "t7"] {

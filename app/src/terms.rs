@@ -66,7 +66,7 @@ impl Rundr {
             let peeked = self.is_peeking();
             for n in tab.root.visible_blocks() {
                 let Some(own) = n.terminal() else { continue };
-                let (key, address) = match self.swapped.get(&n.id) {
+                let (key, address) = match self.panes.swapped.get(&n.id) {
                     Some(a) => (format!("{}{SWAP}", n.id), a.clone()),
                     None => (n.id.clone(), own.to_owned()),
                 };
@@ -87,30 +87,30 @@ impl Rundr {
 
     /// The slot a pane shows: its swapped-in one, else its own.
     pub fn pane_key(&self, pane: &str) -> String {
-        if self.swapped.contains_key(pane) { format!("{pane}{SWAP}") } else { pane.to_owned() }
+        if self.panes.swapped.contains_key(pane) { format!("{pane}{SWAP}") } else { pane.to_owned() }
     }
 
     /// Creates what's visible, drops what isn't.
     pub fn sync_terms(&mut self) {
-        if self.core.is_none() {
+        if self.link.core.is_none() {
             return;
         }
         let wanted = self.wanted_terms();
         for (key, address) in &wanted {
-            if self.terms.get(key).is_some_and(|t| &t.address == address) {
+            if self.panes.terms.get(key).is_some_and(|t| &t.address == address) {
                 continue;
             }
             self.detach_slot(key);
             let term = Terminal::new(crate::look::terminal_config(&self.settings, self.dark()));
-            self.token += 1;
-            self.terms.insert(
+            self.panes.token += 1;
+            self.panes.terms.insert(
                 key.clone(),
-                TermSlot { key: key.clone(), address: address.clone(), term, channel: None, token: self.token, attaching: false, ended: None, lost: false, title: address.clone() },
+                TermSlot { key: key.clone(), address: address.clone(), term, channel: None, token: self.panes.token, attaching: false, ended: None, lost: false, title: address.clone() },
             );
             self.tell_term(key);
             self.attach(key);
         }
-        let gone: Vec<String> = self.terms.keys().filter(|k| !wanted.iter().any(|(w, _)| w == *k)).cloned().collect();
+        let gone: Vec<String> = self.panes.terms.keys().filter(|k| !wanted.iter().any(|(w, _)| w == *k)).cloned().collect();
         for key in gone {
             self.detach_slot(&key);
         }
@@ -126,7 +126,7 @@ impl Rundr {
     /// Files pane, which asks first about one outside the space's folder) with the keyboard staying in the terminal; with Shift (`editor`) in Open in's editor, which asks
     /// first about one outside the space's folder too. Never the system's opener, never for a terminal on another computer.
     pub fn open_path(&mut self, key: &str, link: &PathLink, editor: bool, tx: &mut Tx) {
-        let address = self.terms.get(key).map(|t| t.address.clone());
+        let address = self.panes.terms.get(key).map(|t| t.address.clone());
         let Some(space) = address.as_deref().filter(|a| !a.contains('/')).and_then(|a| self.space_of_address(a)) else {
             return self.toast("Open file", address.map_or("That terminal is not open any more", |a| if a.contains('/') { rundr_feature_files::REMOTE } else { "That terminal is in no space" }), false, None);
         };
@@ -145,7 +145,7 @@ impl Rundr {
             self.run("files.open", json!({ "space": space, "path": path, "line": line, "dir": link.dir, "rel": link.rel }), tx);
         }
         // The keyboard stays in the terminal, unless the panel took the room (maximised) or a question waits for its answer.
-        if self.overlays.is_empty() && matches!(self.side_state(), rundr_feature_side::machine::State::Open { .. }) {
+        if self.over.overlays.is_empty() && matches!(self.side_state(), rundr_feature_side::machine::State::Open { .. }) {
             let fits = self.side_fits();
             self.side_event(rundr_feature_side::machine::Event::LeavePanel { fits }, tx);
         }
@@ -154,19 +154,19 @@ impl Rundr {
     /// What a terminal takes from the core's facts: its folder (for links to files), the
     /// words that name other terminals, where right-clicks go.
     pub fn tell_term(&self, key: &str) {
-        let Some(slot) = self.terms.get(key) else { return };
+        let Some(slot) = self.panes.terms.get(key) else { return };
         let machine = slot.address.split_once('/').map(|(m, _)| m.to_owned());
-        let live = self.live_addresses.clone();
+        let live = self.known.addresses();
         // A terminal's paths are looked for on this computer's disk only, off the window's thread (the job runs on a worker; the link is looked for again when it is back).
         let folder = self.space_of_address(&slot.address).and_then(|sp| self.model.space(&sp).map(|sp| sp.folder.clone())).filter(|f| !f.is_empty());
-        slot.term.set_places((!slot.address.contains('/')).then(|| Places { cwd: self.cwds.get(&slot.address).map(std::path::PathBuf::from), folder: folder.map(std::path::PathBuf::from) }));
+        slot.term.set_places((!slot.address.contains('/')).then(|| Places { cwd: self.known.cwds.get(&slot.address).map(std::path::PathBuf::from), folder: folder.map(std::path::PathBuf::from) }));
         let (host, key) = (self.host.clone(), key.to_owned());
         slot.term.set_looker(Some(move |job: rundr_term::paths::Job| {
             let (host, key) = (host.clone(), key.clone());
             rundr_term::paths::queue().push(Box::new(move || {
                 job();
                 host.post(move |s: &mut Rundr, tx: &mut Tx| {
-                    if s.terms.get(&key).is_some_and(|t| t.term.refresh_link(rundr_term::link_modifier(tx.mods()))) {
+                    if s.panes.terms.get(&key).is_some_and(|t| t.term.refresh_link(rundr_term::link_modifier(tx.mods()))) {
                         tx.live_only();
                     }
                 });
@@ -177,13 +177,13 @@ impl Rundr {
             let address = if word.contains('/') { word.to_owned() } else { rundr_core::mirror::qualify(word, machine.as_deref()) };
             live.borrow().contains(&address).then_some(address)
         }));
-        let to_program = self.live.get(&slot.address).and_then(|r| r.label("herdr.right-click")) == Some("program");
+        let to_program = self.known.live.get(&slot.address).and_then(|r| r.label("herdr.right-click")) == Some("program");
         slot.term.set_right_click_to_program(to_program);
     }
 
     fn detach_slot(&mut self, key: &str) {
-        if let Some(slot) = self.terms.remove(key)
-            && let (Some(ch), Some(core)) = (slot.channel, self.core.clone())
+        if let Some(slot) = self.panes.terms.remove(key)
+            && let (Some(ch), Some(core)) = (slot.channel, self.link.core.clone())
         {
             core.detach(ch);
         }
@@ -192,16 +192,16 @@ impl Rundr {
     /// Attaches off the UI thread: a terminal on a machine still dialing can take seconds,
     /// and the window must keep drawing meanwhile.
     pub fn attach(&mut self, key: &str) {
-        let Some(core) = self.core.clone() else { return };
-        self.token += 1;
-        let token = self.token;
-        let Some(slot) = self.terms.get_mut(key) else { return };
+        let Some(core) = self.link.core.clone() else { return };
+        self.panes.token += 1;
+        let token = self.panes.token;
+        let Some(slot) = self.panes.terms.get_mut(key) else { return };
         slot.token = token;
         slot.attaching = true;
         let (cols, rows) = slot.term.size();
         let fitted = slot.term.is_fitted();
         let (address, key) = (slot.address.clone(), key.to_owned());
-        let hint = self.live.get(&address).map(|r| (r.cols, r.rows));
+        let hint = self.known.live.get(&address).map(|r| (r.cols, r.rows));
         // The terminal's size: attaching one whose pane hasn't been laid out (hidden by a zoom, or
         // not drawn yet) doesn't resize its program. The core's record says what it is until the
         // pane's layout does.
@@ -217,8 +217,8 @@ impl Rundr {
     }
 
     pub(crate) fn attached(&mut self, key: &str, token: u64, size: (u16, u16), attached: anyhow::Result<Attached>, tx: &mut Tx) {
-        let Some(core) = self.core.clone() else { return };
-        let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else {
+        let Some(core) = self.link.core.clone() else { return };
+        let Some(slot) = self.panes.terms.get_mut(key).filter(|s| s.token == token) else {
             // The pane went away while the attach was in flight.
             if let Ok(a) = attached {
                 core.detach(a.channel);
@@ -254,8 +254,8 @@ impl Rundr {
                         }
                     })
                     .ok();
-                if self.focused_key.as_deref() == Some(key) {
-                    core.focus(a.channel, self.window_active);
+                if self.panes.focused_key.as_deref() == Some(key) {
+                    core.focus(a.channel, self.look.window_active);
                 }
                 // What was typed into the pane while its terminal started goes to it now, in order, as one write: to this terminal and no other.
                 let (typed, stale) = self.starts.take_typed(&slot_address, tx.clock());
@@ -285,8 +285,8 @@ impl Rundr {
 
     /// Feeds relayed bytes in: output, then the stream's end.
     fn stream_batch(&mut self, key: &str, token: u64, batch: Vec<Stream>, tx: &mut Tx) {
-        let Some(core) = self.core.clone() else { return };
-        let Some(slot) = self.terms.get_mut(key).filter(|s| s.token == token) else { return };
+        let Some(core) = self.link.core.clone() else { return };
+        let Some(slot) = self.panes.terms.get_mut(key).filter(|s| s.token == token) else { return };
         let mut ended = false;
         for item in batch {
             match item {
@@ -325,7 +325,7 @@ impl Rundr {
     /// Attaches to the same terminal on a (new) core connection.
     pub fn reattach(&mut self, key: &str, tx: &mut Tx) {
         let config = crate::look::terminal_config(&self.settings, self.dark());
-        let Some(slot) = self.terms.get_mut(key) else { return };
+        let Some(slot) = self.panes.terms.get_mut(key) else { return };
         if matches!(slot.ended.as_deref(), Some("exited" | "killed" | "finished")) {
             return;
         }
@@ -339,7 +339,7 @@ impl Rundr {
 
     /// A kept terminal can restart without its core connection changing.
     pub fn reattach_if_needed(&mut self, key: &str, tx: &mut Tx) {
-        if self.terms.get(key).is_some_and(|t| (t.lost || t.ended.is_some()) && !t.attaching) {
+        if self.panes.terms.get(key).is_some_and(|t| (t.lost || t.ended.is_some()) && !t.attaching) {
             self.reattach(key, tx);
         }
     }
@@ -347,7 +347,7 @@ impl Rundr {
     /// A stream ended: a program that exited or was killed takes its pane with it. A stream
     /// that just broke (the core died) says neither, and the next listing decides.
     fn terminal_ended(&mut self, key: &str, tx: &mut Tx) {
-        let Some(slot) = self.terms.get(key) else { return };
+        let Some(slot) = self.panes.terms.get(key) else { return };
         let (address, ended) = (slot.address.clone(), slot.ended.clone());
         if key.starts_with("peek:") {
             self.finish_peek(&address);
@@ -355,7 +355,7 @@ impl Rundr {
             return;
         }
         if let Some(pane) = key.strip_suffix(SWAP) {
-            self.swapped.remove(pane);
+            self.panes.swapped.remove(pane);
             return self.sync(tx);
         }
         self.notify_launch_failure(&address);
@@ -373,7 +373,7 @@ impl Rundr {
         // What a test reads back: every byte the person typed or pasted into a terminal, in order, since there is no core to send it to.
         #[cfg(test)]
         TYPED.with(|t| t.borrow_mut().push((key.to_owned(), bytes.to_vec())));
-        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
+        if let (Some(core), Some(ch)) = (self.link.core.as_ref(), self.panes.terms.get(key).and_then(|t| t.channel)) {
             core.input(ch, bytes);
         }
     }
@@ -389,21 +389,21 @@ impl Rundr {
     }
 
     pub fn terminal_resized_now(&self, key: &str, cols: u16, rows: u16) {
-        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
+        if let (Some(core), Some(ch)) = (self.link.core.as_ref(), self.panes.terms.get(key).and_then(|t| t.channel)) {
             core.resize(ch, cols, rows);
         }
     }
 
     /// Tells the core which terminal has the keyboard (it keeps its own attention rules).
     pub fn terminal_focused(&self, key: &str, focused: bool) {
-        if let (Some(core), Some(ch)) = (self.core.as_ref(), self.terms.get(key).and_then(|t| t.channel)) {
-            core.focus(ch, focused && self.window_active);
+        if let (Some(core), Some(ch)) = (self.link.core.as_ref(), self.panes.terms.get(key).and_then(|t| t.channel)) {
+            core.focus(ch, focused && self.look.window_active);
         }
     }
 
     pub fn focused_slot(&self) -> Option<&TermSlot> {
-        let key = self.focused_key.as_deref()?;
-        self.terms.get(key)
+        let key = self.panes.focused_key.as_deref()?;
+        self.panes.terms.get(key)
     }
 
     pub fn copy_selection(&mut self, tx: &mut Tx) {
@@ -431,19 +431,19 @@ impl Rundr {
     /// Keeps the rune keyboard focus on the terminal that should have it.
     pub fn follow_focus(&mut self, tx: &mut Tx) {
         let want = self.keyboard_key();
-        if want == self.focused_key {
+        if want == self.panes.focused_key {
             return;
         }
-        if let Some(old) = self.focused_key.take() {
+        if let Some(old) = self.panes.focused_key.take() {
             self.terminal_focused(&old, false);
-            if let Some(slot) = self.terms.get(&old) {
+            if let Some(slot) = self.panes.terms.get(&old) {
                 slot.term.set_focused(false);
             }
         }
-        self.focused_key = want.clone();
+        self.panes.focused_key = want.clone();
         if let Some(key) = want {
             self.terminal_focused(&key, true);
-            if let Some(slot) = self.terms.get(&key) {
+            if let Some(slot) = self.panes.terms.get(&key) {
                 slot.term.set_focused(true);
             }
             self.focus_element(tx);
@@ -465,11 +465,11 @@ impl Rundr {
 
     /// The element of the focused terminal: a pane that is starting holds the keyboard itself (what is typed in it is held for it, and the terminal beside it never gets it).
     pub(crate) fn keyboard_element(&self) -> Option<String> {
-        let key = self.focused_key.as_ref()?;
+        let key = self.panes.focused_key.as_ref()?;
         if self.starts.get(key).is_some() {
             return Some(crate::starts::element_key(key));
         }
-        self.terms.get(key).map(|slot| slot.term.key())
+        self.panes.terms.get(key).map(|slot| slot.term.key())
     }
 
     /// A control of ours that a key pressed is about to go, or its dialog is: Rune would hand the keyboard to a neighbour, which may end or send something (Close pane). It goes back to the terminal it came from, with no ring, as Escape
@@ -490,7 +490,7 @@ impl Rundr {
     /// Pushes new settings (font, colours, padding) into every terminal.
     pub fn restyle_terminals(&mut self) {
         let config = crate::look::terminal_config(&self.settings, self.dark());
-        for slot in self.terms.values() {
+        for slot in self.panes.terms.values() {
             slot.term.set_config(config.clone());
         }
     }
@@ -547,7 +547,7 @@ impl Rundr {
             return true;
         }
         let focus = if in_terminal { Focus::Terminal } else { Focus::Global };
-        let Some(binding) = self.keymap.find(ev, tx, focus).cloned() else { return false };
+        let Some(binding) = self.keys.map.find(ev, tx, focus).cloned() else { return false };
         match binding.action {
             // The key itself goes to the program unless there's an image to send instead.
             Action::Command(name, _) if name == "terminal.paste_image" => {
@@ -583,7 +583,7 @@ impl Rundr {
     /// The terminal drawn for slot `key`, wired to this state.
     pub fn terminal_element(&self, key: &str, cx: &Cx<Rundr>, pane: Option<&str>) -> Option<El> {
         use rundr_term::Hooks;
-        let slot = self.terms.get(key)?;
+        let slot = self.panes.terms.get(key)?;
         let (k_input, k_resize, k_focus, k_drop, k_paste) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
         let pane = pane.map(str::to_owned);
         let (k_menu, k_path) = (slot.address.clone(), key.to_owned());

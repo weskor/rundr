@@ -70,7 +70,7 @@ pub fn observed(address: &str, record: &TerminalRecord, workspace: &str, now: Ms
         kind: kind_of(record, known),
         program_key: record.program.key.clone(),
         program: record.program.name.clone(),
-        age: word.as_ref().and_then(|_| record.status_ms).map(|since| (now - since as Ms).max(0)),
+        age: word.as_ref().and(record.status_ms).map(|since| (now - since as Ms).max(0)),
         word,
         report_kind: record.report.kind.clone(),
         reported: record.reported || record.status.is_some(),

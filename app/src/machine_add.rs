@@ -42,13 +42,13 @@ impl MachineAdd {
 impl Rundr {
     /// Opens the dialog; the ssh config is read once, off the UI thread.
     pub fn open_machine_add(&mut self) {
-        self.machine_add.input = rune::TextEdit::new("");
-        self.machine_add.input.focused = true;
+        self.over.machine_add.input = rune::TextEdit::new("");
+        self.over.machine_add.input.focused = true;
         self.open_overlay(Overlay::AddMachine);
-        if self.machine_add.hosts.is_none() {
+        if self.over.machine_add.hosts.is_none() {
             self.host.spawn("rundr-ssh-config", |host| {
                 let text = std::fs::read_to_string(rundr_core::core_bin::home().join(".ssh").join("config")).unwrap_or_default();
-                host.post(move |s, _| s.machine_add.hosts = Some(parse_config(&text)));
+                host.post(move |s, _| s.over.machine_add.hosts = Some(parse_config(&text)));
             });
         }
     }
@@ -65,10 +65,10 @@ impl Rundr {
 
     /// Takes `event` into the machine of `target` and does what it asks for; a target with nothing going on is forgotten.
     fn machine_add_event(&mut self, target: &str, event: target::Event) {
-        let state = self.machine_add.targets.entry(target.to_owned()).or_default();
+        let state = self.over.machine_add.targets.entry(target.to_owned()).or_default();
         let effects = target::step(state, event);
         if *state == target::State::Idle {
-            self.machine_add.targets.remove(target);
+            self.over.machine_add.targets.remove(target);
         }
         for effect in effects {
             match effect {
@@ -76,8 +76,8 @@ impl Rundr {
                 target::Effect::Peek(address) => self.open_overlay(Overlay::Peek { address }),
                 // The answer came some time after the press: the field is cleared only where it still holds what was added, not what was typed since.
                 target::Effect::ClearInput => {
-                    if self.machine_add.input.text.trim() == target {
-                        self.machine_add.input = rune::TextEdit::new("");
+                    if self.over.machine_add.input.text.trim() == target {
+                        self.over.machine_add.input = rune::TextEdit::new("");
                     }
                 }
                 target::Effect::Ask => self.check_mac(target),
@@ -89,7 +89,7 @@ impl Rundr {
     /// Starts `hc machine add` off the UI thread; what it came to is an event of the target's machine.
     fn machine_add_run(&mut self, target: &str) {
         let target = target.to_owned();
-        let core = self.core.clone();
+        let core = self.link.core.clone();
         self.host.spawn("rundr-machine-add", move |host| {
             let answer = run_add(&target);
             let bin = rundr_core::core_bin::path().to_string_lossy().into_owned();
@@ -112,9 +112,9 @@ impl Rundr {
 
     /// The machines list changed: a target that was added, or waited in a terminal, and is listed now is looked at.
     pub fn machine_add_seen(&mut self) {
-        let waiting: Vec<String> = self.machine_add.targets.iter().filter(|(_, s)| matches!(s, target::State::Listing | target::State::Terminal { .. })).map(|(t, _)| t.clone()).collect();
+        let waiting: Vec<String> = self.over.machine_add.targets.iter().filter(|(_, s)| matches!(s, target::State::Listing | target::State::Terminal { .. })).map(|(t, _)| t.clone()).collect();
         for target in waiting {
-            let listed = is_added(&self.machines, &target);
+            let listed = is_added(&self.link.machines, &target);
             self.machine_add_event(&target, target::Event::Listed(listed));
         }
     }
@@ -122,8 +122,8 @@ impl Rundr {
     /// macOS asks on its own screen before anything reads Desktop, Documents or Downloads, and the asking program waits:
     /// a Mac that was added says so once, with where to allow it for good.
     fn check_mac(&mut self, target: &str) {
-        let name = self.machines.iter().find(|m| m["target"] == target || m["name"] == target || m["host"] == target).and_then(|m| m["name"].as_str()).map(str::to_owned);
-        let (Some(core), Some(name)) = (self.core.clone(), name) else {
+        let name = self.link.machines.iter().find(|m| m["target"] == target || m["name"] == target || m["host"] == target).and_then(|m| m["name"].as_str()).map(str::to_owned);
+        let (Some(core), Some(name)) = (self.link.core.clone(), name) else {
             // Nothing can be asked: the target is as it was before the question.
             self.machine_add_event(target, target::Event::Asked(None));
             return;
@@ -141,13 +141,13 @@ impl Rundr {
 
     /// "Open the setting on <Mac>": Full Disk Access on the Mac's own screen.
     pub fn open_mac_setting(&mut self, target: &str) {
-        if self.core.is_some() {
+        if self.link.core.is_some() {
             self.machine_add_event(target, target::Event::OpenSetting);
         }
     }
 
     fn machine_open_setting(&mut self, name: &str) {
-        let Some(core) = self.core.clone() else { return };
+        let Some(core) = self.link.core.clone() else { return };
         let name = name.to_owned();
         self.host.spawn("rundr-machine-setting", move |_| {
             let _ = core.call_timeout("machine.exec", json!({ "argv": ["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"], "on": name, "timeout": 20 }), EXEC_TIMEOUT);
@@ -174,24 +174,24 @@ mod tests {
     fn an_answer_that_comes_late_clears_the_field_only_where_it_still_holds_the_target() {
         // The old answer cleared the field whatever it held: a second machine typed while the first was connecting was lost.
         let (mut s, _home) = window();
-        s.machine_add.input = rune::TextEdit::new("second@host");
-        s.machine_add.targets.insert("first@host".into(), target::State::Adding);
+        s.over.machine_add.input = rune::TextEdit::new("second@host");
+        s.over.machine_add.targets.insert("first@host".into(), target::State::Adding);
         s.machine_add_event("first@host", added());
-        assert_eq!(s.machine_add.input.text, "second@host", "what is typed now is not what was added");
-        assert_eq!(s.machine_add.targets.get("first@host"), Some(&target::State::Listing));
-        s.machine_add.targets.insert("second@host".into(), target::State::Adding);
+        assert_eq!(s.over.machine_add.input.text, "second@host", "what is typed now is not what was added");
+        assert_eq!(s.over.machine_add.targets.get("first@host"), Some(&target::State::Listing));
+        s.over.machine_add.targets.insert("second@host".into(), target::State::Adding);
         s.machine_add_event("second@host", added());
-        assert_eq!(s.machine_add.input.text, "", "the field that still holds the target is cleared");
+        assert_eq!(s.over.machine_add.input.text, "", "the field that still holds the target is cleared");
     }
 
     #[test]
     fn a_target_that_nothing_asks_about_is_not_left_asking() {
         // The OS question needs a core and a listed machine; without them the target goes back to nothing, not to a state that waits for an answer that is never sent.
         let (mut s, _home) = window();
-        s.machine_add.targets.insert("box".into(), target::State::Listing);
-        s.machines = vec![json!({ "name": "box", "target": "box" })];
+        s.over.machine_add.targets.insert("box".into(), target::State::Listing);
+        s.link.machines = vec![json!({ "name": "box", "target": "box" })];
         s.machine_add_seen();
-        assert!(!s.machine_add.targets.contains_key("box"), "{:?}", s.machine_add.targets);
+        assert!(!s.over.machine_add.targets.contains_key("box"), "{:?}", s.over.machine_add.targets);
     }
 
 }

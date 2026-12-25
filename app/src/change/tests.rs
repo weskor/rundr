@@ -699,8 +699,8 @@ fn every_condition_of_reading_gates_it_and_when_it_lifts_the_time_starts_afresh(
     type Flip = fn(&mut Rundr);
     // Each gate with whether closing it ends the movement that opened the dwell: a window that loses focus does not (the person comes back to the place), the others do.
     let gates: [(&str, Flip, Flip, bool); 5] = [
-        ("the window is not active", |s| s.window_active = false, |s| s.window_active = true, false),
-        ("an overlay is open", |s| s.open_overlay(crate::state::Overlay::Help), |s| s.overlays.clear(), true),
+        ("the window is not active", |s| s.look.window_active = false, |s| s.look.window_active = true, false),
+        ("an overlay is open", |s| s.open_overlay(crate::state::Overlay::Help), |s| s.over.overlays.clear(), true),
         ("the search field is open", |s| s.changes.get_mut("sp1").unwrap().nav.search.open = true, |s| s.changes.get_mut("sp1").unwrap().nav.search.open = false, true),
         ("the view is in Walkthrough", |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Walkthrough, |s| s.changes.get_mut("sp1").unwrap().mode = Mode::Review, true),
         ("the view is behind the Files panel", |s| s.side_put("sp1", behind(true)), |s| s.side_put("sp1", behind(false)), true),

@@ -65,8 +65,8 @@ fn window(scene: &str) -> (Runtime<Rundr>, rundr_testkit::tmp::Tmp) {
 fn a_press_in_the_panel_is_the_answer_the_engine_holds_for_the_wait_and_the_panel_draws_it_as_sent() {
     let (mut rt, _home) = window("agent-live");
     // The window's first look at a showing under the panel is a showing that arrived: a pick or a press takes nothing for its first 400 ms, and the person has had them by now.
-    let arrived = rt.state.activity_clock.now();
-    rt.state.activity_clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
+    let arrived = rt.state.lists.clock.now();
+    rt.state.lists.clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
 
     let Wait::Pending { seq } = waiting(&mut rt) else { panic!("the engine holds what t1 shows, unanswered") };
     assert!(has(&rt, "agent-go") && !has(&rt, "agent-sent"), "the form is up and nothing was sent");
@@ -122,14 +122,14 @@ fn a_new_showing_is_not_answered_by_a_press_meant_for_the_old_one_or_in_its_firs
     assert!(has(&rt, &format!("agent-note-field-{second}")) && !has(&rt, &format!("agent-note-field-{first}")));
     assert!(!typing(&rt), "the keyboard did not move into the new showing's field");
 
-    let arrived = rt.state.activity_clock.now();
+    let arrived = rt.state.lists.clock.now();
     // The first 400 ms: nothing is taken, though the controls are drawn as live.
-    rt.state.activity_clock.pin(arrived + 399);
+    rt.state.lists.clock.pin(arrived + 399);
     rt.update(|s, _| send(s, "t1", second, "go"));
     poll(&mut rt);
     assert_eq!(answered_seq(&mut rt), None, "a press 399 ms after the replace answers nothing");
     // After them, a press the old controls were drawn for is refused by its number; the new one's goes.
-    rt.state.activity_clock.pin(arrived + DWELL_MS as u64);
+    rt.state.lists.clock.pin(arrived + DWELL_MS as u64);
     rt.update(|s, _| send(s, "t1", first, "go"));
     poll(&mut rt);
     assert_eq!(answered_seq(&mut rt), None, "a press built for number {first} sends nothing while the terminal shows {second}");
@@ -150,12 +150,12 @@ fn a_showing_that_comes_after_a_clear_under_the_panel_takes_no_press_in_its_firs
     poll(&mut rt);
     let seq = reshow(&mut rt);
     frames(&mut rt, 3);
-    let arrived = rt.state.activity_clock.now();
-    rt.state.activity_clock.pin(arrived + DWELL_MS as u64 - 1);
+    let arrived = rt.state.lists.clock.now();
+    rt.state.lists.clock.pin(arrived + DWELL_MS as u64 - 1);
     rt.update(|s, _| send(s, "t1", seq, "go"));
     poll(&mut rt);
     assert_eq!(answered_seq(&mut rt), None, "a press 399 ms after the first showing after a clear answers nothing");
-    rt.state.activity_clock.pin(arrived + DWELL_MS as u64);
+    rt.state.lists.clock.pin(arrived + DWELL_MS as u64);
     rt.update(|s, _| send(s, "t1", seq, "go"));
     poll(&mut rt);
     assert_eq!(answered_seq(&mut rt), Some(seq));
@@ -184,9 +184,9 @@ fn the_tab_of_content_that_went_stays_while_the_keyboard_is_in_the_panel_and_goe
 fn an_asks_notification_goes_when_its_showing_is_replaced_or_answered() {
     use crate::alerts::{Sent, take_sent};
     let (mut rt, _home) = window("agent-live");
-    let arrived = rt.state.activity_clock.now();
-    rt.state.activity_clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
-    rt.state.window_active = false;
+    let arrived = rt.state.lists.clock.now();
+    rt.state.lists.clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
+    rt.state.look.window_active = false;
     let _ = take_sent();
     rt.state.model.note_posted("t1", rundr_core::model::Posted::Ask);
     poll(&mut rt);
@@ -195,8 +195,8 @@ fn an_asks_notification_goes_when_its_showing_is_replaced_or_answered() {
     let sent = take_sent();
     assert!(sent.contains(&Sent::Removed("ask-t1".into())), "replaced: {sent:?}");
     rt.state.model.note_posted("t1", rundr_core::model::Posted::Ask);
-    let arrived = rt.state.activity_clock.now();
-    rt.state.activity_clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
+    let arrived = rt.state.lists.clock.now();
+    rt.state.lists.clock.pin(arrived + rundr_feature_agent_panel::machine::DWELL_MS as u64);
     rt.update(|s, _| rundr_feature_agent_panel::send(s, "t1", second, "go"));
     poll(&mut rt);
     assert_eq!(answered_seq(&mut rt), Some(second), "the press was the answer");

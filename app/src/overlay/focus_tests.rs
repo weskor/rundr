@@ -65,7 +65,7 @@ fn world(rt: &Runtime<Rundr>) -> (usize, usize, Option<String>) {
 fn an_opener_that_goes_while_the_dialog_is_open_leaves_the_keyboard_at_the_root_not_on_a_neighbour_that_acts_on_space() {
     let mut rt = window_of({
         let mut s = state_of("sidebar");
-        s.overlays.clear();
+        s.over.overlays.clear();
         s
     });
     rt.update(|_, tx| tx.focus("space-sp3", false));
@@ -79,11 +79,11 @@ fn an_opener_that_goes_while_the_dialog_is_open_leaves_the_keyboard_at_the_root_
     frames(&mut rt, 8);
     assert!(find(&rt, "space-sp3").is_none(), "the row is gone");
     press(&mut rt, Key::Escape);
-    assert!(rt.state.overlays.is_empty());
+    assert!(rt.state.over.overlays.is_empty());
     assert!(matches!(focused(&rt).as_deref(), None | Some(SINK)), "the keyboard is at the root: {:?}", focused(&rt));
     let before = world(&rt);
     press(&mut rt, Key::Text(" ".into()));
     press(&mut rt, Key::Enter);
-    assert_eq!((world(&rt), rt.state.overlays.is_empty()), (before, true), "Space and Enter did nothing");
+    assert_eq!((world(&rt), rt.state.over.overlays.is_empty()), (before, true), "Space and Enter did nothing");
 }
 

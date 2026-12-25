@@ -54,7 +54,7 @@ fn no_key_and_no_menu_entry_starts_a_generation_by_itself() {
         }
         settle(&mut s);
         s.changes.get_mut("sp1").unwrap().mode = Mode::Review;
-        s.overlays.clear();
+        s.over.overlays.clear();
         s.changes.get_mut("sp1").unwrap().reset_layers();
         assert!(!view(&s).lesson.generation.running(), "{key} did not start a generation");
     }

@@ -13,12 +13,12 @@ fn world() -> (Rundr, fake::Fake, rundr_testkit::tmp::Tmp) {
     let mut s = Rundr::new(Host { handle: app.handle() });
     (crate::scenes::table().iter().find(|(n, _)| *n == "automations-empty").expect("the scene").1)(&mut s);
     let (core, fake) = fake::start(fake::Options::default()).expect("a fake core");
-    (s.core, s.model) = (Some(core), Default::default());
-    s.documents.entry(String::new()).or_default().available = true;
+    (s.link.core, s.model) = (Some(core), Default::default());
+    s.link.documents.entry(String::new()).or_default().available = true;
     s.model.add_space("sp1", "one", "/work", Tab::new("tab1", "a", "p1", "t1"));
     s.model.split("p1", rundr_core::layout::Axis::Row, "p2", "t2");
     for a in ["t1", "t2"] { fake.add_terminal(a, &["sh"], "/work", json!({ "herdr.space": "sp1", "herdr.tab": "tab1" })) }
-    s.live = rundr_core::listing::shape_listing(&fake.live());
+    s.known.live = rundr_core::listing::shape_listing(&fake.live());
     (s, fake, home)
 }
 
@@ -55,14 +55,14 @@ fn closing_the_other_tabs_asks_first_and_keeps_the_one_it_was_asked_of() {
 fn a_restored_pane_got_no_key_that_was_typed_while_it_was_away() {
     let (mut s, fake, _home) = world();
     s.sync_terms();
-    assert!(s.terms.contains_key("p2"), "the pane has its terminal slot");
+    assert!(s.panes.terms.contains_key("p2"), "the pane has its terminal slot");
     run(&mut s, "pane.close", true, json!({ "pane": "p2" }));
     s.sync_terms();
-    assert!(!s.terms.contains_key("p2"), "away, it has no slot to type into");
+    assert!(!s.panes.terms.contains_key("p2"), "away, it has no slot to type into");
     s.terminal_input("p2", b"echo hi\n");
     run(&mut s, "closed.reopen", true, json!({}));
     s.sync_terms();
-    assert!(s.terms.contains_key("p2") && fake.typed("t2").is_empty(), "nothing reached it");
+    assert!(s.panes.terms.contains_key("p2") && fake.typed("t2").is_empty(), "nothing reached it");
 }
 
 #[test]

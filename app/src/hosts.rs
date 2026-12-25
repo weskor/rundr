@@ -162,7 +162,7 @@ impl SettingsHost for Rundr {
     }
 
     fn keymap(&self) -> &rundr_settings::keys::Keymap {
-        &self.keymap
+        &self.keys.map
     }
 }
 
@@ -172,7 +172,7 @@ impl SceneHost for Rundr {
     }
 
     fn machines_mut(&mut self) -> &mut Vec<Value> {
-        &mut self.machines
+        &mut self.link.machines
     }
 
     fn scene_base(&mut self) {
@@ -201,7 +201,7 @@ impl SceneHost for Rundr {
     }
 
     fn scene_cwd(&mut self, address: &str, folder: &str) {
-        self.cwds.insert(address.to_owned(), folder.to_owned());
+        self.known.cwds.insert(address.to_owned(), folder.to_owned());
     }
 }
 

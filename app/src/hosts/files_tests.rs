@@ -182,7 +182,7 @@ fn quiet(rt: &mut Runtime<Rundr>, secs: usize) -> (u64, usize) {
     let mut animating = 0;
     for n in 0..secs * 60 {
         if n % 30 == 0 {
-            rt.state.next_poll = Instant::now();
+            rt.state.look.next_poll = Instant::now();
         }
         animating += usize::from(rt.frame(1.0 / 60.0));
     }
@@ -207,7 +207,7 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     );
     s.model.set_word("t1", Some("working".into()), Some("claude-code".into()), true);
     s.ui.agents_open.push("t1".into());
-    s.activity_clock.pin(NOW);
+    s.lists.clock.pin(NOW);
     let mut rt = window_of(s, (1280.0, 800.0));
     rt.poll = Some(crate::poll);
     frames(&mut rt, 60);
@@ -223,11 +223,11 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
     assert!(pane(&mut rt.state).refresh.last() >= passed + 2.0, "the Files pass did run in those seconds");
 
     // The clock moves a second, then 54: the same words (both times read the same minute), nothing to draw. At 55 s each time crosses into its next minute: one frame built, then nothing.
-    rt.state.activity_clock.pin(NOW + 1_000);
+    rt.state.lists.clock.pin(NOW + 1_000);
     assert_eq!(quiet(&mut rt, 1), (0, 0), "the same minute reads the same");
-    rt.state.activity_clock.pin(NOW + 54_000);
+    rt.state.lists.clock.pin(NOW + 54_000);
     assert_eq!(quiet(&mut rt, 1), (0, 0), "and so does 54 s on");
-    rt.state.activity_clock.pin(NOW + 55_000);
+    rt.state.lists.clock.pin(NOW + 55_000);
     let (built, rolling) = quiet(&mut rt, 1);
     assert_eq!(built, 1, "one frame built for the new words");
     assert_eq!(rolling, 0, "the time changes in place: nothing rolls, so nothing is left to settle");
@@ -248,7 +248,7 @@ fn a_quiet_window_with_a_files_tab_and_an_unfolded_agent_draws_only_when_a_visib
 fn a_link_that_leaves_the_folder_is_asked_about_and_nothing_of_it_is_read_first() {
     let mut s = state("files-outside");
     assert!(paths(&mut s).is_empty(), "no tab holds the outside file: {:?}", paths(&mut s));
-    let confirm = s.overlays.iter().find_map(|o| match o {
+    let confirm = s.over.overlays.iter().find_map(|o| match o {
         Overlay::Confirm { command, args, detail, .. } => Some((command.clone(), args.clone(), detail.clone())),
         _ => None,
     });
@@ -266,7 +266,7 @@ fn a_link_that_leaves_the_folder_is_asked_about_and_nothing_of_it_is_read_first(
     s.close_overlay();
     let again = rundr_feature_files::files_open_path(&mut s, "sp1", "notes-link.txt", None, false, false, &mut Tx::default());
     assert!(again.is_ok());
-    assert!(paths(&mut s).is_empty() && s.overlays.iter().any(|o| matches!(o, Overlay::Confirm { .. })));
+    assert!(paths(&mut s).is_empty() && s.over.overlays.iter().any(|o| matches!(o, Overlay::Confirm { .. })));
 }
 
 #[test]

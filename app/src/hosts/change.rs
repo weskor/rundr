@@ -48,7 +48,7 @@ impl ChangeHost for Rundr {
     }
 
     fn around(&self) -> Around<'_> {
-        Around { scene: crate::scenes::requested(), active: self.window_active, selected: self.model.active.as_deref(), tree_width: self.ui.tree_width, walk_split: self.ui.walk_split }
+        Around { scene: crate::scenes::requested(), active: self.look.window_active, selected: self.model.active.as_deref(), tree_width: self.ui.tree_width, walk_split: self.ui.walk_split }
     }
 
     fn change_ui(&self, space: &str) -> Option<&ChangeUi> {

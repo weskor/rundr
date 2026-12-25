@@ -49,13 +49,13 @@ fn lifted(s: &Rundr, k: &Kit, source: &Source, at: [f32; 2]) -> rune::El {
     let c = tokens::colors(k.dark);
     let (key, title, icon_of, w, h) = match source {
         Source::Tab { tab, .. } => {
-            let info = s.model.space_of(tab).and_then(|sp| rundr_shell::view_data::tab_infos(&s.model, sp, &s.live).into_iter().find(|i| i.id == *tab));
+            let info = s.model.space_of(tab).and_then(|sp| rundr_shell::view_data::tab_infos(&s.model, sp, &s.known.live).into_iter().find(|i| i.id == *tab));
             let w = s.drag.rect(&format!("tab:{tab}")).map_or(160.0, |r| r[2] / s.settings.zoom.max(0.01));
             ("drag-lifted-tab", info.as_ref().map_or_else(String::new, |i| i.name.clone()), info.and_then(|i| i.icon.map(|icon| (icon, i.tint))), w, space::H_CONTROL)
         }
         Source::Pane { pane, .. } => {
             let (title, icon_of) = crate::views::main_area::pane_face(s, pane);
-            let w = s.rects.get(&format!("{pane}#frame")).map_or(200.0, |r| r[2] / s.settings.zoom.max(0.01)).min(240.0);
+            let w = s.panes.rects.get(&format!("{pane}#frame")).map_or(200.0, |r| r[2] / s.settings.zoom.max(0.01)).min(240.0);
             ("drag-lifted-pane", title, icon_of, w, space::H_SMALL)
         }
         Source::Space { space: id } => return lifted_space(s, k, id, at),

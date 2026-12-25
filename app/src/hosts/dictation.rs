@@ -17,7 +17,7 @@ impl DictationHost for Rundr {
     }
 
     fn window_active(&self) -> bool {
-        self.window_active
+        self.look.window_active
     }
 
     fn keyboard_place(&self) -> Option<String> {
@@ -26,11 +26,11 @@ impl DictationHost for Rundr {
 
     /// The top dialog's field (the palette, a prompt, the keys help's and Search in files'), the Settings search, the Changes view's ask prompt and search.
     fn input_field(&mut self) -> Option<&mut TextEdit> {
-        match self.overlays.last() {
-            Some(Overlay::Palette) => return Some(&mut self.palette.edit),
-            Some(Overlay::Prompt { .. }) => return Some(&mut self.prompt),
+        match self.over.overlays.last() {
+            Some(Overlay::Palette) => return Some(&mut self.over.palette.edit),
+            Some(Overlay::Prompt { .. }) => return Some(&mut self.over.prompt),
             Some(Overlay::HeldEdit) => return self.delivery.held_edit.as_mut().map(|e| &mut e.field),
-            Some(Overlay::Help) => return Some(&mut self.help_search),
+            Some(Overlay::Help) => return Some(&mut self.over.help_search),
             Some(Overlay::FindFiles) => return Some(&mut self.toolbox.find.query),
             Some(_) => return None,
             None => {}
@@ -49,7 +49,7 @@ impl DictationHost for Rundr {
 
     fn paste_into_terminal(&mut self, words: &str) -> bool {
         match self.keyboard_key() {
-            Some(key) if self.terms.contains_key(&key) => {
+            Some(key) if self.panes.terms.contains_key(&key) => {
                 rundr_feature_terminal_safety::paste_text(self, &key, words);
                 true
             }

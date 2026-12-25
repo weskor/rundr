@@ -25,13 +25,13 @@ use serde_json::{Value, json};
 pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) {
     // The controls the overlays would give the keyboard back to that this build finds are not in the window (`overlay::machine`, `Back::Root`). The last build before a
     // turn is the one it hears of: a read of a layout that has not settled yet says "none" once and the view runs again.
-    let missing = s.overlays.openers().into_iter().filter(|key| rune::memo::layout(key).is_none()).map(str::to_owned).collect();
+    let missing = s.over.overlays.openers().into_iter().filter(|key| rune::memo::layout(key).is_none()).map(str::to_owned).collect();
     s.overlay_openers_missing(missing);
     // Drawn before any turn read what held the keyboard when they opened (an overlay a worker's answer opened): it is not known any more.
-    if s.overlays.unseen() {
-        s.overlay_drawn.set(true);
+    if s.over.overlays.unseen() {
+        s.over.drawn.set(true);
     }
-    for o in s.overlays.iter() {
+    for o in s.over.overlays.iter() {
         match o {
             Overlay::Palette => palette::build(s, k, layer),
             Overlay::Help => layer.extend(crate::views::dialogs::help(s, rundr_feature_review::pal(s))),
@@ -67,13 +67,13 @@ pub struct HelpGroup {
 /// only a terminal's, then the keys that are one mode's own (Review's, the Walkthrough's, the Overview's), from the table the view's dispatch is
 /// built on (`rundr_settings::grammar`) and the keymap as it really is.
 pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
-    let mut listing = s.keymap.listing();
+    let mut listing = s.keys.map.listing();
     listing.sort_by(|a, b| (a.0, a.2.as_str()).cmp(&(b.0, b.2.as_str())));
     // The frame rewind is the developer's: it is in a person's list only once they turned it on.
     listing.retain(|(_, _, action)| action != "app.rewind" || s.settings.dev_rewind);
     // The help says what a key does in the shortcut editor's words (`keyedit::title_of`: the palette's "Next agent", "Go to tab 3", "Paste an image"), never a command's name.
     let about_of = |action: &str| rundr_settings::keyedit::title_of(action);
-    let groups = rundr_settings::grammar::groups(&rundr_settings::grammar::rows(&s.keymap));
+    let groups = rundr_settings::grammar::groups(&rundr_settings::grammar::rows(&s.keys.map));
     let mut out = Vec::new();
     let mut everywhere: Vec<(String, String, String)> = listing.iter().enumerate().filter(|(_, (section, ..))| *section == Section::Global).map(|(i, (_, label, action))| (format!("help-{i}"), label.clone(), about_of(action))).collect();
     everywhere.extend(groups.everywhere.iter().enumerate().map(|(n, (keys, about))| (format!("help-key-{n}"), keys.clone(), (*about).to_owned())));
@@ -98,7 +98,7 @@ pub fn help_groups(s: &Rundr) -> Vec<HelpGroup> {
         out.push(HelpGroup { key: format!("help-h-{}", mode.to_lowercase()), title, rows });
     }
     // The Files pane's own: the keys it answers to that are not already listed as meaning the same everywhere, in the Changes view's words.
-    let files: Vec<(String, String)> = rundr_settings::grammar::files_rows(&s.keymap)
+    let files: Vec<(String, String)> = rundr_settings::grammar::files_rows(&s.keys.map)
         .into_iter()
         .filter(|r| !groups.everywhere.iter().any(|(keys, about)| *keys == r.keys && *about == r.about))
         .map(|r| (r.keys, r.about.to_owned()))
@@ -161,15 +161,15 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
     let c = rundr_ui::tokens::colors(p.dark);
     let key = |what: &str| format!("add-{what}-{target}");
     // "Connecting" stays out its hold when the host is added a moment after it showed (`rundr_ui::loading`).
-    let working = matches!(s.machine_add.targets.get(target), Some(State::Adding | State::Listing | State::Asking));
+    let working = matches!(s.over.machine_add.targets.get(target), Some(State::Adding | State::Listing | State::Asking));
     let held = rundr_ui::loading::held(&key("adding"), working);
     if working || held {
         return rundr_ui::motion::loading(row().key(key("adding")).gap(6.0).center_y().child(rundr_ui::widgets::spinner(kit(p), 14.0)).child(text("Connecting").font(SMALL).color(p.muted)));
     }
-    if crate::machine_add::is_added(&s.machines, target) {
+    if crate::machine_add::is_added(&s.link.machines, target) {
         return row().key(key("done")).gap(5.0).center_y().child(rune::icon(&ic::CHECK, 14.0).color(p.accent).a11y_hidden()).child(text("Added").font(SMALL).color(p.muted));
     }
-    match s.machine_add.targets.get(target) {
+    match s.over.machine_add.targets.get(target) {
         Some(State::Terminal { address }) => {
             let address = address.clone();
             row().key(key("terminal")).gap(8.0).center_y().child(text("Waiting in its terminal").font(SMALL).color(c.warning_text)).child(
@@ -187,10 +187,10 @@ fn add_state(s: &Rundr, p: &'static Pal, target: &str) -> El {
 fn add_notes(s: &Rundr, p: &'static Pal, target: &str) -> Vec<El> {
     let c = rundr_ui::tokens::colors(p.dark);
     let mut out = Vec::new();
-    if let Some(State::Failed { why }) = s.machine_add.targets.get(target) {
+    if let Some(State::Failed { why }) = s.over.machine_add.targets.get(target) {
         out.push(col().key(format!("add-why-{target}")).w_full().px(34.0).pb(6.0).child(text(why.clone()).font(SMALL).color(c.danger_text).wrap()));
     }
-    if let Some(mac) = s.machine_add.mac(target) {
+    if let Some(mac) = s.over.machine_add.mac(target) {
         let opened = mac.setting_open;
         let go = {
             let target = target.to_owned();
@@ -222,8 +222,8 @@ fn heading(p: &Pal, key: &str, label: &str, top: f32) -> El {
 }
 
 fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
-    let reading = rundr_ui::loading::held("add-reading", s.machine_add.hosts.is_none());
-    let hosts: Vec<El> = match &s.machine_add.hosts {
+    let reading = rundr_ui::loading::held("add-reading", s.over.machine_add.hosts.is_none());
+    let hosts: Vec<El> = match &s.over.machine_add.hosts {
         None => vec![rundr_ui::skeleton::list(p, "add-reading", 3, space::H_LIST, space::S4, true)],
         Some(_) if reading => vec![rundr_ui::skeleton::list(p, "add-reading", 3, space::H_LIST, space::S4, true)],
         Some(list) => list
@@ -245,26 +245,26 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
             })
             .collect(),
     };
-    let typed = s.machine_add.input.text.trim().to_owned();
-    let listed: std::collections::HashSet<&str> = s.machine_add.hosts.iter().flatten().map(|h| h.alias.as_str()).collect();
-    let input = TextInput::new(&s.machine_add.input)
+    let typed = s.over.machine_add.input.text.trim().to_owned();
+    let listed: std::collections::HashSet<&str> = s.over.machine_add.hosts.iter().flatten().map(|h| h.alias.as_str()).collect();
+    let input = TextInput::new(&s.over.machine_add.input)
         .placeholder("user@host")
         .label("How ssh reaches the machine")
-        .on_edit(|s: &mut Rundr| &mut s.machine_add.input)
+        .on_edit(|s: &mut Rundr| &mut s.over.machine_add.input)
         .on_key(|s: &mut Rundr, ev: &KeyEvent, _tx: &mut Tx| s.prompt_key(ev))
         .on_submit(|s: &mut Rundr, _tx: &mut Tx| {
-            let target = s.machine_add.input.text.to_owned();
+            let target = s.over.machine_add.input.text.to_owned();
             s.add_machine(&target);
         })
         .build(kit(p))
         .key("add-input");
-    let off = typed.is_empty() || s.machine_add.targets.get(&typed).is_some_and(State::busy);
+    let off = typed.is_empty() || s.over.machine_add.targets.get(&typed).is_some_and(State::busy);
     // "Add machine" is the dialog's one filled button, in its footer; it reads as off until something is typed.
     let go = if off {
         dialog::primary_off(p, "add-typed", "Add machine")
     } else {
         primary(p, "add-typed", "Add machine", |s: &mut Rundr, _tx: &mut Tx| {
-            let target = s.machine_add.input.text.to_owned();
+            let target = s.over.machine_add.input.text.to_owned();
             s.add_machine(&target);
         })
     };
@@ -272,17 +272,17 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
         .key("add-machine-body")
         .w_full()
         .child(text("A VPS, a Mac mini, a box at home: rundr reaches it over ssh, and agents there keep running while your laptop sleeps.").font(SMALL).color(p.muted).wrap())
-        .child(heading(p, "add-h-config", if s.machine_add.hosts.as_ref().is_some_and(Vec::is_empty) { "Your ssh config lists no hosts" } else { "From your ssh config" }, 12.0))
+        .child(heading(p, "add-h-config", if s.over.machine_add.hosts.as_ref().is_some_and(Vec::is_empty) { "Your ssh config lists no hosts" } else { "From your ssh config" }, 12.0))
         .child(rundr_ui::scrolls::area(p, "add-hosts", rundr_ui::scrolls::Cue::List, col().w_full().max_h(280.0).min_h(0.0), col().w_full().children(hosts)))
         .child(heading(p, "add-h-typed", "Or type how ssh reaches it", 12.0))
         .child(row().key("add-typed-row").w_full().child(input.grow(1.0)))
-        .children(match s.machine_add.targets.get(&typed) {
+        .children(match s.over.machine_add.targets.get(&typed) {
             Some(State::Failed { why }) if !typed.is_empty() => Some(row().key("add-typed-why").w_full().pt(6.0).child(text(why.clone()).font(SMALL).color(rundr_ui::tokens::colors(p.dark).danger_text).wrap())),
             Some(State::Adding | State::Terminal { .. } | State::Listing) if !typed.is_empty() => Some(row().key("add-typed-state").w_full().pt(8.0).justify_end().child(add_state(s, p, &typed))),
             _ => None,
         })
         // A Mac added by a typed target is in no row above: its note is here, whatever is typed now.
-        .children(s.machine_add.macs().filter(|t| !listed.contains(t)).flat_map(|t| add_notes(s, p, t)));
+        .children(s.over.machine_add.macs().filter(|t| !listed.contains(t)).flat_map(|t| add_notes(s, p, t)));
     let spec = Spec::new("add-machine", "Add a machine", DialogSize::Normal, |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)).own_keys().body(body).button(focusable(p, cancel(p, "add-machine-close", "Cancel", |s: &mut Rundr| s.cancel_overlay(Kind::AddMachine)))).button(focusable(p, go));
     dialog::layer(s, p, window(s), spec)
 }
@@ -294,7 +294,7 @@ fn add_machine(s: &Rundr, p: &'static Pal) -> Vec<El> {
 impl Rundr {
     pub(crate) fn commit_prompt(&mut self, command: &str, args: &Value, tx: &mut Tx) {
         let mut args = args.clone();
-        args[if command == "terminal.colors-import" { "path" } else { "name" }] = json!(self.prompt.text.trim());
+        args[if command == "terminal.colors-import" { "path" } else { "name" }] = json!(self.over.prompt.text.trim());
         self.finish_overlay(Kind::Prompt);
         self.run(command, args, tx);
     }
@@ -315,7 +315,7 @@ impl Rundr {
 /// keep it as a tab of the shown space), close.
 fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let c = &k.c;
-    let rec = s.live.get(address);
+    let rec = s.known.live.get(address);
     // Named by what it is doing: its own name, else its terminal's title (when it tells something), else its program (`titles::agent_label`).
     let title = rec.map(|r| crate::titles::shown_title(&r.title)).unwrap_or_default();
     let doing = crate::titles::agent_label("", "", rec.and_then(|r| r.program_name()), rec.and_then(|r| r.program_key()), title, crate::titles::ROW);
@@ -333,8 +333,8 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     };
     // Who it belongs to, as a person knows it: the tab its parent is in, else the parent's own name or program, never an id.
     let parent = rec.and_then(|r| r.parent.as_deref()).and_then(|p| {
-        let in_tab = s.model.pane_of(p).and_then(|pane| s.model.space_of(&pane).zip(s.model.tab_of(&pane))).and_then(|(sp, t)| rundr_shell::view_data::tab_title_of(&s.model, sp, &t.id, &s.live)).map(|name| format!("tab {name}"));
-        in_tab.or_else(|| s.live.get(p).and_then(|r| Some(r.name.as_str()).filter(|n| !n.is_empty()).or_else(|| r.program_name()).map(str::to_owned)))
+        let in_tab = s.model.pane_of(p).and_then(|pane| s.model.space_of(&pane).zip(s.model.tab_of(&pane))).and_then(|(sp, t)| rundr_shell::view_data::tab_title_of(&s.model, sp, &t.id, &s.known.live)).map(|name| format!("tab {name}"));
+        in_tab.or_else(|| s.known.live.get(p).and_then(|r| Some(r.name.as_str()).filter(|n| !n.is_empty()).or_else(|| r.program_name()).map(str::to_owned)))
     });
     let home = s.model.pane_of(address).is_some();
     let addr = address.to_owned();
@@ -343,7 +343,7 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         Button::new(if home { "Go to pane" } else { "Keep as tab" })
             .variant(ButtonVariant::Neutral)
             // A second press while the tab is being made would ask for a second one.
-            .disabled(!home && s.keeping.contains_key(address))
+            .disabled(!home && s.known.keeping.contains_key(address))
             .on_press(move |s: &mut Rundr, tx: &mut Tx| {
                 // Going to its pane closes the peek with the move; keeping it as a tab closes the
                 // peek when the tab arrives (`apply_terminal_change`), so the card flies into it.

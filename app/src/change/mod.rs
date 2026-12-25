@@ -79,16 +79,16 @@ impl Rundr {
     /// Whether keys go to the view: it is in front and the keyboard is in the side region, nothing floats over it, and no input of its own (the search, the composer,
     /// the grep, the file picker) is typing.
     pub fn change_has_keys(&self) -> bool {
-        self.side_keys() && !self.page_front() && self.overlays.is_empty() && !self.changes.review.picker.is_open() && !self.changes.review.commits_pick.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
+        self.side_keys() && !self.page_front() && self.over.overlays.is_empty() && !self.changes.review.picker.is_open() && !self.changes.review.commits_pick.is_open() && !self.change_menu_open() && !self.change_notices_showing() && self.change_front().is_some_and(|id| self.changes.get(id).is_none_or(ChangeView::keys_free))
     }
 
     /// Whether the front view's rows in sight are being read: the window is active, nothing floats over the view, it is in
     /// Review with no search field open and nothing over the diff (a composer, a panel, the file buffer), and the person has moved in the diff since
     /// Review was entered (opening, a mode key, a source change, an overlay and a press on a header or a link are not movement: see `gate`).
     pub fn change_reading(&self) -> bool {
-        self.window_active
+        self.look.window_active
             && !self.page_front()
-            && self.overlays.is_empty()
+            && self.over.overlays.is_empty()
             && !self.changes.review.picker.is_open()
             && !self.changes.review.commits_pick.is_open()
             && !self.change_menu_open()
@@ -352,7 +352,7 @@ impl Rundr {
             v.rail_expand(open, tx);
             return true;
         }
-        let Some(binding) = self.keymap.find(ev, tx, Focus::Change).cloned() else { return false };
+        let Some(binding) = self.keys.map.find(ev, tx, Focus::Change).cloned() else { return false };
         match binding.action {
             // The player's keys are the player's: in Review (`w` apart, which is how Review gets back to it) they are not bound, so
             // the arrows and letters they use are left to whoever else wants them.

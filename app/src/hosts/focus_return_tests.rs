@@ -85,11 +85,11 @@ fn a_sent_edit_gives_the_keyboard_to_the_terminal() {
     let (mut rt, _home) = window("automations-mark");
     on(&mut rt, "held-edit-p2");
     space(&mut rt);
-    assert!(rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::HeldEdit)), "the dialog is open");
+    assert!(rt.state.over.overlays.iter().any(|o| matches!(o, crate::state::Overlay::HeldEdit)), "the dialog is open");
     on(&mut rt, "held-edit-send");
     rt.update(|s, tx| s.engine_answered_here("held-send:t2", Ok(()), tx));
     frames(&mut rt, 20);
-    assert!(!rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::HeldEdit)), "the dialog is closed");
+    assert!(!rt.state.over.overlays.iter().any(|o| matches!(o, crate::state::Overlay::HeldEdit)), "the dialog is closed");
     in_terminal(&rt, "Edit, Send");
 }
 

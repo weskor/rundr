@@ -51,11 +51,11 @@ fn floating_empty(k: &Kit) -> El {
 /// `rundr_ui::empty`: a title, a sentence, and a launcher for each first thing worth doing, each the row of a command that exists.
 fn empty(s: &Rundr, k: &Kit) -> El {
     let theme = theme::pal(k.dark);
-    if let Some(slot) = s.documents.get("").filter(|slot| !slot.available) {
+    if let Some(slot) = s.link.documents.get("").filter(|slot| !slot.available) {
         return card::raised(theme).key("empty-card").w_full().h_full().child(card::clipped(col().key("empty")).child(rundr_ui::empty::note(k, &slot.error.clone().unwrap_or_else(|| "Reading the layout\u{2026}".into()))));
     }
     let launch = |key: &str, glyph: &'static rune::Icon, title: &str, detail: &str, command: &'static str| {
-        let keys = s.keymap.caps_for(command).unwrap_or_default();
+        let keys = s.keys.map.caps_for(command).unwrap_or_default();
         rundr_ui::empty::launcher(k, key, glyph, title, detail, &keys).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx))
     };
     let space = launch("launch-space", &ic::WORKSPACE_NEW, "New space", "A folder with its first terminal", "space.new");
@@ -101,8 +101,8 @@ fn slot_size(slot: El, n: &Node, axis: Axis, total_weight: f32, skip: Option<&st
 fn tracked(e: El, id: &str) -> El {
     let id = id.to_owned();
     e.on_layout(move |s: &mut Rundr, r: [f32; 4]| {
-        if s.rects.get(&id) != Some(&r) {
-            s.rects.insert(id.clone(), r);
+        if s.panes.rects.get(&id) != Some(&r) {
+            s.panes.rects.insert(id.clone(), r);
         }
     })
 }
@@ -155,7 +155,7 @@ fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown
                     s.drag.divider = Some(DividerDrag { container: container_id.clone(), index });
                 }
                 Phase::Move => {
-                    let (Some(ra), Some(rb)) = (s.rects.get(&a_id).copied(), s.rects.get(&b_id).copied()) else { return };
+                    let (Some(ra), Some(rb)) = (s.panes.rects.get(&a_id).copied(), s.panes.rects.get(&b_id).copied()) else { return };
                     let p = d.window_point();
                     let pointer = if horizontal { p[0] } else { p[1] };
                     let Some(parent) = s.find_node_mut(&container_id) else { return };
@@ -180,7 +180,7 @@ fn divider(s: &Rundr, k: &Kit, container: &Node, axis: Axis, index: usize, shown
 /// The terminal a pane shows: its own, or the one swapped in.
 fn shown_address<'a>(s: &'a Rundr, n: &'a Node, content: &'a Content) -> Option<&'a str> {
     match content {
-        Content::Terminal { terminal } => Some(s.swapped.get(&n.id).map(String::as_str).unwrap_or(terminal)),
+        Content::Terminal { terminal } => Some(s.panes.swapped.get(&n.id).map(String::as_str).unwrap_or(terminal)),
         _ => None,
     }
 }
@@ -247,7 +247,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
     if let Some(body) = body {
         let place = if tab.zoomed.as_deref() == Some(n.id.as_str()) { "zoom".to_owned() } else { tab.root.parent_of(&n.id).map_or_else(String::new, |p| p.id.clone()) };
         let flight = {
-            let mut flights = s.flights.borrow_mut();
+            let mut flights = s.panes.flights.borrow_mut();
             let f = flights.entry(n.id.clone()).or_insert_with(|| Flight { place: place.clone(), armed: Default::default(), shift: Live::new([0.0; 2]) });
             if f.place != place {
                 f.place = place;
@@ -259,7 +259,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         let mut inner = rundr_ui::motion::instant(col().key(format!("content-{}", n.id)).w_full().grow(1.0).min_h(0.0).live_offset(flight.shift.smooth(k.motion.overlay)));
         inner = inner.child(rundr_ui::region::wrap("headers", rundr_ui::region::Fill::Width, header(s, k, n, content, tab, focused, fill)));
         // The element that has the keyboard for the pane: its terminal, or, while it starts, the placeholder.
-        let holder = s.terms.get(&s.pane_key(&n.id)).map(|slot| slot.term.key().to_owned()).or_else(|| s.starts.get(&n.id).map(|_| crate::starts::element_key(&n.id)));
+        let holder = s.panes.terms.get(&s.pane_key(&n.id)).map(|slot| slot.term.key().to_owned()).or_else(|| s.starts.get(&n.id).map(|_| crate::starts::element_key(&n.id)));
         let ring = holder.filter(|_| multi).map(|holder| {
             use opencode_ui::focus::{INSET, WIDTH, color};
             el().key(format!("ring-{}", n.id)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().focus_ring_for(holder, WIDTH, INSET, color(pal)).focus_ring_radius(radius::CARD)
@@ -267,9 +267,9 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
         frame = frame.child(clip.child(inner.child(body))).children(ring);
         let (id, armed, shift) = (format!("{}#frame", n.id), flight.armed, flight.shift);
         return frame.on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| {
-            let before = s.rects.get(&id).copied();
+            let before = s.panes.rects.get(&id).copied();
             if before != Some(r) {
-                s.rects.insert(id.clone(), r);
+                s.panes.rects.insert(id.clone(), r);
             }
             if armed.replace(false)
                 && let Some(before) = before
@@ -277,7 +277,7 @@ fn pane(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, content: &Content, tab
             {
                 shift.snap([0.0, (r[3] - before[3]) * if r[3] < before[3] { HOLD_SHRINKING } else { HOLD_GROWING }]);
                 // Drawn at the start of the flight; the next poll lets it go to the spring.
-                s.releases.push(shift.clone());
+                s.panes.releases.push(shift.clone());
                 tx.wake_after(std::time::Duration::ZERO);
             }
         });
@@ -290,7 +290,7 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
     fn action(s: &Rundr, k: &Kit, icon: &'static rune::Icon, label: &'static str, key: String, keys: Option<&'static str>, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
         // The header is the top of a clipped card: the ring is drawn inside the button, as a row's is (an outer ring was cut to its bottom arc: census `pose-focus-clipped`).
         let button = IconButton::new(icon).variant(IconButtonVariant::GhostMuted).label(label).on_press(press).build(k).key(key).focus_inset(rundr_ui::theme::pal(k.dark)).preserve_focus_on_press(true);
-        rundr_settings::keys::tip_keys(&s.keymap, button, label, keys)
+        rundr_settings::keys::tip_keys(&s.keys.map, button, label, keys)
     }
     let id = n.id.clone();
     let (title, icon) = face(s, n, content);
@@ -339,10 +339,10 @@ fn header(s: &Rundr, k: &Kit, n: &Node, content: &Content, tab: &Tab, focused: b
 fn face(s: &Rundr, n: &Node, content: &Content) -> (String, Option<(String, bool)>) {
     match content {
         Content::Terminal { terminal } => {
-            let rec = s.live.get(terminal);
+            let rec = s.known.live.get(terminal);
             let pname = rec.and_then(|r| r.program_name()).unwrap_or("terminal").to_owned();
             // Its own title, else the name core knows it by, else the program.
-            let own = s.terms.get(&s.pane_key(&n.id)).map(|t| t.title.clone()).filter(|t| !t.is_empty() && t != terminal);
+            let own = s.panes.terms.get(&s.pane_key(&n.id)).map(|t| t.title.clone()).filter(|t| !t.is_empty() && t != terminal);
             let named = rec.map(|r| r.name.clone()).filter(|n| !n.is_empty());
             let title = own.or_else(|| rec.map(|r| r.title.clone()).filter(|t| !t.is_empty())).or(named).unwrap_or_else(|| pname.clone());
             (title, rec.and_then(|r| r.program.icon.clone().map(|icon| (icon, r.program.tint))))
@@ -383,8 +383,8 @@ fn placeholder(k: &Kit, title: &str, detail: &str) -> El {
 /// A terminal: its element once attached, else what it's waiting for.
 fn terminal_body(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, n: &Node, own: &str) -> El {
     let key = s.pane_key(&n.id);
-    let slot = s.terms.get(&key);
-    let address = s.swapped.get(&n.id).map(String::as_str).unwrap_or(own);
+    let slot = s.panes.terms.get(&key);
+    let address = s.panes.swapped.get(&n.id).map(String::as_str).unwrap_or(own);
     let Some(slot) = slot else {
         // The terminal is on its way: a wait (`problem::Waiting`: the working mark and its one line, sitting high), or, for the first 300 ms of a saved window, the faint mark alone.
         return match s.pane_wait() {

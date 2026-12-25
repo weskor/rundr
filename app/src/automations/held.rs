@@ -40,7 +40,7 @@ impl Rundr {
         let Some((workspace, address, one)) = self.delivery.opening_edit.take() else { return };
         // A dialog already open keeps what was typed in it: a second Edit changes nothing.
         if self.delivery.held_edit.is_some() { return; }
-        let agent = self.live.get(&address).and_then(|r| r.program_name()).unwrap_or("the agent").to_owned();
+        let agent = self.known.live.get(&address).and_then(|r| r.program_name()).unwrap_or("the agent").to_owned();
         // At the start: the instruction first, the event's data after it.
         let (text, only) = match one {
             Some(item) => (item.text.clone(), Some(item.uid.clone())),

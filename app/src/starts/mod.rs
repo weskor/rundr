@@ -38,8 +38,8 @@ impl Rundr {
     /// A new pane for a terminal: its placeholder is in the model now (the tab, the split or the space is on screen in this frame) and the core is asked off the UI thread. `Err` for what is known at once
     /// (no core, a machine's layout that cannot take changes).
     pub fn start_terminal(&mut self, new: New<'_>, extra: Value, tx: &mut Tx) -> Result<(), String> {
-        let scene = self.core.is_none() && crate::scenes::requested();
-        if self.core.is_none() && !scene {
+        let scene = self.link.core.is_none() && crate::scenes::requested();
+        if self.link.core.is_none() && !scene {
             return Err("not connected to the core".into());
         }
         if !scene {
@@ -71,7 +71,7 @@ impl Rundr {
     }
 
     fn start_send(&mut self, pane: String, token: String, request: Request, tx: &mut Tx) {
-        match self.core.clone() {
+        match self.link.core.clone() {
             Some(core) => {
                 let mailbox = self.starts.mailbox();
                 self.host.spawn("rundr-start", move |host| {
@@ -107,9 +107,9 @@ impl Rundr {
     /// The pane that had the keyboard has the terminal now, in the same card: the keyboard goes from the placeholder, which is gone, to the terminal. Whichever way the terminal came: the worker's answer (`start_landed`) or, before it, the core's listing (`start_claims`), where Rune would else hand the keyboard to a neighbour (in a split, the terminal beside it).
     fn start_attached(&mut self, pane: &str, tx: &mut Tx) {
         let key = self.pane_key(pane);
-        if self.focused_key.as_deref() == Some(key.as_str()) {
+        if self.panes.focused_key.as_deref() == Some(key.as_str()) {
             self.sync_terms();
-            if let Some(slot) = self.terms.get(&key) {
+            if let Some(slot) = self.panes.terms.get(&key) {
                 slot.term.set_focused(true);
             }
             self.focus_element(tx);
@@ -168,7 +168,7 @@ impl Rundr {
         use rundr_settings::keys::{Action, Focus};
         let hatch = rundr_settings::keys::chord_of(rundr_settings::keys::ESCAPE_HATCH).is_ok_and(|c| c.matches_tx(ev, tx));
         // As a terminal asks: the keys that are the program's (F6, `terminal` in the keymap) are not the window's here either.
-        if hatch || self.keymap.find(ev, tx, Focus::Terminal).is_some_and(|b| b.action != Action::Terminal) {
+        if hatch || self.keys.map.find(ev, tx, Focus::Terminal).is_some_and(|b| b.action != Action::Terminal) {
             return false;
         }
         let chord = ev.mods.cmd || ev.mods.ctrl || ev.mods.logo;

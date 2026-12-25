@@ -1,27 +1,24 @@
 //! The window's state: the shared model (spaces, tabs, panes), what the core says about
-//! terminals, and what's on screen. Threads reach it through `Host::post`; everything
+//! terminals, and what's on screen, in parts that own their data (`parts`, and `rundr_shell::{link, known}`). Threads reach it through `Host::post`; everything
 //! else runs on the UI thread. The behaviour is split by concern: `core_sync` (connection,
 //! documents, terminal listing), `dispatch` (commands), `terms` (attached terminals).
 
 use crate::agents::Tracker;
 use rundr_ui::program_icons::Icons;
-use rundr_settings::keys::Keymap;
 use rundr_settings::{Settings};
-use crate::terms::TermSlot;
-use rundr_core::hc::Core;
-use rundr_core::mirror::View;
-use rundr_core::mirror_sync::Slot;
+use rundr_shell::known::Known;
+use rundr_shell::link::Link;
 use rundr_core::model::Model;
 use rune::{AppHandle, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use rundr_ui::tokens::space;
-use std::sync::Arc;
-use std::time::Instant;
 
 pub use rundr_core::hc::Failure;
+
+mod parts;
+pub use parts::{Keys, Lists, Look, Over, Panes, SettingsFile, Strip, Written};
 
 /// Posts work to the UI thread from any other.
 ///
@@ -166,68 +163,26 @@ pub struct Rundr {
     pub host: Host,
     /// Where the start is: the window as it was, not yet live; live; or why it cannot be (`boot`).
     pub boot: crate::boot::Boot,
-    pub core: Option<Arc<Core>>,
-    /// Bumped on each (re)connection: work for an older one is dropped.
-    pub generation: u64,
+    /// The connection to herdr-core, each machine's layout document, and what the core was told (`core_sync` drives it).
+    pub link: Link,
     pub model: Model,
-    /// One layout document per machine ("" is this one).
-    pub documents: BTreeMap<String, Slot>,
-    pub documents_watching: bool,
-    pub initial_view: Option<View>,
-    pub written_view: String,
-    /// The core's records of live terminals, by address (`terminal.list` shapes), with
-    /// `status` as the word, `report` as core's full status and `program` resolved.
-    pub live: rundr_core::terminal::Terminals,
-    /// The addresses in `live`, for the words terminals turn into links (shared with their resolvers).
-    pub live_addresses: std::rc::Rc<RefCell<HashSet<String>>>,
-    /// The machines core lists (`machine.list`), for the sidebar and the machines overlay.
-    pub machines: Vec<Value>,
-    pub cwds: HashMap<String, String>,
-    pub folders_checked: HashMap<String, rundr_core::listing::FolderCheck>,
-    /// The git looks at those folders, run off the UI thread.
-    pub folders: rundr_shell::folders::Folders,
-    pub listed_once: bool,
-    /// Which spaces the sidebar shows yet: a new one waits for its git facts (`rundr_shell::spaces::Held`).
-    pub held: rundr_shell::spaces::Held,
+    /// The terminals that run: their records, their folders, and the ones being moved.
+    pub known: Known,
+    /// The sidebar's lists: what they hold back, fold and count by.
+    pub lists: Lists,
     /// The panes that are starting a terminal, and the terminals this window started (`starts`).
     pub starts: rundr_shell::starts::Starts,
-    pub changing_terminals: HashSet<String>,
-    /// A terminal being kept in a tab of its own, by address: the new tab's id, which the
-    /// peek showing it flies into when the tab arrives.
-    pub keeping: HashMap<String, String>,
-    pub checking_closed: bool,
-    pub quitting: bool,
-    pub window_active: bool,
-    /// The system's look as the last build was told it (`views::view` sets it first thing, so every view of a build reads the one `dark()`).
-    pub system_dark: Cell<bool>,
-    /// `theme::version` the terminals were last coloured for (a preview or a new choice restyles them).
-    pub theme_seen: Cell<u64>,
-    /// The layout rect `[x, y, w, h]` of each node of the shown tab, from the last layout.
-    pub rects: HashMap<String, [f32; 4]>,
+    /// The window itself: in front or not, the look and the scale it was drawn in, and when its own turn is due.
+    pub look: Look,
 
     pub settings: Settings,
-    /// The program icons rasterised so far, and device pixels per layout point (display scale
-    /// times zoom) as the last frame drew at, which they are rasterised for.
-    pub icons: Icons,
-    pub pixel_scale: Cell<f32>,
-    /// Where the scroll of the dialog's body that answers to the keys is: its offset, how far it can go and how tall it shows (`change::fence`).
-    pub dialog_scroll: std::rc::Rc<Cell<[f32; 3]>>,
-    /// Layout points the window's own controls take at the leading edge (the macOS traffic lights, 0 where
-    /// there are none or in full screen), as the last view found them: the rail is as wide as they are.
-    pub lights: Cell<f32>,
-    /// Each space's avatar colour (`space_colors`).
-    pub space_colors: rundr_settings::space_colors::SpaceColors,
-    /// Per pane, how its frame last flew (`views::main_area::Flight`).
-    pub flights: RefCell<HashMap<String, crate::views::main_area::Flight>>,
-    /// Flights whose start has been drawn: the next poll lets them go to their spring.
-    pub releases: Vec<rune::Live<[f32; 2]>>,
-    pub settings_error: Option<String>,
-    pub settings_stamp: Option<std::time::SystemTime>,
-    pub keymap: Keymap,
-    pub keys_problems: Vec<String>,
-    pub keys_stamp: Option<std::time::SystemTime>,
+    /// Why settings.json was not applied, and the file as it was last read.
+    pub settings_file: SettingsFile,
+    /// keys.json: the keymap, its problems, and the file as it was last read.
+    pub keys: Keys,
     pub ui: Ui,
-    pub ui_written: String,
+    /// What was last written of `ui` and `tracker`.
+    pub written: Written,
     /// Everything the window keeps for the Change views: the views by space, and the loads, edits, popovers and sends beside them (`change::state::Changes`).
     pub changes: crate::change::state::Changes,
     /// The merge request watcher: the request each space's branch has, found in the background (`requests`).
@@ -244,37 +199,20 @@ pub struct Rundr {
     /// The voice that speaks a walkthrough's narration (`speech`).
     pub speech: crate::speech::Speech,
     pub tracker: Tracker,
-    pub tracker_written: String,
     /// The terminal safety guards and the find bar (`term_safety`, `term_find`).
     pub safety: rundr_feature_terminal_safety::Safety,
     /// The window's tools that belong to no one view: frame rewind, tips, search in files, dictation (`toolbox`).
     pub toolbox: crate::toolbox::Toolbox,
 
-    pub terms: HashMap<String, TermSlot>,
-    /// The terminal shown in a pane in place of its own (`terminal.show`), by pane.
-    pub swapped: HashMap<String, String>,
-    /// The overlays over the window, in order, and where the keyboard goes when each closes (`overlay::machine`).
-    pub overlays: crate::overlay::machine::State,
-    /// The controls an overlay would return the keyboard to that the view found are not in the window: the next turn hears of them (`Rundr::overlays_turn`).
-    pub overlay_gone: RefCell<Vec<String>>,
-    /// The view drew overlays whose opener no turn had read yet (`Event::Drawn`).
-    pub overlay_drawn: Cell<bool>,
-    pub palette: crate::views::palette::PaletteState,
-    pub prompt: rune::TextEdit,
-    pub machine_add: crate::machine_add::MachineAdd,
-    /// The New worktree dialog: what it read of the repository, the form, and what git is doing (`rundr_feature_worktree::dialog`).
-    pub worktree: rundr_feature_worktree::dialog::State,
-    /// Agent groups folded in the sidebar (`agents::Group::id`); a session's, as in herdr-app.
-    pub folded_agents: HashSet<String>,
-    /// What the unfolded agent rows count their times by (`activity`).
-    pub activity_clock: rundr_shell::activity::Clock,
+    /// What is on screen of the terminals: the attached ones, which has the keyboard, and where each pane is drawn.
+    pub panes: Panes,
+    /// The overlays over the window, and what the ones the window draws itself hold.
+    pub over: Over,
     pub toasts: crate::toasts::Toasts,
     /// What `opencode-ui`'s menu engine and toast stack keep for the window: the Changes view's menus and toasts (`change::host`).
     pub oc: crate::change::host::OcHost,
     /// The Files panes of the spaces that have one open, and what decodes their pictures (`files`).
     pub files: rundr_feature_files::Files,
-    /// The keys help's search field (the Changes view's help is a list that is found in by typing: `views::dialogs`).
-    pub help_search: rune::TextEdit,
     /// The drags of tabs and panes: the machine, and where the last layout put what a drop can land on (`drag`).
     pub drag: crate::drag::Drags,
     /// The narrow window: what the view measured and the sidebar's drawer (`narrow`).
@@ -283,22 +221,14 @@ pub struct Rundr {
     pub nav: rundr_shell::nav::Nav,
     /// The side region's divider and the resizes it holds back, and how wide the panel was laid out (`side`).
     pub side: crate::side::Side,
-    pub tabs: rune_kit::shell::TabDragState,
-    pub preview: rundr_ui::tab_preview::Machine,
-    /// The `where` label last written to the core for each terminal.
-    pub written_where: HashMap<String, String>,
+    /// The tab strip: the drag of its tabs, and the card over one under the pointer.
+    pub strip: Strip,
     /// What the command just run made, or why not (`run_as` reads it).
     pub reply: Option<Value>,
     /// Settings, the page of the main window (`settings_page`).
     pub page: rundr_feature_settings::Page<crate::settings_page::AppPage>,
     /// Automations, the other page of the main window (`rundr_feature_automations_ui`).
     pub autos: rundr_feature_automations_ui::Page,
-    /// Counts attaches: an answer for an older one is dropped.
-    pub token: u64,
-    /// The slot that has the keyboard.
-    pub focused_key: Option<String>,
-    pub next_poll: Instant,
-    pub aged: Instant,
 }
 
 impl Rundr {
@@ -326,54 +256,25 @@ impl Rundr {
         let wake = host.handle.clone();
         let wake_files = host.handle.clone();
         Rundr {
-            icons: Icons::new(move || wake.update(|_, _| {})),
-            pixel_scale: Cell::new(1.0),
-            dialog_scroll: std::rc::Rc::new(Cell::new([0.0; 3])),
-            lights: Cell::new(0.0),
-            space_colors: rundr_settings::space_colors::SpaceColors::load(crate::scenes::requested()),
-            flights: RefCell::new(HashMap::new()),
-            releases: Vec::new(),
-            folders: rundr_shell::folders::Folders::new({
+            link: Link::new(initial_view),
+            known: Known::new({
                 let host = host.clone();
                 std::sync::Arc::new(move || host.post(|s: &mut Rundr, tx| s.folders_answered(tx)))
             }),
+            look: Look::new(Icons::new(move || wake.update(|_, _| {}))),
+            lists: Lists::new(rundr_settings::space_colors::SpaceColors::load(crate::scenes::requested())),
+            panes: Default::default(),
+            over: Over::new(),
+            strip: Default::default(),
+            settings_file: SettingsFile { error: settings_error, stamp: rundr_settings::mtime(&settings_path) },
+            keys: Keys { map: keymap, problems: keys_problems, stamp: rundr_settings::mtime(&rundr_settings::file("keys.json")) },
+            written: Default::default(),
             host,
             boot: Default::default(),
-            core: None,
-            generation: 0,
             model: Model::default(),
-            documents: {
-                let mut local = Slot::default();
-                local.connection(true, None, None);
-                [(String::new(), local)].into()
-            },
-            documents_watching: false,
-            initial_view,
-            written_view: String::new(),
-            live: HashMap::new(),
-            live_addresses: Default::default(),
-            machines: Vec::new(),
-            cwds: HashMap::new(),
-            folders_checked: HashMap::new(),
-            listed_once: false,
-            held: rundr_shell::spaces::Held::default(),
             starts: rundr_shell::starts::Starts::new(),
-            changing_terminals: HashSet::new(),
-            keeping: HashMap::new(),
-            checking_closed: false,
-            quitting: false,
-            window_active: true,
-            system_dark: Cell::new(true),
-            theme_seen: Cell::new(rundr_ui::theme::version()),
-            rects: HashMap::new(),
-            settings_stamp: rundr_settings::mtime(&settings_path),
             settings,
-            settings_error,
-            keys_stamp: rundr_settings::mtime(&rundr_settings::file("keys.json")),
-            keymap,
-            keys_problems,
             ui,
-            ui_written: String::new(),
             changes: Default::default(),
             requests: Default::default(),
             sends: Default::default(),
@@ -382,38 +283,18 @@ impl Rundr {
             automations: None,
             speech: Default::default(),
             tracker,
-            tracker_written: String::new(),
             safety: Default::default(),
             toolbox,
-            terms: HashMap::new(),
-            swapped: HashMap::new(),
-            overlays: Default::default(),
-            overlay_gone: Default::default(),
-            overlay_drawn: Default::default(),
-            palette: Default::default(),
-            prompt: rune::TextEdit::new(""),
-            machine_add: Default::default(),
-            worktree: rundr_feature_worktree::dialog::State::new(crate::hosts::default_git()),
-            folded_agents: HashSet::new(),
-            activity_clock: Default::default(),
             toasts: Default::default(),
             oc: Default::default(),
             files: rundr_feature_files::Files::new(move || wake_files.update(|_, _| {})),
-            help_search: rune::TextEdit::new(""),
             drag: Default::default(),
             narrow: Default::default(),
             nav: Default::default(),
             side: Default::default(),
-            tabs: Default::default(),
-            preview: Default::default(),
-            written_where: HashMap::new(),
             reply: None,
             page: Default::default(),
             autos: Default::default(),
-            token: 0,
-            focused_key: None,
-            next_poll: Instant::now(),
-            aged: Instant::now(),
         }
     }
 
@@ -428,7 +309,7 @@ impl Rundr {
             return crate::narrow::DRAWER_W;
         }
         if self.rail() {
-            space::rail_width(self.lights.get())
+            space::rail_width(self.look.lights.get())
         } else if self.ui.sidebar_width < RAIL_BELOW {
             // Opened over the rail's width by the person (while a Changes view is in front): it opens to the width it had.
             self.ui.wide_width
@@ -495,15 +376,15 @@ impl Rundr {
         self.autos.keep(&mut self.ui.autos_seen, &mut self.ui.autos_traces);
         self.ui.repositories_seen = self.toolbox.repositories.seen();
         let text = serde_json::to_string_pretty(&self.ui).unwrap_or_default() + "\n";
-        if text != self.ui_written && rundr_settings::write_atomic(&rundr_settings::file("ui.json"), &text) {
-            self.ui_written = text;
+        if text != self.written.ui && rundr_settings::write_atomic(&rundr_settings::file("ui.json"), &text) {
+            self.written.ui = text;
         }
     }
 
     pub fn save_tracker(&mut self) {
         let text = serde_json::to_string_pretty(&self.tracker).unwrap_or_default() + "\n";
-        if text != self.tracker_written && rundr_settings::write_atomic(&rundr_settings::file("agents.json"), &text) {
-            self.tracker_written = text;
+        if text != self.written.tracker && rundr_settings::write_atomic(&rundr_settings::file("agents.json"), &text) {
+            self.written.tracker = text;
         }
     }
 
@@ -518,17 +399,17 @@ impl Rundr {
     }
 
     pub fn dark(&self) -> bool {
-        self.settings.theme.dark(self.system_dark.get())
+        self.settings.theme.dark(self.look.system_dark.get())
     }
 
     /// Makes `keymap` the one the window answers to: its sequences too, which the Change views' sequencers read (`change::keys::use_table`).
     pub fn set_keymap(&mut self, keymap: rundr_settings::keys::Keymap) {
         rundr_settings::seq::use_table(keymap.sequences.clone());
-        self.keymap = keymap;
+        self.keys.map = keymap;
     }
 
     pub fn is_peeking(&self) -> Option<&str> {
-        self.overlays.iter().rev().find_map(|o| match o {
+        self.over.overlays.iter().rev().find_map(|o| match o {
             Overlay::Peek { address } => Some(address.as_str()),
             _ => None,
         })

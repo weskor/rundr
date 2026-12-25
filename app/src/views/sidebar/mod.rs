@@ -53,13 +53,13 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let home = s.home();
     let names: Vec<String> = s.model.spaces.iter().map(|sp| s.model.space_name(sp, &home)).collect();
     let named: Vec<(&str, &str)> = s.model.spaces.iter().zip(&names).map(|(sp, name)| (sp.id.as_str(), name.as_str())).collect();
-    let colors = space_colors::assign(&s.space_colors.kept, &named);
+    let colors = space_colors::assign(&s.lists.colors.kept, &named);
     let branch = |sp| s.model.space_info(sp).and_then(|i| i.branch.as_deref());
     let folders: Vec<_> = s.model.spaces.iter().zip(&names).map(|(sp, name)| rundr_shell::spaces::Named { id: &sp.id, name, folder: &sp.folder, branch: branch(sp) }).collect();
     let twins = rundr_shell::spaces::twin_notes(&folders);
     let agents = s.agent_rows();
     let kids = s.kids();
-    let requests = rundr_forge::space_requests::requests(s.live.values().filter(|r| r.live).map(|r| rundr_forge::space_requests::Running { address: &r.address, program: r.foreground.argv.first().map_or("", String::as_str), labels: &r.labels }), &s.requests.found, &s.request_events());
+    let requests = rundr_forge::space_requests::requests(s.known.live.values().filter(|r| r.live).map(|r| rundr_forge::space_requests::Running { address: &r.address, program: r.foreground.argv.first().map_or("", String::as_str), labels: &r.labels }), &s.requests.found, &s.request_events());
     let space_status = crate::agents::space_words(&agents, &crate::agents::family_words(&agents, &kids, &s.tracker));
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
     let column = (window_height - band - FOOTER_H - if s.toolbox.updates.offered().is_some() { space::H_CONTROL } else { 0.0 }).max(0.0);
@@ -101,7 +101,7 @@ pub(super) fn toggle(s: &Rundr, k: &Kit) -> El {
         .build(k)
         .preserve_focus_on_press(true)
         .key("sidebar-toggle");
-    rundr_settings::keys::tip_keys(&s.keymap, button, "Toggle sidebar", Some("sidebar.toggle"))
+    rundr_settings::keys::tip_keys(&s.keys.map, button, "Toggle sidebar", Some("sidebar.toggle"))
 }
 
 /// The sidebar's right edge, 2 points inside it and 4 outside: drag to resize; below the rail's

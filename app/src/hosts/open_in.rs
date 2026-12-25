@@ -64,7 +64,7 @@ impl Rundr {
         if address.contains('/') {
             return Some(Place::remote());
         }
-        self.cwds.get(address).filter(|c| !c.is_empty()).map(|cwd| Place::folder(cwd))
+        self.known.cwds.get(address).filter(|c| !c.is_empty()).map(|cwd| Place::folder(cwd))
     }
 
     /// A tab's: the folder of its focused pane, else the space's.
@@ -73,7 +73,7 @@ impl Rundr {
         if self.change_is_remote(&space.id) {
             return Some(Place::remote());
         }
-        let pane_cwd = space.tabs.iter().find(|t| t.id == tab).and_then(|t| t.focused_pane()).and_then(|p| self.model.address_of(&p)).filter(|a| !a.contains('/')).and_then(|a| self.cwds.get(&a)).filter(|c| !c.is_empty());
+        let pane_cwd = space.tabs.iter().find(|t| t.id == tab).and_then(|t| t.focused_pane()).and_then(|p| self.model.address_of(&p)).filter(|a| !a.contains('/')).and_then(|a| self.known.cwds.get(&a)).filter(|c| !c.is_empty());
         match pane_cwd {
             Some(cwd) => Some(Place::folder(cwd)),
             None => self.open_in_space(&space.id),

@@ -401,8 +401,7 @@ pub fn theme_arg(arg: Option<&str>) -> (String, Option<bool>) {
 
 /// What the core lists: its terminals, as `terminal.list` shapes them.
 pub(crate) fn listing(s: &mut Rundr, terminals: serde_json::Value) {
-    s.live = rundr_core::listing::shape_listing(&json!({ "terminals": terminals }));
-    *s.live_addresses.borrow_mut() = s.live.keys().cloned().collect();
+    s.known.set(rundr_core::listing::shape_listing(&json!({ "terminals": terminals })));
 }
 
 /// A terminal on screen for `pane`, showing `screen` (plain bytes written from the top, so it
@@ -411,13 +410,13 @@ pub(crate) fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
     let term = Terminal::new(crate::look::terminal_config(&s.settings, s.dark()));
     term.write(bytes.as_bytes());
     let slot = TermSlot { key: pane.to_owned(), address: address.to_owned(), term, channel: None, token: 0, attaching: false, ended: None, lost: false, title: address.to_owned() };
-    s.terms.insert(pane.to_owned(), slot);
+    s.panes.terms.insert(pane.to_owned(), slot);
 }
 
 /// Terminal `address`, shown in `pane`, is a Claude Code between turns: it reported `idle` a minute ago and its screen is its empty input line, so a send of the person's own is typed into it (a send
 /// is typed only where an automation would type).
 pub(crate) fn idle_agent(s: &mut Rundr, pane: &str, address: &str) {
-    if let Some(record) = s.live.get_mut(address) {
+    if let Some(record) = s.known.live.get_mut(address) {
         record.status_ms = Some(rundr_core::model::now_ms() - 60_000);
         record.reported = true;
     }
@@ -433,8 +432,8 @@ fn never_reported(record: &mut TerminalRecord) {
 
 /// Gives the terminal of `pane` the keyboard.
 pub(crate) fn focus(s: &mut Rundr, pane: &str) {
-    s.focused_key = Some(pane.to_owned());
-    if let Some(slot) = s.terms.get(pane) {
+    s.panes.focused_key = Some(pane.to_owned());
+    if let Some(slot) = s.panes.terms.get(pane) {
         slot.term.set_focused(true);
     }
 }
@@ -470,7 +469,7 @@ fn help(s: &mut Rundr) {
 /// Two machines besides this computer: one connected, one not.
 pub(crate) fn with_machines(s: &mut Rundr) {
     two_panes(s);
-    s.machines = vec![serde_json::json!({ "name": "vps", "state": "connected" }), serde_json::json!({ "name": "mini", "state": "unreachable" })];
+    s.link.machines = vec![serde_json::json!({ "name": "vps", "state": "connected" }), serde_json::json!({ "name": "mini", "state": "unreachable" })];
 }
 
 fn machines(s: &mut Rundr) {
@@ -481,8 +480,8 @@ fn machines(s: &mut Rundr) {
 /// The add-a-machine dialog with the hosts of an ssh config, one being added and one already there.
 fn add_machine(s: &mut Rundr) {
     with_machines(s);
-    s.machine_add.hosts = Some(crate::machine_add::parse_config("Host vps\n  HostName 203.0.113.7\n  User deploy\nHost mini\n  HostName mini.local\nHost box\n  HostName 192.168.1.20\n  User wes\n"));
-    s.machine_add.targets.insert("box".into(), crate::machine_add::target::State::Adding);
+    s.over.machine_add.hosts = Some(crate::machine_add::parse_config("Host vps\n  HostName 203.0.113.7\n  User deploy\nHost mini\n  HostName mini.local\nHost box\n  HostName 192.168.1.20\n  User wes\n"));
+    s.over.machine_add.targets.insert("box".into(), crate::machine_add::target::State::Adding);
     s.open_overlay(Overlay::AddMachine);
 }
 
@@ -518,7 +517,7 @@ fn peek(s: &mut Rundr) {
     // The sub-agent peeked at is under its agent's row, which is unfolded. Its time is held where the scene is made, as the Agents scenes hold theirs: a window
     // draws on the virtual clock of a run, and a clock that ran on the wall's would roll a digit (a few frames of motion) at whatever frame the wall's second ended.
     s.ui.agents_open.push("t2".into());
-    s.activity_clock.pin(rundr_core::model::now_ms());
+    s.lists.clock.pin(rundr_core::model::now_ms());
     screen(s, "peek:t4", "t4", "\x1b[1m$ cargo test\x1b[0m\r\n   Compiling rundr v0.0.0\r\n    Finished `test` profile in 4.2s\r\n\r\nrunning 38 tests\r\ntest agents::arrange ... \x1b[32mok\x1b[0m\r\ntest keys::defaults ... \x1b[32mok\x1b[0m\r\n");
     s.open_overlay(Overlay::Peek { address: "t4".into() });
 }

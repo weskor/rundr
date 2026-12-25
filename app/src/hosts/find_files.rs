@@ -37,7 +37,7 @@ impl FindFilesHost for Rundr {
     }
 
     fn find_is_open(&self) -> bool {
-        self.overlays.iter().any(|o| matches!(o, Overlay::FindFiles))
+        self.over.overlays.iter().any(|o| matches!(o, Overlay::FindFiles))
     }
 
     fn is_narrow(&self) -> bool {

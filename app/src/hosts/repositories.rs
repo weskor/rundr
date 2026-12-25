@@ -22,7 +22,7 @@ impl RepositoriesHost for Rundr {
 
     fn repositories_facts(&self) -> Facts<'_> {
         let watch = self.settings.watch_requests && self.requests.awake(Instant::now());
-        Facts { watch, now: self.activity_clock.now() as i64, settings: &self.settings }
+        Facts { watch, now: self.lists.clock.now() as i64, settings: &self.settings }
     }
 
     fn leave_other_pages(&mut self) {

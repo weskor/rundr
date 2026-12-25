@@ -78,7 +78,7 @@ fn live(s: &Rundr) -> Vec<Entry> {
         out.push(Entry { title: s.model.space_name(sp, &home), kind: "Space", about: "", pick: Pick::Space(sp.id.clone()) });
     }
     if let Some(sp) = s.model.active_space() {
-        for (t, title) in sp.tabs.iter().zip(rundr_shell::view_data::tab_titles(&s.model, sp, &s.live)) {
+        for (t, title) in sp.tabs.iter().zip(rundr_shell::view_data::tab_titles(&s.model, sp, &s.known.live)) {
             out.push(Entry { title, kind: "Tab", about: "", pick: Pick::Tab(t.id.clone()) });
         }
     }
@@ -162,12 +162,12 @@ impl Rundr {
         if self.autos.ask.is_some() {
             return rundr_feature_automations_ui::ask::key(self, ev, tx);
         }
-        if self.palette.edit.is_composing() {
+        if self.over.palette.edit.is_composing() {
             return false;
         }
-        let rows = rows_for(entries(self), &self.palette.edit.text, &self.ui.recent, place_of(self));
+        let rows = rows_for(entries(self), &self.over.palette.edit.text, &self.ui.recent, place_of(self));
         let shown = &rows.shown;
-        let active = self.palette.active.min(shown.len().saturating_sub(1));
+        let active = self.over.palette.active.min(shown.len().saturating_sub(1));
         let lit = shown.get(active).map(|r| &rows.all[r.entry]);
         let lit_action = lit.and_then(command_of).map(str::to_owned);
         if rebind::rebind_key(self, ev, lit_action.as_deref(), tx) {
@@ -188,7 +188,7 @@ impl Rundr {
             return true;
         }
         let control = ev.mods.ctrl && !ev.mods.shift;
-        let empty = self.palette.edit.text.is_empty();
+        let empty = self.over.palette.edit.text.is_empty();
         let page = (LIST_MAX / LIST.row_h) as isize - 1;
         let step: isize = match &ev.key {
             Key::PageDown | Key::PageUp | Key::Home | Key::End if ev.mods.cmd || ev.mods.ctrl || ev.mods.shift => return false,
@@ -210,7 +210,7 @@ impl Rundr {
         let now = active as isize;
         // The arrows loop; the jumps stop at the ends.
         let to = if step.unsigned_abs() == 1 { (now + step).rem_euclid(shown.len() as isize) } else { now.saturating_add(step).clamp(0, shown.len() as isize - 1) } as usize;
-        self.palette.active = to;
+        self.over.palette.active = to;
         tx.scroll_into_view(row_key(to));
         true
     }
@@ -233,11 +233,11 @@ fn entry(s: &Rundr, p: &Pal, e: &Entry, n: usize, lit: bool) -> El {
     }
     if let Some((_, _, strokes)) = recording {
         opt = opt.trailing(row().key("recording").gap(8.0).center_y().shrink().min_w(0.0).child(text(record_words(strokes)).font(UI).color(p.text).shrink().min_w(0.0).truncate()).child(key_hint(p, "Esc", KeySize::Md, tone)).child(text("to cancel").font(UI).color(p.muted).single_line()));
-    } else if let Some(caps) = action.and_then(|a| s.keymap.caps_for(a)) {
+    } else if let Some(caps) = action.and_then(|a| s.keys.map.caps_for(a)) {
         opt = opt.trailing(key_caps(p, &caps, KeySize::Md, tone).key("keys"));
     }
     let pick = e.pick.clone();
-    popover::option_tx::<Rundr>(p, LIST, opt, move |s: &mut Rundr, _tx: &mut Tx| s.palette.active = n, move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx))
+    popover::option_tx::<Rundr>(p, LIST, opt, move |s: &mut Rundr, _tx: &mut Tx| s.over.palette.active = n, move |s: &mut Rundr, tx: &mut Tx| s.choose_palette(pick.clone(), tx))
         .fill(if lit { p.row_active } else { Color::TRANSPARENT })
 }
 
@@ -247,11 +247,11 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
         return rundr_feature_automations_ui::ask::build(s, k.dark, layer);
     }
     let p: &'static Pal = rundr_ui::theme::pal(k.dark);
-    let rows = rows_for(entries(s), &s.palette.edit.text, &s.ui.recent, place_of(s));
-    let field = popover::search_field(p, "palette-input", &s.palette.edit, "Search commands, spaces and agents\u{2026}")
+    let rows = rows_for(entries(s), &s.over.palette.edit.text, &s.ui.recent, place_of(s));
+    let field = popover::search_field(p, "palette-input", &s.over.palette.edit, "Search commands, spaces and agents\u{2026}")
         .label("Command palette")
-        .on_edit(|s: &mut Rundr| &mut s.palette.edit)
-        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.palette.active = 0)
+        .on_edit(|s: &mut Rundr| &mut s.over.palette.edit)
+        .on_input_change(|s: &mut Rundr, _tx: &mut Tx| s.over.palette.active = 0)
         .on_input_key(|s: &mut Rundr, ev: &KeyEvent, tx: &mut Tx| s.palette_key(ev, tx));
     // Only the rows in and near the view are built and laid out (`virtual_rows`): a list of thousands costs what a screenful does.
     let list = if rows.shown.is_empty() {
@@ -276,7 +276,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
                         let top = if i == 0 { (LIST.head - LIST.inset).max(0.0) } else { LIST.head };
                         popover::group_header(p, LIST, format!("palette-group-{}", group.to_lowercase()), group, top)
                     }
-                    Line::Row(n) => entry(s, p, &build.all[build.shown[n].entry], n, n == s.palette.active.min(build.shown.len().saturating_sub(1))),
+                    Line::Row(n) => entry(s, p, &build.all[build.shown[n].entry], n, n == s.over.palette.active.min(build.shown.len().saturating_sub(1))),
                 },
             )
             .virtual_rows_version(rows.version)
@@ -285,7 +285,7 @@ pub fn build(s: &Rundr, k: &Kit, layer: &mut Vec<El>) {
     // In a narrow window the palette is a sheet from the bottom edge (`opencode_ui::sheet`, as the dialogs are): the list is as tall as the sheet leaves
     // (three quarters of the window, less its handle, its foot and the search row).
     let room = room_of(s) - rebind::FOOT;
-    let lit = rows.shown.get(s.palette.active.min(rows.shown.len().saturating_sub(1))).map(|r| &rows.all[r.entry]);
+    let lit = rows.shown.get(s.over.palette.active.min(rows.shown.len().saturating_sub(1))).map(|r| &rows.all[r.entry]);
     let content = rune::col()
         .key("palette-content")
         .w_full()
@@ -410,7 +410,7 @@ mod tests {
         type Change = fn(&mut Rundr);
         let table: [(&str, Change, bool); 10] = [
             ("nothing changed", |_| {}, false),
-            ("the row the keys are on", |s| s.palette.active = 1, false),
+            ("the row the keys are on", |s| s.over.palette.active = 1, false),
             ("the recent commands", |s| s.ui.recent = vec!["tab.new".into()], false),
             ("a space renamed", |s| s.model.spaces[0].rename("renamed"), true),
             ("a tab added", |s| assert!(s.model.add_tab("sp1", rundr_core::model::Tab::new("tab9", "extra", "p9", "t9"))), true),

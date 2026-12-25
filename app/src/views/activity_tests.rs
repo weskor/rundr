@@ -42,7 +42,7 @@ fn frames(rt: &mut Runtime<Rundr>, n: usize) {
 fn the_clock_asks_for_a_frame_only_when_a_time_on_screen_reads_differently() {
     let mut rt = window("agents-open", true);
     let tick = |rt: &mut Runtime<Rundr>, ms: u64| {
-        rt.state.activity_clock.pin(ms);
+        rt.state.lists.clock.pin(ms);
         rt.state.activity_tick()
     };
     // The first look finds what the view has not been told; a time is one unit (`when::short`), so a second on reads the same unless it crosses a unit (the scene's youngest time is 42 s).

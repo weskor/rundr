@@ -12,7 +12,7 @@ use serde_json::json;
 
 /// The keycaps the live keymap has for a command.
 fn caps(s: &Rundr) -> impl Fn(&str) -> Option<Vec<String>> + '_ {
-    |action| s.keymap.caps_for(action)
+    |action| s.keys.map.caps_for(action)
 }
 
 /// The rows of Open in for `place`, where there is one.
@@ -91,7 +91,7 @@ fn pane_opened(s: &mut Rundr, pane: &str, tx: &Tx) -> bool {
 /// focused terminal; with none to take it, the view's place where the view is in front, never nothing.
 fn pane_closed(s: &mut Rundr, pane: &str, in_view: bool, tx: &mut Tx) {
     rundr_ui::pane_lit::step(&mut s.drag.lit, rundr_ui::pane_lit::Event::MenuClosed(pane.to_owned()));
-    if in_view || (s.focused_key.is_none() && s.change_front().is_some()) { tx.focus(crate::change::host::SINK, false) } else { s.focus_element(tx) }
+    if in_view || (s.panes.focused_key.is_none() && s.change_front().is_some()) { tx.focus(crate::change::host::SINK, false) } else { s.focus_element(tx) }
 }
 
 /// The place a path link of the terminal at `address` is: the file or folder itself, and, where it is in the folder of the terminal's space, its row in the Files pane

@@ -35,23 +35,23 @@ impl rundr_feature_spaces::SpacesHost for Rundr {
 impl Rundr {
     /// The spaces as the list sees them, in the core's order.
     pub fn space_items(&self) -> Vec<Item<'_>> {
-        self.model.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: self.model.space_info(sp), shown: self.held.shown(&sp.id), folder: self.ui.folders.place(&sp.id) }).collect()
+        self.model.spaces.iter().map(|sp| Item { machine: sp.machine.as_deref(), info: self.model.space_info(sp), shown: self.lists.held.shown(&sp.id), folder: self.ui.folders.place(&sp.id) }).collect()
     }
 
     /// Holds a new space back until git has said where it belongs (`rundr_shell::spaces::Held`), and wakes the window when the wait ends.
     pub fn hold_new_spaces(&mut self) {
         let spaces: Vec<(&str, bool)> = self.model.spaces.iter().map(|sp| (sp.id.as_str(), self.model.space_info(sp).is_some())).collect();
-        let Some(wait) = self.held.update(&spaces, Instant::now()) else {
+        let Some(wait) = self.lists.held.update(&spaces, Instant::now()) else {
             return;
         };
-        if self.held.armed {
+        if self.lists.held.armed {
             return;
         }
-        self.held.armed = true;
+        self.lists.held.armed = true;
         self.host.spawn("rundr-hold", move |host| {
             std::thread::sleep(wait);
             host.post(|s, tx| {
-                s.held.armed = false;
+                s.lists.held.armed = false;
                 s.sync(tx);
             });
         });
@@ -105,7 +105,7 @@ impl Rundr {
 
     /// The machines the core lists, by name.
     pub fn machine_names(&self) -> Vec<&str> {
-        self.machines.iter().filter_map(|m| m["name"].as_str()).collect()
+        self.link.machines.iter().filter_map(|m| m["name"].as_str()).collect()
     }
 
     /// The spaces' ids in the order the sidebar shows them (worktrees under their main checkout, a group per machine):

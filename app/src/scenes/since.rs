@@ -80,7 +80,7 @@ fn running(program: Program) -> TerminalRecord {
 
 /// Claude Code runs in the space's first terminal.
 fn claude(s: &mut Rundr) {
-    s.live.insert("t1".to_owned(), running(Program { name: "Claude Code".into(), key: "claude-code".into(), icon: Some("claude".into()), agent: true, ..Default::default() }));
+    s.known.live.insert("t1".to_owned(), running(Program { name: "Claude Code".into(), key: "claude-code".into(), icon: Some("claude".into()), agent: true, ..Default::default() }));
 }
 
 /// The notes' popover over `change-notes`, which the buttons of "Send to agent" are in: the two notes, and the button named for where one press sends them.
@@ -107,7 +107,7 @@ pub fn tell_none(s: &mut Rundr) {
 pub fn tell_many(s: &mut Rundr) {
     notes_list(s);
     claude(s);
-    s.live.insert("t2".to_owned(), running(Program { name: "omp".into(), key: "omp".into(), icon: Some("omp".into()), tint: true, agent: true, ..Default::default() }));
+    s.known.live.insert("t2".to_owned(), running(Program { name: "omp".into(), key: "omp".into(), icon: Some("omp".into()), tint: true, agent: true, ..Default::default() }));
 }
 
 /// Claude Code is working and the person's queue runs: the button says "Send when it\u{2019}s idle".

@@ -23,7 +23,7 @@ impl WalkHost for Rundr {
     }
 
     fn view_is_free(&self) -> bool {
-        self.window_active && self.overlays.is_empty() && !self.changes.review.picker.is_open() && !self.changes.review.commits_pick.is_open()
+        self.look.window_active && self.over.overlays.is_empty() && !self.changes.review.picker.is_open() && !self.changes.review.commits_pick.is_open()
     }
 
     fn set_walk_split(&mut self, share: Option<f32>) {

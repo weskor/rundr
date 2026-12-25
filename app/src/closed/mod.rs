@@ -12,8 +12,8 @@ impl Window for Rundr {
     fn model(&self) -> &Model { &self.model }
     fn model_mut(&mut self) -> &mut Model { &mut self.model }
     fn keep_secs(&self) -> u32 { self.settings.terminal_keep_closed.secs() }
-    fn core(&self) -> Option<Arc<Core>> { self.core.clone() }
-    fn live(&self) -> &rundr_core::terminal::Terminals { &self.live }
+    fn core(&self) -> Option<Arc<Core>> { self.link.core.clone() }
+    fn live(&self) -> &rundr_core::terminal::Terminals { &self.known.live }
     fn home(&self) -> String { Rundr::home(self) }
     fn kill(&self, addresses: &[String]) { Rundr::kill(self, addresses) }
     fn doomed(&self, addresses: &[String]) -> Vec<String> { Rundr::doomed(self, addresses) }

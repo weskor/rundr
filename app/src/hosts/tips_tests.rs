@@ -25,7 +25,7 @@ fn a_card_has_its_words_its_button_and_dont_show_tips_and_its_button_runs_the_co
     let labels: Vec<&str> = entry.buttons.iter().map(|b| b.label.as_str()).collect();
     assert_eq!(labels, ["Search", "Don't show tips"]);
     // The card says the key that is bound as caps, never in its words.
-    let caps = s.keymap.caps_for("files.search").expect("the shipped key");
+    let caps = s.keys.map.caps_for("files.search").expect("the shipped key");
     assert_eq!(entry.keys, caps, "the card shows the key that is bound");
     assert!(!entry.description.unwrap().contains("Ctrl"), "and its words carry no key");
     assert!(matches!(&entry.buttons[0].action, ToastAct::TipDo { action, .. } if action == "files.search"));

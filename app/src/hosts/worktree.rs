@@ -28,15 +28,15 @@ pub fn default_git() -> Git {
 
 impl WorktreeHost for Rundr {
     fn worktree(&self) -> &State {
-        &self.worktree
+        &self.over.worktree
     }
 
     fn worktree_mut(&mut self) -> &mut State {
-        &mut self.worktree
+        &mut self.over.worktree
     }
 
     fn worktree_is_open(&self) -> bool {
-        self.overlays.iter().any(|o| matches!(o, Overlay::NewWorktree))
+        self.over.overlays.iter().any(|o| matches!(o, Overlay::NewWorktree))
     }
 
     fn worktree_overlay_open(&mut self) {

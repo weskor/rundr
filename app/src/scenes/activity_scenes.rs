@@ -26,7 +26,7 @@ fn agent(address: &str, app: &str, word: &str, title: &str, since: u64, extra: s
 /// - `t4` (done): long words everywhere.
 fn world(s: &mut Rundr) {
     base(s);
-    s.activity_clock.pin(NOW);
+    s.lists.clock.pin(NOW);
     let none = || json!({});
     let child = |address: &str, parent: &str, name: &str, word: &str, title: &str, created: u64, changed: u64| {
         let mut record = agent(address, "claude-code", word, title, changed, json!({ "parent": parent, "name": name }));

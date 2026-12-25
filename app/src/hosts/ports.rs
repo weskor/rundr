@@ -18,7 +18,7 @@ impl PortsHost for Rundr {
 
     fn port_targets(&self) -> Vec<(String, u64)> {
         let tabs = self.model.active_space().map(|space| space.tabs.as_slice()).unwrap_or_default();
-        rundr_feature_ports::targets(tabs.iter().flat_map(|tab| rundr_core::model::addresses(&tab.root)), |address| self.live.get(address)?.pid)
+        rundr_feature_ports::targets(tabs.iter().flat_map(|tab| rundr_core::model::addresses(&tab.root)), |address| self.known.live.get(address)?.pid)
     }
 
     fn focused(&self) -> Option<(String, String)> {

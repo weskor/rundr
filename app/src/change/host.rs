@@ -74,7 +74,7 @@ impl PopupHost for Rundr {
 
     /// A dialog of the view is under the menu where one is open (a menu opened from a dialog's own button).
     fn over_modal(&self) -> bool {
-        !self.overlays.is_empty() || self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.writing.panel != rundr_change::layers::Panel::None)
+        !self.over.overlays.is_empty() || self.change_front().and_then(|id| self.changes.get(id)).is_some_and(|v| v.writing.panel != rundr_change::layers::Panel::None)
     }
 }
 

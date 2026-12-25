@@ -33,8 +33,7 @@ impl Rundr {
         if let Some(snap) = snapshot {
             let (model, live) = snap.draw_as();
             self.model = model;
-            *self.live_addresses.borrow_mut() = live.keys().cloned().collect();
-            self.live = live;
+            self.known.set(live);
             self.boot.saved_ms = Some(snap.saved_ms);
         }
     }
@@ -66,8 +65,7 @@ impl Rundr {
         }
         if !replaced && self.boot.saved_ms.is_some() {
             self.model = Model::default();
-            self.live.clear();
-            self.live_addresses.borrow_mut().clear();
+            self.known.set(Default::default());
         }
         let _ = step(&mut self.boot.state, Event::Landed);
     }
@@ -89,7 +87,7 @@ impl Rundr {
         if !force && self.boot.last_write.is_some_and(|at| at.elapsed().as_secs_f64() < SAVE_EVERY) {
             return;
         }
-        let Some(mut snap) = Snapshot::capture(&self.model, &self.live, rundr_core::model::now_ms() as i64) else { return };
+        let Some(mut snap) = Snapshot::capture(&self.model, &self.known.live, rundr_core::model::now_ms() as i64) else { return };
         snap.saved_ms = 0;
         let text = serde_json::to_string(&snap).unwrap_or_default();
         if text == self.boot.written {

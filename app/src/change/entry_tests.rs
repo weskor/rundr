@@ -115,7 +115,7 @@ impl Win {
 }
 
 fn confirm_of(s: &Rundr) -> Option<(&str, &str, &str, &Value)> {
-    s.overlays.iter().find_map(|o| match o {
+    s.over.overlays.iter().find_map(|o| match o {
         Overlay::Confirm { title, action, command, args, .. } => Some((title.as_str(), action.as_str(), command.as_str(), args)),
         _ => None,
     })
@@ -129,7 +129,7 @@ fn without_a_walkthrough_the_command_runs_at_once_the_answer_is_written_and_the_
     w.answer("Made in the window");
     assert!(!w.file().exists() && w.view().lesson.walkthrough.is_none());
     assert_eq!(w.run("change.generate", Value::Null)["ok"], true);
-    assert!(w.s.overlays.is_empty(), "with no file there is no dialog");
+    assert!(w.s.over.overlays.is_empty(), "with no file there is no dialog");
     assert!(w.view().lesson.generation.running());
     assert!(w.finish());
     assert_eq!(w.fake.calls(), 1);
@@ -235,7 +235,7 @@ fn review_1_a_walkthrough_file_that_cannot_be_read_gives_one_toast_naming_it_and
         }
         assert!(!w.view().lesson.generation.running(), "{kind}: nothing is running");
         assert_eq!(w.fake.calls(), 0, "{kind}: the model was never asked");
-        assert!(w.s.overlays.is_empty() && w.view().lesson.walkthrough.is_none(), "{kind}: nothing was installed, so nothing is asked");
+        assert!(w.s.over.overlays.is_empty() && w.view().lesson.walkthrough.is_none(), "{kind}: nothing was installed, so nothing is asked");
         let said = w.toasts();
         assert_eq!(said.len(), 1, "{kind}: one toast, {said:?}");
         assert!(said[0].contains(&file.display().to_string()), "{kind}: it names the file: {said:?}");
@@ -700,7 +700,7 @@ fn pressing_every_bound_key_and_every_sequence_in_both_modes_starts_no_run_and_l
             v.mode = mode;
             v.reset_layers();
             v.nav.search.open = false;
-            w.s.overlays.clear();
+            w.s.over.overlays.clear();
             for ev in &keys {
                 now += 0.01;
                 w.s.poll_change_at(now, &mut tx);
@@ -1285,7 +1285,7 @@ fn pressing_every_bound_key_and_every_sequence_over_a_stale_walkthrough_starts_n
             v.mode = mode;
             v.reset_layers();
             v.nav.search.open = false;
-            w.s.overlays.clear();
+            w.s.over.overlays.clear();
             for ev in &keys {
                 now += 0.01;
                 w.s.poll_change_at(now, &mut tx);

@@ -31,7 +31,7 @@ fn state() -> Rundr {
 fn world(folder: &str) -> Rundr {
     let mut s = state();
     scene::world(&mut s, folder);
-    s.worktree.git = fixture::git();
+    s.over.worktree.git = fixture::git();
     s
 }
 
@@ -55,13 +55,13 @@ fn open(s: &mut Rundr, space: &str) {
 }
 
 fn read(s: &mut Rundr) {
-    let (folder, token) = (s.worktree.folder.clone(), s.worktree.token);
-    let answer = (s.worktree.git.inspect)(&folder, ROOT, HOME);
+    let (folder, token) = (s.over.worktree.folder.clone(), s.over.worktree.token);
+    let answer = (s.over.worktree.git.inspect)(&folder, ROOT, HOME);
     rundr_feature_worktree::dialog::read(s, token, answer);
 }
 
 fn type_name(s: &mut Rundr, name: &str) {
-    s.worktree.name = State::name_field(name);
+    s.over.worktree.name = State::name_field(name);
 }
 
 fn runtime(s: Rundr) -> Runtime<Rundr> {
@@ -87,26 +87,26 @@ fn press(rt: &mut Runtime<Rundr>, key: Key) {
 #[test]
 fn the_command_opens_one_dialog_for_a_space_on_this_computer_and_reads_the_repository_before_it_has_a_form() {
     let mut s = world("/work/rundr");
-    let token = s.worktree.token;
+    let token = s.over.worktree.token;
     // No space named: the selected one. It has no form until git has answered.
     assert_eq!(s.run_as("worktree.new", Value::Null, true, &mut Tx::default())["ok"], true);
-    assert!(matches!(s.overlays.last(), Some(Overlay::NewWorktree)));
-    assert!(matches!(s.worktree.phase, Phase::Reading));
-    assert_eq!(s.worktree.token, token + 1);
-    let old = s.worktree.token;
+    assert!(matches!(s.over.overlays.last(), Some(Overlay::NewWorktree)));
+    assert!(matches!(s.over.worktree.phase, Phase::Reading));
+    assert_eq!(s.over.worktree.token, token + 1);
+    let old = s.over.worktree.token;
     read(&mut s);
-    assert!(matches!(&s.worktree.phase, Phase::Ready(f) if f.name == "rundr" && f.branch.as_deref() == Some("design-system-kit")));
+    assert!(matches!(&s.over.worktree.phase, Phase::Ready(f) if f.name == "rundr" && f.branch.as_deref() == Some("design-system-kit")));
     // A second opening is the same dialog again, from the start; an answer to the first one is not taken for the second.
     assert_eq!(s.run_as("worktree.new", json!({ "space": "sp1" }), true, &mut Tx::default())["ok"], true);
-    assert_eq!(s.overlays.iter().filter(|o| matches!(o, Overlay::NewWorktree)).count(), 1);
-    assert!(matches!(s.worktree.phase, Phase::Reading));
+    assert_eq!(s.over.overlays.iter().filter(|o| matches!(o, Overlay::NewWorktree)).count(), 1);
+    assert!(matches!(s.over.worktree.phase, Phase::Reading));
     rundr_feature_worktree::dialog::read(&mut s, old, Err(Refusal::Bare));
-    assert!(matches!(s.worktree.phase, Phase::Reading), "an answer for an older opening is dropped");
+    assert!(matches!(s.over.worktree.phase, Phase::Reading), "an answer for an older opening is dropped");
     // An answer after the dialog was closed is dropped too.
     s.worktree_close();
-    let token = s.worktree.token;
+    let token = s.over.worktree.token;
     rundr_feature_worktree::dialog::read(&mut s, token, Err(Refusal::Bare));
-    assert!(matches!(s.worktree.phase, Phase::Reading));
+    assert!(matches!(s.over.worktree.phase, Phase::Reading));
 }
 
 #[test]
@@ -114,13 +114,13 @@ fn a_space_on_another_machine_is_refused_with_its_reason_and_a_folder_outside_gi
     let mut s = world("/work/rundr");
     let remote = s.run_as("worktree.new", json!({ "space": "vps/sp4" }), true, &mut Tx::default());
     assert_eq!(remote["error"], "Only for spaces on this computer");
-    assert!(s.overlays.is_empty(), "nothing opened, nothing ran");
+    assert!(s.over.overlays.is_empty(), "nothing opened, nothing ran");
     let none = s.run_as("worktree.new", json!({ "space": "nope" }), true, &mut Tx::default());
     assert!(none["error"].as_str().unwrap().contains("no space"));
-    assert!(s.overlays.is_empty());
+    assert!(s.over.overlays.is_empty());
     // A folder that is no repository: git answers, the dialog goes and a toast says why, with the folder named. There is no form and nothing in it to do.
     open(&mut s, "sp3");
-    assert!(s.overlays.is_empty(), "the refusal is not a dialog");
+    assert!(s.over.overlays.is_empty(), "the refusal is not a dialog");
     let toasts = s.toasts.take_queue();
     assert_eq!(toasts.len(), 1);
     assert!(toasts[0].body.contains("/work/scratch is not in a git repository"), "{:?}", toasts[0].body);
@@ -133,7 +133,7 @@ fn a_space_on_another_machine_is_refused_with_its_reason_and_a_folder_outside_gi
 /// The dialog with a valid form and git replaced by the recorder, for the branch `name`.
 fn ready(name: &str) -> Runtime<Rundr> {
     let mut s = world("/work/rundr");
-    s.worktree.git.add = recording;
+    s.over.worktree.git.add = recording;
     open(&mut s, "sp1");
     type_name(&mut s, name);
     runtime(s)
@@ -158,12 +158,12 @@ fn nothing_is_made_until_create_is_pressed_and_enter_creates_only_a_valid_form()
     rt.update(|s, _| type_name(s, "run/en ter"));
     frames(&mut rt, 3);
     press(&mut rt, Key::Enter);
-    assert!(!rt.state.worktree.creating());
+    assert!(!rt.state.over.worktree.creating());
     // The name made valid: Enter creates.
     rt.update(|s, _| type_name(s, "run/enter"));
     frames(&mut rt, 3);
     press(&mut rt, Key::Enter);
-    assert!(rt.state.worktree.creating());
+    assert!(rt.state.over.worktree.creating());
     let plan = wait_for_add("run/enter");
     assert_eq!(plan, Plan { top: "/work/rundr".into(), path: "/home/dev/.herdr/worktrees/rundr/run-enter".into(), kind: Kind::New { branch: "run/enter".into(), base: "HEAD".into() } });
     // A second Enter while it runs asks for nothing more.
@@ -176,7 +176,7 @@ fn the_row_of_the_new_space_is_nested_before_git_has_been_asked_where_it_belongs
     // What `worktree_made` seeds for the sidebar: the repository, its folder, the branch, linked.
     let mut s = world("/work/rundr");
     open(&mut s, "sp1");
-    let facts = s.worktree.facts().unwrap().clone();
+    let facts = s.over.worktree.facts().unwrap().clone();
     let plan = Plan { top: facts.top.clone(), path: format!("{ROOT}/rundr/feature-login"), kind: Kind::New { branch: "feature/login".into(), base: "HEAD".into() } };
     let info = worktree::folder_info(&facts, &plan);
     assert_eq!((info.top.as_str(), info.branch.as_deref(), info.repo.as_str(), info.name.as_str(), info.linked), ("/home/dev/.herdr/worktrees/rundr/feature-login", Some("feature/login"), "/work/rundr/.git", "rundr", true));

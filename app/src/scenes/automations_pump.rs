@@ -81,7 +81,7 @@ impl Rundr {
             .into_iter()
             .filter_map(|row| {
                 let workspace = key_of.get(&row.space)?.clone();
-                let name = self.live.get(&row.address).and_then(|r| r.program_name()).unwrap_or("agent").to_owned();
+                let name = self.known.live.get(&row.address).and_then(|r| r.program_name()).unwrap_or("agent").to_owned();
                 let since = self.tracker.changed.get(&row.address).map_or(0, |s| s.at as Ms);
                 Some((workspace, agent::Seen { address: row.address, name, status: row.status, since }))
             })
@@ -91,7 +91,7 @@ impl Rundr {
     /// What the engine sees of a workspace's terminals, from the window's records (the same view the engine process makes from the core's).
     fn local_view(&self, space: &str) -> rundr_automations::deliver::View {
         let terminals: Vec<String> = self.ask_agents(space).into_iter().chain(self.ask_agents_where(space, crate::automations::silent_record)).map(|a| a.address).collect();
-        let records = Records { live: self.live.iter().map(|(k, v)| (k.clone(), v.clone())).collect() };
+        let records = Records { live: self.known.live.iter().map(|(k, v)| (k.clone(), v.clone())).collect() };
         let cap = self.automations.as_ref().map(|a| a.client.settings().fresh_tabs_max);
         rundr_service::reach::view(&Reach { id: space.to_owned(), terminals }, &records, &crate::automations::cli::programs(), true, cap)
     }
@@ -129,7 +129,7 @@ impl Rundr {
             Output::Read { workspace, terminal } => {
                 let space = self.auto_space(&workspace);
                 let key = space.as_deref().and_then(|s| self.ask_agents(s).into_iter().chain(self.ask_agents_where(s, crate::automations::silent_record)).find(|a| a.address == terminal)).map(|a| a.key);
-                let result = key.and_then(|k| self.terms.get(&k)).map(|slot| slot.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n")).ok_or_else(|| "the window has no copy of its screen".to_owned());
+                let result = key.and_then(|k| self.panes.terms.get(&k)).map(|slot| slot.term.snapshot().lines.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n")).ok_or_else(|| "the window has no copy of its screen".to_owned());
                 queue.push_back(Input::Screen { workspace, now, terminal, result });
             }
             Output::Send { workspace, terminal, text, at, .. } => {

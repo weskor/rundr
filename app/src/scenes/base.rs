@@ -37,10 +37,10 @@ pub(crate) fn base(s: &mut Rundr) {
     s.settings.coloured_file_icons = std::env::var("RUNDR_GREY_FILE_ICONS").as_deref() != Ok("1");
     crate::look::apply(&s.settings);
     s.set_keymap(crate::keys::defaults());
-    s.keys_problems.clear();
+    s.keys.problems.clear();
     s.ui = Ui::default();
     s.tracker = Default::default();
-    if let Some(local) = s.documents.get_mut("") {
+    if let Some(local) = s.link.documents.get_mut("") {
         local.available = true;
     }
 }

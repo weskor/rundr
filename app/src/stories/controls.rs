@@ -15,7 +15,7 @@ fn icon_buttons(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
     let one = |icon: &'static rune::Icon, v: IconButtonVariant, size: ControlSize, label: &'static str| {
         let b = IconButton::new(icon).variant(v).control_size(size).label(label).build(k);
-        rundr_settings::keys::tip_keys(&ctx.s.keymap, b, label, Some("app.palette"))
+        rundr_settings::keys::tip_keys(&ctx.s.keys.map, b, label, Some("app.palette"))
     };
     states(
         ctx,
@@ -33,7 +33,7 @@ fn icon_buttons(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
 
 fn tooltip(ctx: &Ctx, _layer: &mut Vec<El>) -> El {
     let k = ctx.k;
-    let with_keys = rundr_settings::keys::tip_keys(&ctx.s.keymap, IconButton::new(&ic::MAGNIFYING_GLASS).variant(IconButtonVariant::Neutral).label("Search in files").build(k).key("story-tooltip-keys"), "Search in files", Some("files.search"));
+    let with_keys = rundr_settings::keys::tip_keys(&ctx.s.keys.map, IconButton::new(&ic::MAGNIFYING_GLASS).variant(IconButtonVariant::Neutral).label("Search in files").build(k).key("story-tooltip-keys"), "Search in files", Some("files.search"));
     let plain = rundr_ui::widgets::tip(IconButton::new(&ic::SIDEBAR).variant(IconButtonVariant::Neutral).label("Toggle sidebar").build(k).key("story-tooltip-plain"), "Toggle sidebar");
     states(ctx, "story-tooltip", vec![("a label (hover it)", plain), ("a label and its keys (hover it)", with_keys)])
 }

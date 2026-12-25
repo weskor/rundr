@@ -235,7 +235,7 @@ impl Rundr {
         let stopped = std::mem::replace(&mut a.was_running, running) && !running;
         let state = a.client.engine().clone();
         let notice = running && !std::mem::replace(&mut a.noticed, true);
-        let launch = !a.launched && self.core.is_some() && !crate::scenes::requested() && !crate::dev::measuring();
+        let launch = !a.launched && self.link.core.is_some() && !crate::scenes::requested() && !crate::dev::measuring();
         for n in news {
             changed |= self.auto_news(n);
         }
@@ -252,7 +252,7 @@ impl Rundr {
             changed |= crate::commands::set_by_hand(by_hand);
         }
         use rundr_feature_automations_ui::ask::Arrived;
-        let overlays = (!self.overlays.is_empty(), self.overlays.iter().any(|o| matches!(o, crate::state::Overlay::Palette)));
+        let overlays = (!self.over.overlays.is_empty(), self.over.overlays.iter().any(|o| matches!(o, crate::state::Overlay::Palette)));
         match rundr_feature_automations_ui::ask::sync(self, overlays) {
             Some(Arrived::Open) => {
                 self.open_overlay(crate::state::Overlay::Palette);
@@ -370,7 +370,7 @@ impl Rundr {
     /// The person typed in the terminal `key` (a keystroke or a paste, never what rundr sent): the engine's `awayFor` knows the workspace had the person at the keyboard. Nothing about where or when a
     /// message goes depends on it: the core waits for a draft by itself. Said at most every [`PRESENT_EVERY`], on a worker: the window never waits for the engine to hear it.
     pub fn auto_person_typed(&mut self, key: &str) {
-        let Some(address) = self.terms.get(key).map(|t| t.address.clone()) else { return };
+        let Some(address) = self.panes.terms.get(key).map(|t| t.address.clone()) else { return };
         let pane = key.strip_suffix(crate::terms::SWAP).unwrap_or(key);
         let space = self.model.space_of(pane).or_else(|| self.model.pane_of(&address).and_then(|p| self.model.space_of(&p))).map(|sp| sp.id.clone());
         let Some(space) = space else { return };
@@ -414,7 +414,7 @@ impl Rundr {
     }
 
     fn engine_begin(&mut self) {
-        let Some(core) = self.core.clone() else {
+        let Some(core) = self.link.core.clone() else {
             self.engine_started(Err("herdr-core is not connected: the engine lives in it".to_owned()));
             return;
         };

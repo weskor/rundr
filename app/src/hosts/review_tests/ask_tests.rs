@@ -32,7 +32,7 @@ fn agent(s: &mut Rundr, address: &str, program: &str) {
 }
 
 fn shell(s: &mut Rundr, address: &str) {
-    s.live.insert(address.to_owned(), rundr_core::terminal::TerminalRecord { title: address.into(), program: rundr_core::programs::Program { name: "zsh".into(), key: "zsh".into(), shell: true, ..Default::default() }, ..Default::default() });
+    s.known.live.insert(address.to_owned(), rundr_core::terminal::TerminalRecord { title: address.into(), program: rundr_core::programs::Program { name: "zsh".into(), key: "zsh".into(), shell: true, ..Default::default() }, ..Default::default() });
 }
 
 fn view(s: &Rundr) -> &ChangeView {
@@ -198,7 +198,7 @@ fn the_agents_are_the_terminals_running_an_agent_the_tab_in_front_first_most_rec
     // Another space's agents are not this space's; a terminal with no record is none.
     agent(&mut s, "t3", "Claude Code");
     assert!(s.ask_agents("sp1").iter().all(|a| a.address != "t3"));
-    s.live.remove("te");
+    s.known.live.remove("te");
     assert_eq!(s.ask_agents("sp1").iter().filter(|a| a.tab == "tabB").count(), 1);
     assert!(s.ask_agents("nope").is_empty());
 }
@@ -256,11 +256,11 @@ fn a_question_is_not_sent_to_an_agent_that_asks_something_the_dialog_says_what_r
     let asked = |s: &Rundr| s.sends.asked.as_ref().map(|a| (a.why.cause, a.options.anyway, s.sends.asked_send().map(|send| send.text.clone())));
     let mut s = review("ask-blocked");
     agent(&mut s, "t2", "Claude Code");
-    s.live.get_mut("t2").expect("a record for t2").status = Some("blocked".into());
+    s.known.live.get_mut("t2").expect("a record for t2").status = Some("blocked".into());
     ask(&mut s, "Why?");
     assert_eq!(typed(&mut s), None, "nothing is sent");
     assert_eq!(asked(&s), Some((Cause::Asks(Asks::Answer), false, Some(format!("{ASKED}Why?")))));
-    assert!(s.overlays.iter().any(|o| matches!(o, crate::state::Overlay::SendRefused)));
+    assert!(s.over.overlays.iter().any(|o| matches!(o, crate::state::Overlay::SendRefused)));
     assert!(titles(&mut s).iter().all(|t| !t.starts_with("Sent to")), "and no toast says it was");
 }
 

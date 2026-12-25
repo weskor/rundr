@@ -44,7 +44,7 @@ mod toolbox;
 mod views;
 
 use rundr_feature_walkthrough::traits::*;
-use rundr_shell::{agents, process_cwd};
+use rundr_shell::agents;
 use rundr_core::{programs, titles};
 use rune::{AppSpec, Cx, El, Ime, KeyEvent, Tx};
 use state::{Host, Rundr};
@@ -94,7 +94,7 @@ fn poll(s: &mut Rundr, t: f64, tx: &mut Tx) -> bool {
     let hold_over = rundr_ui::loading::tick(t) | rundr_ui::command::tick(t);
     let marked = s.boot_tick(t, tx);
     let changed = s.poll(tx) || tools || driven || hold_over || marked;
-    dev::complete(|| !s.terms.is_empty() && s.terms.values().all(|t| !t.attaching && t.channel.is_some() && t.term.screen_text().iter().any(|l| !l.trim().is_empty())));
+    dev::complete(|| !s.panes.terms.is_empty() && s.panes.terms.values().all(|t| !t.attaching && t.channel.is_some() && t.term.screen_text().iter().any(|l| !l.trim().is_empty())));
     changed
 }
 
@@ -108,7 +108,7 @@ fn on_ime(s: &mut Rundr, ime: &Ime, _tx: &mut Tx) -> bool {
 }
 
 fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
-    s.window_active = active;
+    s.look.window_active = active;
     // A recording does not go on in a window that is not the one the person is at.
     if !active {
         rundr_feature_dictation::blur(s);
@@ -120,9 +120,9 @@ fn on_focus(s: &mut Rundr, active: bool, tx: &mut Tx) {
             rundr_feature_files::files_refresh_soon(s, &space);
         }
     }
-    if let Some(key) = s.focused_key.clone() {
+    if let Some(key) = s.panes.focused_key.clone() {
         s.terminal_focused(&key, true);
-        if let Some(slot) = s.terms.get(&key) {
+        if let Some(slot) = s.panes.terms.get(&key) {
             slot.term.set_focused(active);
         }
     }

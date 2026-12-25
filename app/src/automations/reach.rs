@@ -34,7 +34,7 @@ pub(crate) fn core_send(core: &Core, terminal: &str, text: &str, only_if: Option
 impl Rundr {
     /// Why the machine of `address` cannot be sent to now, in the words the app has for it: the machine's list entry, and the connection's own error where its layout cannot be read.
     fn auto_machine_why(&self, machine: &str) -> Option<String> {
-        let listed = self.machines.iter().find(|m| m["name"] == machine).and_then(|m| m["state"].as_str()).filter(|s| *s != "connected").map(str::to_owned);
+        let listed = self.link.machines.iter().find(|m| m["name"] == machine).and_then(|m| m["state"].as_str()).filter(|s| *s != "connected").map(str::to_owned);
         match (self.require_document(Some(machine)), listed) {
             (Err(why), _) => Some(format!("not available on {machine}: {why}")),
             (Ok(()), Some(state)) => Some(format!("not available on {machine}: it is {state}")),
@@ -44,7 +44,7 @@ impl Rundr {
 
     /// What the core's record says of `a`: the program's word and the kind of a block.
     pub(crate) fn auto_report(&self, a: &Agent) -> Report {
-        let record = self.live.get(&a.address);
+        let record = self.known.live.get(&a.address);
         Report { name: a.name.clone(), word: record.and_then(|r| r.status.clone()), kind: record.and_then(|r| r.report.kind.clone()) }
     }
 
@@ -54,7 +54,7 @@ impl Rundr {
         let report = self.auto_report(a);
         report::judge(&report).map_err(|why| {
             if why.cause == Cause::Unknown && report.word.is_none() {
-                let key = self.live.get(&a.address).and_then(TerminalRecord::program_key).unwrap_or_default();
+                let key = self.known.live.get(&a.address).and_then(TerminalRecord::program_key).unwrap_or_default();
                 return why.hinted(Some(integration::hint(key, &a.name)));
             }
             why
@@ -68,7 +68,7 @@ impl Rundr {
         {
             return Some(Why::new(Cause::Away, why));
         }
-        if self.core.is_none() && !crate::scenes::seams_allowed() {
+        if self.link.core.is_none() && !crate::scenes::seams_allowed() {
             return Some(Why::new(Cause::Away, "waiting for the connection to the core"));
         }
         None
@@ -89,7 +89,7 @@ impl Rundr {
 
     /// The name of the program in terminal `address`, for the words of a reason.
     fn program_name(&self, address: &str) -> String {
-        self.live.get(address).and_then(TerminalRecord::program_name).unwrap_or("the agent").to_owned()
+        self.known.live.get(address).and_then(TerminalRecord::program_name).unwrap_or("the agent").to_owned()
     }
 
     /// What a scene or a test with no core does for a send: it answers as the core would from the terminal's record (a blocked program is refused, with `if` a word that is not `idle` is), and the
@@ -97,18 +97,18 @@ impl Rundr {
     pub(crate) fn scene_send(&mut self, terminal: &str, text: &str, only_if: Option<If>) -> Result<Delivered, Why> {
         let only_if_idle = only_if == Some(If::Idle);
         let name = self.program_name(terminal);
-        let word = self.live.get(terminal).and_then(|r| r.status.clone());
+        let word = self.known.live.get(terminal).and_then(|r| r.status.clone());
         let refused = |kind: Kind, message: String| rundr_service::reach::refusal(&CoreError::Refused { kind, message, hint: None }, &name);
         match word.as_deref() {
             Some("blocked") => {
-                let kind = self.live.get(terminal).and_then(|r| r.report.kind.as_deref()).filter(|k| !k.is_empty());
+                let kind = self.known.live.get(terminal).and_then(|r| r.report.kind.as_deref()).filter(|k| !k.is_empty());
                 return Err(refused(Kind::Blocked, kind.map_or_else(|| format!("{terminal} is blocked"), |k| format!("{terminal} is blocked ({k})"))));
             }
             Some(w) if only_if_idle && w != "idle" => return Err(refused(Kind::StatusMismatch, format!("{terminal} is {w}, not idle"))),
             None if only_if_idle => return Err(refused(Kind::StatusMismatch, format!("{terminal} is silent, not idle"))),
             _ => {}
         }
-        let key = self.terms.iter().find(|(_, t)| t.address == terminal).map(|(k, _)| k.clone());
+        let key = self.panes.terms.iter().find(|(_, t)| t.address == terminal).map(|(k, _)| k.clone());
         let bytes = [b"\x1b[200~".as_slice(), text.as_bytes(), b"\x1b[201~", b"\r"].concat();
         if let Some(key) = key {
             crate::scenes::agent::echo(self, &key, &bytes);
@@ -127,11 +127,11 @@ impl Rundr {
         for address in others.iter().chain([&agent.address]) {
             // The record carries it at once; the core's next listing says the same.
             let on = *address == agent.address;
-            if let Some(record) = self.live.get_mut(address) {
+            if let Some(record) = self.known.live.get_mut(address) {
                 if on { record.labels.insert(MAIN_LABEL.to_owned(), "1".to_owned()); } else { record.labels.remove(MAIN_LABEL); }
             }
         }
-        let Some(core) = self.core.clone() else { return };
+        let Some(core) = self.link.core.clone() else { return };
         let target = agent.address.clone();
         self.host.spawn("rundr-main-agent", move |_host| {
             for address in &others {

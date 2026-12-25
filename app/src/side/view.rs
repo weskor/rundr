@@ -49,7 +49,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> El 
         s.run("change.mode", serde_json::json!({ "mode": mode }), tx);
     };
     let views = Views { items: crate::change::header::items(s, space), press };
-    let strip = region::strip::<Rundr>(p, &Strip { width: s.side.panel_w, views, tabs: &descs, open: tabs, owner: state.owner(), add, agent: rundr_feature_agent_panel::available(s, space), maximised, keymap: &s.keymap });
+    let strip = region::strip::<Rundr>(p, &Strip { width: s.side.panel_w, views, tabs: &descs, open: tabs, owner: state.owner(), add, agent: rundr_feature_agent_panel::available(s, space), maximised, keymap: &s.keys.map });
     let card = rundr_ui::region::wrap("side", rundr_ui::region::Fill::Grow, region::card_of::<Rundr>(p, strip, content));
     if matches!(maximised, Some(By::Person | By::Narrow)) {
         return region::maximised(p, card);

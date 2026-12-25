@@ -63,7 +63,7 @@ fn the_replace_dialog_replaces_only_on_its_button_and_escape_keeps_the_walkthrou
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.changes["sp1"].lesson.generation.running(), before, "Enter alone makes nothing");
     press(&mut rt, Key::Escape);
-    assert!(rt.state.overlays.is_empty() && !rt.state.changes["sp1"].lesson.generation.running(), "Escape closed it, and no model was asked");
+    assert!(rt.state.over.overlays.is_empty() && !rt.state.changes["sp1"].lesson.generation.running(), "Escape closed it, and no model was asked");
 }
 
 // ---- menus ---------------------------------------------------------------------------------------------------------------------------------

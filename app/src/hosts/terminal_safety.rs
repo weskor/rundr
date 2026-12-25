@@ -24,7 +24,7 @@ impl SafetyHost for Rundr {
     }
 
     fn term(&self, key: &str) -> Option<&Terminal> {
-        self.terms.get(key).map(|slot| &slot.term)
+        self.panes.terms.get(key).map(|slot| &slot.term)
     }
 
     fn keyboard_key(&self) -> Option<String> {
@@ -36,7 +36,7 @@ impl SafetyHost for Rundr {
     }
 
     fn is_live(&self, address: &str) -> bool {
-        self.live.contains_key(address)
+        self.known.live.contains_key(address)
     }
 
     fn peek(&mut self, address: &str) {

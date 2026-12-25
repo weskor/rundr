@@ -17,7 +17,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
     let entry = |n: usize, glyph: &'static rune::Icon, label: &'static str, key: &'static str, command: &'static str| -> El {
         if rail {
             let b = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press(move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx)).build(k).key(key).preserve_focus_on_press(true);
-            return rundr_settings::keys::tip_keys(&s.keymap, b, label, Some(command));
+            return rundr_settings::keys::tip_keys(&s.keys.map, b, label, Some(command));
         }
         let lead = icon(glyph, space::ICON).color(if open[n] { c.icon } else { c.icon_muted });
         // Automations that are on but cannot run: the row carries a warning dot, and says why.
@@ -35,7 +35,7 @@ pub(super) fn footer(cx: &Ctx, rail: bool) -> El {
         // The row says its name: its tooltip is the reason it carries a dot, else its keys alone, on the row's trailing side.
         match off {
             Some(words) => rundr_ui::widgets::tip_row(row, words),
-            None => rundr_settings::keys::tip_keys_only(&s.keymap, row, Some(command), true),
+            None => rundr_settings::keys::tip_keys_only(&s.keys.map, row, Some(command), true),
         }
     };
     let update = rundr_feature_updates::view::footer_row(s, k, rail);

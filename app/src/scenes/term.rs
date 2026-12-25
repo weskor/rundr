@@ -182,14 +182,14 @@ fn agent_paths(s: &mut Rundr, base: &str, panel: rundr_ui::window::Panel) {
     screen(s, "p1", "t1", AGENT_PATHS);
     focus(s, "p1");
     let folder = s.files.panes.get("sp1").map(|p| p.root.clone());
-    let term = &s.terms["p1"].term;
+    let term = &s.panes.terms["p1"].term;
     term.set_places(Some(rundr_term::Places { cwd: folder.clone(), folder }));
     term.set_looker(Some(|job: rundr_term::paths::Job| job()));
 }
 
 /// The pointer over `at` with the link modifier: the first look finds the file, the second shows its link.
 fn hover(s: &Rundr, at: &str) {
-    let term = &s.terms["p1"].term;
+    let term = &s.panes.terms["p1"].term;
     let point = over(term, at);
     for _ in 0..2 {
         term.hover(Some(point), true);
@@ -206,7 +206,7 @@ pub fn path_hover(s: &mut Rundr) {
 pub fn path_files(s: &mut Rundr) {
     agent_paths(s, "files-tree", rundr_ui::window::Panel::Files);
     hover(s, "src/parse.rs:9:5");
-    if let Some((rundr_term::LinkTarget::Path(link), _)) = s.terms["p1"].term.link_with_text_at(over(&s.terms["p1"].term, "src/parse.rs:9:5")) {
+    if let Some((rundr_term::LinkTarget::Path(link), _)) = s.panes.terms["p1"].term.link_with_text_at(over(&s.panes.terms["p1"].term, "src/parse.rs:9:5")) {
         s.open_path("p1", &link, false, &mut rune::Tx::default());
     }
 }

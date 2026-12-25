@@ -52,8 +52,8 @@ impl Rundr {
 
     /// The terminals' column width in layout points: the one of a terminal that has been laid out, else the font's advance (0.6 em) rounded.
     fn side_cell(&self) -> f32 {
-        let scale = self.pixel_scale.get().max(0.01);
-        self.terms.values().map(|t| t.term.cell_px().0).find(|w| *w > 0).map_or((self.settings.font_size * 0.6).round().max(1.0), |w| w as f32 / scale)
+        let scale = self.look.pixel_scale.get().max(0.01);
+        self.panes.terms.values().map(|t| t.term.cell_px().0).find(|w| *w > 0).map_or((self.settings.font_size * 0.6).round().max(1.0), |w| w as f32 / scale)
     }
 
     pub fn side_measure(&self) -> Measure {

@@ -9,11 +9,11 @@ use rundr_shell::boot::Snapshot;
 fn a_snapshot_keeps_no_terminal_contents() {
     let (rt, _home) = window("needs-you");
     let secret = "sk-the-secret-the-screen-showed";
-    for slot in rt.state.terms.values() {
+    for slot in rt.state.panes.terms.values() {
         slot.term.write(format!("\x1b[31m{secret}\x1b[0m\r\n").as_bytes());
     }
-    assert!(rt.state.terms.values().any(|t| t.term.screen_text().iter().any(|l| l.contains(secret))), "the screen holds it");
-    let saved = Snapshot::capture(&rt.state.model, &rt.state.live, 1).expect("spaces");
+    assert!(rt.state.panes.terms.values().any(|t| t.term.screen_text().iter().any(|l| l.contains(secret))), "the screen holds it");
+    let saved = Snapshot::capture(&rt.state.model, &rt.state.known.live, 1).expect("spaces");
     let text = serde_json::to_string(&saved).expect("it writes");
     assert!(!text.contains(secret), "the snapshot holds no screen");
     assert!(!text.contains("screen"), "nor a field for one");
@@ -60,7 +60,7 @@ fn a_key_typed_before_the_core_answers_reaches_no_terminal_and_is_not_kept() {
     assert!(rt.state.boot_marked(), "the dropped key is said at once, not after the 300 ms");
     // The core answers: the window is live, its terminals attach. The keys typed before are not replayed.
     rt.state.boot_landed(true);
-    rt.state.terms.clear();
+    rt.state.panes.terms.clear();
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
@@ -90,6 +90,6 @@ fn a_saved_window_the_core_did_not_replace_is_not_left_standing() {
     assert!(!rt.state.model.spaces.is_empty());
     rt.state.boot_landed(false);
     assert!(rt.state.model.spaces.is_empty(), "no phantom space survives");
-    assert!(rt.state.live.is_empty());
+    assert!(rt.state.known.live.is_empty());
     assert!(rt.state.boot_live());
 }

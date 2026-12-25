@@ -13,18 +13,17 @@ pub const SCENES: &[super::Scene] = &[
 /// The window of the `needs-you` scene as the core has it, its terminals not attached: the live half of the swap.
 pub fn live(s: &mut Rundr) {
     waiting(s);
-    s.terms.clear();
+    s.panes.terms.clear();
 }
 
 /// The same window restored from its snapshot (through its text): the saved model and records, and nothing a terminal printed.
 fn restored(s: &mut Rundr, state: State) {
     live(s);
-    let text = serde_json::to_string(&Snapshot::capture(&s.model, &s.live, 1_800_000_000_000).expect("a window with spaces has a snapshot")).expect("a snapshot writes");
+    let text = serde_json::to_string(&Snapshot::capture(&s.model, &s.known.live, 1_800_000_000_000).expect("a window with spaces has a snapshot")).expect("a snapshot writes");
     let snap = Snapshot::read(&text).expect("what was written reads back");
     let (model, records) = snap.draw_as();
     s.model = model;
-    *s.live_addresses.borrow_mut() = records.keys().cloned().collect();
-    s.live = records;
+    s.known.set(records);
     s.boot.saved_ms = Some(snap.saved_ms);
     s.boot.state = state;
 }

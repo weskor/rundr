@@ -51,13 +51,13 @@ fn regenerate_in_the_popover_opens_the_replace_dialog_and_is_out_of_the_keyboard
     rt.state.change_notices_open_act();
     frames(&mut rt);
     assert!(rt.state.changes.notices.is_open() && has(&rt, "change-rewrite"));
-    assert!(!rt.state.changes["sp1"].lesson.generation.running() && rt.state.overlays.is_empty());
+    assert!(!rt.state.changes["sp1"].lesson.generation.running() && rt.state.over.overlays.is_empty());
     let button = keyed(&rt.elements(), "change-rewrite")[0].focusable;
     assert!(!button, "Regenerate is a press, never a key: it is not a Tab stop");
     // The press is the ordinary Regenerate: a walkthrough is there, so the dialog asks before anything is replaced.
     tap(&mut rt, "change-rewrite");
     assert!(!rt.state.changes.notices.is_open(), "the popover goes first");
-    assert!(!rt.state.overlays.is_empty(), "the Regenerate walkthrough dialog");
+    assert!(!rt.state.over.overlays.is_empty(), "the Regenerate walkthrough dialog");
     assert!(!rt.state.changes["sp1"].lesson.generation.running(), "nothing runs until its Danger button");
     // Without notices `space r` does nothing.
     let mut s = scene("notices-none", "change-review");

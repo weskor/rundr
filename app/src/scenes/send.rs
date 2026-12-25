@@ -41,7 +41,7 @@ fn refused(s: &mut Rundr, prepare: impl FnOnce(&mut Rundr)) {
 pub fn blocked(s: &mut Rundr) {
     refused(s, |s| {
         s.model.set_word("t2", Some("blocked".into()), Some("claude-code".into()), true);
-        if let Some(record) = s.live.get_mut("t2") {
+        if let Some(record) = s.known.live.get_mut("t2") {
             record.status = Some("blocked".into());
             record.report = Report { app: Some("claude-code".into()), kind: Some("permission".into()) };
         }
@@ -50,7 +50,7 @@ pub fn blocked(s: &mut Rundr) {
 
 pub fn unknown(s: &mut Rundr) {
     refused(s, |s| {
-        if let Some(record) = s.live.get_mut("t2") {
+        if let Some(record) = s.known.live.get_mut("t2") {
             super::never_reported(record);
         }
     });

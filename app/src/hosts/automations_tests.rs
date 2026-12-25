@@ -320,7 +320,7 @@ fn deleting_a_workspace_removes_its_overrides_state_and_own_automations_after_a_
         s.run("space.close", json!({ "id": "sp2" }), tx);
     });
     frames(&mut rt, 3);
-    let detail = rt.state.overlays.iter().find_map(|o| if let crate::state::Overlay::Confirm { detail, .. } = o { Some(detail.clone()) } else { None }).expect("a confirm");
+    let detail = rt.state.over.overlays.iter().find_map(|o| if let crate::state::Overlay::Confirm { detail, .. } = o { Some(detail.clone()) } else { None }).expect("a confirm");
     assert!(detail.contains("Its automations go with it") && detail.contains("override"), "{detail}");
     assert!(rundr_feature_automations_ui::autos_engine(&rt.state).unwrap().overrides().iter().any(|o| o.workspace == key), "still there before the confirm");
     assert!(store.state_path(&key).exists());
@@ -561,7 +561,7 @@ fn why_isnt_it_sending_says_what_rundr_sees_in_the_terminal_the_message_waits_fo
     assert!(rt.state.delivery.sent.last("sp2").is_none(), "and nothing was sent");
     frames(&mut rt, 40);
     tap(&mut rt, "close");
-    assert!(!rt.state.overlays.iter().any(|o| matches!(o, crate::state::Overlay::WhyTerminal)), "the panel is closed: {:?}", rt.state.why);
+    assert!(!rt.state.over.overlays.iter().any(|o| matches!(o, crate::state::Overlay::WhyTerminal)), "the panel is closed: {:?}", rt.state.why);
     assert!(!has(&rt, "why-fact-0"), "and gone");
 }
 
@@ -829,14 +829,14 @@ fn a_waiting_message_is_sent_by_itself_once_the_core_says_the_agent_is_idle() {
         rt.update(|s, _| {
             let at = rundr_feature_automations_ui::autos_now(s);
             s.model.set_word("t2", Some("idle".into()), Some("claude-code".into()), true);
-            if let Some(record) = s.live.get_mut("t2") {
+            if let Some(record) = s.known.live.get_mut("t2") {
                 record.status = Some("idle".into());
                 record.status_ms = Some((at - 1_000) as u64);
                 record.report = rundr_core::terminal::Report { app: Some("claude-code".into()), kind: None };
             }
             crate::scenes::agent::install(s, "t2", rundr_automations::scene_agent::SceneAgent::idle());
             for turn in 1..=20 {
-                s.activity_clock.pin((at + turn * 500) as u64);
+                s.lists.clock.pin((at + turn * 500) as u64);
                 s.poll_automations();
             }
         });
@@ -954,7 +954,7 @@ fn asking_now(rt: &mut Runtime<Rundr>) -> usize {
 #[test]
 fn a_question_does_not_open_by_itself_escape_only_hides_it_and_only_cancel_run_answers_it() {
     let (mut rt, _home) = window("automations-asking", (1280.0, 800.0));
-    assert!(rt.state.overlays.is_empty() && rt.state.autos.ask.is_none(), "no overlay opened by itself");
+    assert!(rt.state.over.overlays.is_empty() && rt.state.autos.ask.is_none(), "no overlay opened by itself");
     assert_eq!(asking_now(&mut rt), 1);
     rt.update(|s, tx| s.run("automation.answer", json!({}), tx));
     frames(&mut rt, 3);
@@ -965,15 +965,15 @@ fn a_question_does_not_open_by_itself_escape_only_hides_it_and_only_cancel_run_a
     assert!(taken);
     pump(&mut rt);
     frames(&mut rt, 3);
-    assert!(rt.state.autos.ask.is_none() && rt.state.overlays.is_empty(), "Escape hides it in this window");
+    assert!(rt.state.autos.ask.is_none() && rt.state.over.overlays.is_empty(), "Escape hides it in this window");
     assert_eq!(asking_now(&mut rt), 1, "and sent no answer: the question is still the run's");
-    assert!(rt.state.overlays.is_empty(), "it is not opened again by itself");
+    assert!(rt.state.over.overlays.is_empty(), "it is not opened again by itself");
     rt.update(|s, tx| s.run("automation.answer", json!({}), tx));
     frames(&mut rt, 3);
     tap(&mut rt, "ask-cancel-run");
     pump(&mut rt);
     assert_eq!(asking_now(&mut rt), 0, "Cancel run answered it");
-    assert!(rt.state.autos.ask.is_none() && rt.state.overlays.is_empty());
+    assert!(rt.state.autos.ask.is_none() && rt.state.over.overlays.is_empty());
 }
 
 /// "Run: <name>" is listed only for what the engine would run, and a run from it needs the space in front: with none, nothing is sent and the window says so (it does not pick a workspace for the person).

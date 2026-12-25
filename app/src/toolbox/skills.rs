@@ -41,7 +41,7 @@ impl Rundr {
     /// The setting is what it is now (the window's start, a change on the page, an edit of the file): runs what that asks of the installer, off the UI thread.
     pub(crate) fn skills_follow(&mut self) {
         // A settings.json that could not be read stands for the default here, not for what the person chose: no start is decided on it.
-        if self.settings_error.is_some() { return; }
+        if self.settings_file.error.is_some() { return; }
         let ask = self.toolbox.skills.setting(self.settings.agent_skills);
         self.skills_run(ask);
     }

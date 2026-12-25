@@ -14,7 +14,7 @@ impl AgentPanelHost for Rundr {
     fn agent(&self) -> &Page { &self.side.agent }
     fn agent_mut(&mut self) -> &mut Page { &mut self.side.agent }
     fn engine(&self) -> Option<&Client> { self.automations.as_ref().map(|a| &a.client) }
-    fn now_ms(&self) -> Ms { self.activity_clock.now() as Ms }
+    fn now_ms(&self) -> Ms { self.lists.clock.now() as Ms }
     fn active_space(&self) -> Option<&str> { self.model.active.as_deref() }
     fn terminal_space(&self, terminal: &str) -> Option<&str> { self.model.space_of(&self.model.pane_of(terminal)?).map(|space| space.id.as_str()) }
     fn agent_name(&self, terminal: &str) -> String { self.agent_display_name(terminal) }
@@ -22,7 +22,7 @@ impl AgentPanelHost for Rundr {
     fn ask(&mut self, terminal: &str, ask: Ask) {
         match ask {
             Ask::Waits => self.alert(terminal, Alert::Blocked, false, Posted::Ask),
-            Ask::InView if self.window_active => self.looked_at(&[], Some(terminal)),
+            Ask::InView if self.look.window_active => self.looked_at(&[], Some(terminal)),
             Ask::InView => {}
             Ask::Over => self.ask_over(terminal),
         }
@@ -42,7 +42,7 @@ impl AgentPanelScenes for Rundr {
             crate::scenes::shell::split(self);
             self.model.set_word("t1", Some("idle".into()), Some("codex".into()), true);
         }
-        self.activity_clock.pin(rundr_feature_agent_panel::fixtures::NOW as u64);
+        self.lists.clock.pin(rundr_feature_agent_panel::fixtures::NOW as u64);
         crate::scenes::automations::attach_engine(self, "agent", false);
         if let Some(a) = self.automations.as_mut() {
             if arrange == Arrange::Live { for e in &snapshot.panels { a.client.show_in_process(&e.terminal, &e.spec.to_string(), e.at as i64).expect("the scene's engine takes what its terminals show"); } } else { a.client.pretend_show(snapshot) }

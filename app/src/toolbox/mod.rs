@@ -76,7 +76,7 @@ pub fn poll(s: &mut Rundr, tx: &mut Tx) -> bool {
     let tips = rundr_feature_tips::poll(s, tx);
     let dictation = rundr_feature_dictation::poll(s, tx);
     rundr_feature_find_files::search::watch(s);
-    let updates = rundr_feature_updates::engine::poll(s, s.window_active, tx);
+    let updates = rundr_feature_updates::engine::poll(s, s.look.window_active, tx);
     updates | rundr_feature_ports::poll(s, tx) || rundr_feature_repositories::poll(s, tx) || rewind || tips || dictation
 }
 
