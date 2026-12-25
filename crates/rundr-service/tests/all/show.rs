@@ -36,7 +36,7 @@ struct Said {
 
 /// The clock's step that lets a terminal show again.
 const MIN_GAP: i64 = rundr_show::MIN_SHOW_GAP_MS as i64;
-const GO: &str = r#"{ "root": "go", "elements": { "go": { "type": "Button", "props": { "label": "Go" } } } }"#;
+const GO: &str = r#"{ "root": "go", "elements": { "go": { "type": "Button", "props": { "label": "Go ahead" } } } }"#;
 const OTHER: &str = r#"{ "root": "page", "elements": { "page": { "type": "Stack", "children": ["note", "stop"] }, "note": { "type": "Markdown", "props": { "text": "Done?" } }, "stop": { "type": "Button", "props": { "label": "Stop" } } } }"#;
 
 /// `rundr show <args>` in `terminal`, as the agent there: the spec on standard input when `stdin` has one.
@@ -86,7 +86,7 @@ fn a_spec_shown_from_a_terminal_the_core_has_reaches_the_file_and_a_window_that_
     assert_eq!(file.snapshot.panels[0].terminal, "t1");
     assert_eq!(std::fs::metadata(lab.dir().join(showfile::FILE)).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(lab.said.has("t1: shown, 1 elements, asks"), "{:?}", lab.said.lines());
-    assert!(!lab.said.lines().iter().any(|l| l.contains("Go")), "the log never has the spec's text");
+    assert!(!lab.said.lines().iter().any(|l| l.contains("Go ahead")), "the log never has the spec's text");
 
     let mut client = Client::open(lab.store(), lab.now(), Some("UTC".into()), lab.version.clone());
     assert!(client.show().panels.is_empty());
