@@ -63,7 +63,7 @@ pub fn card(s: &Rundr, k: &Kit) -> Option<El> {
         .filter_map(|n| {
             let address = n.terminal()?;
             let rec = s.live.get(address);
-            let agent = rec.is_some_and(|r| r["program"]["agent"] == true);
+            let agent = rec.is_some_and(|r| r.program.agent);
             let word = s.model.rollup(&[address.to_owned()]).unwrap_or("idle");
             let mark = match word {
                 "working" | "blocked" | "done" => Mark::State(AgentState::from_word(word).unwrap_or(AgentState::Idle)),

@@ -10,7 +10,7 @@ use rundr_automations::workspace::Workspace;
 use rundr_core::hc::Core;
 use rundr_core::mirror::Document;
 use rundr_core::model::{Model, folder_name};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::Probes;
 use crate::reach::{Records, Space};
@@ -29,7 +29,7 @@ fn folder_of(space: &rundr_core::model::Space, records: &Records) -> String {
     let first = space.tabs.iter().flat_map(|t| t.root.terminals()).filter_map(|n| n.terminal()).find(|a| records.live.contains_key(*a));
     first
         .and_then(|a| records.live.get(a))
-        .and_then(|r| r.pointer("/foreground/cwd").and_then(Value::as_str).or_else(|| r.get("cwd").and_then(Value::as_str)))
+        .and_then(|r| r.folder())
         .filter(|c| !c.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| space.folder.clone())

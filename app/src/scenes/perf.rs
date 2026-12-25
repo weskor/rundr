@@ -2,6 +2,7 @@
 //! comes with a workload: the input a script gives it, or a function that changes the state at every frame (the drive), so every frame measured is a frame that did work. Nothing here is checked in as data.
 //! A scene that is not a stress scene has no workload: it is still, and `drive` does nothing.
 
+use rundr_core::terminal::Report;
 use super::*;
 use rundr_perf::scripts::{read_script, scroll_script, typing_script, wheel_script};
 use std::cell::RefCell;
@@ -126,8 +127,8 @@ const WORDS: [&str; 4] = ["working", "blocked", "done", "idle"];
 fn say(s: &mut Rundr, address: &str, word: &str) {
     s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
     if let Some(record) = s.live.get_mut(address) {
-        record["status"] = json!(word);
-        record["report"] = json!({ "state": word, "app": "claude-code" });
+        record.status = Some(word.into());
+        record.report = Report { app: Some("claude-code".into()), kind: None };
     }
 }
 

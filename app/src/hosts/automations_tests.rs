@@ -830,9 +830,9 @@ fn a_waiting_message_is_sent_by_itself_once_the_core_says_the_agent_is_idle() {
             let at = rundr_feature_automations_ui::autos_now(s);
             s.model.set_word("t2", Some("idle".into()), Some("claude-code".into()), true);
             if let Some(record) = s.live.get_mut("t2") {
-                record["status"] = json!("idle");
-                record["status_ms"] = json!(at - 1_000);
-                record["report"] = json!({ "state": "idle", "app": "claude-code", "kind": null });
+                record.status = Some("idle".into());
+                record.status_ms = Some((at - 1_000) as u64);
+                record.report = rundr_core::terminal::Report { app: Some("claude-code".into()), kind: None };
             }
             crate::scenes::agent::install(s, "t2", rundr_automations::scene_agent::SceneAgent::idle());
             for turn in 1..=20 {

@@ -113,7 +113,7 @@ fn a_question_is_copied_with_a_toast_where_the_space_has_no_agent_and_typed_wher
     assert_eq!(toast_titles(&mut s).first().map(|t| t.0.as_str()), Some("No agent in this space \u{b7} question copied"));
     assert_eq!(typed(&mut s), None, "nothing was sent anywhere");
     // A terminal that is not an agent is none either.
-    s.live.insert("t1".to_owned(), serde_json::json!({ "title": "t1", "program": { "name": "zsh", "key": "zsh", "shell": true, "agent": false } }));
+    s.live.insert("t1".to_owned(), rundr_core::terminal::TerminalRecord { title: "t1".into(), program: rundr_core::programs::Program { name: "zsh".into(), key: "zsh".into(), shell: true, ..Default::default() }, ..Default::default() });
     s.read_ask("sp1", Some(1), &mut tx);
     assert_eq!(typed(&mut s), None);
     // An agent, and the space does not tell it (the switch is off, as it is by default): the person's own press types the question all the same.
@@ -144,7 +144,7 @@ fn a_question_is_sent_to_the_agents_terminal_as_one_plain_line_with_a_toast_that
     // An agent that is blocked on a question of its own: nothing is sent, the person is asked, and Copy instead keeps the text.
     let mut s = read("read-ask-blocked");
     agent(&mut s, "p1", "t1");
-    s.live.get_mut("t1").expect("a record")["status"] = serde_json::json!("blocked");
+    s.live.get_mut("t1").expect("a record").status = Some("blocked".into());
     s.read_ask("sp1", Some(0), &mut tx);
     assert_eq!(typed(&mut s), None);
     assert!(matches!(s.sends.asked.as_ref().map(|a| a.why.cause), Some(rundr_automations::gate::Cause::Asks(_))));

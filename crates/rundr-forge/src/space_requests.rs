@@ -2,8 +2,7 @@
 //! labels (the data of herdr-app's `spaces-mr` mod). Pure data in, lines out.
 
 use super::{self as forge, RequestInfo};
-use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// What a space's merge request line says: the line under the space (`!565 in review`) and its colour word.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,6 +26,14 @@ impl Request {
     }
 }
 
+/// A terminal that runs now: where it is, the program in front in it (its first word) and its labels.
+#[derive(Clone, Copy)]
+pub struct Running<'a> {
+    pub address: &'a str,
+    pub program: &'a str,
+    pub labels: &'a BTreeMap<String, String>,
+}
+
 /// The requests of each space (by space id): what rundr's own watcher found (`requests::Watcher`), with the words of its latest event where there
 /// is one (`events`: words, bad, good), and for the spaces it has nothing for (another machine's, or the watcher off) what a still-running
 /// `herdr-mr-watch` reports. The native result wins.
@@ -34,23 +41,20 @@ impl Request {
 /// That program's terminal, while it runs in front, has the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status` (herdr-app's
 /// `spaces-mr` mod reads exactly these). A terminal on another machine (`vps/t7`) names its space as that machine does: the id here carries the
 /// machine.
-pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestInfo>, events: &HashMap<String, (String, bool, bool)>) -> HashMap<String, Request> {
+pub fn requests<'a>(running: impl IntoIterator<Item = Running<'a>>, native: &HashMap<String, RequestInfo>, events: &HashMap<String, (String, bool, bool)>) -> HashMap<String, Request> {
     let mut out = HashMap::new();
-    for (address, rec) in live {
-        let labels = &rec["labels"];
-        let (Some(space), Some(summary)) = (labels["mr-watch.space"].as_str().filter(|s| !s.is_empty()), labels["mr-watch.summary"].as_str().filter(|s| !s.is_empty())) else {
-            continue;
-        };
-        let program = rec["foreground"]["argv"][0].as_str().unwrap_or_default();
+    for Running { address, program, labels } in running {
+        let label = |key: &str| labels.get(key).map(String::as_str).filter(|s| !s.is_empty());
+        let (Some(space), Some(summary)) = (label("mr-watch.space"), label("mr-watch.summary")) else { continue };
         // A watcher that died leaves its labels behind.
-        if rec["state"] != "live" || !(program == "herdr-mr-watch" || program.ends_with("/herdr-mr-watch")) {
+        if !(program == "herdr-mr-watch" || program.ends_with("/herdr-mr-watch")) {
             continue;
         }
         let id = match address.split_once('/') {
             Some((machine, _)) => format!("{machine}/{space}"),
             None => space.to_owned(),
         };
-        out.insert(id, Request { summary: summary.to_owned(), status: labels["mr-watch.status"].as_str().unwrap_or_default().to_owned(), ..Default::default() });
+        out.insert(id, Request { summary: summary.to_owned(), status: label("mr-watch.status").unwrap_or_default().to_owned(), ..Default::default() });
     }
     for (id, info) in native {
         // The request's state word always stays (`!565 checks failing`); the latest event's words (`review from alice`, `checks passed`) follow it, for
@@ -71,23 +75,20 @@ pub fn requests(live: &HashMap<String, Value>, native: &HashMap<String, RequestI
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    fn labels(space: &str, summary: &str) -> BTreeMap<String, String> {
+        [("mr-watch.space", space), ("mr-watch.summary", summary), ("mr-watch.status", "idle")].map(|(k, v)| (k.to_owned(), v.to_owned())).into()
+    }
 
     #[test]
     fn a_running_watcher_names_the_request_of_its_space_and_a_dead_one_says_nothing() {
-        let watcher = |state: &str, program: &str| {
-            json!({ "state": state, "foreground": { "argv": [program] },
-                    "labels": { "mr-watch.space": "p3", "mr-watch.summary": "!565 in review", "mr-watch.status": "idle" } })
-        };
-        let live: HashMap<String, Value> = [
-            ("t9".to_owned(), watcher("live", "/Users/me/.local/bin/herdr-mr-watch")),
-            ("vps/t2".to_owned(), watcher("live", "herdr-mr-watch")),
-            ("t4".to_owned(), watcher("exited", "herdr-mr-watch")),
-            ("t5".to_owned(), watcher("live", "zsh")),
-            ("t6".to_owned(), json!({ "state": "live", "foreground": { "argv": ["herdr-mr-watch"] }, "labels": {} })),
-        ]
-        .into();
-        let found = requests(&live, &HashMap::new(), &HashMap::new());
+        let (watching, none) = (labels("p3", "!565 in review"), BTreeMap::new());
+        let at = |address, program, labels| Running { address, program, labels };
+        let found = requests(
+            [at("t9", "/Users/me/.local/bin/herdr-mr-watch", &watching), at("vps/t2", "herdr-mr-watch", &watching), at("t5", "zsh", &watching), at("t6", "herdr-mr-watch", &none)],
+            &HashMap::new(),
+            &HashMap::new(),
+        );
         assert_eq!(found.len(), 2);
         assert_eq!(found["p3"], Request { summary: "!565 in review".into(), status: "idle".into(), ..Default::default() });
         assert!(found.contains_key("vps/p3"), "a machine's watcher names its space with the machine in front");
@@ -113,17 +114,14 @@ mod tests {
     fn the_native_result_wins_and_a_watchers_labels_are_read_for_the_spaces_it_has_nothing_for() {
         use forge::{Checks, Review};
         use rundr_git::model::Forge;
-        let watcher = json!({ "state": "live", "foreground": { "argv": ["herdr-mr-watch"] },
-                "labels": { "mr-watch.space": "p3", "mr-watch.summary": "!1 in review", "mr-watch.status": "idle" } });
-        let other = json!({ "state": "live", "foreground": { "argv": ["herdr-mr-watch"] },
-                "labels": { "mr-watch.space": "p4", "mr-watch.summary": "!2 in review", "mr-watch.status": "idle" } });
-        let live: HashMap<String, Value> = [("t9".to_owned(), watcher), ("t8".to_owned(), other)].into();
+        let (one, two) = (labels("p3", "!1 in review"), labels("p4", "!2 in review"));
+        let live = [Running { address: "t9", program: "herdr-mr-watch", labels: &one }, Running { address: "t8", program: "herdr-mr-watch", labels: &two }];
         let mine: HashMap<String, RequestInfo> = [
             ("p3".to_owned(), native(Forge::Gitlab, 565, "https://gitlab.com/a/b/-/merge_requests/565", Checks::Failing, Review::Pending)),
             ("p5".to_owned(), native(Forge::Github, 12, "https://evil.example/a/b/pull/12", Checks::Passing, Review::Approved)),
         ]
         .into();
-        let found = requests(&live, &mine, &HashMap::new());
+        let found = requests(live, &mine, &HashMap::new());
         assert_eq!(found.len(), 3);
         // The native watcher's request replaces the label's for the same space, with its title and address.
         assert_eq!(
@@ -135,6 +133,6 @@ mod tests {
         // An address off the origin's host is still a request line, and is not openable.
         assert_eq!((found["p5"].summary.as_str(), found["p5"].status.as_str(), found["p5"].url.clone()), ("#12 approved", "done", None));
         // The watcher off: the labels alone, as before.
-        assert_eq!(requests(&live, &HashMap::new(), &HashMap::new()).len(), 2);
+        assert_eq!(requests(live, &HashMap::new(), &HashMap::new()).len(), 2);
     }
 }

@@ -6,6 +6,8 @@ pub mod agent;
 mod base;
 pub(crate) use base::base;
 
+use rundr_core::programs::Program;
+use rundr_core::terminal::TerminalRecord;
 use rundr_feature_review::traits::*;
 use rundr_feature_walkthrough::traits::*;
 use rundr_settings::Settings;
@@ -416,11 +418,17 @@ pub(crate) fn screen(s: &mut Rundr, pane: &str, address: &str, bytes: &str) {
 /// is typed only where an automation would type).
 pub(crate) fn idle_agent(s: &mut Rundr, pane: &str, address: &str) {
     if let Some(record) = s.live.get_mut(address) {
-        record["status_ms"] = json!(rundr_core::model::now_ms() as i64 - 60_000);
-        record["reported"] = json!(true);
+        record.status_ms = Some(rundr_core::model::now_ms() - 60_000);
+        record.reported = true;
     }
     screen(s, pane, address, "");
     agent::install(s, address, rundr_automations::scene_agent::SceneAgent::idle());
+}
+
+/// The terminal of `record` runs Claude Code without its status integration: it never said anything of itself.
+fn never_reported(record: &mut TerminalRecord) {
+    let program = Program { key: "claude".into(), name: "Claude Code".into(), icon: Some("claude".into()), tint: true, ..Default::default() };
+    *record = TerminalRecord { status: None, status_ms: None, report: Default::default(), reported: false, program, ..record.clone() };
 }
 
 /// Gives the terminal of `pane` the keyboard.

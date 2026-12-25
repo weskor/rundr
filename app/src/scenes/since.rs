@@ -2,12 +2,13 @@
 //! three commits, the working tree read against a snapshot of it (`rundr_change::fixture_commits::loaded_since`: no git, no disk of the repository), and the notes of the
 //! `change-notes` scene typed into an agent. A scene calls no model and no forge, and nothing is sent anywhere: the agent is a record in the scene's listing.
 
+use rundr_core::programs::Program;
+use rundr_core::terminal::TerminalRecord;
 use super::*;
 use rundr_change::commits::Source;
 use rundr_change::fixture_commits::{self, SinceShape};
 use rundr_git::snapshot::Kind;
 use rundr_change::layers::Panel;
-use serde_json::json;
 
 /// The change of three commits as All changes, the uncommitted changes and both snapshots known, with the working tree read since the snapshot of `kind` as
 /// the space's source and the range parked under it.
@@ -72,9 +73,14 @@ pub fn menu_none(s: &mut Rundr) {
 
 // ---- the notes, sent to the agent --------------------------------------------------------------------------------------------------------------
 
+/// A terminal that runs `program`.
+fn running(program: Program) -> TerminalRecord {
+    TerminalRecord { title: "rundr".into(), program, ..Default::default() }
+}
+
 /// Claude Code runs in the space's first terminal.
 fn claude(s: &mut Rundr) {
-    s.live.insert("t1".to_owned(), json!({ "title": "rundr", "program": { "name": "Claude Code", "key": "claude-code", "icon": "claude", "tint": false, "shell": false, "agent": true } }));
+    s.live.insert("t1".to_owned(), running(Program { name: "Claude Code".into(), key: "claude-code".into(), icon: Some("claude".into()), agent: true, ..Default::default() }));
 }
 
 /// The notes' popover over `change-notes`, which the buttons of "Send to agent" are in: the two notes, and the button named for where one press sends them.
@@ -101,7 +107,7 @@ pub fn tell_none(s: &mut Rundr) {
 pub fn tell_many(s: &mut Rundr) {
     notes_list(s);
     claude(s);
-    s.live.insert("t2".to_owned(), json!({ "title": "rundr", "program": { "name": "omp", "key": "omp", "icon": "omp", "tint": true, "shell": false, "agent": true } }));
+    s.live.insert("t2".to_owned(), running(Program { name: "omp".into(), key: "omp".into(), icon: Some("omp".into()), tint: true, agent: true, ..Default::default() }));
 }
 
 /// Claude Code is working and the person's queue runs: the button says "Send when it\u{2019}s idle".

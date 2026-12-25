@@ -261,9 +261,8 @@ impl Rundr {
         let name = self
             .live
             .get(addr)
-            .and_then(|r| r["name"].as_str())
+            .map(|r| r.name.clone())
             .filter(|s| !s.is_empty())
-            .map(str::to_owned)
             .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(titles::agent_name))
             .unwrap_or_else(|| addr.to_owned());
         let reply = json!({"pending":true,"terminal":addr,"pane":pane,"tab":ctx});

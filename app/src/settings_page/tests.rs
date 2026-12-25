@@ -546,7 +546,7 @@ fn a_pressed_notification_shows_its_own_terminal_and_a_gone_one_moves_nothing() 
     rt.update(|s, tx| {
         crate::scenes::shell::tabs_many(s);
         let shown = |s: &crate::state::Rundr| s.model.focused_pane().and_then(|p| s.model.address_of(&p));
-        s.live = (1..=12).map(|n| (format!("t{n}"), serde_json::json!({}))).collect();
+        s.live = (1..=12).map(|n| (format!("t{n}"), Default::default())).collect();
         assert_eq!(shown(s).as_deref(), Some("t4"));
         for goes in [Goes::Agent("t99".into()), Goes::Ask("t99".into()), Goes::Space("gone".into()), Goes::Window] {
             s.pressed_notice(goes, tx);

@@ -9,7 +9,7 @@ use std::time::Duration;
 struct Win {
     model: Model,
     core: Arc<Core>,
-    live: HashMap<String, Value>,
+    live: rundr_core::terminal::Terminals,
     secs: u32,
     said: Vec<String>,
     /// The notices up: id, title, words.
@@ -33,7 +33,7 @@ impl Window for Win {
     fn core(&self) -> Option<Arc<Core>> {
         Some(self.core.clone())
     }
-    fn live(&self) -> &HashMap<String, Value> {
+    fn live(&self) -> &rundr_core::terminal::Terminals {
         &self.live
     }
     fn home(&self) -> String {
@@ -81,21 +81,21 @@ fn world() -> (Win, Fake) {
     for (a, space, tab) in [("t1", "sp1", "tab1"), ("t2", "sp1", "tab2"), ("t3", "sp1", "tab2"), ("t4", "sp2", "tab3")] {
         fake.add_terminal(a, &["sh"], "/work", json!({ "herdr.space": space, "herdr.tab": tab }));
     }
-    let mut w = Win { model: m, core, live: HashMap::new(), secs: 10, said: vec![], notices: vec![], drop_next: Default::default(), ended_spaces: vec![] };
+    let mut w = Win { model: m, core, live: Default::default(), secs: 10, said: vec![], notices: vec![], drop_next: Default::default(), ended_spaces: vec![] };
     w.live = listing(&fake);
     (w, fake)
 }
 
-fn listing(fake: &Fake) -> HashMap<String, Value> {
-    fake.live()["terminals"].as_array().unwrap().iter().map(|r| (r["address"].as_str().unwrap().to_owned(), r.clone())).collect()
+fn listing(fake: &Fake) -> rundr_core::terminal::Terminals {
+    rundr_core::listing::shape_listing(&fake.live())
 }
 
 fn state(fake: &Fake, a: &str) -> String {
-    listing(fake).get(a).and_then(|r| r["state"].as_str()).unwrap_or("gone").to_owned()
+    listing(fake).get(a).map_or("gone", |r| if r.live { "live" } else { "finished" }).to_owned()
 }
 
 fn label_of(fake: &Fake, a: &str, key: &str) -> Option<String> {
-    listing(fake).get(a).and_then(|r| r["labels"][key].as_str().map(str::to_owned))
+    listing(fake).get(a).and_then(|r| r.labels.get(key).cloned())
 }
 
 fn ended(fake: &Fake, a: &str) -> bool {

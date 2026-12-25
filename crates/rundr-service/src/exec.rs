@@ -288,7 +288,7 @@ impl Host {
         let view = reach::view(&space, &self.records, self.programs(), self.link.is_up(), None);
         let Some(address) = view.default.or_else(|| view.agents.first().map(|a| a.address.clone())) else { return Value::Null };
         let record = self.records.live.get(&address);
-        json!({ "status": record.and_then(|r| r["status"].as_str()), "since": record.and_then(|r| r["status_ms"].as_i64()) })
+        json!({ "status": record.and_then(|r| r.status()), "since": record.and_then(|r| r.status_ms) })
     }
 
     /// One `terminal.send` on a worker, answered as an input. `held`: what a person sent from the page (no `if`, as `rundr`).
@@ -296,7 +296,7 @@ impl Host {
     fn send(&mut self, workspace: String, terminal: String, text: String, caller: String, only_if: Option<If>, held: Option<Held>, queue: &mut VecDeque<Input>) {
         let now = self.now();
         let is_held = held.is_some();
-        let name = self.records.live.get(&terminal).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
+        let name = self.records.live.get(&terminal).and_then(|r| r.program_name()).unwrap_or("the agent").to_owned();
         let answer = move |workspace: String, terminal: String, now: Ms, result| if is_held { Input::HeldSent { workspace, terminal, now, result } } else { Input::Sent { workspace, now, result } };
         let Some(core) = self.core.clone() else {
             queue.push_back(answer(workspace, terminal, now, Err(Why::new(Cause::Away, "waiting for the connection to herdr-core"))));

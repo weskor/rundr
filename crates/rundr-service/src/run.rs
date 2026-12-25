@@ -19,6 +19,7 @@ use rundr_automations::store::Store;
 use rundr_automations::workspace::Workspace;
 use rundr_core::calls::Template;
 use rundr_core::hc::{Core, EventLines, Stream};
+use rundr_core::terminal::TerminalRecord;
 use rundr_forge::{ForgeError, RequestInfo};
 use serde_json::Value;
 
@@ -515,21 +516,16 @@ impl Host {
     fn reshape(&mut self) {
         let live = self.lines.live();
         let mut records = Records::default();
-        for t in live["terminals"].as_array().into_iter().flatten() {
-            let Some(mut obj) = t.as_object().cloned() else { continue };
-            (self.cfg.programs.shape)(&mut obj);
-            if let Some(address) = obj.get("address").and_then(Value::as_str) {
-                records.live.insert(address.to_owned(), Value::Object(obj));
-            }
-        }
+        let read = |t| TerminalRecord::read_as(t, self.cfg.programs.recognise);
+        records.live.extend(live["terminals"].as_array().into_iter().flatten().map(read).filter(|r| !r.address.is_empty()).map(|r| (r.address.clone(), r)));
         // What the agents say of themselves goes in the log when the word changes.
         for (address, record) in &records.live {
-            if record["program"]["agent"] != true {
+            if !record.program.agent {
                 continue;
             }
-            let word = record["status"].as_str().unwrap_or("no status").to_owned();
+            let word = record.status().unwrap_or("no status").to_owned();
             if self.said_status.get(address) != Some(&word) && self.said_status.insert(address.clone(), word.clone()).is_some() {
-                let name = record["program"]["name"].as_str().unwrap_or("agent");
+                let name = record.program_name().unwrap_or("agent");
                 self.said("agent", &format!("{address} ({name}) is {word}"));
             }
         }
@@ -599,13 +595,13 @@ impl Host {
         for f in &self.found {
             for address in reach::terminals_of(&f.space, &self.records) {
                 let Some(record) = self.records.live.get(&address) else { continue };
-                if record["program"]["agent"] != true {
+                if !record.program.agent {
                     continue;
                 }
-                let Some(status) = record["status"].as_str() else { continue };
+                let Some(status) = record.status() else { continue };
                 waiting |= matches!(status, "idle" | "done");
-                let name = record["program"]["name"].as_str().unwrap_or("agent").to_owned();
-                let since = record["status_ms"].as_i64().unwrap_or(0);
+                let name = record.program_name().unwrap_or("agent").to_owned();
+                let since = record.status_ms.unwrap_or(0) as Ms;
                 looks.push((f.ws.key.clone(), agent::Seen { address, name, status: status.to_owned(), since }));
             }
         }

@@ -144,8 +144,8 @@ fn a_persons_send_to_an_agent_that_never_reported_asks_first_and_type_anyway_is_
     let mut w = world();
     w.pin(T0);
     let record = w.s.live.get_mut("t1").expect("a record for t1");
-    record["status"] = serde_json::Value::Null;
-    record["program"] = json!({ "key": "claude", "name": "Claude Code", "agent": false, "shell": false });
+    record.status = None;
+    record.program = rundr_core::programs::Program { key: "claude".into(), name: "Claude Code".into(), ..Default::default() };
     let a = rundr_automations::ask::Agent { key: "p1".into(), address: "t1".into(), name: "Claude Code".into(), icon: None, tint: false, tab: "tab1".into(), tab_title: "main".into(), main: false, queueable: false };
     w.s.ask_deliver_as("sp1", &a, "[rundr] why?".to_owned(), Default::default(), "question copied", &mut rune::Tx::default());
     assert!(w.s.sends.asked.is_some(), "asked before anything is sent");

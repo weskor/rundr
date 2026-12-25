@@ -340,13 +340,12 @@ fn face(s: &Rundr, n: &Node, content: &Content) -> (String, Option<(String, bool
     match content {
         Content::Terminal { terminal } => {
             let rec = s.live.get(terminal);
-            let pname = rec.and_then(|r| r["program"]["name"].as_str()).unwrap_or("terminal").to_owned();
+            let pname = rec.and_then(|r| r.program_name()).unwrap_or("terminal").to_owned();
             // Its own title, else the name core knows it by, else the program.
             let own = s.terms.get(&s.pane_key(&n.id)).map(|t| t.title.clone()).filter(|t| !t.is_empty() && t != terminal);
-            let named = rec.and_then(|r| r["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned);
-            let title = own.or_else(|| rec.and_then(|r| r["title"].as_str().filter(|t| !t.is_empty()).map(str::to_owned))).or(named).unwrap_or_else(|| pname.clone());
-            let prog = rec.map(|r| &r["program"]);
-            (title, prog.and_then(|p| p["icon"].as_str()).map(|i| (i.to_owned(), prog.is_none_or(|p| p["tint"] != false))))
+            let named = rec.map(|r| r.name.clone()).filter(|n| !n.is_empty());
+            let title = own.or_else(|| rec.map(|r| r.title.clone()).filter(|t| !t.is_empty())).or(named).unwrap_or_else(|| pname.clone());
+            (title, rec.and_then(|r| r.program.icon.clone().map(|icon| (icon, r.program.tint))))
         }
         Content::Mod { name, .. } => (format!("mod: {name}"), Some(("program".to_owned(), true))),
         // The program it will be, from the first frame: the header has its lead, and what replaces it later does not move.

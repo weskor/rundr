@@ -15,7 +15,7 @@ use rundr_core::hc::Core;
 use rundr_core::mirror::Document;
 use rundr_core::model::{FolderInfo, Model, Tab};
 use rundr_service::{Config, Connect, Kind, Log, Notifier, Probes, Programs, Timing};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Says nothing to anyone; the engine's first lines are kept, with when they came, for the report.
 struct Quiet(
@@ -62,17 +62,9 @@ impl Connect for Stub {
     }
 }
 
-fn shape(obj: &mut serde_json::Map<String, Value>) {
-    let report = obj.remove("status").unwrap_or(Value::Null);
-    obj.insert(
-        "status".into(),
-        report.get("state").cloned().unwrap_or(Value::Null),
-    );
-    obj.insert(
-        "program".into(),
-        json!({ "key": "claude", "name": "Claude Code", "agent": true, "shell": false }),
-    );
-    obj.insert("report".into(), report);
+/// Every terminal is an agent here.
+fn recognise(_: Option<&str>, _: &[String]) -> rundr_core::programs::Program {
+    rundr_core::programs::Program { key: "claude".into(), name: "Claude Code".into(), agent: true, ..Default::default() }
 }
 
 /// `(thread name, CPU ticks, voluntary context switches)` of every thread of this process: a wakeup is a switch the thread asked for by blocking.
@@ -187,7 +179,7 @@ fn main() {
         log: quiet.clone(),
         notify: quiet.clone(),
         programs: Programs {
-            shape,
+            recognise,
             known: || vec![("claude".to_owned(), "Claude Code".to_owned())],
             // The engine starts nothing in this run; if it did, the fake core would run a harmless `sleep`, never an agent.
             run_argv: |_| Some(vec!["sleep".to_owned(), "30".to_owned()]),

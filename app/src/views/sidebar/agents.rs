@@ -69,9 +69,8 @@ pub(in crate::views) fn label_of(s: &Rundr, a: &Agent) -> String {
     let tab = s.model.space(&a.space).and_then(|sp| sp.tabs.iter().find(|t| t.id == a.tab).map(|t| (t.name(), rundr_core::model::Model::tab_name(sp, t))));
     let (stored, shown) = tab.unwrap_or_default();
     let rec = s.live.get(&a.address);
-    let program = rec.map(|r| &r["program"]);
-    let title = rec.and_then(|r| r["title"].as_str()).map(crate::titles::shown_title).unwrap_or_default();
-    crate::titles::agent_label(&stored, &shown, program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, crate::titles::ROW)
+    let title = rec.map(|r| crate::titles::shown_title(&r.title)).unwrap_or_default();
+    crate::titles::agent_label(&stored, &shown, rec.and_then(|r| r.program_name()), rec.and_then(|r| r.program_key()), title, crate::titles::ROW)
 }
 
 /// A group's head: its name in the one muted ink, how many (always in the priority list, else only folded), folding it; folded, the dot of its most urgent member.
@@ -97,18 +96,17 @@ fn agent_row(cx: &Ctx, a: &Agent, label: &str, detail: Option<&str>, full: bool,
     let (s, k) = (cx.s, cx.k);
     let c = tokens::colors(k.dark);
     let rec = s.live.get(&a.address);
-    let program = rec.map(|r| &r["program"]);
-    let lead = match program.and_then(|p| p["icon"].as_str()) {
-        Some(icon) => crate::views::program_icon(s, k, icon, program.is_none_or(|p| p["tint"] != false), space::ICON, c.text),
+    let lead = match rec.and_then(|r| r.program.icon.as_deref()) {
+        Some(icon) => crate::views::program_icon(s, k, icon, rec.is_none_or(|r| r.program.tint), space::ICON, c.text),
         None => el().size(space::ICON, space::ICON),
     };
     let status = agents::family_status(&s.tracker, a, cx.kids, listed);
     let idle = a.status == "idle" && !a.focused;
-    let program_name = program.and_then(|p| p["name"].as_str());
+    let program_name = rec.and_then(|r| r.program_name());
     // The row is the task and, outside a space's head, the faint space; the program is in the tooltip.
-    let name = detail.map(str::to_owned).or_else(|| program_name.filter(|p| !p.is_empty()).map(str::to_owned)).unwrap_or_else(|| label.to_owned());
+    let name = detail.map(str::to_owned).or_else(|| program_name.map(str::to_owned)).unwrap_or_else(|| label.to_owned());
     let row_words = full.then(|| a.space_name.clone());
-    let said_words = [Some(a.space_name.as_str()), program_name.filter(|p| !p.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+    let said_words = [Some(a.space_name.as_str()), program_name].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let since = s.tracker.since(&a.address);
     let age = (since > 0).then(|| s.activity_clock.drawn().saturating_sub(since));
     let marked = rundr_feature_automations_ui::autos_mark_words(s, &a.address);

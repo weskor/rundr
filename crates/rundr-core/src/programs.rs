@@ -1,7 +1,7 @@
 //! What runs in a terminal, as people see it: a name and an icon. Ported from herdr-app's
 //! `programs.rs` (same `programs.json` table, same resolution rules); `icons` draws the icon
 //! each entry names.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -32,8 +32,9 @@ struct Entry {
     run: Vec<String>,
 }
 
-/// How a terminal shows: from the agent's own report (`app`), else the program it runs (`argv`).
-#[derive(Clone, Debug, PartialEq, Default)]
+/// How a terminal shows: from the agent's own report (`app`), else the program it runs (`argv`). Saved with the window's last picture (`rundr_shell::boot`), so its fields' names are a file's.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Program {
     pub key: String,
     pub name: String,
@@ -185,13 +186,6 @@ fn icon_name(path: &str) -> Option<&str> {
     path.strip_prefix("icons/")?.strip_suffix(".svg")
 }
 
-/// What a terminal runs now (core's `foreground`), else what it started with.
-pub fn running_argv(rec: &serde_json::Value) -> Vec<String> {
-    let argv = |v: &serde_json::Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_owned)).collect() };
-    let fg = argv(&rec["foreground"]["argv"]);
-    if fg.is_empty() { argv(&rec["argv"]) } else { fg }
-}
-
 /// An agent working, or a program other than the shell in front (an agent
 /// between turns isn't, even started from a shell).
 pub fn busy(status: Option<&str>, program: &Program) -> bool {
@@ -251,12 +245,5 @@ mod tests {
         assert!(!busy(Some("idle"), &program(false, true)), "an agent between turns isn't");
         assert!(!busy(None, &program(true, false)));
         assert!(busy(None, &program(false, false)), "vim in front of the shell");
-    }
-
-    #[test]
-    fn running_argv_prefers_the_foreground_program() {
-        let rec = serde_json::json!({"argv": ["zsh"], "foreground": {"argv": ["vim", "x"]}});
-        assert_eq!(running_argv(&rec), ["vim", "x"]);
-        assert_eq!(running_argv(&serde_json::json!({"argv": ["zsh"], "foreground": {"argv": []}})), ["zsh"]);
     }
 }

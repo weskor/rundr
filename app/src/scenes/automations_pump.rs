@@ -81,7 +81,7 @@ impl Rundr {
             .into_iter()
             .filter_map(|row| {
                 let workspace = key_of.get(&row.space)?.clone();
-                let name = self.live.get(&row.address).and_then(|r| r["program"]["name"].as_str()).unwrap_or("agent").to_owned();
+                let name = self.live.get(&row.address).and_then(|r| r.program_name()).unwrap_or("agent").to_owned();
                 let since = self.tracker.changed.get(&row.address).map_or(0, |s| s.at as Ms);
                 Some((workspace, agent::Seen { address: row.address, name, status: row.status, since }))
             })

@@ -5,7 +5,6 @@ use rundr_core::hc::Failure;
 use rundr_core::layout::Axis;
 use rundr_core::model::{Model, Tab};
 use rundr_testkit::machine_table::{self, Spec, outcome};
-use serde_json::json;
 
 fn failure() -> Failure {
     Failure { title: "Can't reach herdr-core".into(), detail: "no socket".into(), hint: "try again".into(), command: None, old_rundr: false }
@@ -116,13 +115,13 @@ fn a_connection_that_is_quicker_than_the_mark_shows_nothing() {
 
 // ---- the snapshot --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-fn window() -> (Model, std::collections::HashMap<String, serde_json::Value>) {
+fn window() -> (Model, rundr_core::terminal::Terminals) {
     let mut model = Model::default();
     model.add_space("sp1", "rundr", "/work/rundr", Tab::new("tab1", "main", "p1", "t1"));
     model.add_space("sp2", "herdr-core", "/work/herdr-core", Tab::new("tab2", "main", "p2", "t2"));
     model.split("p2", Axis::Row, "p3", "t3");
     model.set_word("t2", Some("working".into()), Some("claude-code".into()), true);
-    let live = ["t1", "t2", "t3"].iter().map(|a| ((*a).to_owned(), json!({ "address": a, "title": format!("title of {a}"), "status": "idle", "program": { "name": "zsh" } }))).collect();
+    let live = ["t1", "t2", "t3"].iter().map(|a| ((*a).to_owned(), rundr_core::terminal::TerminalRecord { address: (*a).into(), title: format!("title of {a}"), status: Some("idle".into()), program: rundr_core::programs::Program { name: "zsh".into(), ..Default::default() }, ..Default::default() })).collect();
     (model, live)
 }
 

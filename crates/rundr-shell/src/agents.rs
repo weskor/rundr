@@ -67,14 +67,14 @@ pub fn rows(m: &rundr_core::model::Model, home: &str) -> Vec<Agent> {
 }
 
 /// Every terminal core lists (`live`, by address), for the sub-agent trees.
-pub fn kids(live: &HashMap<String, serde_json::Value>) -> Vec<Kid> {
+pub fn kids(live: &rundr_core::terminal::Terminals) -> Vec<Kid> {
     let mut kids: Vec<Kid> = live
         .iter()
         .map(|(addr, rec)| Kid {
             address: addr.clone(),
-            parent: rec.get("parent").and_then(|p| p.as_str()).filter(|p| !p.is_empty()).map(str::to_owned),
-            live: rec["state"] == "live",
-            status: rec.get("status").and_then(|s| s.as_str()).map(str::to_owned),
+            parent: rec.parent.clone(),
+            live: rec.live,
+            status: rec.status.clone(),
         })
         .collect();
     kids.sort_by(|a, b| a.address.cmp(&b.address));
@@ -82,14 +82,14 @@ pub fn kids(live: &HashMap<String, serde_json::Value>) -> Vec<Kid> {
 }
 
 /// The terminals to end for `addresses`: themselves and the sub-agents under them, all the way down (one kept in a pane of its own stays).
-pub fn doomed(live: &HashMap<String, serde_json::Value>, addresses: &[String]) -> Vec<String> {
+pub fn doomed(live: &rundr_core::terminal::Terminals, addresses: &[String]) -> Vec<String> {
     let mut doomed: Vec<String> = addresses.to_vec();
     let mut i = 0;
     while i < doomed.len() {
         let parent = doomed[i].clone();
         for (addr, rec) in live {
-            let child = rec.get("parent").and_then(|p| p.as_str()) == Some(parent.as_str());
-            let kept = rec.get("labels").and_then(|l| l.get("herdr.space")).and_then(|w| w.as_str()).is_some_and(|w| !w.is_empty());
+            let child = rec.parent.as_deref() == Some(parent.as_str());
+            let kept = rec.label("herdr.space").is_some();
             if child && !kept && !doomed.contains(addr) {
                 doomed.push(addr.clone());
             }

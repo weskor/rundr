@@ -11,21 +11,21 @@
 //! The target is a terminal of the space that runs a known agent program (`programs.rs`, as the live record says), shown or not, most recently focused first. One, or the one the person chose for
 //! good (the core label `rundr.main=1`, "Always use this agent for this workspace"): it. Several: the Change view asks which. None: the text is copied.
 
+use rundr_core::terminal::TerminalRecord;
 use rundr_automations::ask::{Agent, Choice, Payload};
 use crate::state::Rundr;
 use rundr_core::model::Tab;
 use rune::Tx;
-use serde_json::Value;
 
 impl Rundr {
     /// The agents of `space`, most recently focused first: the tab in front, then the others in the strip's order, each with its focused pane
     /// first and then the panes it left.
     pub fn ask_agents(&self, space: &str) -> Vec<Agent> {
-        self.ask_agents_where(space, |record| record["program"]["agent"] == true)
+        self.ask_agents_where(space, |record| record.program.agent)
     }
 
     /// The terminals of `space` whose record `keep` accepts, in the order of [`Rundr::ask_agents`].
-    pub(crate) fn ask_agents_where(&self, space: &str, keep: impl Fn(&Value) -> bool) -> Vec<Agent> {
+    pub(crate) fn ask_agents_where(&self, space: &str, keep: impl Fn(&TerminalRecord) -> bool) -> Vec<Agent> {
         let Some(space) = self.model.space(space) else { return Vec::new() };
         let front = space.active_tab().map(|t| t.id.as_str());
         let titles = rundr_shell::view_data::tab_titles(&self.model, space, &self.live);
@@ -37,19 +37,18 @@ impl Rundr {
                 let Some(own) = tab.root.find(&pane).and_then(|n| n.terminal()) else { continue };
                 let address = self.swapped.get(&pane).map_or(own, String::as_str);
                 let Some(record) = self.live.get(address).filter(|r| keep(r)) else { continue };
-                let program = &record["program"];
-                let name = program["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("agent");
+                let name = record.program_name().unwrap_or("agent");
                 let key = self.pane_key(&pane);
                 out.push(Agent {
-                    main: record.pointer("/labels/rundr.main").and_then(Value::as_str) == Some("1"),
+                    main: record.label("rundr.main") == Some("1"),
                     key,
                     address: address.to_owned(),
                     name: name.to_owned(),
-                    icon: program["icon"].as_str().map(str::to_owned),
-                    tint: program["tint"] != false,
+                    icon: record.program.icon.clone(),
+                    tint: record.program.tint,
                     tab: tab.id.clone(),
                     tab_title: tab_title.clone(),
-                    queueable: record["status"] == "working" && self.automations.as_ref().is_some_and(|a| a.client.queues()),
+                    queueable: record.status() == Some("working") && self.automations.as_ref().is_some_and(|a| a.client.queues()),
                 });
             }
         }

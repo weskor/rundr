@@ -19,7 +19,7 @@ use rundr_automations::model::Delivered;
 use rundr_automations::report::{self, Rest, Report};
 use rundr_core::calls::{CoreError, If, Kind, SendOptions};
 use rundr_core::hc::Core;
-use serde_json::Value;
+use rundr_core::terminal::TerminalRecord;
 
 use crate::Programs;
 
@@ -27,8 +27,8 @@ use crate::Programs;
 pub const MAIN_LABEL: &str = "rundr.main";
 
 /// Whether a terminal's record is a known agent program that never reported a status (so the core does not call it an agent): an agent CLI without the status integration.
-pub fn silent_record(record: &Value, known: &[(String, String)]) -> bool {
-    record["program"]["agent"] != true && record["program"]["key"].as_str().is_some_and(|key| known.iter().any(|(k, _)| k == key))
+pub fn silent_record(record: &TerminalRecord, known: &[(String, String)]) -> bool {
+    !record.program.agent && known.iter().any(|(k, _)| *k == record.program.key)
 }
 
 /// What a person's or an automation's refusal by the core is, in the words of a row: `name` is the program ("Claude Code"). A blocked program, a status that is not idle, a terminal that is gone or
@@ -86,19 +86,19 @@ pub struct Space {
 /// What the engine knows of the core's terminals.
 #[derive(Clone, Debug, Default)]
 pub struct Records {
-    /// The live terminals by address, each shaped the way the window shapes a core record (`status` is the word, `report` the program's own report, `program` what rundr makes of it): see [`crate::Programs::shape`].
-    pub live: BTreeMap<String, Value>,
+    /// The live terminals by address, the engine's own picture of them.
+    pub live: BTreeMap<String, TerminalRecord>,
 }
 
-fn name_of(record: &Value) -> String {
-    record["program"]["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("agent").to_owned()
+fn name_of(record: &TerminalRecord) -> String {
+    record.program_name().unwrap_or("agent").to_owned()
 }
 
 /// The addresses of every live terminal that is the space's: the document's first (in its order), then those the core labels `herdr.space` with the space's id and the document does not have.
 pub fn terminals_of(space: &Space, records: &Records) -> Vec<String> {
     let mut out: Vec<String> = space.terminals.iter().filter(|a| records.live.contains_key(*a)).cloned().collect();
     for (address, record) in &records.live {
-        if !out.contains(address) && record.pointer("/labels/herdr.space").and_then(Value::as_str) == Some(space.id.as_str()) {
+        if !out.contains(address) && record.label("herdr.space") == Some(space.id.as_str()) {
             out.push(address.clone());
         }
     }
@@ -106,14 +106,12 @@ pub fn terminals_of(space: &Space, records: &Records) -> Vec<String> {
 }
 
 /// By which word the core's record puts the agent at rest (`idle` or `done`), or why it does not, with what to do about it where it never reported ([`integration::hint`]).
-pub fn ready(record: &Value) -> Result<Rest, Why> {
-    let text = |pointer: &str| record.pointer(pointer).and_then(Value::as_str).map(str::to_owned);
+pub fn ready(record: &TerminalRecord) -> Result<Rest, Why> {
     let name = name_of(record);
-    let report = Report { name: name.clone(), word: text("/status"), kind: text("/report/kind") };
+    let report = Report { name: name.clone(), word: record.status.clone(), kind: record.report.kind.clone() };
     report::judge(&report).map_err(|why| {
         if why.cause == Cause::Unknown && report.word.is_none() {
-            let key = record["program"]["key"].as_str().unwrap_or_default();
-            return why.hinted(Some(integration::hint(key, &name)));
+            return why.hinted(Some(integration::hint(&record.program.key, &name)));
         }
         why
     })
@@ -130,11 +128,11 @@ pub fn view(space: &Space, records: &Records, programs: &Programs, up: bool, fre
     for address in terminals_of(space, records) {
         let Some(record) = records.live.get(&address) else { continue };
         let silent = silent_record(record, &known);
-        if record["program"]["agent"] != true && !silent {
+        if !record.program.agent && !silent {
             continue;
         }
         candidates += 1;
-        if record.pointer(&format!("/labels/{MAIN_LABEL}")).and_then(Value::as_str) == Some("1") && default.is_none() {
+        if record.label(MAIN_LABEL) == Some("1") && default.is_none() {
             default = Some(address.clone());
         }
         let name = name_of(record);
@@ -156,9 +154,9 @@ pub fn view(space: &Space, records: &Records, programs: &Programs, up: bool, fre
     let fresh_open = records
         .live
         .values()
-        .filter(|r| r["state"] == "live" && r.pointer("/labels/rundr.automation").and_then(Value::as_str).is_some_and(|a| !a.is_empty()) && r.pointer("/labels/herdr.space").and_then(Value::as_str) == Some(space.id.as_str()))
+        .filter(|r| r.live && r.label("rundr.automation").is_some() && r.label("herdr.space") == Some(space.id.as_str()))
         .count();
-    let turns = reach.iter().filter_map(|r| records.live.get(&r.address).and_then(|rec| rec["turn"].as_u64()).map(|t| (r.address.clone(), t))).collect();
+    let turns = reach.iter().filter_map(|r| records.live.get(&r.address).and_then(|rec| rec.turn).map(|t| (r.address.clone(), t))).collect();
     View { agents: reach, default, fresh_open, fresh_cap, turns }
 }
 

@@ -109,10 +109,10 @@ impl Rundr {
     /// What the core's record says of the terminal a person's send goes to, for [`explicit::Event::Start`]: `Err` where it is not a known agent, never reported a status, or cannot be reached.
     /// Working, or asking something, is not a reason here: the core decides what it refuses.
     fn send_record(&self, a: &Agent) -> Result<(), Why> {
-        let is_agent = self.live.get(&a.address).is_some_and(|r| r["program"]["agent"] == true);
+        let is_agent = self.live.get(&a.address).is_some_and(|r| r.program.agent);
         if !is_agent && !self.is_silent_agent(&a.address) {
             // What it is now, not what it was when the send was asked for: the program may have ended since (a shell is in its place).
-            let now = self.live.get(&a.address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty());
+            let now = self.live.get(&a.address).and_then(|r| r.program_name());
             let words = now.map_or_else(|| "this terminal is not running a known agent".to_owned(), |n| format!("this terminal runs {n}, which is not a known agent"));
             return Err(Why::new(Cause::NotAgent, words));
         }

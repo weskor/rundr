@@ -5,13 +5,15 @@
 //! sends **nothing**, the dialog offers what `gate::options` allows for the cause, the answers do what they say, and the text is one plain line. That the call has no `if` and never `force` is
 //! tested over the fake core in `automations::reach_tests`.
 
+use rundr_core::programs::Program;
+use rundr_core::terminal::{Report, TerminalRecord};
 use rundr_automations::ask::Agent;
 use rundr_automations::scene_agent::SceneAgent;
 use crate::state::{Overlay, Rundr};
 use rundr_automations::explicit::Answer;
 use rundr_automations::gate::{Ask, Cause};
 use rune::Tx;
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// The instant these tests are at.
 const T0: i64 = 1_800_000_000_000;
@@ -30,19 +32,15 @@ fn window(name: &str) -> (Rundr, rundr_testkit::tmp::Tmp) {
 }
 
 /// What the core says of a terminal that reported `word` (and `kind` for a block) a minute ago.
-fn record(word: Option<&str>, kind: Option<&str>, agent: bool, key: &str) -> Value {
-    let mut r = json!({ "state": "live", "program": { "agent": agent, "name": "Claude Code", "key": key } });
-    if let Some(word) = word {
-        r["status"] = json!(word);
-        r["status_ms"] = json!(T0 - 60_000);
-        r["report"] = json!({ "state": word, "app": "claude-code", "kind": kind });
-    }
-    r
+fn record(word: Option<&str>, kind: Option<&str>, agent: bool, key: &str) -> TerminalRecord {
+    let report = Report { app: word.map(|_| "claude-code".into()), kind: kind.map(str::to_owned) };
+    let program = Program { agent, name: "Claude Code".into(), key: key.into(), ..Default::default() };
+    TerminalRecord { live: true, status: word.map(str::to_owned), status_ms: word.map(|_| T0 as u64 - 60_000), report, program, ..Default::default() }
 }
 
 /// Terminal `address` has `record`, pane `pane` shows it, and `agent` is what its screen shows.
-fn terminal(s: &mut Rundr, pane: &str, address: &str, record: Value, agent: SceneAgent) {
-    if let Some(word) = record["status"].as_str() {
+fn terminal(s: &mut Rundr, pane: &str, address: &str, record: TerminalRecord, agent: SceneAgent) {
+    if let Some(word) = record.status() {
         s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
     }
     s.live.insert(address.to_owned(), record);
@@ -180,7 +178,7 @@ fn a_send_that_the_record_does_not_allow_sends_nothing_and_asks() {
 #[test]
 fn a_terminal_that_is_not_a_known_agent_asks_and_offers_to_type_anyway() {
     let (mut s, _home) = window("not-agent");
-    terminal(&mut s, "p1", "t1", json!({ "state": "live", "program": { "agent": false, "name": "zsh", "key": "zsh", "shell": true } }), SceneAgent::plain("wes@box ~/work/rundr $"));
+    terminal(&mut s, "p1", "t1", TerminalRecord { live: true, program: Program { name: "zsh".into(), key: "zsh".into(), shell: true, ..Default::default() }, ..Default::default() }, SceneAgent::plain("wes@box ~/work/rundr $"));
     let a = agent_of("zsh");
     send(&mut s, &a, TEXT);
     assert_eq!(asked(&s), Some((Cause::NotAgent, true)));

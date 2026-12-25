@@ -26,6 +26,7 @@
 //! - [`core_bin`]: finds the `hc` binary (PATH, `HERDR_CORE_DIRS`,
 //!   `~/.local/bin` and the other usual install places, the login shell's
 //!   PATH) and checks that it says `hc …`. [`hc::Core::connect`] uses it.
+//! - [`terminal`]: a terminal's record, typed ([`terminal::TerminalRecord`]), and [`listing`]: what the core's list of them means.
 //! - [`spawn`]: starts programs without a console window on Windows.
 //! - [`scope`]: takes the updater's helper out of the systemd service rundr was started as (Linux).
 //! - [`git`]: the one runner of `git` (with a deadline, no optional locks) and what it says about a terminal's folder: branch, distance from upstream, which repository.
@@ -53,4 +54,5 @@ pub mod programs;
 #[cfg(target_os = "linux")]
 pub mod scope;
 pub mod spawn;
+pub mod terminal;
 pub mod titles;

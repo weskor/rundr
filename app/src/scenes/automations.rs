@@ -4,6 +4,8 @@
 //! A scene never reads the automations of `$RUNDR_HOME`: its engine is opened over a folder of its own inside it (`scene-automations/`, which the caller's scratch home or a test's guard removes) and filled by
 //! the engine's own commands (create, run now, pause) at a pinned clock, so what the page shows (last fired, next due, history, a pause and its reason) is what a real run leaves, not a drawing of it.
 
+use rundr_core::programs::Program;
+use rundr_core::terminal::{Report, TerminalRecord};
 use rundr_automations::client::Client;
 use rundr_automations::engine::live::{CoreFact, EngineState, NotRunning};
 use rundr_automations::engine::{Engine, Input};
@@ -40,9 +42,9 @@ fn pin(s: &mut Rundr, ms: Ms) {
 pub(super) fn report_as(s: &mut Rundr, address: &str, word: &str, kind: Option<&str>) {
     s.model.set_word(address, Some(word.into()), Some("claude-code".into()), true);
     if let Some(record) = s.live.get_mut(address) {
-        record["status"] = serde_json::json!(word);
-        record["status_ms"] = serde_json::json!(now() - 3 * MIN);
-        record["report"] = serde_json::json!({ "state": word, "app": "claude-code", "kind": kind });
+        record.status = Some(word.into());
+        record.status_ms = Some((now() - 3 * MIN) as u64);
+        record.report = Report { app: Some("claude-code".into()), kind: kind.map(str::to_owned) };
     }
 }
 
@@ -535,10 +537,7 @@ pub fn blocked_row(s: &mut Rundr) {
 pub fn unknown_row(s: &mut Rundr) {
     reviewer(s, "unknown", Mode::Send, |s| {
         if let Some(record) = s.live.get_mut("t2") {
-            record["status"] = serde_json::Value::Null;
-            record["status_ms"] = serde_json::Value::Null;
-            record["report"] = serde_json::Value::Null;
-            record["program"] = serde_json::json!({ "key": "claude", "name": "Claude Code", "icon": "claude", "tint": true, "shell": false, "agent": false });
+            super::never_reported(record);
         }
     });
 }
@@ -601,7 +600,7 @@ pub fn unavailable_row(s: &mut Rundr) {
     }
     s.model.active = Some("sp2".to_owned());
     s.machines = vec![serde_json::json!({ "name": "vps", "state": "unreachable" })];
-    s.live.insert("vps/t7".to_owned(), serde_json::json!({ "address": "vps/t7", "state": "live", "status": "idle", "title": "box", "cols": 120, "rows": 40, "program": { "agent": true, "name": "Claude Code", "key": "claude" } }));
+    s.live.insert("vps/t7".to_owned(), TerminalRecord { address: "vps/t7".into(), live: true, status: Some("idle".into()), title: "box".into(), cols: 120, rows: 40, program: Program { agent: true, name: "Claude Code".into(), key: "claude".into(), ..Default::default() }, ..Default::default() });
     let slot = s.documents.entry("vps".to_owned()).or_default();
     slot.available = false;
     slot.error = Some("ssh: connection reset by peer".to_owned());

@@ -4,6 +4,7 @@
 //! when the core goes away. Ported from herdr-app's `window.rs`; it is the same protocol, so
 //! rundr and herdr-app can share a core.
 
+use rundr_core::terminal::TerminalRecord;
 use rundr_feature_review::traits::*;
 use rundr_shell::folders::Job;
 use crate::state::Rundr;
@@ -422,7 +423,7 @@ impl Rundr {
             }
             let mut cur = addr.clone();
             for _ in 0..32 {
-                let Some(p) = self.live.get(&cur).and_then(|r| r.get("parent")).and_then(Value::as_str) else { break };
+                let Some(p) = self.live.get(&cur).and_then(|r| r.parent.as_deref()) else { break };
                 if let Some(place) = want.get(p).cloned() {
                     want.insert(addr.clone(), place);
                     break;
@@ -485,11 +486,11 @@ impl Rundr {
         let mut alerts = Vec::new();
         let mut unblocked = Vec::new();
         for (addr, rec) in &self.live {
-            let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
-            let app = rec.get("report").and_then(|r| r.get("app")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+            let word = rec.status.clone();
+            let app = rec.report.app.clone();
             let looking = visible.contains(addr) && self.window_active;
             let prev = self.model.agents.get(addr).and_then(|a| a.word.clone());
-            let child = rec.get("parent").and_then(Value::as_str).is_some_and(|p| !p.is_empty());
+            let child = rec.parent.is_some();
             if let Some(alert) = self.model.alert_for(addr, child, prev.as_deref(), word.as_deref(), looking) {
                 alerts.push((addr.clone(), alert, looking));
             }
@@ -508,7 +509,7 @@ impl Rundr {
         self.track_folders();
         for key in self.terms.keys().cloned().collect::<Vec<_>>() {
             let address = self.terms[&key].address.clone();
-            if self.live.get(&address).is_some_and(|r| r["pid"].as_u64().is_some()) {
+            if self.live.get(&address).is_some_and(|r| r.pid.is_some()) {
                 self.reattach_if_needed(&key, tx);
             }
             self.tell_term(&key);
@@ -543,17 +544,14 @@ impl Rundr {
                 if !self.documents.get(machine.unwrap_or("")).is_some_and(|s| s.available) {
                     return None;
                 }
-                let labels = r.get("labels")?;
-                let space = labels.get("herdr.space")?.as_str().filter(|s| !s.is_empty())?;
-                let tab = labels.get("herdr.tab").and_then(Value::as_str).filter(|s| !s.is_empty());
-                Some((a.clone(), mirror::qualify(space, machine), tab.map(|t| mirror::qualify(t, machine))))
+                Some((a.clone(), mirror::qualify(r.label("herdr.space")?, machine), r.label("herdr.tab").map(|t| mirror::qualify(t, machine))))
             })
             .collect::<Vec<_>>();
         orphans.sort();
         rundr_shell::closing::reap(self);
         for (addr, space, tab) in orphans {
             // A terminal one of this window's own requests made (its `rundr.start` label) is for the pane that waits for it, or is killed when none does (`starts`): it is not placed by its labels.
-            let token = self.live.get(&addr).and_then(|r| r.pointer("/labels/rundr.start")).and_then(Value::as_str).map(str::to_owned);
+            let token = self.live.get(&addr).and_then(|r| r.labels.get("rundr.start").cloned());
             if let Some(token) = token
                 && self.start_claims(&token, &addr, tx)
             {
@@ -609,12 +607,12 @@ impl Rundr {
         self.host.spawn("rundr-adopt", move |host| {
             let (address, wanted_space, wanted_tab) = (addr.clone(), space.clone(), tab.clone());
             let ready = (|| {
-                let record = core.call("terminal.get", json!({"terminal":address}))?;
+                let record = TerminalRecord::read(&core.call("terminal.get", json!({"terminal":address}))?);
                 let machine = address.split_once('/').map(|(m, _)| m);
                 if !listing::adoptable(&record, &wanted_space, wanted_tab.as_deref(), machine) {
                     return Ok(false);
                 }
-                if record["keep"].as_bool() != Some(true) {
+                if !record.keep {
                     core.call("terminal.keep", json!({"terminal":address,"keep":true}))?;
                 }
                 anyhow::Ok(true)
@@ -648,7 +646,7 @@ impl Rundr {
                 .cwds
                 .get(addr)
                 .cloned()
-                .or_else(|| rec.and_then(|r| r.get("foreground").and_then(|f| f.get("cwd")).or_else(|| r.get("cwd"))).and_then(Value::as_str).map(str::to_owned))
+                .or_else(|| rec.and_then(|r| r.folder()).map(str::to_owned))
                 .unwrap_or_else(|| self.home());
             let active = self.model.active.clone();
             self.model.add_space(space, "", &folder, new_ctx);
@@ -680,25 +678,17 @@ impl Rundr {
         let mut asked: HashSet<rundr_shell::folders::Key> = HashSet::new();
         let mut in_use: HashSet<rundr_shell::folders::Key> = HashSet::new();
         let mut moved = false;
-        let live: Vec<(String, Value)> = self.live.iter().map(|(a, r)| (a.clone(), r.clone())).collect();
-        for (addr, rec) in &live {
+        for (addr, rec) in &self.live {
             // Core's live folder of what runs there (any machine), else the shell's (local).
             let cwd = rec
-                .get("foreground")
-                .and_then(|f| f.get("cwd"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
+                .foreground
+                .cwd
+                .clone()
                 // (a pid on another machine means nothing here)
-                .or_else(|| rec.get("pid").and_then(Value::as_u64).filter(|_| !addr.contains('/')).and_then(crate::process_cwd::read).map(|p| p.to_string_lossy().into_owned()))
-                .or_else(|| rec.get("cwd").and_then(Value::as_str).map(str::to_owned));
+                .or_else(|| rec.pid.filter(|_| !addr.contains('/')).and_then(crate::process_cwd::read).map(|p| p.to_string_lossy().into_owned()))
+                .or_else(|| rec.cwd.clone());
             let Some(cwd) = cwd else { continue };
-            let status = rec.get("status").and_then(Value::as_str);
-            let program = programs::Program {
-                shell: rec["program"]["shell"].as_bool() == Some(true),
-                agent: rec["program"]["agent"].as_bool() == Some(true),
-                ..Default::default()
-            };
-            let busy = programs::busy(status, &program);
+            let busy = programs::busy(rec.status(), &rec.program);
             let last = self.folders_checked.get_mut(addr);
             let key = (addr.split_once('/').map(|(m, _)| m.to_owned()), cwd.clone());
             if listing::recheck(last.as_deref(), &cwd, busy, self.window_active) {
@@ -761,7 +751,7 @@ impl Rundr {
         let Some(core) = self.core.clone() else { return };
         let address = address.to_owned();
         self.host.spawn("rundr-launch", move |host| {
-            let Some(record) = core.call("terminal.get", json!({"terminal": address})).ok() else { return };
+            let Some(record) = core.call("terminal.get", json!({"terminal": address})).ok().map(|r| TerminalRecord::read(&r)) else { return };
             if launch_failure(&record, "").is_none() {
                 return;
             }

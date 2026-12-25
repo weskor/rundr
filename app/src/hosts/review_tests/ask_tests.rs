@@ -21,7 +21,6 @@ use crate::toasts::ToastView;
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, TextEdit};
 use rundr_core::layout::{Axis, Node};
 use rundr_core::model::{Tab, pane};
-use serde_json::json;
 
 fn review(name: &str) -> Rundr {
     scene(name, "change-review")
@@ -33,7 +32,7 @@ fn agent(s: &mut Rundr, address: &str, program: &str) {
 }
 
 fn shell(s: &mut Rundr, address: &str) {
-    s.live.insert(address.to_owned(), json!({ "title": address, "program": { "name": "zsh", "key": "zsh", "shell": true, "agent": false } }));
+    s.live.insert(address.to_owned(), rundr_core::terminal::TerminalRecord { title: address.into(), program: rundr_core::programs::Program { name: "zsh".into(), key: "zsh".into(), shell: true, ..Default::default() }, ..Default::default() });
 }
 
 fn view(s: &Rundr) -> &ChangeView {
@@ -257,7 +256,7 @@ fn a_question_is_not_sent_to_an_agent_that_asks_something_the_dialog_says_what_r
     let asked = |s: &Rundr| s.sends.asked.as_ref().map(|a| (a.why.cause, a.options.anyway, s.sends.asked_send().map(|send| send.text.clone())));
     let mut s = review("ask-blocked");
     agent(&mut s, "t2", "Claude Code");
-    s.live.get_mut("t2").expect("a record for t2")["status"] = json!("blocked");
+    s.live.get_mut("t2").expect("a record for t2").status = Some("blocked".into());
     ask(&mut s, "Why?");
     assert_eq!(typed(&mut s), None, "nothing is sent");
     assert_eq!(asked(&s), Some((Cause::Asks(Asks::Answer), false, Some(format!("{ASKED}Why?")))));

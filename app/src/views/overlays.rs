@@ -316,12 +316,11 @@ impl Rundr {
 fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
     let c = &k.c;
     let rec = s.live.get(address);
-    let prog = rec.map(|r| &r["program"]);
     // Named by what it is doing: its own name, else its terminal's title (when it tells something), else its program (`titles::agent_label`).
-    let title = rec.and_then(|r| r["title"].as_str()).map(crate::titles::shown_title).unwrap_or_default();
-    let doing = crate::titles::agent_label("", "", prog.and_then(|p| p["name"].as_str()), prog.and_then(|p| p["key"].as_str()), title, crate::titles::ROW);
-    let name = rec.and_then(|r| r["name"].as_str()).map(|n| crate::titles::safe(n, crate::titles::ROW)).filter(|n| !n.is_empty()).or(Some(doing).filter(|d| !d.is_empty())).unwrap_or_else(|| address.to_owned());
-    let word = s.model.status(address).or_else(|| rec.and_then(|r| r["status"].as_str()).filter(|w| !w.is_empty()).map(|w| if w == "error" { "blocked" } else if w == "done" { "idle" } else { w }).map(|w| match w {
+    let title = rec.map(|r| crate::titles::shown_title(&r.title)).unwrap_or_default();
+    let doing = crate::titles::agent_label("", "", rec.and_then(|r| r.program_name()), rec.and_then(|r| r.program_key()), title, crate::titles::ROW);
+    let name = rec.map(|r| crate::titles::safe(&r.name, crate::titles::ROW)).filter(|n| !n.is_empty()).or(Some(doing).filter(|d| !d.is_empty())).unwrap_or_else(|| address.to_owned());
+    let word = s.model.status(address).or_else(|| rec.and_then(|r| r.status()).filter(|w| !w.is_empty()).map(|w| if w == "error" { "blocked" } else if w == "done" { "idle" } else { w }).map(|w| match w {
         "working" => "working",
         "blocked" => "blocked",
         _ => "idle",
@@ -333,9 +332,9 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         _ => "idle",
     };
     // Who it belongs to, as a person knows it: the tab its parent is in, else the parent's own name or program, never an id.
-    let parent = rec.and_then(|r| r["parent"].as_str()).filter(|p| !p.is_empty()).and_then(|p| {
+    let parent = rec.and_then(|r| r.parent.as_deref()).and_then(|p| {
         let in_tab = s.model.pane_of(p).and_then(|pane| s.model.space_of(&pane).zip(s.model.tab_of(&pane))).and_then(|(sp, t)| rundr_shell::view_data::tab_title_of(&s.model, sp, &t.id, &s.live)).map(|name| format!("tab {name}"));
-        in_tab.or_else(|| s.live.get(p).and_then(|r| r["name"].as_str().or_else(|| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).map(str::to_owned)))
+        in_tab.or_else(|| s.live.get(p).and_then(|r| Some(r.name.as_str()).filter(|n| !n.is_empty()).or_else(|| r.program_name()).map(str::to_owned)))
     });
     let home = s.model.pane_of(address).is_some();
     let addr = address.to_owned();
@@ -367,8 +366,8 @@ fn peek(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, address: &str) -> [El; 2] {
         .gap(space::S4)
         .center_y()
         .rule_bottom(c.border_base)
-        .child(match prog.and_then(|p| p["icon"].as_str()) {
-            Some(icon) => super::program_icon(s, k, icon, prog.is_none_or(|p| p["tint"] != false), 16.0, c.text_base),
+        .child(match rec.and_then(|r| r.program.icon.as_deref()) {
+            Some(icon) => super::program_icon(s, k, icon, rec.is_none_or(|r| r.program.tint), 16.0, c.text_base),
             None => el().size(16.0, 16.0),
         })
         .child(text(name).key("peek-name").font(k.ty.ui_medium).color(c.text_base).truncate_fade());

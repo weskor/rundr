@@ -6,7 +6,6 @@
 //!
 //! The core is behind [`Source`], so the command is tested in process over a fake one.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::Programs;
@@ -15,6 +14,7 @@ use rundr_automations::model::Ms;
 use rundr_automations::why::{self as diag, Kind, Observed};
 use rundr_automations::why_layout::{USAGE, flags, spaces, workspace_of};
 use rundr_core::hc::Core;
+use rundr_core::terminal::{TerminalRecord, Terminals};
 use serde_json::{Value, json};
 
 /// What the command needs of the core.
@@ -51,8 +51,8 @@ pub struct Hooks {
 }
 
 /// How rundr tells what a record is: an agent (it reported itself as one), a known agent program (`known`) that never reported, or something else.
-pub fn kind_of(record: &Value, known: &[(String, String)]) -> Kind {
-    if record["program"]["agent"] == true {
+pub fn kind_of(record: &TerminalRecord, known: &[(String, String)]) -> Kind {
+    if record.program.agent {
         Kind::Agent
     } else if crate::reach::silent_record(record, known) {
         Kind::Silent
@@ -61,35 +61,27 @@ pub fn kind_of(record: &Value, known: &[(String, String)]) -> Kind {
     }
 }
 
-/// A terminal's record (as [`Programs::shape`] shapes it) and the screen read from it, as what the judgement is given.
-pub fn observed(address: &str, record: &Value, workspace: &str, now: Ms, screen: Result<String, String>, known: &[(String, String)]) -> Observed {
-    let text = |p: &str| record.pointer(p).and_then(Value::as_str).map(str::to_owned);
-    let word = text("/status").filter(|w| !w.is_empty());
+/// A terminal's record and the screen read from it, as what the judgement is given.
+pub fn observed(address: &str, record: &TerminalRecord, workspace: &str, now: Ms, screen: Result<String, String>, known: &[(String, String)]) -> Observed {
+    let word = record.status.clone().filter(|w| !w.is_empty());
     Observed {
         address: address.to_owned(),
         workspace: workspace.to_owned(),
         kind: kind_of(record, known),
-        program_key: text("/program/key").unwrap_or_default(),
-        program: text("/program/name").unwrap_or_default(),
-        age: word.as_ref().and_then(|_| record["status_ms"].as_i64()).map(|since| (now - since).max(0)),
+        program_key: record.program.key.clone(),
+        program: record.program.name.clone(),
+        age: word.as_ref().and_then(|_| record.status_ms).map(|since| (now - since as Ms).max(0)),
         word,
-        report_kind: text("/report/kind"),
-        reported: record["reported"] == true || record["status"].is_string(),
+        report_kind: record.report.kind.clone(),
+        reported: record.reported || record.status.is_some(),
         screen,
     }
 }
 
-/// The core's terminals as the window shapes them, by address.
-fn shaped(list: &Value, programs: &Programs) -> HashMap<String, Value> {
-    let mut live = HashMap::new();
-    for t in list.get("terminals").and_then(Value::as_array).into_iter().flatten() {
-        let Some(mut obj) = t.as_object().cloned() else { continue };
-        (programs.shape)(&mut obj);
-        if let Some(a) = obj.get("address").and_then(Value::as_str) {
-            live.insert(a.to_owned(), Value::Object(obj));
-        }
-    }
-    live
+/// The core's terminals, by address.
+fn read(list: &Value, programs: &Programs) -> Terminals {
+    let records = list["terminals"].as_array().into_iter().flatten().map(|t| TerminalRecord::read_as(t, programs.recognise));
+    records.filter(|r| !r.address.is_empty()).map(|r| (r.address.clone(), r)).collect()
 }
 
 /// `rundr automation why …`: prints what rundr sees. `source` is where the core comes from.
@@ -122,7 +114,7 @@ pub fn run(args: &[String], io: &mut Io, source: &dyn Fn() -> Result<Box<dyn Sou
         }
     };
     let list = match core.listing() {
-        Ok(l) => shaped(&l, &hooks.programs),
+        Ok(l) => read(&l, &hooks.programs),
         Err(why) => {
             let _ = writeln!(io.stderr, "cannot list the terminals: {why}");
             return 1;
@@ -136,7 +128,7 @@ pub fn run(args: &[String], io: &mut Io, source: &dyn Fn() -> Result<Box<dyn Sou
             let _ = writeln!(io.stderr, "no space called {name:?} in the window's layout");
             return 1;
         };
-        let mut found: Vec<String> = space.terminals.iter().filter(|a| list.get(*a).is_some_and(|r| r["state"] == "live" && kind_of(r, &known) != Kind::Other)).cloned().collect();
+        let mut found: Vec<String> = space.terminals.iter().filter(|a| list.get(*a).is_some_and(|r| r.live && kind_of(r, &known) != Kind::Other)).cloned().collect();
         found.sort();
         found.dedup();
         if found.is_empty() {

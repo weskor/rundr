@@ -59,7 +59,7 @@ pub fn build(s: &Rundr, cx_: &mut Cx<Rundr>, k: &Kit, _layer: &mut Vec<El>, band
     let twins = rundr_shell::spaces::twin_notes(&folders);
     let agents = s.agent_rows();
     let kids = s.kids();
-    let requests = rundr_forge::space_requests::requests(&s.live, &s.requests.found, &s.request_events());
+    let requests = rundr_forge::space_requests::requests(s.live.values().filter(|r| r.live).map(|r| rundr_forge::space_requests::Running { address: &r.address, program: r.foreground.argv.first().map_or("", String::as_str), labels: &r.labels }), &s.requests.found, &s.request_events());
     let space_status = crate::agents::space_words(&agents, &crate::agents::family_words(&agents, &kids, &s.tracker));
     let window_height = cx_.layout_size("window").map_or(700.0, |[_, h]| h) / s.settings.zoom.max(0.01);
     let column = (window_height - band - FOOTER_H - if s.toolbox.updates.offered().is_some() { space::H_CONTROL } else { 0.0 }).max(0.0);

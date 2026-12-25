@@ -7,7 +7,7 @@ use crate::goodbye::Goodbye;
 use rundr_core::hc::Core;
 use rundr_core::model::Model;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex};
 
 /// What the window gives the driver.
@@ -18,7 +18,7 @@ pub trait Window {
     fn keep_secs(&self) -> u32;
     fn core(&self) -> Option<Arc<Core>>;
     /// The core's records of its terminals, by address.
-    fn live(&self) -> &HashMap<String, Value>;
+    fn live(&self) -> &rundr_core::terminal::Terminals;
     fn home(&self) -> String;
     /// Ends terminals and the sub-agents under them, off the UI thread.
     fn kill(&self, addresses: &[String]);
@@ -88,7 +88,7 @@ fn still_running(left: f64) -> String {
 }
 
 pub fn close_pane<W: Window + ?Sized>(w: &mut W, pane: &str, now: f64) {
-    let name = w.model().address_of(pane).and_then(|a| Some(w.live().get(&a)?.get("name")?.as_str().filter(|n| !n.is_empty())?.to_owned()));
+    let name = w.model().address_of(pane).and_then(|a| w.live().get(&a).map(|r| r.name.clone())).filter(|n| !n.is_empty());
     if let Some(what) = w.model_mut().cut_pane(pane) {
         begin(w, name.unwrap_or_else(|| "pane".into()), what, now);
     }
@@ -217,7 +217,7 @@ pub fn quit<W: Window + ?Sized>(w: &mut W, bye: &mut Goodbye) {
 pub fn reap<W: Window + ?Sized>(w: &mut W) {
     let m = w.model();
     let now = wall_ms();
-    let late = overdue(w.live().iter(), now, |a| m.closed.holds(a) || m.pane_of(a).is_some());
+    let late = overdue(w.live(), now, |a| m.closed.holds(a) || m.pane_of(a).is_some());
     let late = w.model_mut().closed.reap(late, now);
     if !late.is_empty() {
         w.kill(&late);

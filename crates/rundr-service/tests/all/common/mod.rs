@@ -18,9 +18,10 @@ use rundr_core::fake::{self, Fake, Options};
 use rundr_core::hc::Core;
 use rundr_core::mirror::Document;
 use rundr_core::model::{FolderInfo, Model, Tab};
+use rundr_core::programs::Program;
 use rundr_service::{Config, Connect, Handle, Kind, Log, Notifier, Programs, Probes, Timing};
 use rundr_testkit::tmp::Tmp;
-use serde_json::{Value, json};
+use serde_json::json;
 
 pub const T0: Ms = 1_800_000_000_000;
 
@@ -78,19 +79,15 @@ impl Connect for Stub {
     }
 }
 
-/// What the window's own `status_report` makes of a core record: `status` is the word, `report` is the program's report, `program` says what rundr makes of it.
-fn shape(obj: &mut serde_json::Map<String, Value>) {
-    let report = obj.remove("status").unwrap_or(Value::Null);
-    let word = report.get("state").cloned().unwrap_or(Value::Null);
-    obj.insert("status".into(), word);
-    let argv0 = obj.get("argv").and_then(|a| a.get(0)).and_then(Value::as_str).unwrap_or_default().rsplit('/').next().unwrap_or_default().to_owned();
-    let (key, name, agent, shell) = match (report.get("app").and_then(Value::as_str), argv0.as_str()) {
+/// The program a terminal shows as, with no table: one that reported is Claude Code, else the word it was started with.
+fn recognise(app: Option<&str>, argv: &[String]) -> Program {
+    let word = argv.first().and_then(|a| a.rsplit('/').next()).unwrap_or_default();
+    let (key, name, agent, shell) = match (app, word) {
         (Some(_), _) => ("claude", "Claude Code", true, false),
         (None, "claude") => ("claude", "Claude Code", false, false),
         (None, other) => (if other.is_empty() { "shell" } else { other }, "Shell", false, true),
     };
-    obj.insert("program".into(), json!({ "key": key, "name": name, "agent": agent, "shell": shell }));
-    obj.insert("report".into(), report);
+    Program { key: key.into(), name: name.into(), agent, shell, ..Default::default() }
 }
 
 pub struct Lab {
@@ -152,7 +149,7 @@ fn drive(fake: &Fake, address: &str) -> Arc<Mutex<SceneAgent>> {
 
 pub fn programs() -> Programs {
     // `hollow` is a program whose table entry has no command: it is not an agent rundr knows how to start.
-    Programs { shape, known: || vec![("claude".to_owned(), "Claude Code".to_owned()), ("hollow".to_owned(), "Hollow".to_owned())], run_argv: |key| match key { "claude" => Some(vec!["claude".to_owned()]), "hollow" => Some(Vec::new()), _ => None }, finish: |argv| argv }
+    Programs { recognise, known: || vec![("claude".to_owned(), "Claude Code".to_owned()), ("hollow".to_owned(), "Hollow".to_owned())], run_argv: |key| match key { "claude" => Some(vec!["claude".to_owned()]), "hollow" => Some(Vec::new()), _ => None }, finish: |argv| argv }
 }
 
 impl Lab {

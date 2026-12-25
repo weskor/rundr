@@ -205,24 +205,25 @@ fn the_end_comes_once_and_undo_after_it_finds_nothing() {
 
 #[test]
 fn a_parked_terminal_whose_time_has_passed_and_nobody_holds_is_what_the_next_window_ends() {
-    let live: std::collections::BTreeMap<String, serde_json::Value> = [
-        ("t/1".to_owned(), json!({ "labels": { LABEL: "5000" } })),
-        ("t/2".to_owned(), json!({ "labels": { LABEL: "9000" } })),
-        ("t/3".to_owned(), json!({ "labels": { LABEL: "1000" } })),
-        ("t/4".to_owned(), json!({ "labels": { "herdr.space": "a" } })),
-        ("t/5".to_owned(), json!({ "labels": { LABEL: "nonsense" } })),
+    let record = |v: serde_json::Value| crate::terminal::TerminalRecord::read(&v);
+    let live: crate::terminal::Terminals = [
+        ("t/1".to_owned(), record(json!({ "labels": { LABEL: "5000" }, "state": "live" }))),
+        ("t/2".to_owned(), record(json!({ "labels": { LABEL: "9000" }, "state": "live" }))),
+        ("t/3".to_owned(), record(json!({ "labels": { LABEL: "1000" }, "state": "live" }))),
+        ("t/4".to_owned(), record(json!({ "labels": { "herdr.space": "a" }, "state": "live" }))),
+        ("t/5".to_owned(), record(json!({ "labels": { LABEL: "nonsense" }, "state": "live" }))),
     ]
     .into();
-    let mut gone = overdue(live.iter(), 6000, |a| a == "t/3");
+    let mut gone = overdue(&live, 6000, |a| a == "t/3");
     gone.sort();
-    let mixed: std::collections::BTreeMap<String, serde_json::Value> = [
-        ("t/1".to_owned(), json!({ "labels": { LABEL: "5000", "herdr.space": "" }, "state": "live" })),
-        ("t/2".to_owned(), json!({ "labels": { LABEL: "5000", "herdr.space": "a" }, "state": "live" })),
-        ("t/3".to_owned(), json!({ "labels": { LABEL: "5000", "herdr.tab": "x" }, "state": "live" })),
-        ("t/4".to_owned(), json!({ "labels": { LABEL: "5000" }, "state": "killed" })),
+    let mixed: crate::terminal::Terminals = [
+        ("t/1".to_owned(), record(json!({ "labels": { LABEL: "5000", "herdr.space": "" }, "state": "live" }))),
+        ("t/2".to_owned(), record(json!({ "labels": { LABEL: "5000", "herdr.space": "a" }, "state": "live" }))),
+        ("t/3".to_owned(), record(json!({ "labels": { LABEL: "5000", "herdr.tab": "x" }, "state": "live" }))),
+        ("t/4".to_owned(), record(json!({ "labels": { LABEL: "5000" }, "state": "killed" }))),
     ]
     .into();
-    assert_eq!(overdue(mixed.iter(), 6000, |_| false), ["t/1"], "only one parked as a close parks it (no space, no tab) and still running: the label alone is not trusted");
+    assert_eq!(overdue(&mixed, 6000, |_| false), ["t/1"], "only one parked as a close parks it (no space, no tab) and still running: the label alone is not trusted");
     assert_eq!(gone, ["t/1"], "past its time, not held here; not one that is early, one with no such label, or one a close of this window holds");
 }
 

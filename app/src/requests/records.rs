@@ -10,15 +10,15 @@ use rundr_feature_review::traits::*;
 use rundr_automations::model::Delivered;
 use rundr_automations::sendrec::{Effect, Event, Record, State};
 use rune::Tx;
-use serde_json::Value;
+use rundr_core::terminal::Terminals;
 
 use super::send::Send;
 use crate::state::Rundr;
 
 /// What the core's record of a terminal says, as far as a send record needs it.
-fn fact_of(live: &HashMap<String, Value>, address: &str) -> Option<TerminalFact> {
-    let r = live.get(address).filter(|r| r["state"] == "live")?;
-    Some(TerminalFact { status: r["status"].as_str().map(str::to_owned), turn: r["turn"].as_u64(), at: r["status_ms"].as_i64().unwrap_or(0) })
+fn fact_of(live: &Terminals, address: &str) -> Option<TerminalFact> {
+    let r = live.get(address).filter(|r| r.live)?;
+    Some(TerminalFact { status: r.status.clone(), turn: r.turn, at: r.status_ms.unwrap_or(0) as i64 })
 }
 
 /// A message on its way into the queue: what the record and the engine's command are made of.
@@ -320,8 +320,8 @@ impl Rundr {
             return None;
         }
         let record = self.live.get(&held.terminal);
-        let agent = record.and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
-        let waiting = match record.and_then(|r| r["status"].as_str()) {
+        let agent = record.and_then(|r| r.program_name()).unwrap_or("the agent").to_owned();
+        let waiting = match record.and_then(|r| r.status()) {
             Some("working") => Some("waiting for it to finish".to_owned()),
             Some("blocked") => Some("waiting: the agent needs you".to_owned()),
             _ => None,

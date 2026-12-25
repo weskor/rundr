@@ -3,6 +3,7 @@
 //!
 //! A scene or a test with no core stands in for the core's `terminal.send` ([`Rundr::scene_send`]).
 
+use rundr_core::terminal::TerminalRecord;
 use rundr_automations::ask::Agent;
 use rundr_automations::gate::{Cause, Why};
 use rundr_automations::integration;
@@ -10,7 +11,6 @@ use rundr_automations::model::Delivered;
 use rundr_automations::report::{self, Report, Rest};
 use rundr_core::calls::{CoreError, If, Kind, SendOptions};
 use rundr_core::hc::Core;
-use serde_json::{Value, json};
 
 use crate::programs;
 use crate::state::Rundr;
@@ -18,7 +18,7 @@ use crate::state::Rundr;
 pub use rundr_service::reach::MAIN_LABEL;
 
 /// Whether a terminal's record is a known agent program that never reported a status (so the core does not call it an agent): an agent CLI without the status integration.
-pub(crate) fn silent_record(record: &Value) -> bool {
+pub(crate) fn silent_record(record: &TerminalRecord) -> bool {
     rundr_service::reach::silent_record(record, &programs::startable())
 }
 
@@ -45,8 +45,7 @@ impl Rundr {
     /// What the core's record says of `a`: the program's word and the kind of a block.
     pub(crate) fn auto_report(&self, a: &Agent) -> Report {
         let record = self.live.get(&a.address);
-        let text = |pointer: &str| record.and_then(|r| r.pointer(pointer)).and_then(Value::as_str).map(str::to_owned);
-        Report { name: a.name.clone(), word: text("/status"), kind: text("/report/kind") }
+        Report { name: a.name.clone(), word: record.and_then(|r| r.status.clone()), kind: record.and_then(|r| r.report.kind.clone()) }
     }
 
     /// By which word the core's record puts `a` at rest (`idle` or `done`), or why it does not, with what to do about it where it never reported: [`report::judge`], and for a program that has not said
@@ -55,7 +54,7 @@ impl Rundr {
         let report = self.auto_report(a);
         report::judge(&report).map_err(|why| {
             if why.cause == Cause::Unknown && report.word.is_none() {
-                let key = self.live.get(&a.address).and_then(|r| r["program"]["key"].as_str()).unwrap_or_default();
+                let key = self.live.get(&a.address).and_then(TerminalRecord::program_key).unwrap_or_default();
                 return why.hinted(Some(integration::hint(key, &a.name)));
             }
             why
@@ -90,7 +89,7 @@ impl Rundr {
 
     /// The name of the program in terminal `address`, for the words of a reason.
     fn program_name(&self, address: &str) -> String {
-        self.live.get(address).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned()
+        self.live.get(address).and_then(TerminalRecord::program_name).unwrap_or("the agent").to_owned()
     }
 
     /// What a scene or a test with no core does for a send: it answers as the core would from the terminal's record (a blocked program is refused, with `if` a word that is not `idle` is), and the
@@ -98,11 +97,11 @@ impl Rundr {
     pub(crate) fn scene_send(&mut self, terminal: &str, text: &str, only_if: Option<If>) -> Result<Delivered, Why> {
         let only_if_idle = only_if == Some(If::Idle);
         let name = self.program_name(terminal);
-        let word = self.live.get(terminal).and_then(|r| r["status"].as_str()).map(str::to_owned);
+        let word = self.live.get(terminal).and_then(|r| r.status.clone());
         let refused = |kind: Kind, message: String| rundr_service::reach::refusal(&CoreError::Refused { kind, message, hint: None }, &name);
         match word.as_deref() {
             Some("blocked") => {
-                let kind = self.live.get(terminal).and_then(|r| r.pointer("/report/kind")).and_then(Value::as_str).filter(|k| !k.is_empty());
+                let kind = self.live.get(terminal).and_then(|r| r.report.kind.as_deref()).filter(|k| !k.is_empty());
                 return Err(refused(Kind::Blocked, kind.map_or_else(|| format!("{terminal} is blocked"), |k| format!("{terminal} is blocked ({k})"))));
             }
             Some(w) if only_if_idle && w != "idle" => return Err(refused(Kind::StatusMismatch, format!("{terminal} is {w}, not idle"))),
@@ -128,10 +127,8 @@ impl Rundr {
         for address in others.iter().chain([&agent.address]) {
             // The record carries it at once; the core's next listing says the same.
             let on = *address == agent.address;
-            if let Some(labels) = self.live.get_mut(address).and_then(|r| r.get_mut("labels")).and_then(Value::as_object_mut) {
-                if on { labels.insert(MAIN_LABEL.to_owned(), json!("1")); } else { labels.remove(MAIN_LABEL); }
-            } else if on && let Some(record) = self.live.get_mut(address).and_then(Value::as_object_mut) {
-                record.insert("labels".to_owned(), json!({ MAIN_LABEL: "1" }));
+            if let Some(record) = self.live.get_mut(address) {
+                if on { record.labels.insert(MAIN_LABEL.to_owned(), "1".to_owned()); } else { record.labels.remove(MAIN_LABEL); }
             }
         }
         let Some(core) = self.core.clone() else { return };

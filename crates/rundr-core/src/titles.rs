@@ -104,13 +104,12 @@ pub fn agent_label(tab_name: &str, shown_tab_name: &str, program_name: Option<&s
     candidates.into_iter().flatten().map(|c| safe(c, cap)).find(|c| !c.is_empty()).unwrap_or_default()
 }
 
-/// What the agent in the terminal at `address` is doing, as the sidebar's row names it ([`agent_label`]); none when the terminal is in no tab. `rec` is its live record (`program`, `title`).
-pub fn terminal_label(model: &crate::model::Model, rec: Option<&serde_json::Value>, address: &str, cap: usize) -> Option<String> {
+/// What the agent in the terminal at `address` is doing, as the sidebar's row names it ([`agent_label`]); none when the terminal is in no tab. `rec` is its live record.
+pub fn terminal_label(model: &crate::model::Model, rec: Option<&crate::terminal::TerminalRecord>, address: &str, cap: usize) -> Option<String> {
     let pane = model.pane_of(address)?;
     let (space, tab) = (model.space_of(&pane)?, model.tab_of(&pane)?);
-    let program = rec.map(|r| &r["program"]);
-    let title = rec.and_then(|r| r["title"].as_str()).map(shown_title).unwrap_or_default();
-    Some(agent_label(&tab.name(), &crate::model::Model::tab_name(space, tab), program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()), title, cap))
+    let title = rec.map(|r| shown_title(&r.title)).unwrap_or_default();
+    Some(agent_label(&tab.name(), &crate::model::Model::tab_name(space, tab), rec.and_then(|r| r.program_name()), rec.and_then(|r| r.program_key()), title, cap))
 }
 
 /// Whether a stored tab name is the app's own and not a person's: empty, a bare number or a `tbN` id (what a tab is called until someone renames it).

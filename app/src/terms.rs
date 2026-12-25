@@ -177,7 +177,7 @@ impl Rundr {
             let address = if word.contains('/') { word.to_owned() } else { rundr_core::mirror::qualify(word, machine.as_deref()) };
             live.borrow().contains(&address).then_some(address)
         }));
-        let to_program = self.live.get(&slot.address).and_then(|r| r.pointer("/labels/herdr.right-click")).and_then(Value::as_str) == Some("program");
+        let to_program = self.live.get(&slot.address).and_then(|r| r.label("herdr.right-click")) == Some("program");
         slot.term.set_right_click_to_program(to_program);
     }
 
@@ -201,7 +201,7 @@ impl Rundr {
         let (cols, rows) = slot.term.size();
         let fitted = slot.term.is_fitted();
         let (address, key) = (slot.address.clone(), key.to_owned());
-        let hint = self.live.get(&address).map(|r| (r["cols"].as_u64().unwrap_or(0) as u16, r["rows"].as_u64().unwrap_or(0) as u16));
+        let hint = self.live.get(&address).map(|r| (r.cols, r.rows));
         // The terminal's size: attaching one whose pane hasn't been laid out (hidden by a zoom, or
         // not drawn yet) doesn't resize its program. The core's record says what it is until the
         // pane's layout does.

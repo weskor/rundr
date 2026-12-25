@@ -6,6 +6,7 @@
 //! * `send-refused-unknown`: a Claude Code that stopped reporting a status: "Type anyway" is offered, and the sentence of what to do about it.
 //! * `send-refused-shell`: the program that was an agent is a shell now: "This terminal is not a known agent", "Type anyway" offered.
 
+use rundr_core::terminal::Report;
 use rundr_feature_review::traits::*;
 use rune::Tx;
 use rundr_feature_walkthrough::instructions::InstructionsActs;
@@ -41,8 +42,8 @@ pub fn blocked(s: &mut Rundr) {
     refused(s, |s| {
         s.model.set_word("t2", Some("blocked".into()), Some("claude-code".into()), true);
         if let Some(record) = s.live.get_mut("t2") {
-            record["status"] = json!("blocked");
-            record["report"] = json!({ "state": "blocked", "app": "claude-code", "kind": "permission" });
+            record.status = Some("blocked".into());
+            record.report = Report { app: Some("claude-code".into()), kind: Some("permission".into()) };
         }
     });
 }
@@ -50,11 +51,7 @@ pub fn blocked(s: &mut Rundr) {
 pub fn unknown(s: &mut Rundr) {
     refused(s, |s| {
         if let Some(record) = s.live.get_mut("t2") {
-            record["status"] = serde_json::Value::Null;
-            record["status_ms"] = serde_json::Value::Null;
-            record["report"] = serde_json::Value::Null;
-            record["reported"] = json!(false);
-            record["program"] = json!({ "key": "claude", "name": "Claude Code", "icon": "claude", "tint": true, "shell": false, "agent": false });
+            super::never_reported(record);
         }
     });
 }

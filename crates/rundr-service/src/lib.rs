@@ -47,17 +47,16 @@ use std::sync::atomic::AtomicBool;
 use rundr_automations::lease::Version;
 use rundr_automations::model::Ms;
 use rundr_core::hc::Core;
-use serde_json::Value;
 
 pub use life::Exit;
 pub use log::{Log, Stdout};
 pub use notify::{Kind, Notifier};
 pub use run::{Handle, Outcome, run, start};
 
-/// What rundr knows of programs, which this crate does not: how a core record is shaped (the word of its status, what program it runs), which agent programs rundr can start, and how.
+/// What rundr knows of programs: which one a terminal runs, which agent programs rundr can start, and how.
 pub struct Programs {
-    /// Shapes a core terminal record the way the window does (`status` becomes its word, the program's own report is kept as `report`, `program` says what rundr makes of it).
-    pub shape: fn(&mut serde_json::Map<String, Value>),
+    /// The program a terminal shows as, as the window says it.
+    pub recognise: rundr_core::terminal::Recognise,
     /// The agent programs rundr knows, `(key, name)`.
     pub known: fn() -> Vec<(String, String)>,
     /// The command that starts a program by key.

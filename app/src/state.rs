@@ -177,7 +177,7 @@ pub struct Rundr {
     pub written_view: String,
     /// The core's records of live terminals, by address (`terminal.list` shapes), with
     /// `status` as the word, `report` as core's full status and `program` resolved.
-    pub live: HashMap<String, Value>,
+    pub live: rundr_core::terminal::Terminals,
     /// The addresses in `live`, for the words terminals turn into links (shared with their resolvers).
     pub live_addresses: std::rc::Rc<RefCell<HashSet<String>>>,
     /// The machines core lists (`machine.list`), for the sidebar and the machines overlay.

@@ -1,9 +1,10 @@
 //! What the tests of the features that send text to an agent (ask the agent, send notes, Rewind's Send, a step's question) share, now that a person's send goes through the delivery machine
 //! ([`super::send`]): the terminal a send is shown in.
 
+use rundr_core::programs::Program;
+use rundr_core::terminal::{Report, TerminalRecord};
 use rundr_automations::scene_agent::SceneAgent;
 use crate::state::Rundr;
-use serde_json::json;
 
 /// The instant these tests are at (the window's clock is pinned to it, and what the record says of the agent's report is a minute before).
 pub const T0: i64 = 1_800_000_000_000;
@@ -14,7 +15,15 @@ pub fn reporting(s: &mut Rundr, address: &str, program: &str) {
     s.model.set_word(address, Some("idle".into()), Some("claude-code".into()), true);
     s.live.insert(
         address.to_owned(),
-        json!({ "title": address, "state": "live", "status": "idle", "status_ms": T0 - 60_000, "report": { "state": "idle", "app": "claude-code" }, "program": { "name": program, "key": key, "icon": "claude", "tint": false, "shell": false, "agent": true } }),
+        TerminalRecord {
+            title: address.into(),
+            live: true,
+            status: Some("idle".into()),
+            status_ms: Some(T0 as u64 - 60_000),
+            report: Report { app: Some("claude-code".into()), kind: None },
+            program: Program { name: program.into(), key, icon: Some("claude".into()), agent: true, ..Default::default() },
+            ..Default::default()
+        },
     );
 }
 

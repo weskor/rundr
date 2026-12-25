@@ -412,16 +412,10 @@ pub const RETRY_MS: u64 = 30_000;
 /// The terminals of a core's listing that a close parked and no pending close of this window holds, past their time, still running: what a window that is gone, or a connection that was lost,
 /// left running. Parked as a close parks (its `herdr.space` and `herdr.tab` empty, which a terminal of another client in a layout is not: the `rundr.closed` label alone is not trusted).
 /// `now_ms` is the wall clock.
-pub fn overdue<'a>(live: impl Iterator<Item = (&'a String, &'a serde_json::Value)>, now_ms: u64, held: impl Fn(&str) -> bool) -> Vec<String> {
-    live.filter(|(a, _)| !held(a))
-        .filter_map(|(a, r)| {
-            let labels = r.get("labels")?;
-            let placed = |key: &str| labels.get(key).and_then(serde_json::Value::as_str).is_some_and(|v| !v.is_empty());
-            let running = r.get("state").and_then(serde_json::Value::as_str).is_none_or(|s| s == "live");
-            let due: u64 = labels.get(LABEL)?.as_str()?.parse().ok()?;
-            (running && !placed("herdr.space") && !placed("herdr.tab") && now_ms >= due).then(|| a.clone())
-        })
-        .collect()
+pub fn overdue(live: &crate::terminal::Terminals, now_ms: u64, held: impl Fn(&str) -> bool) -> Vec<String> {
+    let parked = |r: &crate::terminal::TerminalRecord| r.live && r.label("herdr.space").is_none() && r.label("herdr.tab").is_none();
+    let late = |r: &crate::terminal::TerminalRecord| r.label(LABEL).and_then(|due| due.parse::<u64>().ok()).is_some_and(|due| now_ms >= due);
+    live.iter().filter(|(a, r)| !held(a) && parked(r) && late(r)).map(|(a, _)| a.clone()).collect()
 }
 
 #[cfg(test)]

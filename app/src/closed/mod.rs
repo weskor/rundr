@@ -6,8 +6,6 @@ use opencode_ui::toast::{self, Entry, ToastAction};
 use rundr_shell::closing::{self, Window};
 use rundr_core::{hc::Core, model::Model};
 use rune::Tx;
-use serde_json::Value;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 impl Window for Rundr {
@@ -15,7 +13,7 @@ impl Window for Rundr {
     fn model_mut(&mut self) -> &mut Model { &mut self.model }
     fn keep_secs(&self) -> u32 { self.settings.terminal_keep_closed.secs() }
     fn core(&self) -> Option<Arc<Core>> { self.core.clone() }
-    fn live(&self) -> &HashMap<String, Value> { &self.live }
+    fn live(&self) -> &rundr_core::terminal::Terminals { &self.live }
     fn home(&self) -> String { Rundr::home(self) }
     fn kill(&self, addresses: &[String]) { Rundr::kill(self, addresses) }
     fn doomed(&self, addresses: &[String]) -> Vec<String> { Rundr::doomed(self, addresses) }

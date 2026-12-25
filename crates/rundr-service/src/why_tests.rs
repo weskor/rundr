@@ -56,18 +56,9 @@ fn run(list: &[&str], source: impl Fn() -> Result<Box<dyn Source>, String>) -> (
     (code, out.text(), err.text())
 }
 
-/// What the window gives the command, as the window's tables do: a record's status word and the program it runs, and `claude` as the one agent program known.
+/// What the window gives the command, as the window's tables do: the program a terminal runs, and `claude` as the one agent program known.
 fn hooks() -> Hooks {
-    fn shape(obj: &mut serde_json::Map<String, Value>) {
-        let report = obj.remove("status").unwrap_or(Value::Null);
-        let word = report.get("state").cloned().unwrap_or_else(|| if report.is_string() { report.clone() } else { Value::Null });
-        obj.insert("status".into(), word);
-        let argv = rundr_core::programs::running_argv(&Value::Object(obj.clone()));
-        let p = rundr_core::programs::of(report.get("app").and_then(Value::as_str), &argv);
-        obj.insert("program".into(), json!({ "key": p.key, "name": p.name, "icon": p.icon, "tint": p.tint, "shell": p.shell, "agent": p.agent }));
-        obj.insert("report".into(), report);
-    }
-    Hooks { programs: Programs { shape, known: rundr_core::programs::startable, run_argv: rundr_core::programs::run_argv, finish: |argv| argv }, engine: || (true, "running in the test".to_owned()) }
+    Hooks { programs: Programs { recognise: rundr_core::programs::of, known: rundr_core::programs::startable, run_argv: rundr_core::programs::run_argv, finish: |argv| argv }, engine: || (true, "running in the test".to_owned()) }
 }
 
 /// A core that is not there: a command that needs none must not ask for one.

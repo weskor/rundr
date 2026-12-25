@@ -20,8 +20,8 @@ use rundr_core::hc::Failure;
 use rundr_core::layout::Node;
 use rundr_core::model::{FolderInfo, Model, Space, Tab};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::collections::HashMap;
+use rundr_core::programs::Program;
+use rundr_core::terminal::{Report, TerminalRecord, Terminals};
 
 /// How long the connection may take before the titlebar says so: a quicker one shows nothing (OpenCode shows its "slow" note only after a patience of its own, `FIRST_PATIENCE`).
 pub const MARK_AFTER: f64 = 0.3;
@@ -161,8 +161,8 @@ pub struct TerminalSnap {
     pub status: Option<String>,
     /// The agent's name from its own report.
     pub app: Option<String>,
-    /// The program, as `core_sync::shape_record` resolved it (name, icon, tint, whether it is a shell or an agent).
-    pub program: Value,
+    /// The program, as the core's record resolved it (name, icon, tint, whether it is a shell or an agent).
+    pub program: Option<Program>,
     pub folder: Option<FolderSnap>,
 }
 
@@ -181,7 +181,7 @@ pub struct FolderSnap {
 impl Snapshot {
     /// What the window is now: the local machine's spaces and the terminals in them (their records as the window holds them: `live`). `None` when there is nothing to draw (an empty window has no preview
     /// worth having).
-    pub fn capture(model: &Model, live: &HashMap<String, Value>, now_ms: i64) -> Option<Snapshot> {
+    pub fn capture(model: &Model, live: &Terminals, now_ms: i64) -> Option<Snapshot> {
         let spaces: Vec<SpaceSnap> = model
             .spaces
             .iter()
@@ -207,10 +207,10 @@ impl Snapshot {
                     let agent = model.agents.get(address);
                     terminals.push(TerminalSnap {
                         address: address.to_owned(),
-                        title: record.and_then(|r| r["title"].as_str()).unwrap_or_default().to_owned(),
-                        status: agent.and_then(|a| a.word.clone()).or_else(|| record.and_then(|r| r["status"].as_str()).map(str::to_owned)),
+                        title: record.map(|r| r.title.clone()).unwrap_or_default(),
+                        status: agent.and_then(|a| a.word.clone()).or_else(|| record.and_then(|r| r.status.clone())),
                         app: agent.and_then(|a| a.app.clone()),
-                        program: record.map_or(Value::Null, |r| r["program"].clone()),
+                        program: record.map(|r| r.program.clone()),
                         folder: model.folder_info.get(address).map(|f| FolderSnap { top: f.top.clone(), branch: f.branch.clone(), repo: f.repo.clone(), git_dir: f.git_dir.clone(), name: f.name.clone(), linked: f.linked, ahead: f.ahead, behind: f.behind }),
                     });
                 }
@@ -227,7 +227,7 @@ impl Snapshot {
     }
 
     /// The model, and the core's records of the terminals, that draw this window: what the window puts in place until the core's layout comes.
-    pub fn draw_as(&self) -> (Model, HashMap<String, Value>) {
+    pub fn draw_as(&self) -> (Model, Terminals) {
         let mut model = Model::default();
         for sp in &self.spaces {
             let tabs: Vec<Tab> = sp
@@ -238,7 +238,7 @@ impl Snapshot {
             model.spaces.push(Space::restored(&sp.id, &sp.folder, tabs, sp.active.clone()).with_stored_name(&sp.name));
         }
         model.active = self.active.clone().filter(|a| model.spaces.iter().any(|sp| &sp.id == a)).or_else(|| model.spaces.first().map(|sp| sp.id.clone()));
-        let mut live = HashMap::new();
+        let mut live = Terminals::new();
         for t in &self.terminals {
             // An agent has a word in the model; a shell the core calls idle has none.
             if t.app.is_some() {
@@ -247,10 +247,9 @@ impl Snapshot {
             if let Some(f) = &t.folder {
                 model.folder_info.insert(t.address.clone(), FolderInfo { top: f.top.clone(), branch: f.branch.clone(), repo: f.repo.clone(), git_dir: f.git_dir.clone(), name: f.name.clone(), linked: f.linked, ahead: f.ahead, behind: f.behind, ..Default::default() });
             }
-            let word = t.status.clone().map_or(Value::Null, Value::from);
             live.insert(
                 t.address.clone(),
-                json!({ "address": t.address, "title": t.title, "state": "live", "status": word, "program": t.program, "report": { "state": word, "app": t.app } }),
+                TerminalRecord { address: t.address.clone(), live: true, title: t.title.clone(), status: t.status.clone(), report: Report { app: t.app.clone(), kind: None }, program: t.program.clone().unwrap_or_default(), ..Default::default() },
             );
         }
         (model, live)

@@ -239,7 +239,7 @@ fn landed(rt: &mut rune::Runtime<Rundr>, fake: &Fake, n: usize, pane: &str, list
         rt.update(|s, tx| {
             s.live = rundr_core::listing::shape_listing(&fake.live());
             let token = s.starts.get(pane).expect("the pane waits").token.clone();
-            let address = s.live.iter().find(|(_, r)| r.pointer("/labels/rundr.start").and_then(Value::as_str) == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
+            let address = s.live.iter().find(|(_, r)| r.label("rundr.start") == Some(token.as_str())).map(|(a, _)| a.clone()).expect("the listing has the terminal");
             assert!(s.start_claims(&token, &address, tx), "the terminal is for the pane that waits");
         });
     }

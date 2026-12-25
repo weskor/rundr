@@ -29,7 +29,7 @@ pub enum QueueAct {
 impl Rundr {
     /// "Show" on a queue strip: the dialog opens on the messages queued for `terminal`.
     pub fn queue_open(&mut self, workspace: &str, terminal: &str, _tx: &mut Tx) {
-        let agent = self.live.get(terminal).and_then(|r| r["program"]["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or("the agent").to_owned();
+        let agent = self.live.get(terminal).and_then(|r| r.program_name()).unwrap_or("the agent").to_owned();
         self.delivery.queue = Some(QueueDialog { workspace: workspace.to_owned(), terminal: terminal.to_owned(), agent, active: 0 });
         self.open_overlay(Overlay::Queue);
     }

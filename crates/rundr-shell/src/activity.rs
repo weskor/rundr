@@ -8,8 +8,7 @@
 //! a field a record does not have shows nothing.
 
 use crate::agents::{Kid, tree};
-use serde_json::Value;
-use std::collections::HashMap;
+use rundr_core::terminal::{TerminalRecord, Terminals};
 
 /// How a sub-agent is doing, as its status word says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,8 +83,8 @@ impl Activity {
     }
 }
 
-fn mark_of(record: &Value) -> Mark {
-    match record["status"].as_str() {
+fn mark_of(record: &TerminalRecord) -> Mark {
+    match record.status() {
         Some("working") => Mark::Running,
         Some("blocked") => Mark::Waiting,
         Some("done" | "idle") => Mark::Done,
@@ -94,22 +93,22 @@ fn mark_of(record: &Value) -> Mark {
     }
 }
 
-fn title_of(record: &Value) -> Option<&str> {
-    record["title"].as_str().map(str::trim).filter(|t| !t.is_empty())
+fn title_of(record: &TerminalRecord) -> Option<&str> {
+    Some(record.title.trim()).filter(|t| !t.is_empty())
 }
 
 /// The name a sub-agent goes by: the one it was given, else its program's, else its address.
-pub fn name_of<'a>(record: Option<&'a Value>, address: &'a str) -> &'a str {
-    record.and_then(|r| r["name"].as_str().filter(|n| !n.is_empty()).or_else(|| r["program"]["name"].as_str().filter(|n| !n.is_empty()))).unwrap_or(address)
+pub fn name_of<'a>(record: Option<&'a TerminalRecord>, address: &'a str) -> &'a str {
+    record.and_then(|r| Some(r.name.as_str()).filter(|n| !n.is_empty()).or_else(|| r.program_name())).unwrap_or(address)
 }
 
 /// The sub-agent's run time at `now`: running and waiting ones count from their start; finished ones stop at their last change (the
 /// terminal's end when it has ended) and keep that time.
-fn run_time(record: &Value, mark: Mark, now: u64) -> Option<u64> {
-    let start = record["created_ms"].as_u64()?;
+fn run_time(record: &TerminalRecord, mark: Mark, now: u64) -> Option<u64> {
+    let start = record.created_ms?;
     match mark {
         Mark::Done | Mark::Failed => {
-            let end = record["finished_ms"].as_u64().or_else(|| record["status_ms"].as_u64())?;
+            let end = record.finished_ms.or(record.status_ms)?;
             end.checked_sub(start)
         }
         _ => Some(now.saturating_sub(start)),
@@ -118,13 +117,12 @@ fn run_time(record: &Value, mark: Mark, now: u64) -> Option<u64> {
 
 /// What `address` unfolds to at `now` (ms since the epoch). `stamp` is the sidebar's own time of the agent's last change (0: none),
 /// used when the record has no `status_ms`.
-pub fn derive(live: &HashMap<String, Value>, kids: &[Kid], address: &str, now: u64, stamp: u64) -> Activity {
+pub fn derive(live: &Terminals, kids: &[Kid], address: &str, now: u64, stamp: u64) -> Activity {
     let record = live.get(address);
     // The agent's row is named by its title when that tells the task; the line is the last thing it did, so it is not that title again.
-    let program = record.map(|r| &r["program"]);
-    let (name, key) = (program.and_then(|p| p["name"].as_str()), program.and_then(|p| p["key"].as_str()));
+    let (name, key) = (record.and_then(TerminalRecord::program_name), record.and_then(TerminalRecord::program_key));
     let line = record.and_then(title_of).filter(|text| !rundr_core::titles::is_the_rows_task(text, name, key)).map(|text| {
-        let at = record.and_then(|r| r["status_ms"].as_u64()).or((stamp > 0).then_some(stamp));
+        let at = record.and_then(|r| r.status_ms).or((stamp > 0).then_some(stamp));
         Line { text: text.to_owned(), since_ms: at.map(|at| now.saturating_sub(at)) }
     });
     let subs = tree(kids, address)
@@ -186,7 +184,7 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use rundr_core::programs::Program;
 
     const NOW: u64 = 1_800_000_000_000;
 
@@ -194,13 +192,13 @@ mod tests {
         Kid { address: address.into(), parent: parent.map(str::to_owned), live, status: None }
     }
 
-    fn world(records: &[(&str, Value)]) -> HashMap<String, Value> {
+    fn world(records: &[(&str, TerminalRecord)]) -> Terminals {
         records.iter().map(|(a, r)| ((*a).to_owned(), r.clone())).collect()
     }
 
     #[test]
     fn the_first_row_is_never_the_title_the_agent_row_already_says() {
-        let line = |title: &str| derive(&world(&[("t1", json!({ "title": title, "program": { "name": "Claude Code", "key": "claude" } }))]), &[kid("t1", None, true)], "t1", NOW, 0).line.map(|l| l.text);
+        let line = |title: &str| derive(&world(&[("t1", TerminalRecord { title: title.into(), program: Program { name: "Claude Code".into(), key: "claude".into(), ..Default::default() }, ..Default::default() })]), &[kid("t1", None, true)], "t1", NOW, 0).line.map(|l| l.text);
         assert_eq!(line("Remove the old toast code"), None, "the row says it");
         assert_eq!(line("\u{2733} Remove the old toast code"), None, "marked the same");
         assert_eq!(line("~/src/rundr"), Some("~/src/rundr".into()), "a folder is not the row's title");
@@ -210,9 +208,9 @@ mod tests {
     #[test]
     fn a_running_sub_agent_counts_from_its_start_and_a_done_one_stops_at_its_last_change() {
         let live = world(&[
-            ("t1", json!({ "title": "Fix the build", "status": "working", "status_ms": NOW - 5_000 })),
-            ("t2", json!({ "name": "reviewer", "title": "reading src/lib.rs", "status": "working", "created_ms": NOW - 125_000 })),
-            ("t3", json!({ "title": "cargo test", "status": "done", "created_ms": NOW - 90_000, "status_ms": NOW - 30_000, "program": { "name": "omp" } })),
+            ("t1", TerminalRecord { title: "Fix the build".into(), status: Some("working".into()), status_ms: Some(NOW - 5_000), ..Default::default() }),
+            ("t2", TerminalRecord { name: "reviewer".into(), title: "reading src/lib.rs".into(), status: Some("working".into()), created_ms: Some(NOW - 125_000), ..Default::default() }),
+            ("t3", TerminalRecord { title: "cargo test".into(), status: Some("done".into()), created_ms: Some(NOW - 90_000), status_ms: Some(NOW - 30_000), program: Program { name: "omp".into(), ..Default::default() }, ..Default::default() }),
         ]);
         let kids = [kid("t1", None, true), kid("t2", Some("t1"), true), kid("t3", Some("t1"), true)];
         let a = derive(&live, &kids, "t1", NOW, 0);
@@ -229,11 +227,11 @@ mod tests {
     #[test]
     fn failed_waiting_and_unknown_words_and_a_missing_start_are_told_apart_and_nothing_is_invented() {
         let live = world(&[
-            ("t1", json!({ "title": "x" })),
-            ("a", json!({ "status": "error", "created_ms": NOW - 10_000, "finished_ms": NOW - 4_000 })),
-            ("b", json!({ "status": "blocked", "created_ms": NOW - 3_000 })),
-            ("c", json!({ "status": "thinking-hard" })),
-            ("d", json!({ "status": "done" })),
+            ("t1", TerminalRecord { title: "x".into(), ..Default::default() }),
+            ("a", TerminalRecord { status: Some("error".into()), created_ms: Some(NOW - 10_000), finished_ms: Some(NOW - 4_000), ..Default::default() }),
+            ("b", TerminalRecord { status: Some("blocked".into()), created_ms: Some(NOW - 3_000), ..Default::default() }),
+            ("c", TerminalRecord { status: Some("thinking-hard".into()), ..Default::default() }),
+            ("d", TerminalRecord { status: Some("done".into()), ..Default::default() }),
         ]);
         let kids = [kid("t1", None, true), kid("a", Some("t1"), true), kid("b", Some("t1"), true), kid("c", Some("t1"), true), kid("d", Some("t1"), true), kid("ghost", Some("t1"), true)];
         let a = derive(&live, &kids, "t1", NOW, 0);
@@ -248,7 +246,7 @@ mod tests {
 
     #[test]
     fn a_row_with_no_title_and_no_sub_agents_has_nothing_to_unfold_and_ended_children_are_not_listed() {
-        let live = world(&[("t1", json!({ "title": "  ", "status": "working" })), ("t2", json!({ "status": "working" }))]);
+        let live = world(&[("t1", TerminalRecord { title: "  ".into(), status: Some("working".into()), ..Default::default() }), ("t2", TerminalRecord { status: Some("working".into()), ..Default::default() })]);
         let kids = [kid("t1", None, true), kid("t2", Some("t1"), false)];
         let a = derive(&live, &kids, "t1", NOW, 0);
         assert!(a.is_empty(), "{a:?}");
@@ -258,7 +256,7 @@ mod tests {
 
     #[test]
     fn the_line_falls_back_to_the_sidebars_own_stamp_and_has_no_time_without_either() {
-        let live = world(&[("t1", json!({ "title": "~/src/costs" }))]);
+        let live = world(&[("t1", TerminalRecord { title: "~/src/costs".into(), ..Default::default() })]);
         let kids = [kid("t1", None, true)];
         assert_eq!(derive(&live, &kids, "t1", NOW, NOW - 61_000).line.unwrap().since_ms, Some(61_000));
         let none = derive(&live, &kids, "t1", NOW, 0);
@@ -270,7 +268,7 @@ mod tests {
 
     #[test]
     fn sub_agents_keep_the_trees_order_and_depth_whatever_order_the_records_come_in() {
-        let live = world(&[("t1", json!({})), ("a", json!({ "status": "working" })), ("b", json!({ "status": "working" })), ("c", json!({ "status": "idle" }))]);
+        let live = world(&[("t1", TerminalRecord::default()), ("a", TerminalRecord { status: Some("working".into()), ..Default::default() }), ("b", TerminalRecord { status: Some("working".into()), ..Default::default() }), ("c", TerminalRecord { status: Some("idle".into()), ..Default::default() })]);
         let kids = [kid("t1", None, true), kid("a", Some("t1"), true), kid("c", Some("t1"), true), kid("b", Some("a"), true)];
         let a = derive(&live, &kids, "t1", NOW, 0);
         assert_eq!(a.subs.iter().map(|s| (s.address.as_str(), s.depth)).collect::<Vec<_>>(), [("a", 0), ("b", 1), ("c", 0)]);
