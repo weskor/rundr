@@ -605,7 +605,7 @@ pub fn unavailable_row(s: &mut Rundr) {
     slot.available = false;
     slot.error = Some("ssh: connection reset by peer".to_owned());
     s.poll_automations();
-    let sources = make(s, request("Pipeline failed \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::Workspace, Mode::Hold), 2);
+    let sources = make(s, request("Pipeline failed in box \u{2192} fix it", event_trigger("forge", "checks.failed"), prompt("Fix the failing job."), Scope::Workspace, Mode::Hold), 2);
     let stopped = make(s, request("Agent stopped \u{2192} tell it", event_trigger("agent", "stopped"), prompt("You stopped: say what is left."), Scope::Workspace, Mode::Send), 2);
     fire(s, &stopped, 2, Some(sample("agent", "stopped")), now());
     s.poll_automations();
