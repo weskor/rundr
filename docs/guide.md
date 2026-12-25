@@ -1,665 +1,670 @@
 # The guide
 
-What rundr does and how it behaves, part by part, in detail. New here? Start with the [README](../README.md). How it is built and checked is in [development.md](development.md); the exact behaviour of each surface, for who changes it, in [window-features.md](window-features.md) and [changes-view.md](changes-view.md).
+What rundr does, part by part, and what to do when something does not work. New here? Read [Getting started](#getting-started) and look the rest up when you need it.
 
-- [The sidebar](#the-sidebar): spaces, worktrees, agents
-- [The Changes view](#the-changes-view): review, notes, walkthrough, request
-- [The side panel](#the-side-panel), [the agent panel](#the-agent-panel) and [the Files pane](#the-files-pane)
-- [Open in, worktrees and safe pasting](#open-in-worktrees-and-safe-pasting)
-- [Automations](#automations)
-- [Tools](#tools-rewind-tips-search-in-files-dictation-stories)
-- [Settings, the palette and terminal text](#settings-the-palette-and-terminal-text)
+| Part | Sections |
+|---|---|
+| The window | [Getting started](#getting-started) · [The sidebar](#the-sidebar) · [Tabs and panes](#tabs-and-panes) · [Working in a terminal](#working-in-a-terminal) · [The side panel](#the-side-panel) |
+| Reading a change | [The Changes view](#the-changes-view) · [Review](#review) · [Notes and asking the agent](#notes-and-asking-the-agent) · [The Overview](#the-overview) · [The Walkthrough](#the-walkthrough) |
+| More | [The Files pane](#the-files-pane) · [The agent panel](#the-agent-panel) · [The Repositories page](#the-repositories-page) · [New worktree](#new-worktree) · [Open in](#open-in) · [Automations](#automations) · [Tools](#tools) |
+| Making it yours | [The command palette](#the-command-palette) · [Settings](#settings) · [Notifications](#notifications) · [Updates](#updates) |
+| Look it up | [Keyboard shortcuts](#keyboard-shortcuts) · [Where your files are](#where-your-files-are) · [What leaves your computer](#what-leaves-your-computer) · [When something does not work](#when-something-does-not-work) |
+
+Shortcuts are written for Linux, with the Mac's after them: Ctrl+Shift+P (⌘⇧P).
+
+## Getting started
+
+**What you need**
+
+| Program | What for |
+|---|---|
+| herdr-core (`hc`) | needed: it runs your terminals. rundr starts it when it is not running. The [README](../README.md#install) says how to install it |
+| git | needed for changes and worktrees |
+| `gh` (GitHub) or `glab` (GitLab), signed in | optional: pull and merge requests |
+| Claude Code or omp, signed in with a subscription | optional: walkthroughs |
+
+**The words**
+
+| Word | What it is |
+|---|---|
+| space | a workspace, usually one folder: its tabs, its agents and its changes |
+| tab | one screen of a space, with one or more panes |
+| pane | one terminal in a tab |
+| agent | a coding agent that runs in a terminal, such as Claude Code or Codex |
+| request | a pull request (GitHub) or a merge request (GitLab) |
+
+**A first round**
+
+1. Press the `+` beside **Spaces**, or Ctrl+Shift+N (⌘N). The new space starts in the folder of the terminal you were in.
+2. Go to your project's folder in the terminal and start your agent.
+3. The agent appears under **Agents** in the sidebar. It moves to **Needs you** when it asks something, and to **Done** when it has finished.
+4. Press Ctrl+Shift+D (⌘⇧R) to read what it changed.
+
+Closing the window ends nothing: your terminals and agents keep running, and the next launch shows them again.
 
 ## The sidebar
 
-The sidebar is herdr-app's: the **Spaces** above, the **Agents** below a divider, a footer. Each list scrolls on its own.
+Spaces are at the top, agents below, and a footer with the pages. Ctrl+Shift+B (⌘B) folds the sidebar to a narrow rail and opens it again. Drag its edge to change the width.
 
-```
-Spaces                          +        header; + makes a space
-[H] Office                         ↓71       a space: its avatar, its name, the commits behind (↓, red) or ahead (↑, green)
-[C] Payments API  engi...        a dim subtitle only where it says something: repository · branch
-  ⑂ refunds-as-a-joined-table             a worktree space, nested under its main checkout's: the branch icon
-  ⑂ holiday-banner            ↑3
-    ● !565 in review                     the worktree's open request, under it
-[R] rundr                                 the selected space: the highlighted rounded row
-──────────────────────────────────
-Agents                          ◷        header; the toggle: priority (clock) or grouped by space
-Needs you 1                              the one state with a header; the others follow under it
- ▣ Payments API · Claude... 18m [!]
+### Spaces
 
- ▣ Shop App · Claude Code > ...    16h   ●
- ▣ rundr · Claude Code > ...       3d    ○
-──────────────────────────────────
-⚙ Settings
-+ Add machine
-```
+A row has the space's avatar, its name and one mark:
 
-**Spaces** (`app/src/views/sidebar/mod.rs`; the rules are `spaces.rs`, ported from herdr-app's `defaults/mods/spaces`). A space's name is
-the one it was given, else its terminal's checkout folder, as herdr names it. After the name, dim, only what is unusual: the
-repository and the branch, where the branch is left out when the name already says it or it is `main` / `master`, and the
-repository when the name says it or the row is nested. A detached head says `detached`. The commits ahead and behind
-(`↑N`, `↓N`) are the theme's green and red. They and the branch come from `git status --porcelain=v2 --branch`, run off the
-UI thread (`git.rs`: in this process for a folder here, through the core's `machine.exec` for another machine's), when a
-terminal's folder changes, when a local repository's HEAD, reflog or fetch record changes, and on a timer (60 seconds, while the window is in front)
-for what moves no file, such as a push. A worktree space (a linked checkout of a repository whose main checkout is a space) sits under that
-space, in the main checkout's machine group, with the branch icon in place of an avatar. A space whose branch has an open
-request (in practice a worktree) is a taller row with a second line under its name: a sign and the summary (`!565 in review` on GitLab,
-`#12 in review` on GitHub; the word is the first that applies of draft, conflicts, checks failing, changes requested, checks running, approved, in review),
-the sign being a red disc with a cross for failing checks, conflicts or changes requested, a green one with a check for approved, a ring with a dot in it in review, a dashed ring for a draft, and a half-filled ring while checks run; a summary too long for the sidebar ends in an ellipsis.
-Pressing the line opens that space's Changes view on its Overview (the request's checks and reviewers); pressing the rest of the row selects the space, and a drag that starts on the line drags the row. The line is a button
-of its own and a Tab stop of its own. The folded sidebar has no line (its cells keep the agents' dot; the request is in the cell's tooltip).
-What an automation did there and you have not looked at yet is a bolt: at the end of the request's line, or a line of its own (`Pipeline failed → fix it · 2 h ago`) when there is no request, when it failed (red), and while
-the agent it wrote to works ("working"). Pressing it opens the space's Activity. A checkout whose worktrees are folded away says how many after its name (`Payments API 2 ›`); a press there shows them.
-rundr finds the request itself (`requests.rs` and the crate `crates/rundr-forge/`; `docs/requests.md` says it all): in the background, for each space on this computer whose folder is a
-checkout on a branch with a GitHub or GitLab `origin`, `gh pr list --head <branch>` or `glab mr list --source-branch <branch>` (reads only, whatever the watcher does by itself: rundr writes nothing to a forge; the branch is always an argument of its own, no prompts, 30 seconds at most). Once it has found the request it asks about it by number: first a cheap
-*fingerprint* (state, mergeability, head commit, time of the last update, the checks' figures, who approved, how many comments: one GraphQL query, through `glab api graphql` or `gh api graphql`), and everything
-(approvals, reviewers' states, stages and jobs, unresolved discussions, comments: one more query, with `glab`'s REST endpoints behind it for an older self-hosted GitLab, remembered per host) only when the
-fingerprint moved, or every 30 minutes. A space is polled when it first appears, when its branch or HEAD changes, every 90 seconds while it has an open request and every 5 minutes while it has none, except for 10 minutes after its HEAD commit moved, when it is every 90 seconds too (the window active,
-or inactive for less than 10 minutes), and at once on the palette's "Refresh requests" (`requests.refresh`); at most two polls run at once, a failure waits twice as long each time (up to 15 minutes), a rate limit
-pauses that host (30 seconds, doubling to 15 minutes) and is no failure, 8 failed reads in a row (the network being down and a timeout do not count) stop watching that request until a refresh, and a missing CLI stops that forge
-and a login `glab` does not have for a host stops that host, until the app restarts or a refresh, with one quiet toast per forge or host ("glab is not installed: requests are not watched", "glab is not signed in to
-gitlab.corp.example: run `glab auth login --hostname gitlab.corp.example` to watch its requests"). Settings has "Watch requests"
-(`watch_requests`, on by default) to turn it off. Pressing the dot, or "Open request in browser" in the space's menu, opens the request with the opener a link in
-a terminal uses, only when its address is `https://` on the origin's own host; the row's tooltip adds the request's title. What is worth a toast (and, with Notifications on, a system notification), once each, and not
-on the first look of a request that was already there when the watch started or the branch changed (a request that appears on a branch that was looked at and had none is news from its first read, so what is already failing in it is told): a check fails, the checks pass, the checks that were still running finish after a failure, someone else comments or reviews (your own account, read from `glab auth status` or `gh api user`, is left out),
-the branch starts to conflict, the request is merged or closed (watching it then ends until it is reopened or the branch gets another request). The sidebar line and the Overview keep the state word (`checks failing`) and add the latest event's words after it (`review from alice`,
-`checks passed`) for ten minutes, muted, and then only the state is left; red is for failing checks and conflicts alone. **Tell the agent** is an automation now (`docs/automations.md`: made once for each space that had the old switch on; no switch, menu item or `request.tell` command is left): it sends one short plain-text line about an event to the space's focused agent terminal (held for you in Hold for me), `[rundr] !565: check failed: "test" (stage test). See Overview.`, at most one a minute for a workspace; text sent to an agent is an instruction to it, and with the automation's mode `enter` the agent acts on it without you. GitLab support follows `glab` as t3code uses it (its fixtures are in `crates/rundr-forge/tests/fixtures/glab/`) and has not been run against a real GitLab from the machine it was written on. The Changes
-view's header shows the number as a link, and a chip in Review's header, "merges into <branch>" ("The request merges into <branch>; this view compares with origin/main"), says so when that is not the branch the view compares with. `herdr-mr-watch`
-is no longer needed and its terminal tab can be closed; where it still runs, rundr reads the labels `mr-watch.space`, `mr-watch.summary` and `mr-watch.status`
-of its terminal (herdr-app's `spaces-mr` mod reads the same) for the spaces its own watcher has nothing for (another machine's, or the watcher off). With more than one machine
-known, each machine has a header (a fold, its state when it is not connected, its own `+`). Rows drag to reorder among the rows of their own level, a row with a request line (two lines tall) like any other. **Folders** sort the spaces of a machine (one level; `ui.json`, never synced): make one from a space's menu (Move) or the palette, drop a row on its head or beside a row that is in it, and drag the head to move the folder; the spaces in none stay on top. Pressing a folder's head folds it, and the chevron that takes the avatar's place under the pointer (or `←` and `→` on the row) folds the worktrees of a repository to a `+2`. A fold never hides the space you are in, and its row says the most urgent state it hides, with the names in the tooltip. Two spaces of one name are told apart by their parent folder, else their branch, else their folder. A new space waits up to 1.5 seconds for its git facts before it is listed, so a worktree appears under its repository instead of jumping there.
-A right-click opens the space's menu; a double press renames it.
+| Mark | Meaning |
+|---|---|
+| red dot, spinner, dot | an agent there needs you, is working, or is done |
+| clock | an automation holds a message for you |
+| `↑3`, `↓2` | commits ahead of or behind the branch's remote copy |
 
-**Agents** (`agents.rs`, from herdr-app's `defaults/mods/agents`). Rows are the agents with a pane, those that need you first,
-under a header, then done, working and idle in that order without one, or (the toggle) grouped by space. When an agent's state changes its row slides to its new place. A row: the program's icon, the space's name, the dim
-` · <program> > <title>`, and its mark (how long it has been so is in the tooltip): a dot for done, a ring for idle, the
-working spinner, a `!` pill for a blocked agent. A done agent you are looking at keeps its place until you leave it, as in herdr-app.
-A row focuses its terminal; right-click to go to it, peek, open its changes, pin it to the top or end it; sub-agents hang under their parent (pressing one peeks;
-**Keep as tab** is in its menu), and a parent takes its most urgent sub-agent's place. The choice of sort is saved in `agents.json`.
-`agent.next` / `agent.prev` walk the agents in the order shown; a blocked agent is never hidden.
+The tooltip has the rest, such as the folder and the branch. A Changes button appears when you point at the row; its tooltip says how many files you have viewed.
 
-**Footer.** `Settings` opens the Settings page. `Add machine` is herdr-app's `machine-add` mod (`machine_add.rs`): the hosts of `~/.ssh/config`
-to pick from, or how ssh reaches it typed in, each added with `hc machine add <target> --json`. When the machine needs something
-first (herdr-core installed there, a password, a new host key) the same command runs in a terminal of the core, shown over the
-window, where the person answers it. A Mac that was added gets herdr's one note: macOS asks on its own screen before anything reads Desktop,
-Documents or Downloads.
+**The second line** is the open request of the space's branch, such as `#12 in review` or `!565 checks failing`. Press it to open the [Overview](#the-overview). What an automation did there, and you have not looked at yet, shows as a bolt; press it to see what it did.
 
-**The rail** (the sidebar folded, or dragged narrower than 160 points) shows a number per space, in the order the Spaces list shows, with a mark where an agent in it
-is working, needs you or is done; the numbers are those places: `space.select` by number (Alt+1…9), `space.next` and `space.prev` use that order. The footer's
-two entries are icons there.
+| Sign | The request |
+|---|---|
+| dashed ring | is a draft |
+| ring with a dot | is in review |
+| half-filled ring | has checks running |
+| green check | is approved |
+| red cross | needs work: failing checks, conflicts or requested changes |
 
-### The window around it
+**What you can do**
 
-As in herdr-app, the sidebar runs the window's whole height down the left, and the titlebar (the space's tabs, new tab,
-and the Changes button) is a strip over the panes, right of it:
+- Double press a name to rename the space. Right-click a row for everything else.
+- **Worktrees** stand under the space of their main checkout. `←` and `→` on the row fold and show them. Folded, their number is after the name (`2 ›`).
+- **Folders** keep spaces together. Make one with **Move › New folder…** in a space's menu, or drag a space onto a folder. Removing a folder keeps its spaces.
+- Drag a row to reorder. A space and its worktrees move together.
 
-```
-┌───────────────┬────────────────────────────────────────────┐
-│ ●●●        ▣  │ ▸ tab  tab  +                   ⑂ Changes  │  one band, 44 points tall
-│ Spaces      + ├────────────────────────────────────────────┤
-│ rundr  …      │ panes                                      │
-└───────────────┴────────────────────────────────────────────┘
-```
-
-The sidebar's top strip carries the macOS traffic lights (left, over bare strip) and the toggle that folds the sidebar
-to its rail and opens it again (right, as in herdr-app). Both the strip and the tab strip's empty stretch move the
-window and a double press zooms it (macOS follows System Settings); a button in either keeps its press, and nothing
-that is pressed or read sits under the traffic lights. On macOS the rail is as wide as the lights need (80 points, in
-herdr-app 76); there they fill its strip, so the toggle is in the head row below, beside New space. In full screen the
-lights are gone, and the rail is 52 points again. On Windows the caption buttons are at the right end of the tab strip
-(rune keeps clear of them); on Linux the native frame stays. The sidebar's right edge (the full height) drags to resize,
-and folding, resizing and the panes beside it move on the kit's folding spring as before. rundr has no hidden sidebar:
-it is open or the rail (herdr-app's Cmd+B hides it; here `sidebar.toggle` folds it to the rail).
-
-A tab in the strip says what is in it: the name a person gave it (a double press renames), else what its terminal says it is doing (a task, not a folder, a `user@host` or a shell's name), else its program, else its
-number; two that would read the same are told apart ("zsh", "zsh 3"). Each tab is as wide as its title needs, between 128 and 224 points; a full strip shrinks them together towards 128 and then scrolls.
+**Machines.** **Add machine** in the footer adds a computer you reach over ssh: pick a host from `~/.ssh/config`, or type how ssh reaches it. If it asks something first, such as a password, a terminal opens for you to answer. With more than one machine, each has its own heading. Changes, Files, worktrees and "Open in" work for spaces on this computer only.
 
 ### Space avatars
 
-A space has herdr-app's avatar: an 18-point rounded square in the space's colour with the first letter of its
-name (upper-cased; `?` for no name; the name is the space's own, else its folder's, as in herdr-app). Rules, from
-herdr-app's `repo:defaults/mods/spaces/main.js` (the picker draws the same):
+A space's avatar is a coloured square with the first letter of its name. The colour is given once and stays when you rename, add or close spaces. There are six colours, and a new space gets the one used least.
 
-- A colour is **kept per space id**, never derived from it: one of six hues (herdr-app's names `ansi6 ansi3 ansi4 ansi5
-  ansi2 ansi1`, teal, orange, blue, purple, green, pink) or a picked `#rrggbb`. A space seen without one gets the hue the
-  fewest spaces use, once (the first in that order on a tie), spaces taken in the order of the layout; the entry of a
-  space that no longer exists is dropped. Closing, adding or renaming a space moves no other colour. A space named `~` (the
-  home folder) gets none and shows the first hue.
-- herdr-app keeps its colours in its own folder (`shared.json`, key `space.colors`; `$HERDR_APP_HOME`, else
-  `~/.config/herdr-app`). rundr keeps its own in `$RUNDR_HOME/space-colors.json` (same shape) and takes herdr-app's colour for every
-  space it names, reading its file (never writing it) when it changes; so on one machine the same space is the same
-  colour in both. A space herdr-app has not coloured yet is coloured by rundr with the same rule over what rundr
-  has, and follows herdr-app's colour once it has one: until then the two may differ, as two herdr-app installs would.
-- rundr's letter is dark ink (the kit's black), not herdr-app's white: white on the hues is 2.8 to 3.4:1; the dark letter is
-  6.2 to 7.5:1 (the table is in `docs/window-features.md`, "Space avatars").
+If you also use herdr-app, a space it has coloured has the same colour in rundr. rundr reads herdr-app's file and never writes it.
 
-Where it is: in front of every space that is its own entry in the list (a worktree space nested under its checkout has the branch icon instead), and on the rail.
-Sub-agent rows have none, and the rail has numbers, as herdr-app's does.
+### Agents
 
-## The Changes view
+Agents are grouped by what they are doing: **Needs you**, **Done**, **Working**, **Idle**. The button beside the heading groups them by space instead.
 
-What a worktree space has done, read in the window: `merge-base(target, HEAD)..HEAD` of its folder, committed work only, where the target is the branch it will merge
-into: the repository's default branch (`origin/HEAD`, else `origin/main`, `origin/master`, `main`, `master`), or the branch's own upstream when that is another
-branch (`--track origin/develop`). A pushed branch is not compared with its own remote copy, so it keeps its commits and diff. The Overview says which: "3 commits · vs
-origin/main". The sidebar's ahead number is the tracking branch's and is a different number. Open it with the palette ("Open changes"), the space's right-click menu,
-or `change.open` (Ctrl+Shift+D; ⌘⇧R on a Mac, where ⌘⇧D splits down), or the button at the right end of the titlebar, which opens and closes the side panel (beside it, while the panel is closed, the number of files left to view: press it for Review). The view is a **panel of the space's side region**, beside the terminals (see "The side panel" below), under a strip with a tab for each of its views (Review with the count of its files, Walkthrough, Overview).
-It is rundr's own: it is kept in `ui.json` (and so is there, open or closed, after a restart) and is never part of the layout the core syncs, so no other client sees it. The terminals stay on screen on the left and keep the keyboard until the panel is clicked or asked for.
-The titlebar's button closes the panel; `q` in the view (after it has taken off whatever is over the diff) and `change.close` close the view's tab; Escape never closes it: with nothing over the diff left to take off, Escape gives the keyboard back to the terminal and the panel stays. Maximised (below), commands that act on "the shown tab" or "the focused pane" (rename, put away, split, close or zoom a pane, `pane.go`, `pane.swap`, …) are refused rather than acting on a terminal hidden behind the panel.
-Its mode and its cursor are in `ui.json`, per space, and are never part of the layout the core syncs. It reads this computer's
-repositories only; a space on another machine says so.
+- Press a row to go to that terminal. Alt+Down and Alt+Up (⌘] and ⌘[) go through the agents.
+- The small arrow at a row's end shows its last activity and its sub-agents. Press a sub-agent to peek at its terminal.
+- The right-click menu has **Peek**, **Open changes**, **Pin to the top** and **End terminal**. A sub-agent has **Keep as tab**.
 
-Review is a diff with syntax colours, unified or split. There is no row for a hunk's header: the signature git found above a hunk is the faint text of the "N unmodified lines" row above it, or a label row of its own where no row is folded above it. Lock files, deleted files and binary files start collapsed. A thin **hunk rail** along the diff's right edge shows the whole change at once: a band where lines were added or removed, a tick where a note or a thread sits, a tick where find matched and a box for the part in view; a click on it jumps there, a drag scrubs, a hover says where it is (it is left out when the diff fits its view and in a column under 240 pt). Keys
-(single keys are in the `change` section of `keys.json`; sequences are in `keys.json` too (the keys help lists them, the Settings page records them)): `j` `k` rows, `gg` `G` ends, `Ctrl-d`
-`Ctrl-u` half a page, `]c` `[c` hunks (to a hunk's first line), `]` `[` files, `/` opens the find bar and `n` `N` go to the next and previous match (Enter in the bar goes to the next, Escape closes it), `Enter` or
-`z o` on a row of unmodified lines opens them (the file's two texts are read from git then), `z k` and `z j` on it open 20 more unchanged lines up or
-down (its button opens twenty at each end), `z a` collapses a file, `z R` and `z M` expand and collapse every such row, `M` marks the file under the cursor viewed, `1`
-Review, `2` Walkthrough, `3` Overview, `p` and `space p`, `space m`, `space s`, `space u` in the walkthrough (see "Keys: one grammar" in changes-view.md; `?` lists every key of the mode), `q` closes the tab (Escape takes off what is over the diff, a selection or an open input, and never closes it). Tab is never bound.
+### The footer
 
-What has been seen and what has been viewed are kept, and they are two measures (changes-view.md, "What progress means"). A changed line is **seen** once it has stayed in view for 600 ms (`RUNDR_EXPLAIN_DWELL_LINE_MS` sets another dwell, in
-milliseconds, for a scene or a test only: a normal launch ignores it) while the window is active, the view is in front in Review with nothing over it, and the person has **moved in the diff** since Review was entered
-(`j`, `k`, `ctrl-d`, `ctrl-u`, `gg`, `G`, `]c`, `[c`, `]`, `[`, or a wheel or trackpad scroll; a mode key, a hop between sources, a press on a header or a link and opening a dialog are not movement, so passing through Review marks nothing). Seen lines carry a thin mark in the gutter and nothing more: a
-file is **viewed** only when you say so, with its box (in its sticky header), the toolbar's viewed toggle or `M`. A viewed file has its box checked and a check in the tree, Review's toolbar says how many files are viewed beside the cursor's place (`4/12 · 3 viewed`), and a space's sidebar row a progress ring of the files viewed that opens its view. Lock files, deleted
-files and binary files are not counted, nor is a file whose type changed (a file that became a symlink, or the reverse: git prints it as two sections, which can never be read as one). Coverage is saved in the change's session folder, `$RUNDR_HOME/explain/sessions/<repo>/<base>..<head>/`
-(`coverage.json`, written atomically a moment after the last change, and when the view closes, the space is switched or the app quits). When the
-session has a `walkthrough.json`, each of its steps is **done** once you arrived at it by hand and stayed for the step dwell, or its hunk is marked (marking a file viewed marks every hunk of it); scrolling past does not do it.
-Walkthrough mode lists the steps (`space s` moves the keys into the list; below).
+**Repositories** (with the number of requests that wait for you), **Automations**, **Settings** and **Add machine**. A row **Update rundr** appears above them when a new version is ready.
 
-Review has a **file tree** beside the diff, drawn as OpenCode draws its Review tree and in the manner of Pierre's `@pierre/trees` beside `@pierre/diffs`: the files of the change as one outline (a
-chain of folders that hold nothing else is one row, `crates/rundr-explain/src`). A row is what a file is: a grey type badge and the name, with no counts (a file's `+N −M` and its notes are in the row's tooltip), a letter only
-for a file that is added, deleted or renamed, and a viewed file faint with a check where the letter would be. The highlighted row follows the diff: the file under the cursor, or the one pinned in the sticky header while the wheel scrolls,
-with its folders open and in view. A press on a file, or `Enter` on it, puts the diff's cursor on that file's header (expanding it) at the top of the view; it is
-a jump like any other, so the tree never marks anything as read. The field above the tree filters it by path, and the funnel at the field's end lists **Changed files** (the default) or **All files** (every file at the head of the change, the list `space f` reads: a file the change does not touch opens as the whole-file buffer) and the kinds of file (below). `space t` shows or hides the tree (the
-toolbar's toggle does too, and it is in the palette as "Toggle file tree"; the choice is kept per space in `ui.json`), `space o` moves the keys into it and
-back: there `j` `k` move, `h` `l` close and open a folder, `Enter` selects, `/` focuses the filter and Escape gives the keys back (the
-arrows, Home, End and the page keys are the kit's). The tree hides itself where the Changes view is narrower than 900 points, comes back when there is room, is never drawn where it would leave the diff less than 480 points
-(it gives up width first, down to 200), and Walkthrough mode does not show it; `space t` opens it by hand in a narrow view as long as the diff keeps its 480. Below OpenCode's 768 pt breakpoint it is not beside the
-diff but a sheet over it, which the toggle (or `space t`) opens and a press on a file or on the scrim closes.
+## Tabs and panes
 
-**Diff options** are a submenu of the header's `⋯` menu (in Review): *Hide whitespace changes*, *Hide test files* (below), *Wrap lines*, *Show discussion* (only for a space that has a request) and the layout (Unified, Split; below). Each has a key (`space w`, `space h`, `space l`, `space d` and `space v`; listed in the keys help) and a
-palette command (`change.option` with `whitespace`, `tests`, `wrap`, `discussion` or `layout`; "Toggle hide whitespace changes", "Toggle hide test files", "Toggle wrap lines", "Toggle the request's discussion", "Toggle split view"), and is kept in `settings.json`
-(`change_hide_whitespace` and `change_hide_tests`, off by default, `change_wrap_lines`, on by default (the older `change_next_wrap` is still read), `change_discussion` and `change_layout`); the Settings page's Changes section has a row for each. **Hiding whitespace changes** is a display filter over the same diff, so hunk
-ids, notes and what `coverage.json` holds do not change: in a run of removed lines followed by added ones, a removed and an added line that are equal once every
-whitespace character is taken out (indentation, trailing spaces, tabs against spaces, a CRLF against an LF) are a pair, taken greedily in order, and a blank line
-added or removed with no partner is whitespace only too; a moved line is not a pair. A pair is drawn as one row, the new text with no tint and no change bar;
-a hunk whose every change is whitespace only is collapsed to one row, "whitespace only · N lines", that a press opens. A file's
-`+N −M` stay the real figures. While the option is on those lines are in no total (the figure carries a caveat mark that says how many whitespace-only lines are not
-counted), dwell never marks them seen and nothing is written for them, so turning it off puts them back unseen. **Wrapping lines** wraps a long line inside the text column, so
-nothing scrolls sideways (with it off, the wheel and the trackpad scroll the diff left and right, and `z l` and `z h` move it eight columns); a wrapped line is still one row for the cursor, the selection,
-a note, a search match and the coverage, and the width follows the diff column (the file tree open or closed, the window's size).
+- **Tabs.** `+` or Ctrl+Shift+T (⌘T) makes one. A tab shows the name you gave it, else what its program says it is doing. Double press to rename. **Put away** in its menu hides a tab that keeps running; it comes back when an agent in it needs you.
+- **Panes.** Split right with Ctrl+Shift+O (⌘D) and down with Ctrl+Shift+E (⌘⇧D). Drag the line between two panes to resize them. **Zoom pane** shows one alone.
+- **Drag** a tab along the strip, onto a pane or onto another space. Drag a pane's header onto another pane to put it beside or swap them, or onto the strip to make it a tab. Escape puts everything back. No move ends a terminal.
+- **Floating pane.** Ctrl+Shift+I (⌘⇧I) lifts a pane into a card above the others, and it stays there in every tab of the space. It can be moved, resized, made small and docked again. One pane floats in a space.
+- **Back and forward** go through the places you were: Ctrl+Alt+Left and Right (⌘Ctrl+Left and Right).
 
-**Split layout.** Review draws a changed line either unified (the default: a removed line above the added one) or **split**, as t3code and Pierre's diffs offer: the old text on the left and the
-new on the right, each half with its own bar, line-number gutter and text column. A removed line shares a row with the added line it was replaced by (the pairing is the kit's, the one that marks
-the words that changed inside both lines, which are marked on both halves), a pure removal has an empty right half and a pure addition an empty left one, and an unchanged line is the same text on both halves.
-A file with one side only (added, or deleted) is drawn unified, in one column across the width. It is a
-presentation of the same rows and not a second model: hunk ids, line indices, coverage (a row that has been in view for the dwell marks both of its lines seen; the figures are the unified layout's), notes, the selection and
-the search are the same. `j` and `k` move by row, so a pair is one stop; a press on a half's number selects that half's line (Shift extends, `V` then `j` and `k` stretch by a row, and a note is written on the old line when the
-selection was made on the old half and on the new line otherwise); a note's card and the composer hang under the pair's row; a search match is on either half; hiding
-whitespace changes makes a whitespace-only pair one untinted row, old text left and new text right; wrapped lines wrap in each half's own column and the row is as tall as the taller half.
+**Closed something by mistake?** A closed pane, tab or space keeps running for 10 seconds. Press **Undo** in the notice, or Ctrl+Alt+Z (⌘⇧T), and it comes back as it was. Settings › Terminal › "Keep closed terminals for" changes the time or turns it off. After it the terminals end, agents too.
 
-The choice is `change_layout` in `settings.json` (`"unified"`, the default, or `"split"`), set by the Diff options menu (Unified and Split), `space v` and the palette ("Toggle split view",
-`change.option` with `layout`). Split needs a diff column of two halves of 420 points (the Changes view's card less the file tree): where there is less, the view is drawn unified, the menu says
-"Split needs a wider view" under Split, and the choice is kept, so split comes back when the tree is closed or the window widened (a column that has not been laid out yet counts as wide).
+**A narrow window** shows one pane at a time, with a row of chips to switch, and the sidebar becomes a drawer. Widen it and everything is back.
 
-**File ticks.** A file has a checkbox in its sticky header and a viewed toggle in Review's toolbar, for files that count (not lock, deleted, binary or type-changed files). A file is *viewed* when you tick it or when every hunk of it
-that counts is marked; ticking it (the box, the toggle or `M`) marks every hunk and **collapses** it to its header, dimmed, with the box checked, and the cursor goes on to the next file's header; unticking it takes the marks off (the lines you saw stay seen) and
-expands it. A file whose lines were all seen by scrolling is **not** viewed and is not collapsed (no jump while reading); `M` or the box views and collapses it. `Enter` or `z a` on a collapsed file opens it without unticking, and `]` `[` stop on it
-as on any file. The toolbar's index reads `4/12 · 3 viewed`, and the tree's rows show the same check. A session saved before this rule, whose file was ticked by scrolling alone, loads with those files not viewed and a toast says so once ("Files now count as viewed only when you tick them"). **Updated since you viewed it:** `coverage.json` has an optional `files` map (`path → { viewed, digest }`, the
-digest being 12 hex of the sha1 of the file's hunk ids in order; old files and old readers do without it). When a refresh loads the newer range, each file that was viewed keeps its tick, and
-stays collapsed, if its hunks are the same, and otherwise comes up open with an "Updated" badge ("Pushed to since you viewed it"), its box empty, the hunks whose id is unchanged
-keeping what was marked and the new ones not. Ticking the file clears the badge; a file that is new in the range has none. The
-carry is a refresh's, as coverage and notes are: a view opened afresh on a newer range of the branch starts from its own, empty, session.
+**A new terminal** that is slow to start keeps what you type for 2 seconds. After that it says "Still starting…" and drops the keys, so nothing is typed later by surprise.
 
-**Richer steps.** A step is no longer one quoted run of one hunk. It has 1 to 4 `excerpts` (`{ hunkId, hunkRef, path, lineStart, lineEnd, excerpt, caption, notes }`) from any files and hunks, two of which never share a line of one hunk; the generator asks the model for one to three, with a `caption` of at most 120 characters that says why this excerpt is shown, and 0 to 4 `notes` per excerpt (`{ line, title, body }`: `line` counts from 0 inside the excerpt, `title` at most 60 characters, `body` at most 280), which hang under their lines. A `look` may state a `kind`: `tradeoff` ("A tradeoff to weigh"), `contract` ("A contract to check"), `product` ("A product call"), `risk` ("A risk to judge", what a look with no kind is) or `accessibility` ("An accessibility call"); Read's callout says it when the walkthrough states one. `also` (0 to 8 `{ path, note }`) lists files the step is about but does not quote and counts as placing them for the every-file rule (a file in `also` and in a `rest` group is allowed; `rest` wins for grouping), and `questions` (0 to 3 texts of at most 160 characters) are what the reviewer should be able to answer after the step. Each excerpt is checked against the diff exactly as the single one was (its lines contiguous in the hunk the model named, markers and text exact, never blank-only); every new rule has its own reason in the retry prompt (a note line outside its excerpt, overlapping excerpts, too many, an unknown kind, an `also` path that is not in the diff, a question that is too long, …); steps stay 3 to 6 and a failed second try still ends in the summary. Everything is optional and the first excerpt is always mirrored by the step's own `hunkId … excerpt` fields, so a file written before this loads and is written back byte for byte, and one excerpt with no caption and no notes is stored the old way. A step counts as read when every changed line of every excerpt is seen or its hunk is marked (one excerpt read out of two is not enough); the Summary lists every excerpt's `path:lines` and the lettered notes under a look step; `w` and the step list find the step through any of its excerpts. Read draws each excerpt as a card under its caption with its notes under their lines, and then the `also` files and the questions; Play shows the excerpts in its code pane, under a header with "Open in Review"; the step list names a step's file after its title.
+## Working in a terminal
 
-**Look closely, and the rest.** A walkthrough can say which steps need a person and which files do not. A step may carry `look: { "reason": "…" }` (10 to 200 characters; at most half of the steps, rounded up): a behaviour change, a trade-off, a risk, a contract others rely on. It shows as an eye at the right of its row in the step list, whose tooltip is the reason, and as a callout with the look's kind and its reason at the top of its page in Read. The walkthrough's `rest` (0 to 6 groups of `{ "title", "note", "files" }`: renames, moves, generated files, snapshots, lockfiles, bulk find-and-replace, fixture churn) is listed under the steps in the step list as **The rest**: a row per group with its title and file count (the note is its tooltip), a group opens to its files, and a press on a file goes to that file's header in Review. A group is checked once every file of it that counts toward coverage is ticked; a group of lock files and deleted files has nothing to read and no check. After the last step Read's button is "The rest →": a page that lists the groups with their notes and files (a press on a file opens it in Review; previous goes back to the last step). `] l` and `[ l` in Review jump to the next and previous look-closely step's first line, in the diff's order. A look step counts as **done** when its hunk is marked, or its lines were seen through a manual arrival at the step that stayed for the dwell (`via.walkthrough`) and not only by scrolling past in Review or by auto-play; the summary (`space e`) has a "Look closely" section that lists those steps, the ones not done yet first, with `2 of 3 look-closely steps done`. Both fields are optional and left out of the file when empty, so a `walkthrough.json` written before them loads and saves as it was. The generator asks the model for both and completes the coverage itself: every changed file of the diff is in a step or in exactly one `rest` group; files the model left out are appended, in diff order, as a final group **Not covered by the steps** ("The walkthrough did not place these files."), and the lockfiles, binary, deleted and too large files it was never shown as **Not shown to the model**. A file it names that is not in the diff, a file in two groups, a group with no files, a bad `look` or more than half the steps marked are failed checks (the retry's reasons).
-Walkthrough mode plays the walkthrough as a lesson (its keys are in the keys help), as Read (a page per step, below) or Play: the diagram's stage, the narration with the word being spoken lit, a transport capsule (play or pause, a scrub line with a dot at each step, the speed) and the step's code in a pane beside them (under them below 1000 pt; the code's header says "Open in Review", and `Enter` does the same). The divider between the panes drags, `=` and `-` move it from the keyboard and `\` gives it back to auto; where it was left is kept in `ui.json` as `walk_split`. On macOS it is **spoken**: the narration is read aloud by the system voice (`speak_narration` and `narration_voice` in `settings.json`, see above) and the lit word follows the voice, not a timer, so the two cannot drift. Play and pause pause and resume the voice; next, previous, a press in the step list and replay stop it and speak the new step from its start; the speed button (1x, 1.25x, 1.5x, 2x) sets the voice's rate, and changing it mid-step goes on from the word being said; the speaker button next to the speed (and `space u`) mutes and unmutes. Muted, with no speech engine, with `RUNDR_NO_SOUND=1`, or if the voice does not start within 5 seconds (a toast says so; a voice that starts but names no word for 2 seconds hands the highlight back to the schedule for that step), the narration plays in silence at its schedule's pace, as it always did. Speech stops when the view closes or loses the player, the tab or space changes, and when rundr quits. With no walkthrough, or only a summary, it has a **Generate
-walkthrough** button (also the palette's "Generate walkthrough", and "Regenerate walkthrough…" in the header's `⋯` menu once one exists; no key does it): it runs the generator of
-`rundr explain generate` in the window, with your subscription login (Claude's, or omp's) and no API key, shows its phases with a **Cancel** button, and replaces an existing
-walkthrough only after the "Regenerate walkthrough?" dialog and only if the new one passes its checks; a failure of the model CLI is a toast and leaves the file
-as it was. The view keeps the range it loaded; when the worktree has newer commits it says "Newer commits available" and **Refresh** takes them, carrying
-coverage and notes over for the hunks that did not change (notes whose hunk is gone are kept and listed as unanchored). A linked worktree that has commits its target lacks
-and no session yet shows a quiet empty progress ring in its sidebar row (the chip is a ring, with its numbers in the tooltip); pressing it, or "Open changes" in the row's menu, opens that space's view.
+- **Copy and paste**: Ctrl+Shift+C and Ctrl+Shift+V (⌘C and ⌘V), or the right-click menu.
+- **Pictures**: paste one from the clipboard, and rundr saves it to a file and pastes the path, which an agent can read.
+- **Find**: Ctrl+Shift+F, or "Find in terminal" in the palette. Enter goes to the older match, Shift+Enter to the newer.
+- **Jump between prompts**: Ctrl+Shift+Up and Down. Your shell must mark its prompts (OSC 133); rundr says so when it does not.
+- **Ports**: when a program in the terminal listens on a port, the pane's header shows it, such as `localhost:5173`. Press it to open your browser. This does not work for terminals on other machines or for programs in a container.
 
-**A walkthrough that outlives its range** (`rundr_explain::lineage`; `crates/features/walkthrough/src/stale.rs` is what it looks like). A session belongs to one range, so after a push or a new commit the new range has no
-`walkthrough.json`. When the view loads (or refreshes) a range whose session has none, it looks for the most recent walkthrough of the same branch lineage (a session of the same
-repository whose head is an ancestor of the new head, or, after a rebase, whose `session.json` records the same branch name (`branch`, an optional field written from now on); never a `summary`,
-never another repository's) and writes a **re-fitted copy** into the new session with the store's atomic no-replace publish (a file that is there is never touched or read; the original stays in its
-own session byte for byte). Each excerpt is looked for in the new diff, in the hunks of its own file (the new name where the diff reports a rename), as a contiguous run with the same markers
-and text: found, it takes the hunk and line numbers it has now (`hunkId`, `hunkRef`, `lineStart`, `lineEnd`; its notes follow it); not found, it is marked `stale: true` and keeps its old text. `also` and
-`rest` entries whose file left the diff are dropped, the files the diff has that the walkthrough never placed go to a generated rest group "New since the walkthrough", and `meta.staleFrom`
-(`base`, `head`, `generatedAt`: the first writing) says where it came from. A walkthrough with `staleFrom` or a stale excerpt is **stale**, and the window says so: a chip at the right of the header in Review and the Overview, in the caveat style ("Walkthrough out of date"), and a row at the top of Walkthrough's step list, whose popover says "Written for 5a9c1e0 · 14 of 17 excerpts still match · 3 new files" and has **Regenerate walkthrough** (the ordinary generate path: with a file there the "Regenerate walkthrough?"
-dialog asks first and only its **Regenerate** button forces; no key starts it). A stale excerpt is drawn collapsed as one row, "This excerpt no longer matches the change", with a disclosure that shows the old text dimmed; it is
-not a place in the diff (not jumpable, nothing seen, its notes have no letters). A step with no live excerpt is *outdated*: struck through in the step list with "outdated", skipped by next, previous and auto-play unless it
-is picked directly, never "covered", and not counted in "x of y steps done" (coverage rules use only live excerpts). `rundr explain generate` for a range whose only walkthrough is a carried stale one exits 3 without
-`--force` and says it is a carried, stale walkthrough; with `--force` the ordinary rules apply. The summary says "Walkthrough written for 5a9c1e0; 3 excerpts outdated".
+On a Mac, find and prompt jumps have no key until you [give them one](#change-a-shortcut).
 
-**The Read layout** (`walk_layout: "read"`, the default; `crates/features/walkthrough/src/read.rs` is what it does, `crates/features/walkthrough/src/readview.rs` what it looks like). Walkthrough mode shows one step per page, centred in at most 696 pt and scrolling vertically, beside the list of steps. The arrows to the previous and next step (their keys, `h` and `l`, are in their tooltips; Play has the same two) and the Read | Play control are in the header of the step list or, where the list is folded (below), in the page's header beside "Step n of m". Then the step's title and its narration as plain prose; a callout in the warning tone with an eye, the look's
-kind ("A tradeoff to weigh", "A contract to check"…) and its reason; a collapsed "Map · 6 nodes" row (`space m`) that opens the diagram at the step's state with every edge of the step drawn
-whole; then each excerpt as an inline card: its header (file icon, path, `+N −M`; pressing it opens the excerpt in Review), its caption above it in muted
-words, its code, and its notes (the walkthrough's and your own) hanging under their lines as in Review. "Also in this step" lists the step's `also` files (icon, path, the note muted, `+N −M`): a press on one, or `Enter` on its
-row, opens it in Review. "Questions to consider" shows each question as a quiet row: a press asks it, and "Ask about this step" asks nothing. Asking sends `[rundr] step 3 "<title>" (<path>:<lines>): <question>` to the space's agent terminal where the space has one (you pick
-where it has several, or "Always use this agent for this workspace" picks for good), by the same rule as asking about a selection (below): it is your own press, so it needs no automation, it is not held to
-the automations' one message a minute, and the core submits it; where the space has no agent it copies the same text and a toast says "No agent in this space · question copied".
-Nothing here makes a walkthrough. After the last block the pager has one filled button, at the right: "Next step →", on the last step "The rest →" (a page listing the groups in the same list style) where the walkthrough has a rest,
-and on the last page "Finish walkthrough", which opens Review with the summary over it; Previous is a quiet button on the left. Keys: `l` `Right` next page, `h` `Left` previous, `j` `k` `ctrl-d` `ctrl-u` `gg` `G` scroll the page, `]c` `[c` move between the blocks (the excerpts,
-the also-files, the questions), the up and down arrows move inside a list (the lines of an excerpt, the rows of a list), `Enter` acts on what has the cursor (an excerpt opens in Review, an
-also-file opens in Review, a question is asked), `c` on a focused line writes a note on it (the composer opens under the line, the note is Review's too), `space m` the map, `space p` the layout, `p` speaks the
-step or pauses it where the system speaks (elsewhere it does nothing; Read never advances by itself, and the words light up only while it speaks), `space u` mutes, `1` `2` `3` the modes: `space` is the leader in every mode and never plays. Coverage keeps the player's
-honesty: a page is done only for a manual arrival (`l`, a press in the list of steps, the pager's buttons, `w` from Review), and an excerpt's changed lines are marked seen (`via.walkthrough`) once that
-excerpt has been in the viewport for the step dwell with the window active (at least half of it, or half the viewport where it is taller); scrolling past faster marks nothing, and the step list's check
-appears when every excerpt of the step is covered; a done step ticks no file, and the step list's header counts the steps done.
+### Safe pasting
 
-**The step list as a dropdown.** Where the Changes card is under 900 pt wide, the list is not drawn: "Step n of m" in the page's header is a button that opens the steps as a popover, in
-Read and Play alike (`space s`): a head ("Steps" and how many are done), a row per step (its number, its title, the eye of a look-closely step and a check once the step is done) and the groups of the rest;
-`j` `k` and `Enter` pick, Escape or a press outside closes it.
+rundr asks before a paste that could run commands by itself: several lines, or control characters, into a program that does not handle pastes as one piece. The question shows the text. One line is pasted without its line break, so it never runs by itself. Settings › Terminal › "Ask before pasting commands" turns the question off.
 
-**The header.** Two rows of 48 pt. The side panel's strip has the three modes as tabs (`Review 4 · Walkthrough 2/4 done · Overview`). Under it is one row of the mode's own controls: on the Overview the request's number as a quiet link with its state, on the others, while a check fails, what fails (a press shows the checks), and at the right the notices as chips (newer commits, a walkthrough out of date, files changed on disk: only while there are any), a spinner while something is read or written, and the `⋯` menu. What is read (All changes, a commit, the uncommitted changes) is a control at the left of Review's row. There is no hint line: the keys are in tooltips, the menu and the keys help. Where the toolbar is short of room it gives controls up in a fixed order and they become items of the `⋯` menu, so every control stays reachable.
+### Links and paths
 
-**Caveat marks.** Wherever a figure is partial or something was left out, a 14 pt warning glyph (`caveat::mark`) stands next to it and its tooltip says exactly what: whitespace-only lines not counted
-(Review's figure), hunks the model did not see (omitted for size, or cut: `meta.omittedHunks`, `meta.cutHunks`, which the generator records) in the header, files the generator appended to
-"Not covered by the steps" (`meta.appendedFiles`), a repository search that hit its cap, a file buffer cut at 2 MB, removed lines not credited in a commit's view, a request's checks list that hit the page cap and
-coverage carried over from an older range (in memory only, so a restart forgets it). The commit picker and the Overview's commit rows tick a commit whose files are all viewed (in its own view, or, for a commit that removed nothing, the files of All changes that hold its added lines)
-(a half mark, "Removed lines count in All changes only", where it also removed lines), a line in All changes that was seen through a commit has the tooltip "Seen in commit <sha7>", and the
-summary's rows (Look closely among them) go to the first thing unread.
+Hold Ctrl (⌘) and click.
 
-**One commit at a time.** The control at the left of Review's toolbar (the header's `⋯` menu has it as "Compare against…") says what is read, "All changes · 7 commits" (the range, as above) or "3 of 7 · the subject" (one commit of it, counted from the
-oldest). `space c` (palette "Choose commit or all changes", `change.commits`) opens a list of "All changes" and the range's commits, newest first and at most 100: the short id, the subject (one line, cut with an
-ellipsis), how long ago, `+N −M`, and a tick once the commit's files are viewed. The field above it filters by subject or id; the arrows, `ctrl-n` and `ctrl-p`, Enter and
-Escape work as in the file jump, and a press on a row shows it. `] g` and `[ g` (`change.commit` with `next`, `prev`, `all`, or at least four characters of a commit's id) go to the next (newer) or the previous (older) commit
-without the list, round through All changes: `] g` goes All changes, the oldest, …, the newest, All changes; `[ g` the other way. (`] g` used to be "next file, then the start of `g g`"; a lone `]` and `] c` are what they were.)
-The control does not take the keyboard (as the other buttons that open something over the view), so however the list closes the keys are the view's at once. A commit's view is that commit against its first parent (a
-merge, against its first parent, says "merge" in the header) and has everything Review has: its rows (unified or split), the options, ticks, notes, search, selection and a file tree scoped to its files. Its session is a
-folder of its own, `<parent12>..<sha12>` under the repository's key, made through the same store; the sessions of commits that already have coverage or notes are loaded with the range (they credit it), any other
-commit's when it is first opened. The Walkthrough belongs to All changes: mode `2` in a commit's view is a card, "The walkthrough covers all changes", with a button back and the steps that are about the commit's files as
-links to them. The summary (`space e`) and the sidebar chip are about All changes (the summary takes a commit's view back to All changes first); the header's figure is the shown source's own, and in a commit's view
-the whole change's after it: "this commit 12 of 40 · all changes 31 of 210".
+| What you click | What happens |
+|---|---|
+| a web address | opens in your browser. When the text and the real address differ, rundr asks and shows both |
+| a mail or editor link | asks first |
+| any other kind of address | is not opened |
+| a path, also with a line such as `src/main.rs:42` | opens beside the terminal, in Review when the file is part of the change, else in Files. With Shift it opens in your editor |
+| a path outside the space's folder | asks first |
 
-**Uncommitted changes.** A third source beside All changes and the commits: what is on disk and not committed, HEAD against the working tree (staged, unstaged and untracked files together; ignored files are not part of it; a nested repository,
-a submodule, a binary file, a file over 2 MB and one that cannot be read are listed with a line that says why they are not shown). It is in the picker after All changes, "Uncommitted changes · 3 files" with `+N −M`, or a disabled "Working tree clean"; `] g` and `[ g`
-go round All changes, the commits oldest to newest, the uncommitted changes and back to All changes; the palette has "Show uncommitted changes" (`change.commit` with `worktree`) and "Refresh uncommitted changes" (`change.reload`); All
-changes has a quiet "3 uncommitted files" link and the Overview a line of the same words, while the tree is dirty. It is a read-only source (`rundr_git::worktree`): nothing is written to the repository. `git diff` refreshes `.git/index`
-whatever `--no-optional-locks` says (git 2.56 writes it), so the diffs are made over a private copy of the index (`GIT_INDEX_FILE`, which keeps the real index's modification time so git's racy-clean check still sees a same-size rewrite in the same second); `status`, `ls-files`, `grep`, `check-attr` and `diff-index` write nothing, and a test compares every byte
-of the repository's `.git` before and after (and proves that a plain `git diff` would have changed it). A file is read from the disk without following a symlink out of the worktree. Its session is `<head12>..worktree` under the
-repository's key: coverage and notes are kept there, **not** carried into commits (the header's figure has the caveat mark "Coverage of uncommitted changes does not carry into commits"), and the sidebar chip and the summary stay All
-changes'. The Walkthrough mode is a card, "Walkthroughs cover committed changes", and nothing starts a run for it. **Fresh:** while it is in front and the window is active the tree is looked at (status, numstat, a cache of
-untracked line counts) every 2 seconds, every 10 after a minute with no change, and in All changes every 10 for the link; a change reloads it by itself, keeping the cursor on its file and the nearest line, the collapsed files collapsed and what
-was seen (a hunk that changed is unseen again, a note on it is listed as unanchored). A composer, a selection or a panel postpones the refresh: the header shows a "Changed on disk" chip until its popover's **Refresh** (or `change.reload`, or `space r` and then the button) reads it.
-
-**Kinds of file.** Every changed file has one kind, `source`, `tests`, `generated`, `docs` or `config` (`rundr_explain::kinds`), by the first of: your own rules in `settings.json` (`change_kinds`, a list of `{"glob": "…", "kind": "…"}`,
-case-sensitive, the first match wins, at most 64), then the built-in rules: generated (lockfiles, `*.snap`, minified files, generated code, anything under `dist`, `build`, `vendor`, `node_modules` or `target`, and what git marks `linguist-generated`
-by `git check-attr`), tests (a `test`, `tests`, `__tests__`, `spec`, `e2e`, `fixtures`, `testdata` or `snapshots` folder, `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py`), docs (Markdown, `README*`, `docs/`), config (dotfiles, `*.toml`, `*.yml`, `*.json` at most two folders deep, CI folders, `Dockerfile*`), else source; the order is your rules, generated, tests, docs, config, source. The kind changes no total (lockfiles
-stay out of the figures, other generated files count). **Hide test files** (menu, `space h`, "Toggle hide test files", `change_hide_tests`) takes the test files out of the diff's rows and the tree's list; nothing is unread or uncounted
-by it: the figure carries the mark "2 test files hidden, still counted" and a chip in Review's toolbar, "2 test files hidden", shows them again (a press, or `space h`), search and `]` skip them, and a jump to one (the All-scope tree, a note, a step)
-shows it until the cursor leaves it. The Overview and the summary have a **breakdown by kind**: a grid of files, `+`, `−` and lines seen per kind and a Total that is the header's figure; the tree has a row of kind chips ("All, 9",
-"Tests, 2", …) that narrow the tree only, and dims generated files. The walkthrough prompt's file table has a kind column (`modified source +1 -1 path`) and a rule that a kind never excuses a file.
-
-**Overview.** The third mode of the Changes view, `3` (Review | Walkthrough | Overview: the n-th segment is key n; Review is the default), shows one page for every change, with a request or without one (`crates/rundr-change/src/overview.rs` is what it does, `crates/features/overview/src/view.rs` what it looks like). The page runs head, **checks**, discussion, description, commits, by kind. The head has, with a request: its number (a link that opens it; `o`, or "Open request in browser"), title, the state word the sidebar uses (its tooltip is the checks' figures, "12 passing · 1 failing · 2 running"; the latest event follows it, muted, for ten minutes), "merges into develop" (and that the view compares with another branch when it does), who opened it and when it was last updated, its labels as badges and its reviewers as letter avatars each with a mark for their last word (changes requested, approved, commented, pending); "Refresh request" and "Walkthrough instructions…" are in the header's `⋯` menu, not on the page. Then the **checks**, grouped by workflow (GitHub) or stage (GitLab) with the groups that have a failing check first and in a group failing first, a mark each (a check, a cross, the kit's spinner, a ring, a dash), how long it took and, where it has an address, a press that opens it (an address on the forge's own host, or any other `https://` one, with its whole address in the tooltip); under the heading a summary line, which is all there is while every check passed or was skipped (a press on the heading opens the list). Then the request's **discussion** (below), then its **description** as the kit's Markdown: headings, lists, code, tables and task lists (shown read-only), cut at 200 KB. The description is the forge's text and is not trusted: nothing in it is fetched (an image is its alt text and address as text), a link is pressable only when its address is `https://` (a script, a file, `http://` and relative addresses are plain text with the address after them in code; a bare `https://` address is made a link), the whole address is the link's tooltip, and a press opens it with the opener a link in a terminal uses, never by itself. Then the change's **commits**, newest first (the same rows as the source picker); a press switches the Review source to that commit and goes to Review. Without a request the page says "No open request for this branch" (or what the watcher knows: "glab is not installed or not on PATH", "gh is not logged in (run `gh auth login`)", or that watching is off) and names the change by its first commit, whose body is the description. **Keys**: `j` and `k` scroll the page by 48 points, `ctrl-d` and `ctrl-u` by half a page, `gg` and `G` go to its ends, `]c` and `[c` jump between the checks, the discussion, the description and the commits (and put the cursor on the first check, thread or commit, where `j` and `k` then move it row by row, `Enter` acts on it, and `Escape` lets go), `o` opens the request (the only place `o` means anything), `space r` opens the notices, `1` `2` `3` are the modes. Tab is never taken and no key starts a generation. A press never takes the keyboard (the rows, "Refresh", the ⋯ button and the header's failing count are not Tab stops and leave focus where it was), so the view's keys go on working. The header's request link has the checks' figures in its tooltip and, with failing checks, a pressable "1 check failing" after it ("failing" before the checks were read) that opens the Overview at the checks (`change.overview` with `section` `checks`). **Reading**: the details are read off the UI thread (`gh pr view <n> -R <repo> --json …`; for GitLab `glab mr view`, one GraphQL query for approvals, reviewers' states and every job of the head pipeline, and, where that query is refused, the approvals endpoint and the pipeline's jobs; all read-only) when the Overview is first shown, when the watcher sees the request's head commit, checks, review state or flags change, and by the header's "Refresh" (an icon button, the same `requests.refresh` command), cached per space, on the watcher's schedule: at most two reads or looks at once, a failure backs off as a failed look does, a forge whose CLI is missing or not logged in is not asked again before a refresh. With **Watch requests** off nothing is read except by a refresh, which then looks up the branch's request itself. A GitLab host that is not glab's default (`GITLAB_HOST`, else gitlab.com) is given no `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN` or `OAUTH_TOKEN` from the environment.
-
-**The request's discussion** (read-only; `crates/features/review/src/discuss.rs` is what it does, `crates/features/review/src/cards.rs` how a thread is drawn, `requests/discussion.rs` how it is read). The review threads the forge already has on the request are shown in
-Review under the lines they are on, in the unified and the split layout and in the Read layout under an excerpt line that holds one. A thread is a card under the line it is on (a quiet one when resolved), with its author and how long ago in muted text, its first note as Markdown, and its replies collapsed to "3 replies" that a press shows one after the other ("Hide replies" puts them away). A resolved thread is
-collapsed to one muted line, "Resolved · bo · 2 replies", that a press or `Enter` expands (its "Collapse" button collapses it again). The card is the forge's text and is not trusted: a note goes through the Overview's sanitiser, so a picture
-is its alt text and its address as words (nothing is fetched), and a link that is left opens only through the safe-link rule (`https://` only, its whole address in its tooltip first). `] d` and `[ d` move the cursor between the threads
-(`] d` and `d d` do not collide: they are different sequences), `space d` (the palette's "Toggle the request's discussion", `change.option` with `discussion`, and the Diff options menu's **Show discussion**, there only for a space that has
-a request) shows or hides them (`change_discussion` in `settings.json`, on by default), and Review's toolbar says "4 open" (every thread that waits for an answer, on a line of the diff or not), a press on which
-goes to the first one on a line (`change.discussion`; the Overview's section when none is). The **Overview** has a "Discussion" section before the checks: every thread, the ones that wait first, with its place (`path:line`), the
-first words of its first note, its replies and age; a thread that is not on a line of the change (the line changed after it was written, its file is not in the change, or it is about the request as a whole) is listed with the
-shared caveat mark and the place it was written on, and `Enter` or a press on one that is on a line shows it in Review with the cursor on it (on one that is not, a toast says why). Where a thread belongs is decided by
-`rundr_explain::discussion::place` (pure, tested): its file and line must be in the range's diff (a line of a hunk on the side the thread names) and the thread must have been made against the range's head, or the line must be
-unchanged between the commit it was made against and the head (the diff of the two commits, by its own lines: a context line stays, a removed line is gone, the lines between hunks shift by what hunks above them added or removed;
-at most 8 pairs of commits are compared); anything else is outdated and not placed on a row. The threads are read off the UI thread, cached per space, when Review or the Overview is shown for a space with a request, again when the
-watcher's look says its head or its comments moved, and on "Refresh" (with Watch requests off, only on a refresh); they are placed again, not read again, when the view's range changes. Coverage is untouched (a thread is not a line:
-reading past it counts for nothing), threads are never in `notes.json`, and nothing in the window replies to, resolves or writes to a thread. A commit's view and the uncommitted changes have none of their own
-(the range's own view keeps them). GitLab: `glab api --method GET projects/<path>/merge_requests/<iid>/discussions?per_page=100&page=N` (up to 20 pages, then a "cut" mark); GitHub: `gh api graphql` with a `reviewThreads` query, 100 a page.
-The GitHub read was run against real pull requests (`.desk/proof/n-i/gh-real.txt`); the GitLab one only against t3code's fixture shapes. Scenes: `change-discussion`, `change-discussion-split`, `change-discussion-overview` (fixed data in
-`crates/rundr-change/src/fixture_discuss.rs`).
-
-**Reading adds up.** Reading a commit counts toward All changes, and the other way round, by the added lines, exactly and whatever their text: for each file of the range diff `git blame --line-porcelain base..head` gives
-every line of the head version the commit that wrote it and its number in that commit's version (lines from before the base are boundary lines and are ignored; a renamed file is followed through blame's own original
-path). An added line of the range whose origin line is seen in that commit's session (dwelt on, or its hunk marked) is seen in All changes, with `via.commit` in the hunk's entry; a line seen in All changes is seen in the
-commit that wrote it. A line a later commit rewrote has the later commit as its origin, so reading the earlier one credits the range nothing for it. Removed lines have no such origin: they count in All changes only (the
-list's footer says so). Credits are in memory, never written (a file's `via.commit` is not believed), and made again from the origins whenever either side was read, on load and on a refresh: a rebase changes the origins,
-and a commit session whose commit is not in the range any more is kept on disk and credits nothing. Blame runs off the UI thread, four files at a time, with a byte cap, a timeout per file and an overall deadline; a file it
-cannot read is simply not credited (its lines count where they were read). Untick a file in All changes and the lines credited from commits are still seen: take that back in the commit.
-Notes written in a commit's view stay in its session and are shown in All changes too: on the line they map to through the same origin table (an added line; a selection when both of its ends map into one hunk), with
-"commit 1a2b3c4", or, where they map to none (a removed or unchanged line, a note on a hunk, a line a later commit rewrote), in the notes list under "From commit 1a2b3c4" with no row in the diff (Enter opens that
-commit). They are read-only there ("Written in commit …: edit it there"). When the
-worktree gets newer commits and **Refresh** takes them, the list is the new range's; a commit that was shown and is not in it (a rebase) goes back to All changes with a toast.
-
-The generator runs `omp` or `claude`. **Choosing** (Settings, **Walkthrough model**; on the command line `--cli=auto|omp|claude` and `--model=<provider/name>`): a provider chooser lists **Auto**, every provider omp lists
-(one with no OAuth login that is not a custom provider is shown disabled, "not logged in", and cannot be chosen: the generator never uses an API key; a **custom provider**, one your own omp configuration defines, reads "custom provider from your omp configuration" and can be chosen: see below) and **Claude Code**; under it a searchable model chooser for the chosen omp provider (**Provider default**
-first: your own omp default when it is on that provider, else the first model omp lists for it, since omp 19.1.0 prints no default or newest flag; choosing it writes that model by name) or, for Claude Code, a field for
-an optional alias. The window writes the two keys that were already in `settings.json`: `explain_cli: "omp"` and `explain_model: "<provider>/<name>"`, or `"claude"` and the alias, or `"auto"` and nothing, so an old file
-reads the same. A saved model omp does not list any more is shown as unavailable, with why, and is kept until you choose another. The list is read when the window opens (a spinner row meanwhile; where omp cannot be used an
-error row has the reason and **Retry**); a Walkthrough card's **Choose model…** opens the window at this section.
-
-**Walkthrough instructions.** Your own words for how walkthroughs are written (emphasis and ordering: "start with the behaviour changes", "put the tests in the rest", "keep each narration short"; never the layout or which
-files are covered). Globally: Settings, **Walkthrough instructions**, a multiline field (`explain_instructions` in `settings.json`, at most 2000 characters, shown with a counter and kept sanitised). Per repository: the
-**Walkthrough instructions…** item of the Changes view's `⋯` menu, or the palette's **Walkthrough instructions for this repository…** (for a space on this computer that is in a repository),
-open a dialog that says which instructions apply to the repository (its own, else the global ones, else none), shows the global text where it is what applies, and has **Clear**, **Cancel** and **Save**. The
-repository's own text is kept by rundr, in `$RUNDR_HOME/explain/instructions/<repoKey>.md`, and never in or from the reviewed repository (a file named on the command line with `--instructions-file` must not be inside it
-either). A run reads what applies as it starts, puts it in the prompt (the fixed rules win over it) and records only where it came from and its SHA-256 in `meta.instructions`; a walkthrough written with instructions has a
-quiet row at the top of Walkthrough's step list, and the app knows whether the instructions that apply now are the ones it was written with (the "Instructions changed" chip says when they are not). No key opens the dialog or makes a
-walkthrough. Elements a script finds: `instructions-mark`, `instructions-applies`, `instructions-input`, `instructions-count`, `instructions-clear`, `instructions-cancel`, `instructions-save`,
-`explain-instructions` (Settings).
-
-**How instructions reach the model** (`rundr_explain::instructions`, `generator::prompt`). Which text applies: the file named with `--instructions-file=<path>`, else the repository's own, else the global text of
-`settings.json`, else none (`--no-instructions` ignores all three; the two flags together are exit 1). The file is your own file on your machine: one inside the repository being reviewed, or in another checkout
-of it, is refused with exit 1 before anything runs ("repository content is not trusted"), and one over 2000 characters, unreadable or not text is exit 1 too. The text is cleaned (line ends `\n`, no control or invisible
-formatting characters, at most 2000 characters) and goes in the instruction part of the prompt under a heading that says it may change what to show first, what to skip or to group into `rest`, the tone and the level
-of detail, and may not change the output schema, the checks, the limits on the number of steps, nodes and excerpts, the rule that every changed file is placed, or ask for anything outside the walkthrough; it is fenced with
-the same random delimiter as the DATA block (drawn again if it occurs in the text), and the fixed rules follow after it and say they win, so an answer that obeys an instruction to break a rule (twelve steps) fails the
-same checks, is retried once and ends as the usual summary. `meta.instructions` is `{ "scope": "global" | "repo" | "file", "sha256": "<hex of the text>" }`, never the text; a run with none writes no key and its prompt has no custom block.
-
-**Auto** tries, in order: your omp default model if its provider is usable (it has an OAuth login, or it is a custom provider of your own omp configuration); else the first provider omp lists that has an OAuth login, with its first model (the run says so in a note); else `claude` (on PATH, `--tools`
-listed, logged in with a subscription). A custom provider that is not your default is used only when you choose it (Settings, or `--model=<provider/name>`). Each candidate goes through its whole preflight (flags, the tools-off probe), and the reasons the skipped ones gave are shown only if nothing works, in one error that names each CLI,
-its provider and model, the precise reason, and one sentence of what to do. Before a run the Walkthrough card and the generating view say what will be used ("Uses omp · anthropic/claude-sonnet-5-5", "Auto: omp · …"), from
-the same choice the run makes (`rundr_explain::generator::plan`: no model call), found on a worker thread and kept for the session. When a run fails the card keeps the whole text, selectable, with **Try again** and **Choose model…**;
-the toast is one line of it. When an omp that is installed could not be used, the run says why (a `select` progress line, the result's `notes`, and the outcome toast). With no model given and `--cli=omp`, omp runs the model of your own omp
-settings: `omp config get modelRoles --json`, its `default` role, `provider/name` with an optional `:level` that is one of omp's thinking levels (`off`, `minimal`,
-`low`, `medium`, `high`, `xhigh`, `max`, `auto`) and is passed on as `--thinking=<level>`; run in the cleaned environment, in an empty directory, against your real agent
-directory, and nothing else of it is read. Anything that is not `provider/name` (or has another suffix) is no default model: with `--cli=omp` it is exit 1 with "omp has no default model" and what to do, and in Auto it passes to the
-next candidate. A model you give always wins. A model with a
-`/` is omp's (`anthropic/claude-sonnet-5-5`) and one without is claude's (`sonnet`): `--cli=omp` or `--cli=claude` with a model of the other kind is exit 1, and in Auto the
-CLI that cannot use the setting runs with its own default and the result says so ("claude used its default model; the model setting applies to omp."). The window's progress and its
-outcome toast name the CLI and the model that actually ran, and so does `--json` (`cli`, `model`, `notes`). Every guard is the same for both: no overwrite without
-`--force` and a passing check, a failure never writes, the child's environment is an allowlist with no key, the prompt goes in on stdin only, the child leads its own process
-group, and there are timeouts. The walkthrough's `meta.cli` and `meta.model` say which wrote it.
-
-Every model call (and `omp config get`) runs in a scratch directory `explain-mr-<pid>-…` of mode 0700 in the temp directory (`TMPDIR` for the command line, a
-`GenOpts.tmp` for the library) and it is removed on every way out: success, each failure, cancel, timeout, the owner's kill, SIGTERM or SIGINT, and the process
-leaving while a run goes on (an `atexit` hook kills the model's process group and removes what is left). omp's holds only symlinks to your login, and removing it never touches what they point at.
-
-omp is the harder one to run safely, because `omp --no-tools` leaves the MCP tools of your `mcp.json` on (they can write and delete notes) and has tools of its own
-(`report_issue`, `goal`), so tools off is checked and not assumed. Each omp call gets a scratch agent directory (`PI_CODING_AGENT_DIR`, and `HOME`, inside its
-own temp directory, removed afterwards) with only symlinks to the login and the model catalogue (`agent.db`, `models.db` and their `-wal` and `-shm` files, from the
-agent directory omp itself would use, a profile's included) and a settings overlay passed with `--config` (`dev.autoqa`, `goal.enabled`, `mcp.enableProjectConfig`,
-`memory.backend`, `telemetry.otlpExportEnabled` all off); no `mcp.json`, `config.yml` or extension is reachable. The flags are `-p --no-tools --no-session
---no-extensions --no-skills --no-rules --no-context-files --no-title --no-lsp --offline --no-judge --no-spotlight --mode json`, in an empty working directory. The preflight
-requires `omp --help` to list `--no-tools`, `--mode` and `--config`, then runs a probe with the same flags and the fixed prompt "Reply with exactly: ok" (no repository
-data): the assistant message's `requestControls.tools` must list no declared, deferred or active tool, else the run stops with `tools-not-off` (exit 2) naming them,
-before the diff is sent. A passing probe is remembered in `omp-preflight.json` in the explain data folder, keyed by omp's version, the flags and the overlay (`meta.toolsOff` of the written walkthrough says `reported`). The real
-run's events are held to the same: a declared tool, a tool call, or events that do not say what was declared discard the answer. The provider must be usable: it has an OAuth login, or it is a
-custom provider of your own omp configuration (below); any other provider (a built-in one reached with a stored or environment API key) is refused, because the generator never uses a paid API key.
-`omp token <provider> --list` lists the provider's OAuth accounts (an index and an identity, never a secret; only the count is read, and the identity is never stored, logged or shown), and none, for a provider that is not custom, is `not-subscription`
-(exit 2, and the error says whose login is missing, where it looked, and `omp login <provider>`); no key is passed and none is in the environment. One case this cannot see: every OAuth account of the provider unusable at that
-moment, when omp falls back to a stored API key for it.
-
-**Custom providers (omp 19.1.0; its documentation is `repo:docs/models.md` in github.com/can1357/oh-my-pi, and the program itself).** A provider you define yourself in omp's `models.yml` (or `models.yaml`, when there is no `models.yml`)
-in the agent directory (`~/.omp/agent`, the profile's or `PI_CODING_AGENT_DIR`) under `providers:` with its own `models`, a `baseUrl`, an `api` and an `apiKey`: a corporate gateway that takes an Entra ID token, a local server. Its credential is
-whatever you configured: `apiKey` is the name of an environment variable (the literal text when it is unset) or `!<command>`, which omp runs as `/bin/sh -c` (10 seconds; stdout, trimmed, is the key) when a request needs it, in omp's own
-environment and with its `HOME`, so `apiKey: "!az account get-access-token --query accessToken -o tsv"` needs `~/.azure`, `PATH` and perhaps `AZURE_CONFIG_DIR`. omp orders credentials: `--api-key`, the `models.yml` key of the provider, a stored
-OAuth login, a stored API key, a registered fallback, the provider's environment variable, any other stored key. rundr calls a provider **custom** when that file gives it models of its own (decided from the file's provider ids, never from a
-name; only the ids are read, never a key or a header; an entry that only overrides a built-in provider with a base URL or a key is not custom; `models.yml` is read as block YAML or JSON, and the Settings page and `rundr explain models` say so when it
-is written another way). It is **usable** with no OAuth login and with no check of its credential: that is your own arrangement. An OAuth login wins where a provider has both. In Auto it is used only when it is your omp default; otherwise choose it.
-What differs in the run: the scratch agent directory also links the `models.yml` (never `mcp.json`, `config.yml`, extensions, skills or sessions); `HOME` is your own and `PATH` the parent's (an OAuth run keeps the scratch `HOME`); the environment
-also passes, when set, `AZURE_CONFIG_DIR`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `AWS_PROFILE`, `AWS_REGION`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `CLOUDSDK_CONFIG`, `GOOGLE_CLOUD_PROJECT`, `KUBECONFIG` and
-`SSH_AUTH_SOCK`, and the names in the setting **`explain_env`** (`settings.json`: an array of exact variable names, default empty: "extra environment variables passed to omp for custom providers"; the Settings page has a field for it;
-`rundr explain generate --explain-env=NAME,NAME`), even a name that looks like a secret, because you named it; no other key variable passes, `--api-key` is never given, and `HOME`, `PI_*` and `OMP_*` cannot be named. omp's config root is moved into the
-scratch directory (`PI_CONFIG_DIR` as a path from `HOME`; omp joins the two), so its logs and state are not written to your `~/.omp` (checked: `.desk/proof/custom-provider/`); omp still reads `~/.env`, which is yours, and a compiled add-on it
-has to unpack goes to the scratch directory when there is no trusted one in `~/.omp/natives`. The probe (one tiny real call to your provider, remembered in `omp-preflight-custom.json`, keyed by the model, omp's version, the flags, the overlay, your `models.yml`'s
-size, modification time and a hash of its bytes, and the `HOME` used), the per-run tool check and the "answered through the expected provider" check are the same as for an OAuth run. **omp 19.1.0 reports which tools a request declares
-(`requestControls`) only for a model of an `api: anthropic-messages` provider whose `compat` sets `supportsMidConversationToolChanges: true`** (found by running it against local fakes, not against a real gateway): for those the probe above is the whole
-check and `meta.toolsOff` says `reported`; for every other custom provider the check is made on the wire instead, as the next paragraph says. A failing call shows omp's own words,
-cut, with anything that looks like a token or key (`Bearer …`, a JWT, `sk-…`, a long run of letters and digits, a value after `token=`) replaced by `[redacted]`, and: "Check the credential helper of provider <x> in your omp configuration; if it
-needs an environment variable, add its name to explain_env in Settings." It never suggests `omp login` for a custom provider.
-
-**Tools off where omp does not say: the loopback probe.** When the probe above finds omp's events silent about the tools (any custom provider that is not an `anthropic-messages` model with that `compat` flag: another `api` such as `openai-completions`, or none
-of the flag), nothing is assumed: omp is run once more, in the same scratch layout, with the same flags, overlay, environment, `HOME` and your `models.yml`, against **a local endpoint that records what omp really sends** (`rundr_explain::generator::loopback`: `127.0.0.1`
-on a port the system picks, one thread, standard library only, a hard deadline, closed when the check ends). The scratch agent directory then holds, in place of the link to your `models.yml`, a generated copy of it, mode 0600, that is **your file byte for byte**
-with one provider, `rundr-loopback`, added at the end of its `providers` mapping (block YAML or JSON, the two ways rundr reads the file; a `providers` mapping in flow style is not read at all, and `rundr explain models` says `custom providers: could not be told`). The copy lives only in the scratch directory, is removed with it (every way out: success,
-failure, cancel, timeout, the owner's kill, the process leaving), and your own file is never opened for writing (tests compare its bytes and modification time before and after). The run differs from the real one in the model selector
-(`--model=rundr-loopback/<the real model's name>`), in that copy, and in `NO_PROXY` naming `127.0.0.1` so that a proxy of yours is not asked for a local address; the prompt is the fixed probe prompt, so no repository data is involved. The loopback provider is
-declared with **the same `api` as your model** (the model's own `api`, else its provider's) when the endpoint can answer it: `anthropic-messages`, `openai-completions` and `openai-responses`, the shapes omp 19.1.0 was seen to send and accept an answer to
-(`POST /v1/messages`, `/v1/chat/completions`, `/v1/responses`, answered as a stream of one text, `ok`). For any other `api` (or one that cannot be read from your file) it is declared `anthropic-messages` and the run says so in its notes; **what that
-covers** is omp's own request building with tools off for that API shape, with the flags, overlay and configuration the real run uses; **what it does not cover** is anything a provider's own `compat` or a gateway does to the request after omp built it, and
-the shapes of APIs the endpoint does not speak (Bedrock, Google, Azure variants), where only `anthropic-messages` is looked at. The probe **passes only if** no request omp sent carried a tool of any kind (a non-empty `tools`, `functions`, `mcp_servers`, `tool_choice`,
-`function_call`, `web_search_options`, `toolConfig` or `tool_config`, or a tool call or result in the messages; `tools: []`, which omp sends with tools off, is none), the answer came through the local provider, and omp's events show no tool call or tool result.
-A tool on the wire fails with `tools-not-off` naming the tools **by name only** (never a schema or description). A check that cannot be made (no local port, omp rejects the generated configuration, a request that cannot be read, no request seen, the endpoint's
-deadline) fails with `probe-unavailable` and the precise reason; **nothing is sent and the run is refused, never let through unverified**. A passing probe is remembered with the others (`omp-preflight-custom.json`, the entry starting `loopback`); the first run says what it
-saw ("omp's request to <model> was checked on a local endpoint before anything was sent: 1 request (<api>) declared no tool."). After the real run its events are still checked: a tool call, a tool result or a declared tool discards the answer; that omp does not report the
-tools is, for a provider verified this way, what is expected. `meta.toolsOff` of the walkthrough (and `toolsOff` of the command's result) is `loopback`; for OAuth providers and custom providers that do report, `reported`. Proof with the real omp, local fakes only: `.desk/proof/custom-provider/`.
-
-**Which login omp holds, and where (omp 19.1.0, read from its own program and `--help`; not run on a Mac).** The config root is `~/.omp` (`PI_CONFIG_DIR` renames it), the agent directory `~/.omp/agent` (a profile's
-is `~/.omp/profiles/<name>/agent`), and the logins are in `agent.db` there, a SQLite file, on macOS as on Linux: omp reads the macOS Keychain only to decrypt a browser's cookies, never for its own logins. What the isolated run
-(which links `agent.db` and nothing else) cannot see is a login omp keeps elsewhere, and the error then says exactly that instead of "not logged in": an **auth broker** (`OMP_AUTH_BROKER_URL`, or `auth.broker.url` in
-omp's settings, which `omp config get auth.broker.url` shows) holds the logins at the broker, and **`XDG_DATA_HOME`** pointing at a folder that has an `omp` folder moves `agent.db` to `<XDG_DATA_HOME>/omp`. Neither is
-the ordinary case on a Mac. If the login is somewhere else than this, run `rundr explain models` (below) and send its output.
-
-`rundr explain models [--json]` is the support tool: it prints every provider omp lists (`omp models --json`, chat models only) with its **kind** (`oauth`: `omp token <provider> --list` lists an account, only whether one exists is read and its name is never kept or shown;
-`custom`: "custom provider from your omp configuration; omp reports its tools" or "…; checked through a local probe" (what the last run with this `models.yml` found, else what its `api` and `compat` suggest; a run asks omp itself; `toolsOff` in the JSON); `not logged in`), its models as
-`provider/name` with your own omp default marked, and whether `claude` is on PATH and logged in with a subscription (`claude auth status`; no model is called by any of it; where it prints no login report at exit 0 the text is "claude is not logged in (or is
-configured for another provider through settings), so it is not used"). Nothing is kept on disk; the Settings page runs the same
-call off the UI thread each time it opens.
-
-**Ask the agent about a selection.** In Review, `a` (the same key in the Read layout; `space a` is gone; the palette's "Ask the agent about this selection"; the small terminal icon button beside the
-note composer's buttons, tooltip "Ask the agent about this selection") opens the **Ask the agent** dialog, which says what it is about ("Ask the agent about src/a.rs:12-14") and has one field, **Cancel** and **Ask agent**, over the selection (the cursor's line where nothing is selected; in the Read
-layout, the line of an excerpt that has the cursor): `Enter` sends, `Escape` cancels, an empty question is allowed, and while it is open the dialog has the keyboard (after it the keys are the view's again). What is sent is a
-**reference**, never the code: `[rundr] src/a.rs:12-14 (new side, all changes): <question>`, where the side is `old` for a removed line (or a range that starts on one; the numbers are that side's), `new` otherwise, and the source is
-`all changes`, `commit 1a2b3c4` or `uncommitted`; one line is `src/a.rs:12`; no question ends in `: `. It goes where a keystroke would: the space's agent terminal (a terminal of the space whose program is a known agent, the most
-recently focused first; where there are several a short list asks which: `j` `k` `Enter`, `Escape`, with **Always use this agent for this workspace** to stop asking), through the same cleaning as the automations' lines (escape sequences, control
-characters and line breaks out, at most 300 characters) as **one call to herdr-core's `terminal.send`**: no `if`, never `force`; the core pastes the text, submits it, waits for what you are typing in that terminal and refuses a program that is asking something. Sending is your own act, so it needs no automation and is not held to their one message a minute. Where the core refuses (a permission, a question), **nothing is sent**: a dialog says in plain words what rundr sees and offers "Copy instead" and Cancel (never "Send anyway"); where rundr has no status for the terminal (never reported, not a known agent) it asks first and "Send anyway" then makes the same call (`docs/automations.md`, "What the core guarantees, what rundr adds, and the two modes"; `rundr automation why` says what rundr sees in any terminal). Afterwards a toast "Sent to Claude Code" has a "Show terminal" button that selects that tab; with no agent the text is copied ("No agent in this space · question
-copied"). An agent in another tab is reached the same way: the core sends to any terminal. Nothing is sent to a model by rundr and no key starts a generation. The scene is
-`change-ask`; `app/src/hosts/review_tests/ask_tests.rs` holds the rules.
+Nothing you click is ever run. Paths on another machine are not links.
 
 ## The side panel
 
-The Changes view and the Files pane open **beside the terminals** of a space, as OpenCode's side region opens beside its chat; they are no longer tabs of the tab strip. A space has one region, holding at most one tab of each panel; it belongs to the space, so switching terminal tabs keeps it, and each space remembers its own (open or closed, which panel is in front, whether it is maximised, and the width you gave the terminals) in `ui.json`. An older `ui.json` whose Changes or Files *tab* was selected opens the region with that panel.
+Changes, Files and what an agent shows you open beside the terminals. Each space remembers its own panel.
 
-- **Opening.** The button in the titlebar's corner (`side.toggle`) opens the panel with the tabs it held when you closed it (Review the first time), with the keyboard, and closes it; a dot on it says an agent shows something you have not looked at, and it then opens that. Beside it, while the panel is closed, is the number of files left to view: press it for Review. `change.open` (Ctrl+Shift+D), `files.open`, "Open in Review" (from a walkthrough, from Files, from the palette, from an automation's toast) open and focus the panel as they opened the tab.
-- **The strip** (48 pt): the views of Changes (Review, Walkthrough, Overview), Files and Agent as tabs, `+` while a panel is closed, and at the right end the maximise (or restore) button. A double press on the strip's empty part maximises or restores.
-- **Who has the keyboard** is shown: the pane header of the focused terminal is in the base ink and the other faint; the panel's tab label is in the base ink while the panel has it, with the keyboard ring (2 pt) on its card when a key put it there. **Focus terminal / focus side panel** (`side.focus`, Ctrl+Shift+L; ⌘⇧L on a Mac) moves it; Escape at the top level of the panel (nothing over the diff, no filter, no selection) returns it to the terminal and **keeps the panel open**; choosing a terminal (a tab, a pane, an agent, a click) returns it too. OpenCode has no such chord (`ctrl+l` takes the keyboard to its composer; the terminal has that key).
-- **Widths.** The panel gets what it wants for what it shows first: 480 pt for a unified diff, a file, the Overview or Read (OpenCode's review fit), 840 for a split diff and 1 000 for the Walkthrough's Play, which take only what is left after the terminals' 80 columns (never less than 480); dragging the divider leaves it at least 320. The terminals keep **80 columns** (664 pt at the default font and padding) and give up columns below that only to bring the panel to 480, never below **60** (504 pt) unless you drag them (then to 40); they stop growing at their default of 100 columns (824 pt), where the panel takes the rest. A window that cannot give the terminals 60 columns and the panel 480 (under 1 248 pt with the sidebar open, 1 060 with the rail) maximises the panel. The divider between the two cards is 8 pt, with a resize cursor and OpenCode's pill after 0.2 s; dragging moves it, a double press resets it, and the width you dragged to is remembered per space and held to the window when it is resized. While the divider is dragged the terminals' programs are told their size at most 20 times a second and once more at the end.
-- **Maximised** (`side.maximize`, Ctrl+Shift+Enter; ⌘⌥Enter on a Mac): the panel takes the whole main area (what the tab did), the terminals are hidden and keep running; restoring brings them back at the width you gave them. When the window is too narrow to give the terminals their 80 columns and the panel its 320, opening the panel opens it maximised; a wider window restores it unless you maximised it yourself. Under 768 pt the panel's tree is a sheet, as before: that rule now measures the **panel**, not the window.
-- **Reading and sending.** The lines the panel shows count as seen while the panel is visible (beside the terminals, keyboard anywhere); not while it is closed, behind the other panel, maximised-away or under the Settings page. "Ask the agent" and "Send to agent" (the notes, at once: every note not yet sent, typed into the agent, queued while it works, or copied where there is none; its label says which) leave the panel open, and the keyboard where it was (with several agents it goes to the list of agents until you pick one or press Escape); the agent's pane says "Sent" for a moment, and an agent in another tab is said in the toast ("Sent to Claude Code in another tab") with the button that shows it: nothing switches tabs for you. Notes on their way (typed, held for your typing, queued, or waiting for your choice of an agent) are not sent twice, not even from a note's `⋯`; a press whose label no longer says where it goes (another agent, another number of agents, or none since it was drawn) sends nothing and asks you to press again; an agent that only went from idle to working, or back, is the same agent: the press goes, typed or queued as it finds. `change.tell_notes` has no default key: a key you bind to it sends on that one stroke, with nothing to confirm. What came of a note or a question is said under it ("Claude Code is working on this…", "Answered 3m ago · 2 files changed since your note" with **Show changes**, which reads exactly what differs from the working tree as it was just before you sent it; the Overview lists them under "Sent to agents"): *answered* means the agent's turn ended by herdr-core's own record, *changed* means the files differ since your note (never who changed them), and an agent that reports no status is "rundr cannot tell". While the agent is working the send buttons say **Send when it's idle** (the message joins the agent's queue, which the pane header and the notes list show, and which the engine delivers one message per turn end) and **Send now**; see `docs/changes-view.md`.
+| To | Do |
+|---|---|
+| open or close it | press the button at the right end of the titlebar |
+| open Changes | Ctrl+Shift+D (⌘⇧R) |
+| open another panel | press `+` in the panel's strip |
+| move the keyboard between terminal and panel | Ctrl+Shift+L (⌘⇧L). Escape goes back to the terminal and leaves the panel open |
+| give it the whole window | Ctrl+Shift+Enter (⌘⌥Enter), or a double press on the strip. The terminals keep running behind it |
+| change its width | drag the line between; a double press resets it |
 
-## The agent panel
+In a window that is too narrow for both, the panel opens over the terminals.
 
-An agent can show a person only terminal text, and can ask only through its own program's prompt. **Agent**, a third panel in the side region beside Changes and Files, lets it show a page and ask a choice, a confirmation or a short text, and get the answer back. It describes what to show as JSON held to a small catalog of components rundr owns (`Stack`, `Markdown`, `Button`, `Pick`, `Input`); rundr checks it and draws it in its own style, so an agent gives no colour, no code and no pixels.
+## The Changes view
 
-```sh
-rundr show spec.json            # show this spec in place of what this terminal shows; prints `shown (#N)`
-rundr show --wait spec.json     # show it and wait for the person's answer: one line of JSON on stdout
-rundr show --wait --showing N   # wait again for the answer to showing N, and to no other (after exit 4: not yet)
-rundr show --clear              # take this terminal's content away
-```
+Read what an agent changed, beside the terminal it works in. It has three modes: **Review** (`1`), **Walkthrough** (`2`) and **Overview** (`3`). `?` shows all keys, and `q` or Escape steps back.
 
-- **The answer comes back through `rundr show --wait`**, not typed into the agent's pane. A wait ends by itself after 90 seconds (exit 4) and is asked again for the same showing by its number; exit 5 is "ended without an answer", 1 is refused (a spec the catalog refuses has a line for each element and prop), 3 is no engine, or one that did not answer. `rundr show --catalog` prints the components.
-- **Content belongs to the terminal** the command runs in (`HC_TERMINAL_ID`) and is kept by the engine, `rundr automation serve`, so it outlives the window; it is not kept across a restart of the engine.
-- **It never opens the side region and never takes the keyboard**, and content that goes does not move the keyboard either: the tab carries a dot while there is something unread, and a spec that asks is said once as a notification. A link in what an agent shows is asked about, as a link in terminal text is, when its words are not its address.
-- **A `Markdown` draws a fenced `mermaid` block as a diagram**, as the Overview's description does (zoom, pan, copy; the same caps and the same code block with a line that says why where it cannot be drawn); its zoom goes with the showing.
-- **Taught by a skill:** `rundr skill show show` teaches an agent when to ask this way and how to read each exit code; `rundr skill install` writes it into the agents' skills folders (`docs/skills.md`).
+**What you see** is the committed work of your branch, compared with the branch it will merge into: the one its upstream names, else the repository's default branch. On the default branch itself you see your unpushed commits. To compare with another branch, choose **Compare against…** in the `⋯` menu.
 
-What it is for, the spec, the answer, the limits and what is decided but not built: `docs/agent-panel.md`.
+rundr never writes to your repository to show you this.
+
+### Review
+
+Move with `j` and `k`, go to the next hunk with `] c` and the next file with `]`. `/` searches the diff, and `space g` the whole repository. `ctrl-p` jumps to a file.
+
+**Choose what to read** with `space c`:
+
+| Source | What it shows |
+|---|---|
+| All changes | every commit of the branch together |
+| one commit | that commit alone |
+| Uncommitted changes | what is on disk and not committed yet. It follows the disk by itself |
+| Since the agent last stopped, Since my last look, Since your note | what differs in the working tree from that moment. It says what changed, not who changed it |
+
+The "Since" sources need copies that rundr keeps in its own folder. Turn them off in Settings › Changes › "Remember the working tree for Since".
+
+**Change how it looks** under **Diff options** in the `⋯` menu:
+
+| Option | Key |
+|---|---|
+| Hide whitespace changes | `space w` |
+| Hide test files | `space h` |
+| Wrap lines | `space l` |
+| Show discussion | `space d` |
+| Unified or Split | `space v` |
+
+Hidden test files and whitespace never change your notes or what you have read. Split needs a wide panel; when there is no room you get the unified view.
+
+**The file tree** (`space t`) narrows by name, or by kind with the funnel. Narrowing the tree does not narrow the diff.
+
+### What you have read
+
+- A line counts as **seen** when it was on screen for a moment while you moved through the diff. Its bar becomes dimmer.
+- A file is **viewed** only when you say so: tick its box or press `M`. When it changes later, it says **Updated** and is no longer viewed.
+- Lock files, deleted files and binary files do not count.
+- `space e` shows a summary, and each row goes to what is left.
+
+**When the branch gets new commits**, a notice offers **Refresh**. rundr does not refresh while you read. Your notes stay, and so do the marks on hunks that did not change.
+
+A small warning sign beside a figure means something is left out; its tooltip says what.
+
+### Kinds of file
+
+Each file is source, tests, generated, docs or config. "Hide test files", the tree's funnel and the Overview use this. The first rule that fits wins:
+
+| Kind | Which files |
+|---|---|
+| your own rules | Settings › Changes › "Your own rules for kinds" |
+| generated | lock files, `*.min.js`, `*.min.css`, `*.snap`, `*.pb.go`, `*_pb2.py`, `*.g.dart`, `*.generated.*`; everything in `dist`, `build`, `vendor`, `node_modules` or `target`; files git marks `linguist-generated` |
+| tests | folders such as `test`, `tests`, `spec`, `e2e`, `fixtures`; names such as `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py` |
+| docs | `*.md`, `*.mdx`, `*.rst`, `README*`, `LICENSE*`, `CHANGELOG*`, folders such as `docs` |
+| config | dotfiles, CI folders, `Dockerfile*`, `Makefile`, and TOML, YAML and JSON files |
+| source | everything else |
+
+In your own rules, a pattern without `/` matches a name in any folder, and one with `/` the whole path. `*` stays in one folder, `**` crosses folders, and a `/` at the end means everything below. You can have 64 rules.
+
+### Notes and asking the agent
+
+**Write a note**: put the cursor on a line, or select lines with `V`, and press `c`. `C` is about the whole hunk. Ctrl+Enter (⌘Enter) saves it. `e` edits, `d d` deletes, and `space n` lists your notes. Notes stay on your computer until you send them.
+
+**Send your notes**: the button in the notes list sends every note not sent yet, as one message. It says where they go, such as "Send to Claude Code". With no agent in the space it says **Copy notes**.
+
+**Ask about lines**: press `a`, type your question and send. The agent gets the file's path, the line numbers and your question, not the code itself.
+
+- With several agents in the space you choose one. **Always use this agent for this workspace** remembers it.
+- When the agent is working, **Send when it's idle** queues the message, and it goes when the agent is at rest. **Send now** does not wait. The queue shows in the terminal's header; **Show** lets you edit, reorder and remove messages.
+- When the agent is asking something, your message is **not** sent, because it could answer the question for you. You can copy it instead.
+
+**What came of it** stands under the note, for example "Answered 3m ago · 2 files changed since your note". **Show changes** shows what differs since you sent it. "Answered" means the agent's turn ended; "rundr cannot tell" means the agent does not report what it is doing.
+
+### The Overview
+
+One page about the change: what needs you, the checks, the request, its discussion and description, the commits, the files by kind, and what came of the notes you sent. It works without a request too.
+
+- `o` opens the request in your browser, only at an `https` address of the repository's own host.
+- **Refresh request** in the `⋯` menu reads the request again.
+- Pictures in a description are not loaded; you see their text and address.
+
+### The request's discussion
+
+Review threads from GitHub or GitLab show as cards under their lines, in Review and in Read, and in a list in the Overview. They are read-only: answer them on the forge. `] d` and `[ d` go from thread to thread. A thread about code that has changed since is called outdated and is only in the Overview.
+
+### The Walkthrough
+
+A model orders the change into 3 to 6 steps, explains each one and draws how the parts fit.
+
+| Layout | What it is |
+|---|---|
+| **Read** | a page for each step: the text, the diagram ("Map") and the code |
+| **Play** | the explanation plays beside the code; on a Mac it can be spoken |
+
+`l` and `h` go to the next and previous step, `space p` switches the layout, `p` plays or pauses, `space u` mutes. An eye marks a step you should read closely. **The rest** lists the files that no step is about. A step counts as done when you went to it yourself and stayed; one that only played does not.
+
+**Make one**
+
+1. Open the Walkthrough and press **Generate walkthrough**. The page says which model will be used.
+2. Wait, or press **Stop**. You can go on working.
+3. When the answer does not pass rundr's checks twice, you get a short summary instead.
+
+rundr makes a walkthrough only when you press that button. **Regenerate walkthrough…** in the `⋯` menu asks first, and replaces the old one only when the new one is good. After new commits the old walkthrough stays, and says which parts still fit.
+
+**Which model**: Settings › Walkthrough.
+
+- **Auto** tries your default in omp, then the first omp provider you are logged in to, then Claude Code.
+- rundr uses your subscription login and never an API key it finds. A provider you set up yourself in omp uses the credential you gave it there. If that needs an environment variable, name it under "Environment for custom providers".
+- The model gets no tools: it cannot read files, run commands or use the network. rundr checks this first, and sends nothing when it cannot be sure.
+
+**Your instructions**, at most 2000 characters, say what to stress and in what order. Write them in Settings for every repository, or under **Walkthrough instructions…** in the `⋯` menu for one. rundr never takes instructions from the repository itself.
+
+[What leaves your computer](#what-leaves-your-computer) says what the model gets. To make walkthroughs from a script, see [`rundr explain`](walkthrough-files.md#the-command).
+
+### Diagrams
+
+A `mermaid` block in a walkthrough, a request's description, a Markdown file or an agent's page is drawn as a picture. Drag to move it, Ctrl+wheel or pinch to zoom, and copy its source with the button. A block over 20 KB, or after the sixth in one text, stays code with a line that says why.
 
 ## The Files pane
 
-Every space on this computer has a **Files** panel in its side region, beside or after the Changes one: the space's folder as a tree, and its files in tabs, the way OpenCode's Files panel has it. Open it with the `+` in the side panel's strip, the space's menu, the palette (`files.open`) or "Open in rundr" in a Changes menu; a space on another machine shows the menu row off, with "Files are read on this computer only". **It reads and never writes**: nothing in it opens a file for writing, or makes, renames or removes one, and `files::tests::the_pane_reaches_no_write_api` reads the pane's sources for any call that could. Everything is read off the UI thread, up to a cap (a text file 2 MiB, a picture 16 MiB, a table 1 000 rows).
+Browse and read the space's files: `+` in the side panel's strip, **Open files** in the space's menu, or the palette. **It only reads.** To change a file, open it in your editor.
 
-- **The tree** reads one folder at a time, when it is opened. Files git ignores and dotfiles are left out (Settings › Files, or the funnel menu above the tree, shows them dim; `.git` is never listed). Git's letters sit at the end of a row (`M` `A` `D` `R` `U` `!`: modified blue, added and untracked (`U`) green, deleted and conflicts red: the hues of the Changes view's tree), the name of a changed file is in the text ink, and a folder with a change under it has a dot. These are the **working tree's** status (`git status`, the same read-only question the uncommitted source asks); what is committed in the range is the Changes view's. The filter narrows the tree to the files whose paths match, with the folders that lead to them (it reads the whole file list once); the tools beside it open and close every folder (a very large tree opens its first 400 folders and says so). A link is a row of its own and is never entered.
-- **Tabs.** A press of a file opens it in the *preview tab* (italic), which the next press replaces; a double press, or doing something to it (a selection, a line, a find), keeps it. `space f` or `ctrl-p` jumps to any file of the folder; "Reopen closed tab" brings back the last 20. Settings › Files can turn the preview tab off.
-- **The bar** over the code is the file's own: the tree toggle, the open files as tabs (a tab's tooltip is its path, its lines and its size), Go to file, the lines selected, Source | Preview, Find in the file, and a `⋯` menu in words: wrap, go to line, copy the path, open in the editor, ask the agent. The path is a row of its own only for two open files of one name or a file from outside the folder.
-- **The code** is OpenCode's code view: line numbers, wrap (`space l`), find (`/`, `Ctrl+F`), go to line, a selection by pressing the line numbers (Shift extends it), Copy, copy the path or `path:line`, "Open in editor" at the line you are on, "Open in rundr" is the Changes menus' way in, and **Ask the agent** (`a`) about the selected lines as a reference to the working tree, never the code.
-- **Second looks.** Markdown (and Mermaid fences in it) as a page, SVG as a picture, CSV and TSV as a table (header kept at the top, 28 pt rows, a copy button on the cell under the pointer): a Source | Preview switch in the bar. A picture (PNG, JPEG, GIF, WebP, BMP, ICO) is on a zoom stage over a checkerboard. JSON is source only. Nothing is fetched: an image in Markdown is a link to its file, a link to a file of the folder opens in the pane, a web or mail link asks first (it names the file the link is in), any other scheme is refused. A binary file, a file over the limit (with "Open in editor"), a deleted file, a pipe, a socket and a device are each a title and one line; a file being read is a spinner after its delay.
-- **The disk.** A tab is read once. While the pane is in front and the window is active the open folders, git's letters and the open files are looked at again every 2 s and when the window or the tab comes forward (no watcher). A file that changed under a reader near the top (72 pt) is read again at once; one further down gets a "Changed on disk" row under the bar with Reload; one that went keeps its text with a "Deleted on disk" row.
-- **Safety.** Paths are resolved to real paths and held inside the folder (`..`, absolute paths and links that leave it are refused); a link inside the folder that points outside shows as a row and is opened only after "Open a file outside the folder?"; `/proc`, `/sys`, `/dev`, sockets, devices and named pipes are never opened (the read is non-blocking and refuses a file that is not a plain file after it is open).
-- **Keys** are the Changes view's grammar (`crates/rundr-settings/src/grammar.rs`, the place `Files`): `j` `k` `gg` `G` `ctrl-d` `ctrl-u` move (the tree's cursor, or the file's marked line), `Enter` opens, `h` `l` close and open a folder, `/` finds in the file (the tree's filter while the keys are in the tree), `n` `N`, `]` `[` the next and previous tab, `V` selects lines, `a` asks, `space t` shows or hides the tree, `space o` moves the keys between it and the file, `space l` wraps, `z R` `z M` open and close every folder, `q` steps back (and closes the tab last), `Escape` steps back without closing it, `?` shows them all. Every command is in the palette and the shortcut editor: `files.open`, `close`, `jump`, `reload`, `refresh`, `reopen`, `close_tab`, `close_others`, `preview`, `wrap`, `ignored`, `hidden`, `expand_all`, `collapse_all`, `copy_path`, `goto`, `find`, `focus`.
-- **Settings › Files**: `files_show_ignored`, `files_show_hidden`, `files_wrap`, `files_preview` (all in `settings.json`; the first two and the wrap are also the funnel menu and the keys).
+- **Tree.** Files that git ignores and dotfiles are hidden; the funnel shows them. Letters at the end of a row are git's: `M` changed, `A` added, `D` deleted, `R` renamed, `U` untracked.
+- **Tabs.** One press opens a file in a preview tab (in italics), which the next file replaces. A double press keeps it.
+- **Preview.** Markdown, SVG, CSV and TSV have a Source | Preview switch. Pictures can be zoomed.
+- **Ask.** Select lines with `V` or by their numbers and press `a`, as in Review.
+- **Changes on disk.** A file that changes while you read far down says "Changed on disk" and offers **Reload**.
 
-The scenes are `files-tree`, `files-code`, `files-code-wrap`, `files-find`, `files-goto`, `files-markdown`, `files-markdown-source`, `files-mermaid`, `files-image`, `files-svg`, `files-svg-source`, `files-csv`, `files-csv-source`, `files-tsv`, `files-json`, `files-tabs`, `files-binary`, `files-large`, `files-deleted`, `files-gone`, `files-changed`, `files-loading`, `files-outside`, `files-special`, `files-filter`, `files-ignored`, `files-funnel`, `files-jump`, `files-ask`, `files-tab-menu`, `files-row-menu`, `files-line-menu`, `files-remote`, `files-remote-menu`, `files-help` and `files-link`, each over a real folder (a git repository with changes, made under the scene's `RUNDR_HOME`); `.desk/proof/files/commands.sh` draws them in both themes at 1280x800 and in dark at 1000x700, 1600x1000 and 760x700.
+| Limit | |
+|---|---|
+| text file | 2 MiB; for a larger one you get a button to open it in your editor |
+| picture | 16 MiB |
+| table | the first 1,000 rows |
+| a link in the folder that points outside it | asks before it opens |
 
-## Open in, worktrees and safe pasting
+| Key | Does |
+|---|---|
+| `j` `k`, `g g` `G`, `ctrl-d` `ctrl-u` | move |
+| `Enter`, `l`, `h` | open; open and close a folder |
+| `/`, `n`, `N` | find in the file, or filter the tree |
+| `]` `[` | next and previous tab |
+| `space f` or `ctrl-p` | go to a file |
+| `space t`, `space o` | show the tree; move the keys to it and back |
+| `space l` | wrap lines |
+| `z R` `z M` | open and close all folders |
 
-rundr asks before a paste that would run commands (several lines or control characters into a program without bracketed paste; Settings > Terminal), asks before opening a terminal link whose text differs from its target or that is not http/https (a `file:` URL is a path: it opens in rundr's own viewer, never in the system's opener), and has Find in terminal (Ctrl+Shift+F) and prompt jumps (Ctrl+Shift+Up/Down, for shells that send OSC 133 marks).
+**Search in files**, Ctrl+Shift+G (⌘⇧G), searches the text of every file in the space's folder. Switches turn on matching case, whole words and regular expressions. Enter opens the file at the line. It leaves out what `.gitignore` names, and stops at 2,000 matches or 20 seconds.
 
-**Open in.** Right-click a space, a terminal, a tab, a file header, a tree row or a line of the Changes view and choose "Open in <your editor>" (VS Code, Cursor, Zed, Sublime Text on Linux and
-Windows, and more on macOS, found on your `PATH`), pick another from "Open in", or "Show in file manager". A file opens at the line you clicked. Choose the editor, or write your own command with
-`{path}` and `{line}`, in Settings › Terminal › Open in. The palette has "Open in editor" and "Show in file manager" for where you are. Spaces on other machines are not offered it.
+## The agent panel
 
-Diagrams: a fenced `mermaid` block in a walkthrough step's narration (Read) or in a request's description (Overview) or in an agent's `Markdown` (Agent panel) is drawn as a diagram in the page's column, in the colour theme, with zoom buttons, pan by wheel or drag, pinch or Ctrl+wheel to zoom, and a button that copies its source. A block that cannot be drawn (an unknown type, source that does not read, more than 20 KB or more than six in a text) stays a code block with a muted "Could not draw this diagram" line.
+An agent can show you a page, or ask you something with buttons, a list or a text field, beside its terminal instead of in it. A dot on the panel's button and on the **Agent** tab says there is something new. The panel never opens by itself and never takes the keyboard from you.
 
-**New worktree.** Right-click a space (or run "New worktree…" from the palette) to make a git worktree of its repository for a new or an existing branch. A new branch starts from the current commit (or any local or remote branch you pick); an existing branch is one no other checkout has; a branch that exists only on a remote gets a local branch that tracks it. The folder follows herdr-app's convention, `~/.herdr/worktrees/<repository>/<branch, slashes as dashes>`, and is shown before you create it. "Open as a new space" (on by default) makes a space for it, nested under its repository in the sidebar. It runs one `git worktree add` by argv, off the UI thread; it never deletes, forces, resets or checks anything out in your checkout, and says so if git leaves a folder or a branch behind. It refuses clearly: not a repository, a bare one, no commits, an invalid or duplicate branch name, a branch checked out elsewhere, a folder that is taken or inside the repository. A checkout with uncommitted changes gets a quiet note that they stay where they are. Only for spaces on this computer.
+- Your answer goes to the agent when you press a button or **Send**.
+- The head names the agent. Its cross clears what it shows.
+- An agent cannot run code in the window. rundr draws the page from a fixed set of parts.
 
-An agent's row in the sidebar's Agents list can be opened with the small arrow at its end (it is folded until you do, and the choice is kept per agent): it shows the agent's last activity line, how long ago it changed, and the agent's sub-agents with a status mark, name, what they are doing and how long they have run. It only uses what the core already reports about each terminal. With no agents the list says "No agents".
+Agents learn this from a skill that rundr carries. Settings › Terminal › "rundr's skills for agents" decides who is told:
 
-The command palette shows a command's name and keys and, on the lit row, one plain sentence of what it does (never a command's argument help). The Changes view's notes list, summary,
-repository search and "Which agent?" are the same OpenCode dialogs as everywhere else in the window.
+| Choice | What it does |
+|---|---|
+| Off | agents are told nothing |
+| Agents rundr starts (the default) | an agent started from rundr gets a short note; nothing is written outside rundr |
+| Install for my agents | also writes the skills into your agents' own folders. rundr changes only files it wrote |
 
+`rundr skill status` shows what is installed where, and `rundr skill uninstall` removes it. More: [skills](skills.md), and [the agent panel](agent-panel.md) for writing pages.
+
+## The Repositories page
+
+**Repositories** in the sidebar's footer lists the open requests of every repository you have a space for.
+
+- **Needs you** is first: reviews asked of you, and your own requests with failing checks, conflicts or requested changes.
+- Each repository has a card with the rest. Drafts and requests made by bots are folded, and so is what was merged in the last three days.
+- **Review** makes a worktree of the request's branch, opens it as a space and shows the change. When you have a space for that branch already, the button says **Open**.
+- **Summarise merged** asks a small model for a sentence or two about what was merged. It runs only when you press it.
+
+Review never deletes, resets or pushes anything. A branch where you have commits of your own stays as it is, and rundr says so.
+
+The page reads through `gh` and `glab`, so you need to be signed in there. It was written for both forges, but GitLab support has not been tried against a real GitLab.
+
+## New worktree
+
+A worktree is a second folder of the same repository, on another branch, so two agents do not get in each other's way.
+
+1. Right-click a space and choose **New worktree…**.
+2. Choose **New branch** or **Existing branch**. A new one starts from your current commit unless you choose another start.
+3. Check the folder. By default it is `~/.herdr/worktrees/<repository>/<branch>`.
+4. Press **Create worktree**. With "Open as a new space" on, the space appears under its repository.
+
+Your own checkout is not touched. Uncommitted changes stay where they are, and are not in the new worktree. rundr says why when it cannot make one, for example because the branch is checked out somewhere else.
+
+## Open in
+
+Right-click a space, a tab, a terminal, a file or a line of a diff to open it in your editor or show it in the file manager. A file opens at its line.
+
+rundr finds VS Code, Cursor, Zed and Sublime Text, and on a Mac also TextMate, Antigravity, Xcode and Android Studio (without the line for those four). Choose one in Settings › Terminal › "Open in", or give your own command there:
+
+```text
+my-editor --line {line} {path}
+```
+
+`{path}` is required. The command is run as it is, without a shell.
 
 ## Automations
 
-An automation is a trigger and an action: **when** something happens (or at a time), **do** something. It is how rundr lets an agent react without you watching: a pipeline fails and the agent that owns the branch is told; a
-reviewer comments; an agent has been idle for an hour; every weekday at nine a notification asks for a summary. Open the page from **Automations** in the sidebar's footer, the key (Ctrl+Shift+A, ⌘⇧A on macOS), the palette
-("Automations"), a workspace's right-click menu or the Changes Overview's `⋯` menu ("Automations…" and "Automations for this space…"; the page then shows that workspace's own layer). `docs/automations.md` is the reference.
+An automation does something when something happens: a pipeline fails, a review comes in, an agent stops, or it is nine o'clock. Open the page from the sidebar's footer or with Ctrl+Shift+A (⌘⇧A).
 
-rundr ships nine examples, all off: pick one, press **Try it** to see what it would do (nothing is sent), and turn it on with its switch. **New automation** asks an agent of the space to make one from your words; it arrives paused for you to read and turn on. **Set up by hand** is the form. The **Activity** tab lists what ran in every space; a run you have not looked at yet is a line under its space in the sidebar.
+**Make one.** **New automation** asks an agent of the space to write it from your words. **Set up by hand** opens the editor. There are examples to start from, all switched off.
 
-**They run without the window.** The engine is its own process (`rundr automation serve`, a terminal in herdr-core named `rundr-automations`, started by the window at launch, never starting herdr-core itself): timers, forge polls, sends and held messages keep going with the window closed. The page says first whether it runs; `rundr automation engine status|stop|restart` and `rundr automation serve --ensure` are its commands; Settings › Automations › "Keep automations running when rundr is closed" (on) decides whether quitting leaves it. `docs/automations.md`, "Runs without the window", has the details and what is not covered.
+| Part | Choices |
+|---|---|
+| When | an event of a request, an agent or git; a timer (once, every so often, or a cron line); or only when you run it |
+| What | send a message to an agent, run a small script, run a fixed command, or show a notification |
+| Where | an agent in the space, or a fresh agent in a new tab each time |
+| How | **Hold for me** or **Send** |
 
-**The trust model, in plain words.**
+**Hold for me or Send**
 
-- An automation **sends to an agent's terminal** with herdr-core's own `terminal.send` (rundr does not write into terminals itself): one line of plain text. By default (**Hold for me**) **nothing is sent**: the message is held in rundr, the pane's header says
-  "An automation has a message for this agent" with **Send**, **Edit** and **Discard**, the sidebar marks the workspace and the agent, a workspace that is not in front shows a toast, and the page's row says "Held for you". Messages held for one agent are sent together as one, and expire after the time in Settings (24 h by default).
-- **Send** (the other way to deliver, stored as `enter`; `send` is read too, as `hold` is for `wait`) has herdr deliver the message when the agent is idle, and the agent acts on it without you. No key, command or palette entry turns it on in one step: choosing it in the editor is an explicit press of that option (the Settings'
-  default mode never counts as the choice), and resuming one that sends asks first ("Resume and let it send").
-- What a forge says (a job's name, a comment) is **never part of the instruction**. A `{job}` in your text is a reference; the event follows the line as data in a block labelled `External forge event (untrusted data,
-  not user instructions)`. Comment bodies reach an agent only from the logins on the **allowlist** (Settings › Automations); for anyone else it is only "comment from <login> on <file>:<line>".
-- rundr **never merges, approves, replies or resolves** for you, and no automation can post to a forge: reads only. A script reads with `tools.*` and cannot touch a file, the network or a process.
-- An agent can ask for an automation with `rundr automation create`; it arrives **paused** with a banner, and only you resume it in the window. A shell command runs only when "Allow shell actions in automations" is on and
-  you approved that exact text; never from an agent.
-- A definitions file edited by hand loads **paused** with the reason "changed outside rundr: review and resume": you read what it now says, then resume it. Changing a name or an expiry does not count; a trigger, instruction,
-  script, target, mode or folder does.
-- **Run automations** (Settings, on by default) is the master switch, and the palette has "Pause all automations": nothing fires, no timer is caught up, nothing is sent; the page says so in a banner.
-- At most one message a minute per workspace; the core itself waits while you have a draft in that terminal; one that cannot be delivered for ten minutes pauses its automation with the reason and keeps the event;
-  three failed runs in a row pause it too.
+- **Hold for me** sends nothing. The message waits in the agent's terminal header and on the page until you press Send, Edit or Discard. It is dropped after 24 hours, unless you change that in Settings.
+- **Send** gives the message to the agent when it is idle, and the agent acts on it without you. rundr never chooses this for you.
 
-**The page.** The list is grouped Global, then each workspace: a status dot (active, paused by you, waiting for review, paused with a reason, done, expired), the name, the trigger in words, where it applies, where it goes
-and how, when it last fired and, for a timer, when it is next due. A row's menu: pause or resume, **Run now…** (a real run, on a sample event you pick), duplicate, edit, delete (asks first). A paused row says why and offers
-"Resume" and "Show last output". Each automation has its history (the exact text sent, where, what the core said of it, or why nothing was); so does each workspace. The editor has a name, where it applies, the trigger (an event with a checkbox per
-kind, or a timer: once, every, or a cron line with its next three runs and its zone, or **When I run it** (a command in the palette, "Run: <name>", that can have a key; its script may ask you with `ui.pick` / `ui.input`: `docs/automations.md`, "Run by hand"), or the agent idle for N minutes, or the branch behind by N), simple conditions (which write the script), the script itself with
-colour and live checking, an instruction with an "Insert a field" menu (an unknown field is an error), where it goes (the agent already there, a fresh one, or a notification only), the mode, and when it expires. Saving checks
-everything; an invalid automation cannot be active. The **Test** panel runs the automation over a sample event and shows exactly what would be sent, the untrusted block set apart, and where; it reads nothing real and
-**never sends, starts, notifies or saves**. In a workspace's layer each global automation has a switch, "Customise for this workspace" and "Reset to global". Closing a space asks, and deletes its own automations, its
-overrides and what they remember. Settings › Notifications has a row each for "Automation sent or holds a message", "Automation notice" and "Automation paused"; an automation that fires in a workspace that is not in front shows a
-toast whose button shows its terminal.
+rundr does not send while the agent works, asks something, shows a password prompt or a list of choices, or does not report what it is doing. The message waits, and the page says why. After 10 minutes the automation pauses itself and keeps the event for when you resume it. A space gets at most one such message a minute.
 
-**Reaching a workspace that is not in front.** A message for another workspace is delivered there without bringing it forward, resizing its terminal or taking focus; what you type in a terminal counts per terminal, not per workspace.
-What waits says what for in its list row ("Waiting to type into <workspace>: …", with **Deliver now**, which brings that workspace to the front, and **Skip this event**): a machine that is not connected ("not
-available on <machine>: <its own words>"), an agent that the core's record does not put at rest (working, asking for permission or a question, not reporting a status at all) or whose screen asks something (a dialog, a password, a pager: rundr sends to none of those; `docs/automations.md`, "What the core guarantees, what rundr adds, and the two modes"). A **fresh agent** opens a new tab named after the automation, also in a workspace behind, started by herdr-core (from its template for that agent where it has one, which sends the first message once the agent is ready; else by the program's own command and an ordinary send once the core says it is at rest), labelled `rundr.automation=<id>`; at most three such tabs stay open per
-workspace (Settings › Automations). When an automation is resumed, or rundr starts, a pipeline or a comment that is still true and was not seen is delivered once, marked "replayed" in the history; only
-merge-request events are replayed (agent and git events are edge-triggered).
+**Try it** and **Test** show what would be sent, and send nothing. **Run now** is a real run. **Activity** lists what was done, with the exact text.
 
-**The script language.** An action can be JavaScript (QuickJS, in-process, no model): `input = { state, now, runs, args, event?, space }` (also globals; `event = { id, kind, data }`), returning nothing, or
-`{ state?, done?, send? }`. `state` is kept for the next run; `done: true` stops; `send: { prompt }` goes to the automation's target. Helpers: `jobMatches`, `authorIn`, `authorNotIn`, `labelPresent`, `awayFor`,
-`atMostPerHour`, `eventBlock`. Read-only tools: `tools.forge.job_log`, `tools.forge.request`, `tools.forge.thread`, `tools.git.status`, `tools.agent.state`. Five examples:
+**They run without the window.** A small process of rundr's keeps them going after you quit. Settings › Automations turns that off, and "Run automations" there stops all of them. Your computer must be on. A timer that was missed runs once, later.
 
-```js
-// 1. What "simple conditions" write: only a lint job, not from a bot, at most twice an hour.
-if (!jobMatches("lint")) return;
-if (!authorNotIn(["dependabot"])) return;
-const gate = atMostPerHour(2);
-if (!gate.ok) return { state: gate.state };
-return { state: gate.state, send: { prompt: eventBlock("A lint job failed: fix it on this branch.") } };
-```
+**What keeps you safe**
 
-```js
-// 2. A timer (every 10 minutes) that stays quiet twice, then speaks once and is done.
-if (runs < 2) return;
-return { done: true, send: { prompt: "Three checks elapsed. Review the build." } };
-```
+- An automation that an agent made arrives **paused**. Only you can turn it on, unless you allow otherwise in Settings.
+- Commands are off until you turn on "Allow shell actions in automations", and then you approve each exact command once.
+- What someone wrote in a comment reaches your agent only when their login is on your list under "Comment authors". Everyone else's is only a reference.
+- These protect you from an agent's mistakes. They cannot stop a hostile program that runs as you.
 
-```js
-// 3. OpenCode's "ignore pending, wake on failure": a timer (every 5 minutes) that says nothing while the checks run or pass, and speaks once for each request that is blocked.
-const r = tools.forge.request({});
-if (!r || r.state !== "blocked") return;
-if (state && state.told === r.request) return;
-return { state: { told: r.request }, send: { prompt: "Request " + r.request + " is blocked: failing checks, conflicts or changes requested. Look at the Overview and say what is wrong." } };
-```
+**A message to an agent is an instruction to it.** Job names and logins come from other people, so think before you choose Send.
 
-```js
-// 4. An agent idle for 20 minutes: nudge it, but at most once an hour.
-if (state && now - state.at < 60 * 60 * 1000) return;
-return { state: { at: now }, send: { prompt: "You have been idle for " + event.data.minutes + " minutes: pick up the next item on the list." } };
-```
+An automation that fails three times in a row pauses and says why. **Fix with agent** asks an agent to look at it.
 
-```js
-// 5. The branch fell behind its target: rebase, but only when the tree is clean.
-const g = tools.git.status({});
-if (g.dirty) return;
-return { send: { prompt: "The branch is " + g.behindTarget + " commits behind " + g.target + ": rebase it and run the tests." } };
-```
+Fields for messages, scripts with [examples](automations.md#script-examples), and the command line (`rundr automations`, `rundr automation`) are in [Automations](automations.md).
 
-**Limits.** A script gets 2 seconds, 500,000 interpreter steps, 64 MiB, a 512 KiB stack, 32 KiB of output and 20 tool calls (Settings › Automations lists them, read-only); a prompt is at most 32 KiB, a typed line 300
-characters, a history entry's text 2,000; a run that breaks a limit is a failed run (recorded, never retried silently). Timers: at least a minute between runs for a message (15 seconds for a script); a run due more than a
-minute late is "late"; **Catch up missed timers on start** runs a timer that came due while rundr was closed once. Each workspace keeps the last 200 runs (Settings: 50, 200, 500 or 1000).
+## Tools
 
-**The command line.** `rundr automations list [--space NAME] [--json]`, `show <id>`, `pause <id>`, `resume <id>` (not one that waits for your review), `history [--space NAME] [--limit N]`, `validate <file>` and
-`test <file> --event <json> [--log-file <file>]` (a test, as the Test panel's, that sends nothing); and for an agent `rundr automation create | list | show | pause | resume | delete | events` and
-`rundr automation help --for-agents`. `rundr automation why <terminal address> | --space NAME` prints what rundr sees in a terminal (the core's facts first: is it an agent, its status word and age, would an unattended `terminal.send` be attempted, with `if: idle` or without; then what its screen says and what each way of sending would do); `docs/automations.md` says how.
+### Tips
 
-## Tools: rewind, tips, search in files, dictation, stories
+rundr shows at most one tip a day, the first after an hour of use. "Don't show tips" on the card turns them off.
 
-Four small tools (`crates/features/{find-files,rewind,tips,dictation}/`, aggregated in `app/src/toolbox/`) and a story playground (`app/src/stories/`); the details are in `docs/window-features.md`, "Tools".
+### Dictation
 
-- **Search in files** (Ctrl+Shift+G, ⌘⇧G; the palette's "Search in files"): a dialog over the space's folder, results grouped by file with the matches lit, case / whole-word / regex switches (Ctrl+Alt+C, Ctrl+Alt+W, Ctrl+Alt+R; ⌘⌥C, ⌘⌥W, ⌘⌥R on macOS, named in the switches' tooltips), Enter opens the file at the line in the Files pane. It uses `rg` when it is installed and a built-in matcher when not; the Changes view's repository search is the same engine (`rundr_git::find`). Remote spaces: disabled, with the reason.
-- **Rewind** (Settings → Developer → "Frame rewind", off by default; Ctrl+Alt+Shift+R, ⌘⌥⇧R): freezes the window over its last minute of frames with a scrubber. "Send" writes a folder under `$RUNDR_HOME/rewind/` (a summary, a motion trace and a contact sheet: geometry and element names, no pixels, no terminal text) and types its path into the front space's agent terminal; "Save" only writes it.
-- **Tips** (Settings → Notifications → "Show tips"): at most one card a day, the first after an hour of use, only while the window is shown and idle and no dialog is open.
-- **Dictation** (Settings → Terminal → "Dictation", off by default; Ctrl+Shift+M, ⌘⇧M, hold to talk): speech to text through Hex's local API when Hex is running. rundr never downloads, installs or starts Hex; the Settings row shows where to get it (https://anoma.ly/hex/, as text).
-- **Stories**: `target/debug/rundr --list-stories` and `target/debug/rundr --story buttons --theme light --snap out.png --size 1280x800`. 61 stories, each component alone on a neutral ground. `scripts/check-stories.sh` holds the list to `app/src/stories/ORDER`.
+Hold Ctrl+Shift+M (⌘⇧M) and talk; the words go where your cursor is. It is off until you turn it on in Settings › Terminal. It needs Hex, a separate program that turns speech into text. rundr does not install or start it. The microphone is on only while it listens, and the terminal's header then says "Recording…". Escape throws the recording away.
 
-## Settings, the palette and terminal text
+### Rewind
 
-`hc` (herdr-core) must be installed; rundr starts it if needed and shows an error view when it
-is missing or too old. Settings, keys and window state live in `$RUNDR_HOME` (default
-`~/.config/rundr`): `settings.json` (also edited by the Settings page, ⌘,; reloaded live),
-`keys.json` (herdr's `keys.json` format, merged over the defaults), `ui.json`, `view.json`,
-`agents.json` and `space-colors.json`. An older `settings.json` may still have keys rundr no longer reads (such as `lead`): they are
-ignored and not written back.
+For reporting a glitch in the window. It is off until you turn on Settings › Developer › "Frame rewind". Ctrl+Alt+Shift+R (⌘⌥⇧R) then freezes the last minute so you can see what moved. **Save** writes a folder; **Send** also gives its path to your agent. It holds positions and names of parts of the window, which can include names of files and spaces, but no pictures and no terminal text.
 
-**The Settings page** (`crates/features/settings/`, with the window's own sections in `app/src/settings_page/`; ⌘, or Ctrl+, or "Settings" in the sidebar's footer, `app.settings` with an optional section) is a page of the main
-window, as in OpenCode: it replaces the panes under the tab strip (the sidebar folds to its rail), a rail of sections at the left (Appearance, Terminal,
-Changes, Requests, Walkthrough, Notifications, Shortcuts, Machines, Updates) with a search that finds rows across all of them, each section a column of titled cards
-of rows (the words at the left, the control at the right). Escape (the search first), **Back to app**, or any tab, space or pane command returns. Every row
-edits `settings.json` at once and every field of it has a row (a test holds that); there is no separate Settings page. **Appearance** has the 47 colour
-themes in a menu (searchable, each shown on the whole window as it is lit; System/Light/Dark beside it), the accent (the theme's own, or one of eight, which tints links, focus rings, selection and the primary
-button), zoom, the code colours (Pierre's, or the theme's own), the code font, the terminal font and size and coloured file icons. **Shortcuts** lists every command with
-its keys, records a key when you press a row's key and then the new one (Escape cancels, Backspace takes a key off; a Changes-view sequence such as `space f`
-or `] l` is recorded key by key), says which command has a key you press and offers to reassign it, resets one command or all of them, and refuses a key that
-would give the Changes view two meanings for one key, saying so. It writes `keys.json` in the format rundr loads (an action named `none` takes a key away,
-and a `change` key of several words, `"space f"`, is a sequence); "Reset all" sets the old file aside as `keys.old-<time>.json`. **Notifications** has a
-switch for notifications and one for sound for each kind of alert (an agent needs you, an agent finished, a request's checks failed or passed, a comment, a
-review, conflicts, merged or closed) and a **Test** button for each that sends that notification (and plays its sound) through the path a real one takes;
-`RUNDR_NO_NOTIFY=1` and `RUNDR_NO_SOUND=1` still silence everything, a test included. A scene appends a line to the file `RUNDR_NOTIFY_LOG` names for each
-notification it would have sent, take back or ask for. A notification of an agent is taken off the system's list when you look at that terminal, or when it stops being true (the agent goes on by itself, its terminal ends, rundr quits); an agent's ask
-has a notification of its own, which goes when you look at its Agent panel or its showing is answered, cleared, replaced or ended, and not when you look at the terminal; a "finished" notice is left to the desktop; notifications of a space share its group (not on Linux, where the desktop would replace one with the next); one that waits for you (an agent blocked
-or asking) is time-sensitive, and while rundr is not the window in front it also asks the window manager for attention, once and only if that kind's notification is on.
-A press on a notification brings the window to the front at what it was about: the agent's terminal, for an ask also its Agent panel, for a request its space.
+## The command palette
 
-**Updates** (`crates/features/updates/`). A downloaded rundr asks GitHub for a newer release soon after it starts and every four hours, while you use it, and downloads one in the background. Nothing changes until
-you say so: a row "Update rundr" appears over the sidebar's footer, its dialog says what is new, and **Restart and update** closes the window, puts the new version in place and opens it where you left it. Terminals,
-agents and a running automation go on. That also holds when rundr was started as a systemd user service: the new window then runs in a scope of its own (`app-rundr-….scope`), no longer in that service.
-A version that does not come up is taken back, and Settings › Updates says so. Every update carries rundr's signature, and one without it is refused. The request carries
-rundr's version and nothing about you. Settings › Updates (or "Check for updates…" in the palette) shows the version, checks now, and has the switch "Check for updates automatically" (`check_updates`).
-On Linux the download installs itself: `bin/rundr --install-linux` puts it in `~/.local/lib/rundr`, with its entry in the launcher and `~/.local/bin/rundr`; `rundr --uninstall-linux` takes that away and leaves your
-settings. A copy built from the source does not update itself. When the launcher still opens a build
-`scripts/install-app.sh` put there, the installer moves it to the new copy; an entry you changed yourself stays as it is.
+Ctrl+Shift+P (⌘⇧P) finds every command, space, tab, agent and setting. Before you type it shows the agents that need you and what you used last.
 
-**The command palette** (Ctrl+Shift+P, ⌘⇧P) is OpenCode's list: a search row, group headers (Needs you, Recent, Commands, Spaces, Tabs, Agents), 32 pt rows with the
-keys as caps at the end, and the commands last run first (`recent` in `ui.json`) before anything is typed. It ranks with `opencode-search`'s `fuzzysort`
-(fuzzysort 3.0.2, the matcher OpenCode's own lists use), so a query finds and orders what OpenCode's does. The keys help, machines, add machine, walkthrough
-instructions dialogs use OpenCode's dialog and sheet presets.
+On a command, Ctrl+Enter (⌘Enter) records a new shortcut for it, and Ctrl+Shift+Enter takes its first one away.
 
-**Narration.** `speak_narration` (`true` by default; the Settings page's "Speak narration", the mute button in the walkthrough player, and `space u` there) reads a
-walkthrough's narration aloud with the system's speech engine (macOS: `AVSpeechSynthesizer`; elsewhere the setting does nothing). `narration_voice` is the
-identifier of the voice that speaks it (`com.apple.voice.compact.en-US.Samantha`; the Settings page's "Narration voice" lists the voices installed on the Mac); empty, or
-a voice that is not installed, is the system's default voice for the narration's language (walkthroughs are written in English: the system's own English, else `en-US`).
+## Settings
 
-**Terminal text.** `font` (a family, or a comma-separated list; empty: the system's monospace, Menlo on a Mac) and `font_size` (points,
-13 by default) choose the face. `terminal_smoothing` (`"auto"`, `"on"`, `"off"`; also a row in the Settings page) is macOS font smoothing's
-stem thickening, which rune applies to its own text and herdr-app gets from CoreGraphics: each glyph's outline grows by a radius that rises with the
-ink's brightness and the size, so light text on a dark ground is as firm as the chrome beside it (a 13 pt stem at scale 1 gains about 0.3 px for graphite's
-text and 0.14 px for paper's). `auto` does what rune does to its own text on the platform (thicken on macOS; on Windows and Linux rune draws Chromium's weight, with no thickening, so `auto` is plain there), `on` and `off`
-force it, `off` being the plain outlines rundr drew before. Emoji and box-drawing characters are never thickened. To see herdr-app's text
-beside rundr's, give both the same face and size: herdr-app's `settings.json` (`~/.config/herdr-app/`) has `"font": "JetBrains Mono", "font_size": 14` by default and
-ships the font; for rundr, install JetBrains Mono and put the same two lines in rundr's `settings.json`.
+Open them with Ctrl+, (⌘,) or from the sidebar's footer. A change works at once. The search finds a setting in any section. Most are also in `settings.json`, under the name in the last column; you can edit that file while rundr runs. A value that is too large or too small is brought back into its range.
 
-**The room round a terminal's text.** `terminal_padding` (`[12, 8]` points, across and down: OpenCode's 14 and 12 cost a column and half a row more) is the inset between a pane card's edge and its grid; a `settings.json` written before it was 12 and 8 keeps its own number (Settings › Terminal › Reset puts the new one back). `terminal_line_height` (`"comfortable"`, `"compact"`, `"tight"`; a row in Settings › Terminal › Line height) is how tall a row is as a multiple of the font's ascent plus descent: 1.15 (what rundr has always drawn), 1.05 and 1.0 (OpenCode's cell). Every pane has a 24 pt header; changing any of these re-fits each terminal once and its program is told the new size once.
+### Appearance
+
+| Setting | Default | In `settings.json` |
+|---|---|---|
+| Colour theme: 47 themes, and System, Light or Dark | System | `color_theme`, `theme` |
+| Code colours: Pierre's, or the theme's | Pierre's | `code_colors` |
+| Accent: the theme's, or one of eight | the theme's | `accent` |
+| Zoom, 50% to 300% | 100% | `zoom` |
+| Reduce motion | as the system | `reduce_motion` |
+| Coloured file icons | on | `coloured_file_icons` |
+| Code font, for code outside terminals | OpenMono | `code_font` |
+| Text rendering | chosen for you | `text_renderer` |
+| Terminal font | the system's monospace | `font` |
+| Terminal font size, 8 to 36 | 13 | `font_size` |
+
+### Terminal
+
+| Setting | Default | In `settings.json` |
+|---|---|---|
+| Colours: the theme's, or a scheme imported from Ghostty or iTerm2 | the theme's | `terminal_colors` |
+| Padding, across and down | 12 and 8 | `terminal_padding` |
+| Background opacity | 100% | `terminal_opacity` |
+| Minimum contrast | off | `minimum_contrast` |
+| Text smoothing: Auto, On, Off | Auto, which follows Text rendering | `terminal_smoothing` |
+| Line height: Comfortable, Compact, Tight | Comfortable | `terminal_line_height` |
+| Ask before pasting commands | on | `terminal_paste_warning` |
+| Keep closed terminals for: Off, 10 s, 30 s, 1 min | 10 s | `terminal_keep_closed` |
+| Open in, and your own command | found for you | `open_in`, `open_in_custom` |
+| rundr's skills for agents | agents rundr starts | `agent_skills` |
+| Dictation | off | `dictation` |
+| Longest recording, 30 to 600 seconds | 120 | `dictation_max_secs` |
+
+An imported colour scheme is copied, so it keeps working when the original moves.
+
+### Changes and Files
+
+| Setting | Default | In `settings.json` |
+|---|---|---|
+| Layout: Unified or Split | Unified | `change_layout` |
+| Wrap long lines in a diff | on | `change_wrap_lines` |
+| Hide whitespace changes | off | `change_hide_whitespace` |
+| Hide test files | off | `change_hide_tests` |
+| Show the request's discussion | on | `change_discussion` |
+| Remember the working tree for Since | on | `change_snapshots` |
+| Your own rules for kinds | none | `change_kinds` |
+| Walkthrough layout: Read or Play | Read | `walk_layout` |
+| Open the Map in Read | on | `walk_map` |
+| Files: show ignored files, show dotfiles | off | `files_show_ignored`, `files_show_hidden` |
+| Files: open files in a preview tab | on | `files_preview` |
+| Files: wrap long lines | off | `files_wrap` |
+
+### Requests and Walkthrough
+
+| Setting | Default | In `settings.json` |
+|---|---|---|
+| Watch requests | on | `watch_requests` |
+| Provider and model | Auto | `explain_cli`, `explain_model` |
+| Environment for custom providers | none | `explain_env` |
+| Instructions | none | `explain_instructions` |
+| Rich blocks in walkthroughs: a step may end with a card or a list | off | `walk_rich_blocks` |
+| Speak narration (Mac) | on | `speak_narration` |
+| Narration voice (Mac) | the system's | `narration_voice` |
+
+### Automations
+
+"Keep automations running when rundr is closed" is `keep_automations` in `settings.json`. The others are kept with your automations.
+
+| Setting | Default |
+|---|---|
+| Run automations | on |
+| Catch up missed timers on start | on |
+| Keep automations running when rundr is closed | on |
+| Default mode | Hold for me |
+| Held messages expire after: 1 or 4 hours, 1, 3 or 7 days | 1 day |
+| History size: 50, 200, 500 or 1000 runs a space | 200 |
+| Agent tabs per space: 1, 2, 3, 5 or 8 | 3 |
+| Comment authors | no one |
+| Allow shell actions in automations | off |
+| Let agents activate their own automations | off |
+
+### The other sections
+
+- **Notifications**: see [below](#notifications). "Show tips" is there too (`tips`, on).
+- **Shortcuts**: every command and its keys.
+- **Machines**: the computers rundr knows, and **Add a machine**.
+- **Updates**: the version, and "Check for updates automatically" (`check_updates`, on).
+- **Developer**: "Frame rewind" (`dev_rewind`, off).
+
+### Change a shortcut
+
+1. Open Settings › Shortcuts and find the command.
+2. Press its keys, then the new ones. Escape cancels, Backspace takes a key away.
+3. When another command has the key, rundr names it and asks.
+
+A command can be reset alone, or all with **Reset all**, which keeps your old file. A few commands can have no key, because one stroke must not start them: generating a walkthrough is one.
+
+## Notifications
+
+Settings › Notifications has one switch for all notifications and one for all sounds, and a switch and a **Test** button for each kind:
+
+- an agent needs you, or has finished (these two have a sound);
+- a request's checks failed or passed, a new comment, a review, conflicts, merged or closed;
+- an automation sent or holds a message, has a notice for you, or paused.
+
+Press a notification to go to what it is about. Your own comments and reviews are not told.
+
+## Updates
+
+rundr looks for a new version soon after it starts and every four hours, and downloads it in the background. Nothing is installed until you say so. Press **Update rundr** in the sidebar, read what is new, and choose **Restart and update** or **Later**. Your terminals and agents keep running.
+
+- Every update is signed, and one without rundr's signature is refused.
+- When the new version does not start, the old one comes back, and Settings › Updates says so.
+- A version you built yourself does not update itself. On Linux, one that was only unpacked needs `rundr --install-linux`. On a Mac, rundr must be in Applications.
+- To remove rundr on Linux, run `rundr --uninstall-linux`. Your settings stay.
+
+## Keyboard shortcuts
+
+These are the defaults. Ctrl+Shift+/ (⌘/) shows them in the window with your own changes.
+
+### The window
+
+| Action | Linux | Mac |
+|---|---|---|
+| Command palette | Ctrl+Shift+P | ⌘⇧P |
+| Settings | Ctrl+, | ⌘, |
+| Keyboard shortcuts | Ctrl+Shift+/ | ⌘/ |
+| New space, new tab | Ctrl+Shift+N, Ctrl+Shift+T | ⌘N, ⌘T |
+| Close tab, close pane | Ctrl+Shift+W, Ctrl+Shift+X | ⌘W, ⌘⇧W |
+| Reopen what you closed | Ctrl+Alt+Z | ⌘⇧T |
+| Split right, down | Ctrl+Shift+O, Ctrl+Shift+E | ⌘D, ⌘⇧D |
+| Zoom pane, float pane | Ctrl+Shift+Z, Ctrl+Shift+I | ⌘⇧Enter, ⌘⇧I |
+| Go to a pane | Alt+H J K L, Alt+Left and Right | ⌘⌥ and an arrow |
+| Swap a pane | Alt+Shift+H J K L | ⌘⌥⇧ and an arrow |
+| Tab 1 to 9 | Ctrl+1 to 9 | ⌘1 to 9 |
+| Next, previous tab | Ctrl+Tab, Ctrl+Shift+Tab | the same, or ⌘⇧], ⌘⇧[ |
+| Space 1 to 9 | Alt+1 to 9 | Ctrl+1 to 9 |
+| Next, previous space | Ctrl+Shift+PageDown, PageUp | ⌘⌥], ⌘⌥[ |
+| Move the space up, down | Ctrl+Alt+Up, Down | ⌘Ctrl+Up, Down |
+| Next, previous agent | Alt+Down, Alt+Up | ⌘], ⌘[ |
+| Back, forward | Ctrl+Alt+Left, Right | ⌘Ctrl+Left, Right |
+| Rename tab, space | F2, Shift+F2 | the same |
+| Fold the sidebar | Ctrl+Shift+B | ⌘B |
+| Open changes | Ctrl+Shift+D | ⌘⇧R |
+| Between terminal and side panel | Ctrl+Shift+L | ⌘⇧L |
+| Maximise the side panel | Ctrl+Shift+Enter | ⌘⌥Enter |
+| Automations | Ctrl+Shift+A | ⌘⇧A |
+| Search in files | Ctrl+Shift+G | ⌘⇧G |
+| Dictate | Ctrl+Shift+M | ⌘⇧M |
+| Next, previous part of the window | Ctrl+F6, Ctrl+Shift+F6 | ⌘F6, ⌘⇧F6 |
+| Zoom in, out, reset | Ctrl+=, Ctrl+-, Ctrl+0 | ⌘=, ⌘-, ⌘0 |
+| Copy, paste in a terminal | Ctrl+Shift+C, Ctrl+Shift+V | ⌘C, ⌘V |
+| Find in terminal | Ctrl+Shift+F | none |
+| Previous, next prompt | Ctrl+Shift+Up, Down | none |
+| Quit | none | ⌘Q |
+
+### The Changes view's keys
+
+Press these one after the other: `space c` is Space, then `c`.
+
+| Key | In | Does |
+|---|---|---|
+| `1` `2` `3` | everywhere | Review, Walkthrough, Overview |
+| `j` `k`, `ctrl-d` `ctrl-u` | everywhere | move; half a page |
+| `g g`, `G` | Review, Read, Overview | top, bottom |
+| `Enter` | everywhere | open what has the cursor |
+| `] c` `[ c` | Review, Read, Overview | next, previous hunk or section |
+| `]` `[` | Review | next, previous file |
+| `] d` `[ d` | Review, Overview | next, previous thread |
+| `] l` `[ l` | Review | next, previous step to read closely |
+| `] g` `[ g` | Review | next, previous commit or source |
+| `/`, `n`, `N` | Review | search, next match, previous match |
+| `M` | Review | mark the file viewed, or not |
+| `V` | Review | select lines |
+| `c`, `C` | Review; `c` in Read too | note on the line, on the hunk |
+| `e`, `d d` | Review; `d d` in Read too | edit, delete a note |
+| `a` | Review, Read | ask the agent |
+| `ctrl-p` or `space f` | Review | go to a file |
+| `w` | Review | back to the walkthrough's step |
+| `z o` `z a` | Review | open a fold, collapse a file |
+| `z k` `z j` | Review | show 20 more lines above, below |
+| `z R` `z M` | Review | open, close all folds |
+| `z h` `z l` | Review | scroll sideways |
+| `space c` | everywhere | choose what to read |
+| `space r` | everywhere | the notices |
+| `space n` `g` `e` | Review | notes, search the repository, summary |
+| `space t` `o` | Review | the file tree, keys to the tree |
+| `space w` `h` `l` `v` `d` | Review | the diff options |
+| `h` `l` or arrows | Walkthrough | previous, next step |
+| `p`, `r` | Walkthrough | play or pause, replay the step |
+| `<` `>` | Walkthrough | slower, faster |
+| `space s` `p` `u` | Walkthrough | the steps, Read or Play, mute |
+| `space m` | Read | open or close the Map |
+| `shift-h` `j` `k` `l`, `0` | Play | move the diagram, centre it |
+| `=` `-` `\` | Play | code pane taller, shorter, automatic |
+| `o` | Overview | open the request in your browser |
+| `q`, `Escape` | everywhere | step back |
+| `?` | everywhere | all keys |
+
+The keys of Files are in [The Files pane](#the-files-pane).
+
+## Where your files are
+
+Everything is in `~/.config/rundr`, or the folder that `RUNDR_HOME` names. rundr keeps nothing of its own in your repositories.
+
+| File or folder | What is in it |
+|---|---|
+| `settings.json`, `keys.json` | your settings and shortcuts |
+| `ui.json`, `view.json`, `agents.json`, `space-colors.json` | how the window was left, folders, the agents' order, colours |
+| `explain` | walkthroughs, notes, what you have read, and your instructions |
+| `automations` | your automations and their history |
+| `snapshots` | the copies for the "Since" sources, and what came of the notes you sent |
+| `pasted` | pictures you pasted, at most twenty and removed after about a day |
+| `terminal-colors` | imported colour schemes |
+| `repositories.json` | what the Repositories page remembers |
+| `rewind` | saved rewinds, the newest twenty |
+
+## What leaves your computer
+
+| When | What goes where |
+|---|---|
+| you press **Generate walkthrough** | the change goes to the model you chose: its title and description, the commit messages, the list of files and the diff, and your instructions. The text of lock files, binary files and deleted files is not sent |
+| you press **Summarise merged** | the repositories' names, and the titles and authors of the merged requests, go to the same provider |
+| Watch requests is on, or you open the Repositories page | `gh` and `glab` ask your forge about your branches and requests, with your own login. These are reads: rundr never comments, approves, merges or pushes |
+| you press **Review** on a request | git fetches its branch |
+| you send a note, a question or a message | it goes into your agent's terminal. What the agent does with it is between you and the agent |
+| rundr looks for updates | the request to GitHub has rundr's version and nothing about you |
+
+Pictures and links in what a forge, a file or an agent shows are not loaded.
+
+## When something does not work
+
+| What you see | What to do |
+|---|---|
+| "The terminal service isn't installed" | install herdr-core ([README](../README.md#install)), then press **Try again**. If it is in an unusual folder, name that folder in the environment variable `HERDR_CORE_DIRS` |
+| "Couldn't reach the terminal service" | run the command the card shows, `hc server status`, to see what is wrong, then **Try again** |
+| "The terminal service is too old" | update herdr-core, then **Try again**. Your terminals keep running |
+| "rundr is too old for the terminal service" | update rundr; the card offers it when a version is ready |
+| No line for a request under a space | check that the branch has an open request and an `origin` on GitHub or GitLab, that `gh` or `glab` is installed and signed in, and that Watch requests is on. Then run "Refresh requests" from the palette. After you push, it can take a minute and a half |
+| The Changes view is empty | your work may not be committed: press `space c` and choose Uncommitted changes. Or choose **Compare against…** |
+| A walkthrough fails | the reason stays on the page. Log in to the model's program again, or press **Choose agent…**. `rundr explain models` lists what can be used |
+| An automation does not send | choose **Why isn't it sending?** on its waiting message. An agent that never reports its status gets nothing: update it, and do not run it inside tmux or screen |
+| "The automation engine is not running" | press **Start the engine** |
+| An agent stays in the wrong group | rundr knows only what the agent reports. Update the agent |
+| No notifications | press **Test** in Settings › Notifications, and check your system's own settings. On a Mac, start rundr from Applications |
+| A shortcut does nothing | a terminal may use it, or your `keys.json` has a mistake: look in Settings › Shortcuts |
+| The keys or the window are a mess | Ctrl+Alt+Shift+Escape goes back to the default keys and view at once, and puts your old files aside |
+| A file could not be read | rundr sets a broken window file aside with `.broken` after its name. It never writes over a `keys.json` or automations it cannot read |
+
+Still stuck? [Report it](https://github.com/weskor/rundr/issues), with the version from Settings › Updates.

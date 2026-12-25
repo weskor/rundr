@@ -19,9 +19,9 @@ has what to know about them.
 |---|---|
 | Layout and keyboard | [The side region](#the-side-region) · [Regions and the keyboard](#regions-and-the-keyboard) · [Overlays and where the keyboard goes](#overlays-and-where-the-keyboard-goes) · [The floating pane](#the-floating-pane) · [Narrow windows](#narrow-windows) · [Back and forward](#back-and-forward) · [Dragging](#dragging) |
 | Terminals | [A terminal that is starting](#a-terminal-that-is-starting) · [Undo a close](#undo-a-close) · [Quitting](#quitting) · [Paste guard](#paste-guard) · [Links and paths in a terminal](#links-and-paths-in-a-terminal) · [Find and prompt jumps](#find-and-prompt-jumps) · [Ports](#ports-what-a-terminal-listens-on) |
-| Sidebar and pages | [Space avatars](#space-avatars) · [Agent activity rows](#agent-activity-rows) · [Requests, found by rundr](#requests-found-by-rundr) · [The Repositories page](#the-repositories-page) · [The Automations page](#the-automations-page) |
+| Sidebar and pages | [The Spaces list](#the-spaces-list) · [Space avatars](#space-avatars) · [Agent activity rows](#agent-activity-rows) · [Requests, found by rundr](#requests-found-by-rundr) · [The Repositories page](#the-repositories-page) · [The Automations page](#the-automations-page) · [The Files pane](#the-files-pane) |
 | Opening things | [Open in](#open-in) · [New worktree](#new-worktree) |
-| Commands and settings | [Keys help and shortcut editor](#keys-help-and-shortcut-editor) · [Set a command's shortcut from the palette](#set-a-commands-shortcut-from-the-palette) · [Notifications and toasts](#notifications-and-toasts) · [rundr's skills for agents](#rundrs-skills-for-agents) |
+| Commands and settings | [Keys help and shortcut editor](#keys-help-and-shortcut-editor) · [Set a command's shortcut from the palette](#set-a-commands-shortcut-from-the-palette) · [Notifications and toasts](#notifications-and-toasts) · [Updates](#updates) · [rundr's skills for agents](#rundrs-skills-for-agents) |
 | Appearance | [Colour themes](#colour-themes) · [Terminal colours](#terminal-colours) · [Code colours, code font and text rendering](#code-colours-code-font-and-text-rendering) · [Crisp at scale 1](#crisp-at-scale-1) |
 | Tools | [Rewind, tips, search in files, dictation and the stories](#tools-rewind-tips-search-in-files-dictation-and-the-stories) |
 | Checking | [Scenes](#scenes) |
@@ -312,10 +312,27 @@ Limits:
 - Programs in another network or process namespace (a container, Flatpak) are not seen.
 - The macOS code compiles and has never run on a Mac.
 
+## The Spaces list
+
+Code: `app/src/views/sidebar/spaces.rs` (the rows), `crates/rundr-shell/src/spaces.rs` (what is listed). To look: the `spaces-*` scenes.
+
+- Branch, ahead and behind come from a read-only `git status`, never on the UI thread: when a terminal's folder or the repository's HEAD changes, and every 60 s
+  while the window is in front, for what moves no file here, such as a push.
+- A new space waits at most 1.5 s for these facts before it is listed, so a worktree appears under its repository and does not jump there.
+- A fold, of a folder or of worktrees, never hides the space in front, and its row shows the most urgent state it hides.
+- Two spaces of one name are told apart by their parent folder, else their branch, else their folder.
+- **Add machine** runs `hc machine add`. When that needs an answer (a password, a new host key, an install), the same command runs in a terminal the
+  person can type in.
+
 ## Space avatars
 
-What a space's colour is and where it comes from is in [the guide](guide.md#space-avatars). The code is `crates/rundr-settings/src/space_colors.rs`; the hues
-are herdr-app's, the same in light and dark.
+Code: `crates/rundr-settings/src/space_colors.rs`; what a person needs to know is in [the guide](guide.md#space-avatars). The rules and the six hues are
+herdr-app's, the same in light and dark:
+
+- A colour is kept by the space's id and never worked out from it. A space without one gets, once, the hue the fewest spaces use, in the order of the table
+  below. So closing, adding or renaming a space changes no other colour.
+- The home folder's space (`~`) is given none and shows the first hue.
+- herdr-app's own file is read for the spaces it has coloured, and **never written**. rundr's is `space-colors.json`.
 
 The letter is dark ink, not herdr-app's white, because white does not read on these hues. A test fails when a letter falls under 4.5:1. The contrast of each
 hue:
@@ -357,8 +374,8 @@ driver). To look: the `requests-*` scenes.
   GitLab is never offered to another.
 - **Addresses.** Pressing the sign, or the menu's "Open request in browser", opens the request (`request.open`). Only an `https://` address on the repository's
   own host is opened; anything else is refused, and said. Nothing in a forge's text is fetched.
-- **Two sources.** rundr's own watcher wins. Where it has nothing for a space, the labels of a running `herdr-mr-watch` terminal are shown; those have no
-  address and so nothing to press.
+- **Two sources.** rundr's own watcher wins. Where it has nothing for a space, the labels of a running `herdr-mr-watch` terminal (`mr-watch.space`,
+  `mr-watch.summary`, `mr-watch.status`) are shown; those have no address and so nothing to press.
 - **Events.** A failed check, a comment, a review, a conflict or a merge is one toast, and a notification where they are on. The latest event's words stand in
   for the state for ten minutes. A merged or closed request keeps its line that long, then it goes.
 - **When it rests.** Nothing is asked once the window has been inactive for ten minutes, nor in a scene. **Watch requests** (Settings › Requests,
@@ -442,6 +459,19 @@ run that failed, or whose agent works, takes the request's line.
 
 **Escape** clears the search, then leaves the editor (a changed form asks), then the page.
 
+## The Files pane
+
+The space's folder as a tree and its files in tabs. Code: `crates/features/files/src/lib.rs`; what may be opened is `crates/features/files/src/safe.rs`. To look:
+`scripts/look.sh files`.
+
+- **It never writes.** A test, `the_pane_reaches_no_write_api`, reads the pane's sources for any call that could.
+- **Paths are held inside the folder**, judged by where the file really is. A link that leads outside is a row, never entered, and opens only after a question.
+- `/proc`, `/sys`, `/dev`, sockets, devices and named pipes are never opened. The read does not block, and what was opened is checked again to be a plain file.
+- **Nothing is fetched.** A picture in Markdown is a link to its file. A web or mail link asks first, and any other scheme is refused.
+- **Keeping up.** With the pane in front and the window active, the open folders, git's letters and the open files are looked at every 2 s. A file that changed is
+  read again at once only when its reader is within 72 pt of the top; else a row offers Reload. A deleted file keeps its text.
+- The letters are `git status` of the working tree; what is committed in the range is the Changes view's.
+
 ## Open in
 
 Opens a space's folder, a terminal's folder, a tab's, or a file of the Changes view at a line, in an editor or in the file manager. Code:
@@ -467,7 +497,7 @@ command without `{path}`, without a program or with an open quote is refused on 
 ## New worktree
 
 Makes a git worktree for a new or an existing branch, and by default opens it as a space. What a person can choose is in
-[the guide](guide.md#open-in-worktrees-and-safe-pasting). Code: `crates/rundr-shell/src/worktree.rs` (what git says, what would run),
+[the guide](guide.md#new-worktree). Code: `crates/rundr-shell/src/worktree.rs` (what git says, what would run),
 `crates/features/worktree/src/lib.rs` (the dialog) and `app/src/hosts/worktree.rs`. To look: `scripts/look.sh worktree`.
 
 - It is offered for spaces on this computer in a git repository. On another machine the menu row is there but off, with the reason.
@@ -506,7 +536,7 @@ On a lit command row, Ctrl+Enter (Cmd+Enter on a Mac) records a new key for it. 
 ## Notifications and toasts
 
 Code: `app/src/alerts.rs`, `crates/rundr-settings/src/alerts.rs`, `crates/features/settings/src/notifications.rs` and `crates/rundr-service/src/notify.rs`. What
-a person can set is in [the guide](guide.md#settings-the-palette-and-terminal-text).
+a person can set is in [the guide](guide.md#notifications).
 
 - Each kind has its own switches, on unless `settings.json` says otherwise. The two master switches are checked first. Only the two kinds an agent makes ("needs
   you", "finished") have a sound.
@@ -514,8 +544,22 @@ a person can set is in [the guide](guide.md#settings-the-palette-and-terminal-te
 - **Test** ignores a row's own switches, because it is how you hear what they would do. It still obeys `RUNDR_NO_NOTIFY` and `RUNDR_NO_SOUND`.
 - A press on a notification goes where it was about, by the command a toast's button would run. When that terminal or space is gone, the window stays as it is.
   On a Mac this needs the app bundle that `scripts/install-app.sh` makes.
+- **Taking back.** An agent's notification is removed when the person looks at its terminal, or when it stops being true. An ask in the Agent panel has its own,
+  which goes when the panel is looked at or the ask ends. A "finished" one is left to the desktop.
+- One that waits for the person is time-sensitive. While the window is not in front it also asks the window manager for attention, once, and only when that
+  kind's notification is on.
+- A space's notifications share a group, but not on Linux, where the desktop would replace one with the next.
 
 **Toasts** (`app/src/toasts.rs`) hold their timers while the window is hidden or the pointer is over them. A failure stays longer and has "Copy details".
+
+## Updates
+
+Code: `crates/features/updates/src/engine.rs`. How a release is made and signed, and how to try an update, is in `docs/development.md`, "Making a release".
+
+- Nothing is replaced before the person presses "Restart and update". An update without rundr's signature is refused, and a version that does not come up is taken
+  back.
+- Started as a systemd user service, the new window runs in a scope of its own. Otherwise systemd would end it together with the old one.
+- The Linux installer moves a launcher entry that `scripts/install-app.sh` made to the new copy, and leaves one the person changed.
 
 ## rundr's skills for agents
 
@@ -572,6 +616,8 @@ In Settings › Appearance, except the last.
 - **Text rendering** (`text_renderer`, `crates/rundr-settings/src/rendering.rs`): how the window's own text is drawn, switched live. A choice this machine
   cannot draw is off with its reason; one that falls back says why. The default draws **without** font smoothing on a Mac, as OpenCode does, because the
   smoothed text is heavier.
+- **A terminal's rows** (`terminal_line_height`) are 1.15, 1.05 or 1.0 times the font's ascent and descent. Changing it, the padding or the font fits each
+  terminal again once, and its program is told the new size once.
 - **Text smoothing of the terminal** (`terminal_smoothing`, Settings › Terminal): Auto follows the window's text rendering; On and Off decide for the terminal alone.
 
 The sources and licences of colours, fonts and icons are in `THIRD_PARTY_NOTICES.md`.
@@ -600,7 +646,7 @@ It cannot show the system's own drag, the lights' hover or full screen.
 ## Tools: rewind, tips, search in files, dictation and the stories
 
 Each tool is a crate; `app/src/toolbox/` holds their state. What they do for a person is in
-[the guide](guide.md#tools-rewind-tips-search-in-files-dictation-stories).
+[the guide](guide.md#tools).
 
 ### Rewind
 

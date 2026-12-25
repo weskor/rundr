@@ -106,6 +106,47 @@ const text = await ui.input({ title: "Send to the agent", placeholder: "What sho
 `to` says where a prompt goes: `{ "session": "<terminal>" }` (default: the terminal that created it), `{ "subagent": "<program>" }` (a fresh agent of that program in a new tab, every run), or
 `{ "notify": true }` (a toast and a notification, nothing sent). `mode`: **Hold for me** (stored as `wait`, also read as `hold`; the default: the message is **held in rundr** until you send, edit or discard it) or **Send** (stored as `enter`, also read as `send`: herdr-core delivers it when the agent is idle, and the agent acts on it without you). The stored words are the ones older builds wrote and read; the page, the dialogs and the command line say Send and Hold for me.
 
+## Script examples
+
+A script returns nothing, or `{ state?, done?, send? }`: `state` is kept for the next run, `done: true` ends the automation, and `send: { prompt }` goes to its target. A test runs these five
+(`crates/rundr-automations/tests/all/engine_review.rs`).
+
+```js
+// 1. What "simple conditions" write: only a lint job, not from a bot, at most twice an hour.
+if (!jobMatches("lint")) return;
+if (!authorNotIn(["dependabot"])) return;
+const gate = atMostPerHour(2);
+if (!gate.ok) return { state: gate.state };
+return { state: gate.state, send: { prompt: eventBlock("A lint job failed: fix it on this branch.") } };
+```
+
+```js
+// 2. A timer (every 10 minutes) that stays quiet twice, then speaks once and is done.
+if (runs < 2) return;
+return { done: true, send: { prompt: "Three checks elapsed. Review the build." } };
+```
+
+```js
+// 3. OpenCode's "ignore pending, wake on failure": a timer (every 5 minutes) that says nothing while the checks run or pass, and speaks once for each request that is blocked.
+const r = tools.forge.request({});
+if (!r || r.state !== "blocked") return;
+if (state && state.told === r.request) return;
+return { state: { told: r.request }, send: { prompt: "Request " + r.request + " is blocked: failing checks, conflicts or changes requested. Look at the Overview and say what is wrong." } };
+```
+
+```js
+// 4. An agent idle for 20 minutes: nudge it, but at most once an hour.
+if (state && now - state.at < 60 * 60 * 1000) return;
+return { state: { at: now }, send: { prompt: "You have been idle for " + event.data.minutes + " minutes: pick up the next item on the list." } };
+```
+
+```js
+// 5. The branch fell behind its target: rebase, but only when the tree is clean.
+const g = tools.git.status({});
+if (g.dirty) return;
+return { send: { prompt: "The branch is " + g.behindTarget + " commits behind " + g.target + ": rebase it and run the tests." } };
+```
+
 ## What is sent, and when
 
 rundr does not write into terminals itself. Everything that puts text in an agent's terminal is **one call to herdr-core's own `terminal.send`** (`crates/rundr-core/src/calls.rs`; the engine's side is `crates/rundr-service/src/reach.rs`, a person's own send is `app/src/automations/reach.rs`),

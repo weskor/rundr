@@ -1,5 +1,4 @@
 # path | mentions | why: the files that name `.desk`, which is excluded from git. Documents only: no code reads or writes it. A listed file may not mention it more often.
 # Refresh with scripts/guardrails.sh no-desk --update.
 docs/development.md | 1 | the scene notes say which round of work drew a picture; moved here from the README
-docs/guide.md | 4 | the feature notes say which round of work drew a picture or ran a real forge; moved here from the README
 docs/requests.md | 1 | says that the GitHub query was run against real pull requests, and where the transcript is

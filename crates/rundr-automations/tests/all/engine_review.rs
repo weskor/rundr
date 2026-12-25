@@ -415,12 +415,12 @@ fn the_shipped_defaults_come_back_paused_and_what_is_there_is_left_as_it_is() {
     assert!(h.engine.restore_defaults(h.now).unwrap().is_empty(), "nothing is missing: nothing changes");
 }
 
-// ---- the guide's examples -----------------------------------------------------------------------------------------------------------------------
+// ---- the examples of docs/automations.md -----------------------------------------------------------------------------------------------------------------------
 
-/// The fenced `js` blocks of the guide's "Automations" section.
-fn readme_scripts() -> Vec<String> {
-    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide.md")).expect("the guide");
-    let section = readme.split("\n## Automations\n").nth(1).expect("an Automations section").split("\n## ").next().unwrap();
+/// The fenced `js` blocks of the "Script examples" section of `docs/automations.md`.
+fn document_scripts() -> Vec<String> {
+    let document = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/automations.md")).expect("the document");
+    let section = document.split("\n## Script examples\n").nth(1).expect("a Script examples section").split("\n## ").next().unwrap();
     let mut out = Vec::new();
     let mut open: Option<String> = None;
     for line in section.lines() {
@@ -438,8 +438,8 @@ fn readme_scripts() -> Vec<String> {
 }
 
 #[test]
-fn the_five_scripts_of_the_readme_read_and_run_over_a_sample_without_failing() {
-    let scripts = readme_scripts();
+fn the_five_script_examples_read_and_run_over_a_sample_without_failing() {
+    let scripts = document_scripts();
     assert_eq!(scripts.len(), 5, "five examples");
     let trial = |code: &str, event: &str, runs: u64, state: Option<Value>| {
         let action = Action::Code { code: code.into(), args: None, to: None };

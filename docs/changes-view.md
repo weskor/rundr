@@ -53,8 +53,9 @@ When nothing is found, the error names the refs that were looked for. The sideba
 - Reading never writes to the repository.
 - Folders on this computer only. A space on another machine says so.
 
-**Ways in:** the palette's "Open changes" (`change.open`, Ctrl+Shift+D, Cmd+Shift+R on a Mac), the space's menu and the progress ring in its row, and the
-titlebar. The mode and the cursor are kept for each space in `ui.json`. The panel itself is in [The side region](window-features.md#the-side-region).
+**Ways in:** the palette's "Open changes" (`change.open`, Ctrl+Shift+D, Cmd+Shift+R on a Mac), the space's menu, the Changes button that its row shows under the
+pointer, and the titlebar. The mode and the cursor are kept for each space in `ui.json`. The panel itself is in [The side
+region](window-features.md#the-side-region).
 
 ## The bar, the menu and the notices
 
@@ -296,9 +297,9 @@ Three sources compare the working tree now with a copy rundr took earlier: "Sinc
 
 ## Kinds of file
 
-Every file has one of five kinds: `source`, `tests`, `generated`, `docs`, `config` (`rundr_explain::kinds`; the rules and `change_kinds` are in the guide). They
-are used by Hide test files, the tree's funnel, the Overview's By kind section and the walkthrough's prompt. In the funnel, a kind that lists nothing is off and
-says why. Scenes: `change-kinds`, `change-kinds-review`, `change-tests-hidden`.
+Every file has one of five kinds: `source`, `tests`, `generated`, `docs`, `config` (`rundr_explain::kinds`; the rules and `change_kinds` are in [the
+guide](guide.md#kinds-of-file)). They are used by Hide test files, the tree's funnel, the Overview's By kind section and the walkthrough's prompt. In the
+funnel, a kind that lists nothing is off and says why. Scenes: `change-kinds`, `change-kinds-review`, `change-tests-hidden`.
 
 ## What progress means: seen, viewed, done
 
@@ -321,8 +322,8 @@ passing through Review marks nothing. A line then needs 600 ms in view, with the
 - **Updated**: a file that was viewed and then pushed to is no longer viewed, and says so. The hunks that did not change keep their marks.
 - A session from before this rule loads with files that were only scrolled through as not viewed, and says so once.
 
-**The Summary** (`space e`) counts files viewed, lines seen and look-closely steps done. A press on a row goes to the first one still to do. The sidebar's ring
-counts viewed files of All changes.
+**The Summary** (`space e`) counts files viewed, lines seen and look-closely steps done. A press on a row goes to the first one still to do. The Changes
+button of a space's row says in its tooltip how many files of All changes are viewed.
 
 **In the Walkthrough**, a step is done by one rule, `rundr_explain::coverage::step_done`:
 
@@ -487,8 +488,8 @@ Code: `crates/features/walkthrough/src/diagram.rs`, `crates/features/walkthrough
 
 ## What a step holds
 
-The model is `crates/rundr-explain/src/model.rs`; what an answer must satisfy is `crates/rundr-explain/src/gen/validate.rs`. Every field below is optional in
-the file, and an older file is written back byte for byte.
+Every field of the file is in [walkthrough-files.md](walkthrough-files.md#walkthroughjson). The model is `crates/rundr-explain/src/model.rs`; what an answer
+must satisfy is `crates/rundr-explain/src/gen/validate.rs`. Every field below is optional in the file, and an older file is written back byte for byte.
 
 | Field | Limits |
 |---|---|
@@ -590,7 +591,8 @@ run differs in exactly these ways:
 - rundr reads the providers' ids and what the tools check needs from the file, never a credential.
 - A failure shows omp's words with tokens and keys taken out.
 
-`rundr explain models` lists what could be used, and how each custom provider's tools check is done.
+`rundr explain models` lists what could be used, and how each custom provider's tools check is done. The command's options and exit codes, the scratch folder and
+the tools checks in full are in [walkthrough-files.md](walkthrough-files.md).
 
 ## Walkthrough instructions
 

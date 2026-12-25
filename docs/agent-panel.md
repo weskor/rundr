@@ -191,7 +191,7 @@ flowchart LR
 
 1. **Answers typed into the agent's pane** (a panel that stays up while the agent goes on). It needs a rule first: the value is the agent's and the label is all the person sees, so a pane whose
    program is no longer a known agent (the agent ended, a shell is there) must take nothing, and the panel must show the text it will send. It goes through "Send to agent"'s one call and its
-   refusals (`docs/guide.md` "Reading and sending").
+   refusals (`docs/changes-view.md` "Sending to the agent").
 2. **Streaming** (`--stream`, JSONL patches by element key: the reason for the flat `elements` map).
 3. **More components**, each when an agent needs it: a list with states, a table with a row to pick, key and value, progress, code with a path.
 4. **A setting** to turn the panel off for an agent kind.
