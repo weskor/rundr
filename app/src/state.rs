@@ -15,7 +15,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use rundr_ui::tokens::space;
 
-pub use rundr_core::hc::Failure;
 
 mod parts;
 pub use parts::{Keys, Lists, Look, Over, Panes, SettingsFile, Strip, Written};

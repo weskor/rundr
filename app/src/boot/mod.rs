@@ -74,6 +74,21 @@ impl Rundr {
         let _ = step(&mut self.boot.state, Event::Refused(failure));
     }
 
+    /// The card's button: herdr-core is installed or updated by a worker (minutes, on a slow line), and then the window connects.
+    pub fn boot_repair(&mut self) {
+        for effect in step(&mut self.boot.state, Event::Repair) {
+            if let Effect::Run(fix) = effect {
+                self.host.spawn("rundr-core-setup", move |host| {
+                    let done = rundr_core::setup::run(fix);
+                    host.post(move |s, tx| match done {
+                        Ok(()) => s.connect(tx.clock()),
+                        Err(failure) => s.boot_refused(failure),
+                    });
+                });
+            }
+        }
+    }
+
     /// A key typed before the core's layout is in: dropped, and the mark says so.
     pub fn boot_key_dropped(&mut self) {
         let _ = step(&mut self.boot.state, Event::KeyDropped);

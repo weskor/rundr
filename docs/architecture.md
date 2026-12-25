@@ -39,7 +39,7 @@ the list of variant names, and a table of `state × event → outcome` (`"ignore
 | Module | Behaviour | Driver |
 |---|---|---|
 | `crates/rundr-shell/src/nav.rs` | back and forward history (`Nav`) | `app/src/nav.rs` |
-| `crates/rundr-shell/src/boot.rs` | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (`Connecting…` in the titlebar after 300 ms), live, failed (its card over the dimmed preview) | `app/src/boot/mod.rs` |
+| `crates/rundr-shell/src/boot.rs` | the start of the window: connecting (nothing saved: the card), preview (the saved window, quiet), marked (`Connecting…` in the titlebar after 300 ms), live, failed (its card over the dimmed preview), repairing (herdr-core is being installed or updated: one press, one run) | `app/src/boot/mod.rs` |
 | `crates/rundr-ui/src/loading.rs` | a loading indicator's minimum time: hidden, waiting (0.25 s before it shows), holding (0.3 s once shown, after its work has ended) | `app/src/views/mod.rs` (`take_wake`), `app/src/main.rs` (`poll`) |
 | `crates/rundr-shell/src/drag/mod.rs` | dragging a tab or a pane (with what the pointer is over, `drag/hit.rs`) | `app/src/drag/mod.rs` |
 | `crates/features/tips/src/lib.rs` | the tips' pacing (`Phase`, `History`) | `lib.rs` |

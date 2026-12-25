@@ -1,7 +1,9 @@
 //! Updates: a newer rundr is found and fetched quietly, and put in place when the person says so. One row over the sidebar's footer while a version is ready, a dialog that says what is new and
 //! what a restart does, and Settings › Updates with the version, how the last look went and the switch.
 //!
-//! The window implements [`UpdatesHost`] and calls [`register`] once; nothing here names its state.
+//! The cards of a window that cannot start (no herdr-core, one that is too old) are here too, with the buttons that install and update it: `start_card`.
+//!
+//! The window implements [`UpdatesHost`] and [`start_card::StartHost`] and calls [`register`] once; nothing here names its state.
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +18,7 @@ use rune::Tx;
 pub mod engine;
 mod poses;
 pub mod scenes;
+pub mod start_card;
 pub mod view;
 
 /// Where an update stands, as the person is told it.
@@ -98,12 +101,17 @@ pub fn open<H: UpdatesHost>(s: &mut H, tx: &mut Tx) {
 }
 
 /// Lists the command, its palette entry and the scenes.
-pub fn register<H: UpdatesHost + SceneHost, S>(r: &mut Registry<H, S>) {
+pub fn register<H: start_card::StartHost + SceneHost, S>(r: &mut Registry<H, S>) {
     r.poses_from(poses::POSES);
     r.command(cmd("app.update", &[], "Look for a newer rundr, or show the one that is ready: what is new, and the restart that puts it in place. Terminals and agents keep running"));
     r.palette("Check for updates\u{2026}", "app.update", Some("app.settings"));
     r.scene("update-ready", scenes::ready::<H>);
     r.scene("update-dialog", scenes::dialog::<H>);
     r.scene("update-elsewhere", scenes::elsewhere::<H>);
+    r.scene("core-missing", scenes::core_missing::<H>);
+    r.scene("core-old", scenes::core_old::<H>);
+    r.scene("core-installing", scenes::core_installing::<H>);
+    r.scene("core-updating", scenes::core_updating::<H>);
+    r.scene("core-install-failed", scenes::core_install_failed::<H>);
     r.area(Area { name: "updates", about: "a newer rundr: the row over the sidebar's footer, its dialog, Settings \u{203a} Updates", paths: &["crates/features/updates/"], scenes: &["update-*", "settings-updates*"], stories: &[] });
 }

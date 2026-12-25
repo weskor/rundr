@@ -59,13 +59,7 @@ When a pipeline fails, tell the agent that owns the branch. Every weekday at nin
 
 ## Install
 
-**1. Install herdr-core**, which keeps your terminals:
-
-```sh
-curl -fsSL https://releases.herdr.dev/core/install.sh | sh
-```
-
-**2. Install rundr** from the [releases page](https://github.com/weskor/rundr/releases):
+Get rundr from the [releases page](https://github.com/weskor/rundr/releases):
 
 - **macOS** (Apple silicon): open the `.dmg` and drag rundr to Applications.
 - **Linux** (x86-64, glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40): unpack the archive and let rundr install itself, in `~/.local/lib/rundr`. Then start it from your launcher or a terminal.
@@ -74,6 +68,12 @@ curl -fsSL https://releases.herdr.dev/core/install.sh | sh
   mkdir rundr-download && tar -xf rundr-*-linux-x86_64.tar.zst -C rundr-download
   rundr-download/bin/rundr --install-linux && rm -r rundr-download
   ```
+
+rundr needs [herdr-core](https://github.com/herdrdev/herdr-core), which keeps your terminals. If you do not have it, rundr offers to install it when it starts. Or do it yourself:
+
+```sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
 
 rundr looks for a newer version every few hours and installs it when you say so; Settings › Updates turns that off.
 

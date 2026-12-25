@@ -561,6 +561,16 @@ Code: `crates/features/updates/src/engine.rs`. How a release is made and signed,
 - Started as a systemd user service, the new window runs in a scope of its own. Otherwise systemd would end it together with the old one.
 - The Linux installer moves a launcher entry that `scripts/install-app.sh` made to the new copy, and leaves one the person changed.
 
+### herdr-core when the window starts
+
+rundr carries no herdr-core. When the start finds none, or one older than `crates/rundr-core/distribution/core-version`, the card has a button that puts it right (`crates/rundr-core/src/setup.rs`; the
+card: `crates/features/updates/src/start_card.rs`; the state: `Repairing` in `crates/rundr-shell/src/boot.rs`):
+
+- **Install** fetches herdr's own installer and runs it when it is there in full. The card shows the command, says where the download comes from and where it goes. There is no button on Windows, or when
+  `HERDR_CORE_DIRS` names the folders to look in.
+- **Update** is `hc update`: it swaps the program and restarts the core with the terminals kept. A core that a package manager installed is not touched: the card says how to update it there.
+- Only a press starts either, a worker runs it, a second press does nothing, and after 10 minutes it is ended with all it started. When it is done the window connects. When it fails the card says why, with the command to run by hand.
+
 ## rundr's skills for agents
 
 Settings › Terminal › Agents (`agent_skills`); the row is `app/src/toolbox/skills.rs`. The rules are in [skills.md](skills.md). To look: the scene

@@ -1565,6 +1565,7 @@ dependencies = [
  "rundr-core",
  "rundr-kernel",
  "rundr-settings",
+ "rundr-shell",
  "rundr-skills",
  "rundr-ui",
  "rune",

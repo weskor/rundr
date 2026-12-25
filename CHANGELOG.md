@@ -2,6 +2,13 @@
 
 What changed for the people who use rundr, newest first. The text of a version is also the text of its release.
 
+## Unreleased
+
+- **First start.** Without herdr-core, rundr offers to install it: one press, and your terminals open. When herdr-core is too old, one press updates it and your terminals keep running.
+- **First start.** "Try again" now finds a herdr-core that was installed while rundr was open.
+- **Loading marks** that come after a moment, such as the one in Changes, now really come. Some stayed invisible until something else in the window changed.
+- **The guide** is shorter and written for the people who use rundr.
+
 ## 0.1.2
 
 - **Sidebar.** The line under a space is easier to read, and each state has a mark of its own: a dashed ring for a draft, a ring with a dot in review, a half-filled ring while checks run, a green check for approved, a red cross for what needs work, and a bolt for what an automation did.

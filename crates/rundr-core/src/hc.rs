@@ -489,8 +489,19 @@ pub struct Failure {
     pub hint: String,
     /// The command whose running is the fix, shown as a block with a copy button.
     pub command: Option<String>,
-    /// A newer rundr is the fix: when one is ready, the card offers it in place of "Try again".
-    pub old_rundr: bool,
+    /// What rundr can do about it; none: only trying again.
+    pub fix: Option<Fix>,
+}
+
+/// What the card's button does about a failure, in place of "Try again".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// Install herdr-core (`setup`).
+    Install,
+    /// Update herdr-core (`setup`).
+    Update,
+    /// A newer rundr, when one is ready.
+    Rundr,
 }
 
 /// Why rundr can't use the core it found, from the core's hello.
@@ -499,23 +510,23 @@ pub fn mismatch_failure(m: &Mismatch) -> Failure {
         Mismatch::TooOld { have, need } => Failure {
             title: "The terminal service is too old".into(),
             detail: format!("herdr-core {have} is running; rundr needs {need} or newer."),
-            hint: "Update the terminal service, then try again. Your terminals keep running.".into(),
+            hint: "Update downloads the newest one from releases.herdr.dev and restarts it. Your terminals keep running.".into(),
             command: None,
-            old_rundr: false,
+            fix: Some(Fix::Update),
         },
         Mismatch::Newer { generation } => Failure {
             title: "rundr is too old for the terminal service".into(),
             detail: format!("The service speaks API generation {generation}; this rundr speaks {}.", GENERATION),
             hint: "Update rundr, then try again.".into(),
             command: None,
-            old_rundr: true,
+            fix: Some(Fix::Rundr),
         },
         Mismatch::Missing(methods) => Failure {
             title: "The terminal service lacks what rundr needs".into(),
             detail: format!("It has no {}.", methods.join(", ")),
             hint: "Update the terminal service to a regular release, then try again.".into(),
             command: None,
-            old_rundr: false,
+            fix: None,
         },
     }
 }
@@ -523,17 +534,30 @@ pub fn mismatch_failure(m: &Mismatch) -> Failure {
 /// Why connecting failed, as the view shows it.
 pub fn connect_failure(error: &anyhow::Error) -> Failure {
     let detail = format!("{error:#}");
-    let missing = detail.contains("is herdr-core installed") || detail.contains("No such file");
+    if detail.contains("is herdr-core installed") || detail.contains("No such file") {
+        return missing_failure(crate::setup::can_install());
+    }
     Failure {
-        title: if missing { "The terminal service isn't installed".into() } else { "Couldn\u{2019}t reach the terminal service".to_owned() },
+        title: "Couldn\u{2019}t reach the terminal service".into(),
         detail,
-        hint: if missing {
-            "rundr needs the terminal service (herdr-core) to run terminals. Install it, or add its folder to HERDR_CORE_DIRS, then try again.".into()
+        hint: "Another rundr or an older terminal service may be holding the connection. Run this to check, then try again.".into(),
+        command: Some("hc server status".into()),
+        fix: None,
+    }
+}
+
+/// There is no herdr-core on this computer. `install`: rundr can get it (`setup::can_install`).
+pub fn missing_failure(install: bool) -> Failure {
+    Failure {
+        title: "The terminal service isn\u{2019}t installed".into(),
+        detail: "No herdr-core (hc) was found on this computer.".into(),
+        hint: if install {
+            "rundr needs herdr-core to run your terminals. Install downloads it from releases.herdr.dev into ~/.local/bin, with this command.".into()
         } else {
-            "Another rundr or an older terminal service may be holding the connection. Run this to check, then try again.".into()
+            "rundr needs herdr-core to run your terminals. Install it, or add its folder to HERDR_CORE_DIRS, then try again.".into()
         },
-        command: (!missing).then(|| "hc server status".to_owned()),
-        old_rundr: false,
+        command: install.then(|| crate::setup::INSTALL.to_owned()),
+        fix: install.then_some(Fix::Install),
     }
 }
 

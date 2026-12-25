@@ -5,7 +5,6 @@
 
 pub mod activity;
 pub mod dialogs;
-pub mod failure;
 pub mod main_area;
 pub mod overlays;
 pub mod palette;
@@ -23,7 +22,7 @@ mod menus_tests;
 #[cfg(test)]
 mod window_tests;
 
-use rundr_shell::boot;
+use rundr_feature_updates::start_card;
 use crate::state::Rundr;
 use rune::{Anim, Color, Cx, El, col, el, row};
 use rune_kit::Kit;
@@ -99,12 +98,9 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     }
     // Before the window is the core's (`boot`): the card that says it is connecting when there is no saved window to draw, why it cannot be, or the saved window itself, not live (statuses faint and still).
     rundr_ui::stale::set(!s.boot.state.is_live());
-    let failed_over = match &s.boot.state {
-        boot::State::Connecting => return failure::connecting(k),
-        boot::State::Failed { failure, behind: false } => return failure::failed(s, failure, k),
-        boot::State::Failed { failure, behind: true } => Some(failure),
-        boot::State::Preview { .. } | boot::State::Marked | boot::State::Live => None,
-    };
+    if let Some(card) = start_card::alone(s, k) {
+        return card;
+    }
     let mut layer = Vec::new();
     let band = titlebar::band(cx, zoom);
     let bar = region::wrap("titlebar", region::Fill::Width, titlebar::build(s, cx, k, &mut layer, lights));
@@ -152,9 +148,7 @@ pub fn view(s: &Rundr, cx: &mut Cx<Rundr>) -> El {
     let base = if s.toolbox.dictation.holding() { base.on_key_up(rundr_feature_dictation::key_up::<Rundr>) } else { base };
     #[cfg(feature = "dev")]
     rundr_ui::frame_times::overlay(rundr_ui::theme::pal(dark), &mut layer);
-    if let Some(failure) = failed_over {
-        failure::over(s, failure, k, &mut layer);
-    }
+    start_card::over(s, k, &mut layer);
     // A loading indicator that has shown is held for a moment once its work is over: the window wakes when the hold ends (`rundr_ui::loading`).
     if let Some(wait) = rundr_ui::loading::take_wake() {
         s.host.post(move |_, tx| tx.wake_after(std::time::Duration::from_secs_f64(wait)));

@@ -53,6 +53,7 @@ pub mod model;
 pub mod programs;
 #[cfg(target_os = "linux")]
 pub mod scope;
+pub mod setup;
 pub mod spawn;
 pub mod terminal;
 pub mod titles;

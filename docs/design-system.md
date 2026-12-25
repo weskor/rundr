@@ -520,7 +520,7 @@ layout then replaces it in one frame, with no motion (the window's content is in
   no longer be true, so it is the one thing that is drawn as a memory. Nothing else is dimmed (OpenCode's own preview is not either).
 - **Quiet for 300 ms, then one mark.** A connection quicker than that shows nothing. After it, the empty pane of a terminal says "Connecting to the terminal service…" once (`Rundr::pane_wait`, no spinner, nothing in the titlebar); a key typed
   before the core answers shows it at once, as a refused command says why in a toast. Nothing else changes when the core answers: the mark goes, the statuses take their ink and turn.
-- **A refused connection** shows the failure card (the same words, Try again) over the preview, which is dimmed behind it (`failure::over`). The first launch has no preview and shows the card that says it is
+- **A refused connection** shows the failure card (the same words, Try again) over the preview, which is dimmed behind it (`crates/features/updates/src/start_card.rs`). With no herdr-core, or one that is too old, its button is Install or Update, and the card is a wait while that runs. The first launch has no preview and shows the card that says it is
   connecting.
 - **Safe while it is a copy.** No terminal is attached, nothing is written to the core or the disk, a key is dropped (never held), and only the window's own commands run (Settings, the palette, the sidebar toggle;
   a command that would act on a terminal answers "Still connecting to herdr-core").

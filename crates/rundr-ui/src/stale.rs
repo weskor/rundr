@@ -15,5 +15,13 @@ pub fn is() -> bool {
     STALE.load(Ordering::Relaxed)
 }
 
+/// What `build` draws is about now, whatever the window shows: a card over the saved window that says what is being done.
+pub fn now<T>(build: impl FnOnce() -> T) -> T {
+    let was = STALE.swap(false, Ordering::Relaxed);
+    let built = build();
+    set(was);
+    built
+}
+
 /// How much of its ink a status keeps while it is stale.
 pub const FAINT: f32 = 0.45;

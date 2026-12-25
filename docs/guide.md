@@ -18,7 +18,7 @@ Shortcuts are written for Linux, with the Mac's after them: Ctrl+Shift+P (⌘⇧
 
 | Program | What for |
 |---|---|
-| herdr-core (`hc`) | needed: it runs your terminals. rundr starts it when it is not running. The [README](../README.md#install) says how to install it |
+| herdr-core (`hc`) | needed: it runs your terminals. rundr starts it when it is not running, and offers to install it when you do not have it |
 | git | needed for changes and worktrees |
 | `gh` (GitHub) or `glab` (GitLab), signed in | optional: pull and merge requests |
 | Claude Code or omp, signed in with a subscription | optional: walkthroughs |
@@ -645,6 +645,7 @@ Everything is in `~/.config/rundr`, or the folder that `RUNDR_HOME` names. rundr
 | you press **Review** on a request | git fetches its branch |
 | you send a note, a question or a message | it goes into your agent's terminal. What the agent does with it is between you and the agent |
 | rundr looks for updates | the request to GitHub has rundr's version and nothing about you |
+| you press **Install** or **Update** for herdr-core | it is downloaded from `releases.herdr.dev` |
 
 Pictures and links in what a forge, a file or an agent shows are not loaded.
 
@@ -652,9 +653,9 @@ Pictures and links in what a forge, a file or an agent shows are not loaded.
 
 | What you see | What to do |
 |---|---|
-| "The terminal service isn't installed" | install herdr-core ([README](../README.md#install)), then press **Try again**. If it is in an unusual folder, name that folder in the environment variable `HERDR_CORE_DIRS` |
+| "The terminal service isn't installed" | press **Install**. It runs the command the card shows: herdr's own installer, which downloads herdr-core from `releases.herdr.dev` into `~/.local/bin`. If you have herdr-core in an unusual folder, name that folder in the environment variable `HERDR_CORE_DIRS` instead |
 | "Couldn't reach the terminal service" | run the command the card shows, `hc server status`, to see what is wrong, then **Try again** |
-| "The terminal service is too old" | update herdr-core, then **Try again**. Your terminals keep running |
+| "The terminal service is too old" | press **Update**, which is `hc update`. Your terminals keep running. If a package manager installed herdr-core, the card says how to update it there |
 | "rundr is too old for the terminal service" | update rundr; the card offers it when a version is ready |
 | No line for a request under a space | check that the branch has an open request and an `origin` on GitHub or GitLab, that `gh` or `glab` is installed and signed in, and that Watch requests is on. Then run "Refresh requests" from the palette. After you push, it can take a minute and a half |
 | The Changes view is empty | your work may not be committed: press `space c` and choose Uncommitted changes. Or choose **Compare against…** |

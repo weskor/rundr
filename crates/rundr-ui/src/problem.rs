@@ -221,17 +221,24 @@ pub struct Waiting<H> {
     quiet: Option<Action<H>>,
     on: On,
     top: Option<f32>,
+    hug: bool,
 }
 
 impl<H: 'static> Waiting<H> {
     /// `line`: what is happening, in progress form with the one ellipsis character.
     pub fn new(key: &str, line: &str) -> Waiting<H> {
-        Waiting { key: key.to_owned(), line: line.to_owned(), meanwhile: None, quiet: None, on: On::Card, top: None }
+        Waiting { key: key.to_owned(), line: line.to_owned(), meanwhile: None, quiet: None, on: On::Card, top: None, hug: false }
     }
 
     /// What the composition sits on ([`Failed::on`]).
     pub fn on(mut self, on: On) -> Waiting<H> {
         self.on = on;
+        self
+    }
+
+    /// In a card that is as tall as its content ([`Failed::hugging`]).
+    pub fn hugging(mut self, top: f32) -> Waiting<H> {
+        (self.top, self.hug) = (Some(top), true);
         self
     }
 
@@ -257,7 +264,7 @@ impl<H: 'static> Waiting<H> {
         let ring = crate::motion::loading(agent_mark(k, "problem-busy", AgentState::Working, MarkSize::Badge)).key("problem-busy");
         let mut children = vec![ring, said];
         children.extend(buttons(narrow(&self.key), None, self.quiet.map(|a| a.ghost(k))));
-        placed(k, &self.key, self.top, children)
+        if self.hug { hugged(self.top.unwrap_or_default(), children) } else { placed(k, &self.key, self.top, children) }
     }
 }
 

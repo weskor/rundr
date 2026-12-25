@@ -31,7 +31,7 @@ their `<Feature>Host` trait). `scripts/guardrails.sh arch` holds this.
 | the Settings page, the shortcut editor | `crates/features/settings/src/lib.rs` (rows that need the window: `app/src/settings_page/`) |
 | folders in the Spaces list, folding a repository's worktrees (the model: `crates/rundr-shell/src/space_folders.rs`) | `crates/features/spaces/src/lib.rs` |
 | the Repositories page: open requests over every repository, Review (a worktree of a request's branch; the forge read: `crates/rundr-forge/src/open_requests.rs`) | `crates/features/repositories/src/lib.rs` |
-| updates: the updater, the sidebar's row, the dialog, Settings › Updates | `crates/features/updates/src/lib.rs` (`engine.rs` does the work) |
+| updates: the updater, the sidebar's row, the dialog, Settings › Updates; the cards of a start without herdr-core, and installing it (`crates/rundr-core/src/setup.rs`) | `crates/features/updates/src/lib.rs` (`engine.rs` does the work) |
 | the side region beside the terminals, the floating pane | `crates/features/side/src/lib.rs` (driver: `app/src/side/`), `crates/features/float/src/lib.rs` (driver: `app/src/float/`) |
 | the ports a terminal listens on (the finding: `crates/rundr-shell/src/ports.rs`) | `crates/features/ports/src/lib.rs` |
 | paste and link questions, find in a terminal | `crates/features/terminal-safety/src/lib.rs` |

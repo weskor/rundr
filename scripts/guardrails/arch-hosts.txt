@@ -4,7 +4,6 @@ rundr-automations::Context | 6
 rundr-change::ChangeHost | 11
 rundr-change::RequestFacts | 1
 rundr-change::Views | 2
-rundr-shell::Window | 14
 rundr-feature-agent-panel::AgentLinks | 1
 rundr-feature-agent-panel::AgentPanelHost | 10
 rundr-feature-agent-panel::AgentPanelScenes | 1
@@ -52,6 +51,7 @@ rundr-feature-side::SideHost | 7
 rundr-feature-spaces::SpacesHost | 5
 rundr-feature-terminal-safety::SafetyHost | 11
 rundr-feature-tips::TipsHost | 7
+rundr-feature-updates::StartHost | 4
 rundr-feature-updates::UpdatesHost | 3
 rundr-feature-walkthrough::Engine | 4
 rundr-feature-walkthrough::ExcerptExt | 5
@@ -78,6 +78,7 @@ rundr-service::Source | 3
 rundr-settings::Catalog | 4
 rundr-settings::SettingsHost | 4
 rundr-settings::Table | 2
+rundr-shell::Window | 14
 rundr-skills::Fs | 8 | the disk as install needs it: a fake in the tests, `RealFs` in the process
 rundr-term::Atlas | 3
 rundr-ui::Borders | 8

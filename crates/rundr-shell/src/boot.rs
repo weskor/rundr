@@ -12,11 +12,11 @@
 //! a held key would be typed into whichever terminal had the keyboard when the core answered, which may not be the one the person saw. A dropped key says so (the titlebar's mark appears at once, as a
 //! refused command says why in a toast). After 300 ms the titlebar says `Connecting…` once, quietly; a connection that is quicker shows nothing. When the core's layout arrives it replaces the model in
 //! the frame that applies it (a space or a tab that is gone is gone, with no motion: the window's content is instant, `docs/design-system.md`). A refused connection shows today's failure card over the
-//! preview, dimmed.
+//! preview, dimmed; when rundr can put it right (no herdr-core, or one that is too old: `rundr_core::setup`) its button does, the card says so while it runs, and a new connection follows.
 //!
 //! The machine is one `State`, one `step`, and a table test (`boot_tests.rs`).
 
-use rundr_core::hc::Failure;
+use rundr_core::hc::{Failure, Fix};
 use rundr_core::layout::Node;
 use rundr_core::model::{FolderInfo, Model, Space, Tab};
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,8 @@ pub enum State {
     Live,
     /// The core could not be used: the failure card, over the dimmed preview when there is one (`behind`).
     Failed { failure: Failure, behind: bool },
+    /// herdr-core is being installed or updated, because the person pressed the card's button.
+    Repairing { fix: Fix, behind: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,8 +61,10 @@ pub enum Event {
     KeyDropped,
     /// The core's layout came (or the core had none to give): the window is live.
     Landed,
-    /// The core cannot be used.
+    /// The core cannot be used, or the repair did not work.
     Refused(Failure),
+    /// The person pressed the button that installs or updates herdr-core.
+    Repair,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +73,8 @@ pub enum Effect {
     Draw,
     /// Ask for a tick at this time on the app's clock.
     WakeAt(f64),
+    /// Install or update herdr-core, and connect when that is done.
+    Run(Fix),
 }
 
 impl State {
@@ -82,11 +88,11 @@ impl State {
 pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
     let mut effects = Vec::new();
     *state = match (std::mem::take(state), event) {
-        (State::Connecting | State::Failed { .. }, Event::Begin { now, preview: true }) => {
+        (State::Connecting | State::Failed { .. } | State::Repairing { .. }, Event::Begin { now, preview: true }) => {
             effects.extend([Effect::Draw, Effect::WakeAt(now + MARK_AFTER)]);
             State::Preview { since: now }
         }
-        (State::Failed { .. }, Event::Begin { preview: false, .. }) => {
+        (State::Failed { .. } | State::Repairing { .. }, Event::Begin { preview: false, .. }) => {
             effects.push(Effect::Draw);
             State::Connecting
         }
@@ -102,7 +108,7 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             effects.push(Effect::Draw);
             State::Marked
         }
-        (State::Connecting | State::Preview { .. } | State::Marked | State::Failed { .. }, Event::Landed) => {
+        (State::Connecting | State::Preview { .. } | State::Marked | State::Failed { .. } | State::Repairing { .. }, Event::Landed) => {
             effects.push(Effect::Draw);
             State::Live
         }
@@ -115,6 +121,14 @@ pub fn step(state: &mut State, event: Event) -> Vec<Effect> {
             State::Failed { failure, behind: true }
         }
         (State::Failed { behind, .. }, Event::Refused(failure)) => State::Failed { failure, behind },
+        (State::Repairing { behind, .. }, Event::Refused(failure)) => {
+            effects.push(Effect::Draw);
+            State::Failed { failure, behind }
+        }
+        (State::Failed { failure: Failure { fix: Some(fix @ (Fix::Install | Fix::Update)), .. }, behind }, Event::Repair) => {
+            effects.extend([Effect::Draw, Effect::Run(fix)]);
+            State::Repairing { fix, behind }
+        }
         (other, _) => other,
     };
     effects

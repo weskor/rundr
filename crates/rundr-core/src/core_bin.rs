@@ -20,9 +20,13 @@ pub fn home() -> PathBuf {
 }
 
 /// The core the app runs: found on first use (`hc` if none is found, so
-/// connecting reports the missing binary).
+/// connecting reports the missing binary). Only one that was found is kept:
+/// one that is installed while the app runs is found by the next try.
 pub fn path() -> PathBuf {
-    BIN.get_or_init(|| find(None).unwrap_or_else(|| PathBuf::from("hc"))).clone()
+    match BIN.get() {
+        Some(bin) => bin.clone(),
+        None => find(None).map_or_else(|| PathBuf::from("hc"), |bin| BIN.get_or_init(|| bin).clone()),
+    }
 }
 
 /// Uses this core from now on, and puts its folder first on PATH so

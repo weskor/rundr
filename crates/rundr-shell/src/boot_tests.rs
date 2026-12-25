@@ -1,13 +1,17 @@
 //! The boot machine's table, the snapshot's format (another version or a damaged file is ignored), and what the snapshot holds of a window.
 
 use crate::boot::{Effect, Event, MARK_AFTER, Snapshot, State, VERSION, step};
-use rundr_core::hc::Failure;
+use rundr_core::hc::{Failure, Fix};
 use rundr_core::layout::Axis;
 use rundr_core::model::{Model, Tab};
 use rundr_testkit::machine_table::{self, Spec, outcome};
 
 fn failure() -> Failure {
-    Failure { title: "Can't reach herdr-core".into(), detail: "no socket".into(), hint: "try again".into(), command: None, old_rundr: false }
+    Failure { title: "Can't reach herdr-core".into(), detail: "no socket".into(), hint: "try again".into(), command: None, fix: None }
+}
+
+fn missing() -> Failure {
+    Failure { fix: Some(Fix::Install), ..failure() }
 }
 
 fn label(s: &State) -> String {
@@ -16,6 +20,9 @@ fn label(s: &State) -> String {
         State::Preview { since } => format!("Preview({since:.2})"),
         State::Marked => "Marked".into(),
         State::Live => "Live".into(),
+        State::Repairing { behind: true, .. } => "Repairing(behind)".into(),
+        State::Repairing { behind: false, .. } => "Repairing(plain)".into(),
+        State::Failed { failure: Failure { fix: Some(fix), .. }, .. } => format!("Failed({fix:?})"),
         State::Failed { behind: true, .. } => "Failed(behind)".into(),
         State::Failed { behind: false, .. } => "Failed(plain)".into(),
     }
@@ -25,6 +32,7 @@ fn effect(e: &Effect) -> String {
     match e {
         Effect::Draw => "Draw".into(),
         Effect::WakeAt(t) => format!("Wake({t:.2})"),
+        Effect::Run(fix) => format!("Run({fix:?})"),
     }
 }
 
@@ -41,6 +49,7 @@ fn state_variant(s: &State) -> &'static str {
         State::Marked => "Marked",
         State::Live => "Live",
         State::Failed { .. } => "Failed",
+        State::Repairing { .. } => "Repairing",
     }
 }
 
@@ -51,6 +60,7 @@ fn event_variant(e: &Event) -> &'static str {
         Event::KeyDropped => "KeyDropped",
         Event::Landed => "Landed",
         Event::Refused(_) => "Refused",
+        Event::Repair => "Repair",
     }
 }
 
@@ -63,6 +73,10 @@ fn every_state_meets_every_event() {
         ("live", State::Live),
         ("failed-behind", State::Failed { failure: failure(), behind: true }),
         ("failed-plain", State::Failed { failure: failure(), behind: false }),
+        ("failed-missing", State::Failed { failure: missing(), behind: false }),
+        ("failed-old-rundr", State::Failed { failure: Failure { fix: Some(Fix::Rundr), ..failure() }, behind: true }),
+        ("repairing-behind", State::Repairing { fix: Fix::Update, behind: true }),
+        ("repairing-plain", State::Repairing { fix: Fix::Install, behind: false }),
     ];
     let events = vec![
         ("begin-saved", Event::Begin { now: 10.0, preview: true }),
@@ -72,8 +86,9 @@ fn every_state_meets_every_event() {
         ("key-dropped", Event::KeyDropped),
         ("landed", Event::Landed),
         ("refused", Event::Refused(failure())),
+        ("repair", Event::Repair),
     ];
-    let order = ["begin-saved", "begin-fresh", "tick-early", "tick-due", "key-dropped", "landed", "refused"];
+    let order = ["begin-saved", "begin-fresh", "tick-early", "tick-due", "key-dropped", "landed", "refused", "repair"];
     let table = machine_table::matrix(&order, TABLE);
     machine_table::check(Spec {
         what: "the boot machine",
@@ -81,8 +96,8 @@ fn every_state_meets_every_event() {
         events,
         state_variant,
         event_variant,
-        state_variants: &["Connecting", "Preview", "Marked", "Live", "Failed"],
-        event_variants: &["Begin", "Tick", "KeyDropped", "Landed", "Refused"],
+        state_variants: &["Connecting", "Preview", "Marked", "Live", "Failed", "Repairing"],
+        event_variants: &["Begin", "Tick", "KeyDropped", "Landed", "Refused", "Repair"],
         run: |s, e| run(s, e),
         table: &table,
     });
@@ -91,14 +106,18 @@ fn every_state_meets_every_event() {
 const I: &str = "ignored";
 const PREVIEW: &str = "Preview(10.00) [Draw, Wake(10.30)]";
 
-/// One line per state, its outcomes in the order of the events. `Preview(10.00)`: the saved window is drawn, the connection began at second 10; the mark comes 0.3 s later.
+/// A second press while a repair runs does nothing: `Run` comes once. One line per state, its outcomes in the order of the events. `Preview(10.00)`: the saved window is drawn, the connection began at second 10; the mark comes 0.3 s later.
 const TABLE: &[(&str, &[&str])] = &[
-    ("connecting", &[PREVIEW, I, I, I, I, "Live [Draw]", "Failed(plain) [Draw]"]),
-    ("preview", &[I, I, "Preview(10.00) [Wake(10.30)]", "Marked [Draw]", "Marked [Draw]", "Live [Draw]", "Failed(behind) [Draw]"]),
-    ("marked", &[I, I, I, I, I, "Live [Draw]", "Failed(behind) [Draw]"]),
-    ("live", &[I, I, I, I, I, I, I]),
-    ("failed-behind", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", I]),
-    ("failed-plain", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", I]),
+    ("connecting", &[PREVIEW, I, I, I, I, "Live [Draw]", "Failed(plain) [Draw]", I]),
+    ("preview", &[I, I, "Preview(10.00) [Wake(10.30)]", "Marked [Draw]", "Marked [Draw]", "Live [Draw]", "Failed(behind) [Draw]", I]),
+    ("marked", &[I, I, I, I, I, "Live [Draw]", "Failed(behind) [Draw]", I]),
+    ("live", &[I, I, I, I, I, I, I, I]),
+    ("failed-behind", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", I, I]),
+    ("failed-plain", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", I, I]),
+    ("failed-missing", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", "Failed(plain)", "Repairing(plain) [Draw, Run(Install)]"]),
+    ("failed-old-rundr", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", "Failed(behind)", I]),
+    ("repairing-behind", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", "Failed(behind) [Draw]", I]),
+    ("repairing-plain", &[PREVIEW, "Connecting [Draw]", I, I, I, "Live [Draw]", "Failed(plain) [Draw]", I]),
 ];
 
 #[test]
