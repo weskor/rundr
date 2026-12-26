@@ -25,8 +25,6 @@ pub const ROOMY_FROM: f32 = 560.0;
 pub const PAGE_MAX: f32 = MAIN_MAX + GAP + RAIL_MAX;
 /// The width taken for a panel that has not been laid out yet: the old column of 696 and its padding.
 const UNKNOWN_W: f32 = 744.0;
-/// What a card of the page keeps on each side of what it holds (a description's code and diagrams get what is left).
-pub const CARD_PAD: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
@@ -54,11 +52,6 @@ impl Layout {
             Form::Narrow => self.main,
             Form::Wide => self.main + GAP + self.rail,
         }
-    }
-
-    /// The room for a description's code block or diagram: its column less its card's padding.
-    pub fn body(&self) -> f32 {
-        self.main - 2.0 * CARD_PAD
     }
 
     pub fn wide(&self) -> bool {

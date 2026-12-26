@@ -1,4 +1,4 @@
-//! The Changes view's one bar, 48 pt under the side panel's strip, for all three modes. The strip above it says which view is shown ([`items`]: Review, Walkthrough, Overview); the bar holds
+//! The Changes view's one bar, 36 pt (`H_TOOLS`) under the side panel's strip, for all three modes. The strip above it says which view is shown ([`items`]: Review, Walkthrough, Overview); the bar holds
 //! only what acts on that view: the mode's own controls at its left (Review's, the Walkthrough's: their crates draw them; the Overview's are the request and its checks), then the notices'
 //! chips (the popover that lists them is `space r`), a spinner while something is read or written, and the `⋯` menu. The change's title is not in it: it is the Overview's page title and
 //! that view's tooltip. What gives way when the panel is narrow, in which order, is `rundr_change::bar`'s: this file measures what each piece takes, asks it what to draw, and draws that.

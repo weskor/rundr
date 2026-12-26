@@ -59,7 +59,7 @@ region](window-features.md#the-side-region).
 
 ## The bar, the menu and the notices
 
-There are two rows. The side panel's strip has the three modes as tabs. Under it is **one 48 pt bar**, the same height in every mode, with only what acts on the
+There are two rows. The side panel's strip has the three modes as tabs. Under it is **one 36 pt bar**, the same height in every mode, with only what acts on the
 view: the mode's own controls, the notices, a spinner while something is read or written, and `⋯`. The change's title is not in it.
 
 | Mode | Controls |
@@ -363,10 +363,10 @@ column of at most 760 and a rail beside it that stays in place while the page sc
 
 | Section | What it has |
 |---|---|
-| Needs you | what waits for the person: each failing check by name, threads that wait for an answer, an agent that answered or needs them. When nothing does, one line: "Nothing needs you" |
-| Checks | one summary row, then only the checks that are not passing; "Show all" lists the rest |
-| Your review | the person's own progress (a card in the rail only) |
-| Request | number, branch, what it is compared with, author, state, reviewers, labels |
+| Needs you | what waits for the person: threads that wait for an answer, an agent that answered or needs them. When nothing does, one line: "Nothing needs you"; when only a check failed, no section, since Checks says it right below |
+| Checks | the checks that are not passing, then one row for the others ("3 passing, 1 skipped"); "Show" lists them |
+| Your review | the person's own progress (in the rail only) |
+| Request | branch, what it is compared with, author, state, reviewers, labels |
 | Discussion | the threads that wait first; resolved ones behind one row |
 | Description | the request's text; a long one is folded; with no request, the first commit's body |
 | Commits | newest first, the uncommitted changes above them; a press shows one in Review |

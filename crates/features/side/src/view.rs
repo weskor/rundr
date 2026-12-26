@@ -187,7 +187,7 @@ fn view<H: SideHost>(p: &'static Pal, s: &Strip<H>, v: &ViewTab, f: &Face) -> El
     if v.enabled { rundr_ui::buttons::member(tab.on_press(move |h: &mut H, tx: &mut Tx| press(h, mode, tx)), p) } else { tab.inert() }
 }
 
-/// The strip: 48 pt, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end the maximise or restore button.
+/// The strip: `H_STRIP` high, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end the maximise or restore button.
 pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
     let open: Vec<&TabDesc> = s.tabs.iter().filter(|d| d.panel != Panel::Changes && (s.open.has(d.panel) || (s.agent && d.panel == Panel::Agent))).collect();
     let views: &[ViewTab] = if s.open.has(Panel::Changes) { &s.views.items } else { &[] };
@@ -214,7 +214,7 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
     let tabs = row().key("side-tabs").gap(space::S2).center_y();
     let tabs = tabs.children(views.iter().map(|v| view(p, s, v, &of_view(v, form)))).children(open.iter().map(|d| tab(p, s, d, &of_tab(d, form))));
     let tabs = rundr_ui::roving::tabs(tabs, "Side panel");
-    let mut bar = row().key("side-strip").w_full().h(space::H_BAR).pl(space::S5).pr(space::S5).gap(space::S4).center_y().child(tabs);
+    let mut bar = row().key("side-strip").w_full().h(space::H_STRIP).pl(space::S5).pr(space::S5).gap(space::S4).center_y().child(tabs);
     if let Some(add) = s.add {
         let panel = add.panel;
         let plus = ghost(p, "side-add", &rune_theme_opencode::icons::PLUS, &format!("Open {}", add.label)).on_press(move |h: &mut H, tx: &mut Tx| h.side_show(panel, tx));

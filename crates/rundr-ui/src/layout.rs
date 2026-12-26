@@ -62,7 +62,7 @@ pub mod radius {
 /// The bars of a Changes view's card: the header, the toolbar, the tree's head and the steps' head are `BAR_H` tall on `BAR_PAD`; a row of a list and a control are `ROW_H`.
 pub mod bar {
     /// A bar (the header, the toolbar, the tree's head), a row of a list, and a control.
-    pub const BAR_H: f32 = opencode_ui::panel_chrome::BAR_H;
+    pub const BAR_H: f32 = crate::tokens::space::H_TOOLS;
     pub const ROW_H: f32 = opencode_ui::panel_chrome::ROW_H;
     /// A bar's inset.
     pub const BAR_PAD: f32 = 12.0;

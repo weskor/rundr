@@ -6,7 +6,7 @@ use opencode_ui::focus::FocusExt as _;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Item, Menu, MenuButton as _};
 use rune::{Anim, Color, Direction, El, Tx, col, el, icon, row, text};
-use rundr_ui::tokens::border::Borders as _;
+use rundr_ui::tokens::{Ground, Surface, border::Borders as _};
 use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
 use rundr_automations::gate::Cause;
@@ -165,10 +165,10 @@ fn glyph_of(r: &Row) -> &'static rune::Icon {
     }
 }
 
-/// The row's icon with its status dot at the corner. A paused one has no dot: its group and its switch say it.
+/// The row's icon, with a status dot at the corner where the row's group and its switch do not say it all: one that waits, stopped by itself, or is on and does not listen.
 fn mark(p: &Pal, r: &Row) -> El {
     let mut e = el().key("auto-dot").size(16.0, 16.0).help(row_dot_words(r.dot, &r.listens)).child(icon(glyph_of(r), 16.0).color(if r.dot == Dot::Active { p.icon } else { p.icon_muted }).a11y_hidden());
-    if r.dot != Dot::Paused {
+    if !(r.dot == Dot::Paused || r.dot == Dot::Active && r.listens.is_yes()) {
         e = e.child(row_dot(p, r.dot, &r.listens).size(6.0, 6.0).pin(None, Some(-3.0), Some(-3.0), None));
     }
     e
@@ -249,7 +249,7 @@ pub fn act(s: &mut dyn AutosHost, r: &Row, picked: &str, tx: &mut Tx) {
 
 pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace_view: bool, now: i64) -> El {
     let id = r.id.clone();
-    let name_ink = if selected { p.text } else { p.muted };
+    let (name_ink, c) = (if selected { p.text } else { p.muted }, rundr_ui::tokens::colors(p.dark));
     let anchor = format!("auto-menu-{}", r.id);
     let menu_row = r.clone();
     let open = s.menu_open_at(&anchor);
@@ -272,7 +272,7 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         // Over the end of the name, not beside it: at rest it takes no room.
         let switched = !r.finished() && r.dot != Dot::Waiting;
         let beside = if switched { rundr_ui::tokens::space::H_CONTROL + 16.0 } else { 0.0 };
-        head = head.child(rundr_ui::tokens::motion::reveal(more.fill(if selected { p.layer3 } else { p.layer1 })).pin(None, Some(-2.0), Some(beside), None));
+        head = head.child(rundr_ui::tokens::motion::reveal(more.fill(c.surface(if selected { Surface::Pressed } else { Surface::Hover }, Ground::Base))).pin(None, Some(-2.0), Some(beside), None));
         // One that waits for the person's review is read first (the inspector shows what it does, with its own button), and a finished one has nothing to turn on.
         if switched {
             head = head.child(on_switch(s, r));
@@ -312,8 +312,8 @@ pub fn list_row<H: AutosView>(s: &H, p: &Pal, r: &Row, selected: bool, workspace
         .gap(1.0).radius(rundr_ui::tokens::radius::CONTROL)
         // Only the pointer reveals the menu: the keyboard cannot reach it (the inspector's is the same one), so a row it is on shows nothing it cannot give.
         .hover_group_pointer()
-        .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
-        .hover(if selected { Color::TRANSPARENT } else { p.layer1 })
+        .fill(if selected { p.pressed } else { Color::TRANSPARENT })
+        .hover(if selected { Color::TRANSPARENT } else { p.hover })
         .on_press(move |s: &mut H, tx: &mut Tx| {
             tx.instant();
             s.autos_mut().selected = Some(id.clone());
@@ -399,7 +399,7 @@ fn on_switch<H: AutosView>(s: &H, r: &Row) -> El {
     let calls = &s.autos().calls;
     let waits = calls.pending_with(&format!("pause:{id}:")) || calls.pending_with(&format!("resume:{id}:"));
     let press = move |s: &mut H, tx: &mut Tx| if paused { autos_resume_ask(s, &id, tx) } else { autos_pause(s, &id) };
-    rundr_ui::switch::build(rundr_ui::theme::kit(s.dark()), Switch::new(!paused).label(format!("{} is on", r.name)).hide_label().disabled(waits).on_toggle_tx(press)).focusable(false).key("auto-on")
+    rundr_ui::switch::quiet(rundr_ui::theme::kit(s.dark()), Switch::new(!paused).label(format!("{} is on", r.name)).hide_label().disabled(waits).on_toggle_tx(press)).focusable(false).key("auto-on")
 }
 
 /// The switch of a global automation in a workspace's own view: on while it works here.
@@ -407,7 +407,7 @@ fn switch<H: AutosView>(s: &H, r: &Row) -> El {
     let key = s.autos().workspace.clone().unwrap_or_default();
     let id = r.id.clone();
     let on = !r.off;
-    rundr_ui::switch::build(rundr_ui::theme::kit(s.dark()), Switch::new(on).label(format!("{} in this space", r.name)).hide_label().on_toggle(move |s: &mut H| autos_switch(s, &id, &key, on)))
+    rundr_ui::switch::quiet(rundr_ui::theme::kit(s.dark()), Switch::new(on).label(format!("{} in this space", r.name)).hide_label().on_toggle(move |s: &mut H| autos_switch(s, &id, &key, on)))
         .key("auto-switch")
 }
 

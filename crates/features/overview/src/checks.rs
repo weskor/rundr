@@ -43,7 +43,7 @@ pub fn is_quiet(status: CheckStatus) -> bool {
     matches!(status, CheckStatus::Passing | CheckStatus::Skipped)
 }
 
-/// Up to this many checks the page lists every one and has no summary row over them: the rows say it (a summary of five rows is the rows again).
+/// Up to this many checks the page lists every one and has no row under them that opens the rest.
 pub const LISTED_WHOLE: usize = 5;
 
 /// Whether the page lists every check: the person pressed "Show all", or there are so few that the list is the summary.
@@ -63,17 +63,9 @@ pub fn listed(details: &RequestDetails, all: bool) -> Vec<Check> {
     visible(details, all).into_iter().map(|i| details.checks[i].clone()).collect()
 }
 
-/// The summary row's words, in the order a person acts on them: `1 failing`, `2 running`, `1 pending`, `5 passing`, and what is left (cancelled, unknown, skipped) as its own word where it is
-/// one kind and as `N other` where it is several; the ones that are none are left out.
-pub fn summary(c: &rundr_forge::CheckCounts) -> Vec<String> {
-    let mut out: Vec<String> = [(c.failing, "failing"), (c.running, "running"), (c.pending, "pending"), (c.passing, "passing")].into_iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
-    let rest: Vec<(usize, &str)> = [(c.cancelled, "cancelled"), (c.unknown, "unknown"), (c.skipped, "skipped")].into_iter().filter(|(n, _)| *n > 0).collect();
-    match rest.as_slice() {
-        [] => {}
-        [(n, word)] => out.push(format!("{n} {word}")),
-        many => out.push(format!("{} other", many.iter().map(|(n, _)| n).sum::<usize>())),
-    }
-    out
+/// What the row under the checks says of the ones it hides: `5 passing, 1 skipped`; empty where there are none.
+pub fn quiet_words(c: &rundr_forge::CheckCounts) -> String {
+    [(c.passing, "passing"), (c.skipped, "skipped")].into_iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect::<Vec<_>>().join(", ")
 }
 
 pub fn check_key(i: usize) -> String {
@@ -114,18 +106,18 @@ mod tests {
     }
 
     #[test]
-    fn the_page_lists_what_needs_a_person_and_the_summary_says_it_in_that_order() {
+    fn the_page_lists_what_needs_a_person_and_the_row_under_it_counts_exactly_what_it_leaves_out() {
         let mut d = rundr_change::fixture_overview::details(0);
         let all = visible(&d, true);
         assert_eq!(all.len(), d.checks.len());
         let quiet: Vec<&str> = visible(&d, false).into_iter().map(|i| d.checks[i].name.as_str()).collect();
         assert_eq!(quiet.first(), Some(&"unit"), "the failing one is first");
         assert!(visible(&d, false).iter().all(|&i| !is_quiet(d.checks[i].status)));
-        assert_eq!(summary(&d.counts()), ["1 failing", "1 running", "1 pending", "3 passing", "2 other"]);
+        assert_eq!(quiet_words(&d.counts()), "3 passing, 1 skipped");
         for c in &mut d.checks {
             c.status = CheckStatus::Passing;
         }
         assert!(visible(&d, false).is_empty());
-        assert_eq!(summary(&d.counts()), ["8 passing"]);
+        assert_eq!(quiet_words(&d.counts()), "8 passing");
     }
 }

@@ -122,19 +122,11 @@ fn item_of<'a>(s: &Rundr, info: &'a TabInfo, near: [Option<&TabInfo>; 2], words:
     })
 }
 
-/// A 28 pt ghost icon button of the titlebar, named by its label. `on` is a toggled panel button's state while its view is in front (OpenCode's): the glyph `icon`, on the `layer2`
-/// fill the active panel tab has.
-fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
-    end_button_open(k, key, glyph, label, on, false, press)
-}
-
-/// [`end_button`] that is the trigger of a menu: `open` while its menu shows (`rundr_ui::menu::trigger`).
-fn end_button_open(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, open: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
+/// A 28 pt ghost icon button of the titlebar, named by its label. One that opens a panel is not lit while the panel is open: the panel says that, and a lit fill is the selected tab's.
+/// `open` is a menu's trigger while its menu shows (`rundr_ui::menu::trigger`).
+fn end_button(k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, open: bool, press: impl Fn(&mut Rundr, &mut Tx) + 'static) -> El {
     let button = IconButton::new(glyph).control_size(ControlSize::Large).variant(IconButtonVariant::GhostMuted).label(label).on_press(press);
-    let button = if on { button.state(rune_kit::State::Pressed) } else { button };
-    let built = button.build(k).key(key).preserve_focus_on_press(true);
-    let built = if on { built.fill(tokens::colors(k.dark).layer2) } else { built };
-    rundr_ui::menu::trigger(built, tokens::colors(k.dark), open)
+    rundr_ui::menu::trigger(button.build(k).key(key).preserve_focus_on_press(true), tokens::colors(k.dark), open)
 }
 
 /// The files left to review, while the side region is closed: the icon and the figure, and pressing it opens Review. Not there when nothing is left.
@@ -162,8 +154,8 @@ fn left_button(s: &Rundr, k: &Kit, space: &str) -> Option<El> {
 }
 
 /// [`end_button`] that runs `command`, with its tooltip's label and key.
-fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, on: bool, command: &'static str) -> El {
-    let button = end_button(k, key, glyph, label, on, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
+fn command_button(s: &Rundr, k: &Kit, key: &'static str, glyph: &'static rune::Icon, label: &'static str, command: &'static str) -> El {
+    let button = end_button(k, key, glyph, label, false, move |s: &mut Rundr, tx: &mut Tx| s.run(command, Value::Null, tx));
     rundr_settings::keys::tip_keys(&s.keys.map, button, label, Some(command))
 }
 
@@ -173,7 +165,7 @@ fn side_button(s: &Rundr, k: &Kit, space: &str) -> El {
     let open = s.side_state().tabs().is_some();
     let unread = !open && rundr_feature_agent_panel::unread(s, space);
     let label = if open { "Close the side panel" } else if unread { "Open the side panel: an agent shows something new" } else { "Open the side panel" };
-    let button = command_button(s, k, "titlebar-side", &rundr_ui::icons::PANEL_RIGHT, label, open, "side.toggle");
+    let button = command_button(s, k, "titlebar-side", &rundr_ui::icons::PANEL_RIGHT, label, "side.toggle").expanded(open);
     let accent = tokens::colors(k.dark).accent;
     let dot = unread.then(|| el().key("titlebar-side-dot").pin(None, Some(space::S1), Some(space::S1), None).size(7.0, 7.0).radius(radius::round(7.0)).fill(accent).inert().a11y_hidden());
     button.children(dot)
@@ -207,7 +199,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let infos: Vec<TabInfo> = s.model.active_space().map(|sp| data::tab_infos(&s.model, sp, &s.known.live)).unwrap_or_default();
     let words = crate::agents::family_words(&s.agent_rows(), &s.kids(), &s.tracker);
     let active = infos.iter().find(|t| t.active).map(|t| t.id.as_str());
-    let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", false, "tab.new");
+    let plus = command_button(s, k, "new-tab", &ic::PLUS, "New tab", "tab.new");
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(infos.iter().enumerate().map(|(n, i)| item_of(s, i, [n.checked_sub(1).and_then(|p| infos.get(p)), infos.get(n + 1)], &words, k)))
         .active(active)
@@ -245,7 +237,7 @@ pub fn build(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>, lights
     let room = cx.layout_size("tabs").map(|z| z[0] + if cx.layout_size("tabs-all").is_some() { space::H_CONTROL + END_GAP } else { 0.0 } - space::H_CONTROL - TAB_GAP);
     let scrolls = room.is_some_and(|room| rundr_ui::tab_width::overflows(count, room, TAB_MIN, TAB_GAP));
     // The buttons are not drawn on the empty window (nothing to review, no panel to open).
-    let all = scrolls.then(|| rundr_ui::widgets::tip(end_button_open(k, "tabs-all", &ic::MENU, "All tabs", false, s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));
+    let all = scrolls.then(|| rundr_ui::widgets::tip(end_button(k, "tabs-all", &ic::MENU, "All tabs", s.menu_open_at("tabs-all"), |s: &mut Rundr, tx: &mut Tx| s.tabs_menu(tx)), "All tabs"));
     let built = match s.model.active_space() {
         Some(sp) => {
             let left = if s.side_state().tabs().is_none() { left_button(s, k, &sp.id) } else { None };

@@ -491,7 +491,7 @@ pub fn luminance([r, g, b]: [u8; 3]) -> f64 {
 /// Pierre's colours for code and diffs (`@pierre/theme` 2.1.0 `pierre-dark` and `pierre-light`, `@pierre/diffs` 1.7.2 `style.js`, Apache-2.0, The Pierre Computer Company:
 /// THIRD_PARTY_NOTICES.md), laid over the colour theme's palette when `Settings::code_colors` says `pierre`: the code's ground and text, the syntax, the line
 /// numbers, and the whole of the changed-line colours with Pierre's formulas (a row is the ground mixed in Lab toward the added or removed colour: 20 % in dark, 12 %
-/// in light; a changed word is that colour at alpha 0.20 or 0.15 over the row; a separator is the ground 15 % toward white or 4 % toward black). Everything around the
+/// in light; a changed word is that colour at alpha 0.20 or 0.15 over the row; a separator is the ground 7 % toward white or 2.5 % toward black, half of Pierre's, so a fold is quieter than a change). Everything around the
 /// code (cards, bars, the tree) keeps the colour theme's.
 mod pierre {
     use super::{Pal, color_u32};
@@ -634,7 +634,7 @@ mod pierre {
             del_bar: del,
             // `--diffs-fg-number`: the text 65 % toward the ground's opposite in Lab.
             number: mix_lab(ground, fg, 0.65),
-            separator: mix_lab(ground, mixer, if dark { 0.15 } else { 0.04 }),
+            separator: mix_lab(ground, mixer, if dark { 0.07 } else { 0.025 }),
             hover: mix_lab(ground, mixer, if dark { 0.09 } else { 0.03 }),
             selected: over(ground, selection, 0.2),
             // `--diffs-bg-context` (the ground 7.5 % toward the mixer, 1.5 % in light) mixed 45 % (90 %) into the ground, as Pierre's empty side of a split row.

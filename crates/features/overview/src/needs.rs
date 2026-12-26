@@ -1,10 +1,8 @@
-//! What needs the person, as data: the first thing the page says. Each line is there only when it is true; when none is, one quiet line says so.
+//! What needs the person, as data: the first thing the page says. Each line is there only when it is true; when none is, one quiet line says so. A check that failed is not one of them: it is the first row of Checks, right under, and said once.
 
 /// One thing that waits for the person, in the order the page lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Need {
-    /// A check that failed: its place among the checks the page lists (`Item::Check`), its name and its stage.
-    Failing { at: usize, name: String, stage: Option<String> },
     /// Threads that wait for an answer: how many.
     Threads(usize),
     /// An agent answered a note or a question the person sent, or needs them in its terminal: the record, the words, whether the changes since can be shown.

@@ -3,7 +3,7 @@
 //     layer, a box over the text from 0.9 alpha or a modal's scrim hides it, a lighter one is composited), over the window's ground; counted under 4.5:1 and under 3:1 for each
 //     theme. A text under a DISABLED control (the accessibility tree says `disabled`, WCAG exempts it) is found by the control's own path and counted in a line of its own;
 //   - TYPE: the distinct type styles (family, size, weight, line height, tracking, italic) and the distinct weights of the scenes' text (stories and fallback families left out);
-//   - HIT BOXES: the kinds of pressable thing (role and key, digits folded) with a box under 24 pt on a side, and how many distinct boxes (a kind and its size) there are, in the scenes as in the poses;
+//   - HIT BOXES: the kinds of pressable thing (role and key, digits folded) with a box under 24 pt on a side, and how many distinct boxes (a kind and its size) there are (not a disabled or a read-only one, nor one scrolled out of its scroll area), in the scenes as in the poses;
 //   - COVERED CONTROLS: a pressable or editable element whose box (as far as it shows, 4 pt or more each way) is covered (its centre, a quarter of its box, or a third of both its width and its height: scripts/census-cover.mjs), by a LATER element that is not its ancestor or its
 //     descendant, is not text and is not `inert` (itself or an ancestor): it takes the press, or lets it fall to what it is in, and the control under it never has it (rune's a11y-hidden elements draw
 //     and take input as well). A hover-revealed piece is in the tree at rest, at opacity 0: it is counted as it is. Not counted: a control under a modal, a menu or a toast (another layer of the root:
@@ -147,14 +147,19 @@ function analyse(file) {
   if (narrow) return { kind, name, theme, narrow: true, covers, floating };
   // The controls the accessibility tree calls disabled, each found among the elements by its own key and box: the element's path is what a text under it starts with.
   let unmatched = 0;
-  const disabledPaths = collect(t.accessibility, (n, acc) => {
-    if (!(n.states ?? []).includes("disabled")) return;
+  const pathsIn = (state) => collect(t.accessibility, (n, acc) => {
+    if (!(n.states ?? []).includes(state)) return;
     const [nx, ny, nw, nh] = n.bounds ?? [0, 0, 0, 0];
     const own = els.filter((e) => e.key === n.key && e.rect.every((v, k) => Math.abs(v - [nx, ny, nw, nh][k]) < 0.6));
-    if (own.length === 0) unmatched++;
+    if (own.length === 0 && state === "disabled") unmatched++;
     for (const e of own) acc.push(e.path);
   });
+  const disabledPaths = pathsIn("disabled");
+  // What looks like a control and takes no press: a disabled one, and a read-only one (the task boxes of a request's description).
+  const noPress = new Set([...disabledPaths, ...pathsIn("read-only")]);
   const clips = els.filter((e) => /scroll-area$/.test(e.key ?? ""));
+  // Outside a scroll area that clips it, nothing is drawn, and nothing is there to press.
+  const clippedAway = (e, cx, cy) => clips.some((c) => (e.path ?? "").startsWith(`${c.path}/`) && (cx < c.rect[0] || cx > c.rect[0] + c.rect[2] || cy < c.rect[1] || cy > c.rect[1] + c.rect[3]));
   const runs = [];
   let occluded = 0;
   const hiddenBy = new Map();
@@ -167,8 +172,7 @@ function analyse(file) {
       if (w <= 0 || h <= 0 || cx < 0 || cy < 0 || cx > vw || cy > vh) return;
       const op = (e.opacity ?? 1) * (e.layerOpacity ?? 1);
       if (op < 0.05) return;
-      // Outside a scroll area that clips it, the text is not drawn.
-      if (clips.some((c) => (e.path ?? "").startsWith(`${c.path}/`) && (cx < c.rect[0] || cx > c.rect[0] + c.rect[2] || cy < c.rect[1] || cy > c.rect[1] + c.rect[3]))) return;
+      if (clippedAway(e, cx, cy)) return;
       const c = rgba(e.color);
       const painted = composite(els, i, cx, cy, GROUND[theme], [c[0], c[1], c[2], c[3] * op]);
       if (painted.occluded) {
@@ -184,7 +188,7 @@ function analyse(file) {
       });
       if (kind === "scene" && FAMILIES.has(ts.family)) styles.push([ts.family, ts.size, ts.weight, ts.lineHeight, Math.round((ts.tracking ?? 0) * 1000) / 1000, !!ts.italic].join(" "));
     }
-    if (PRESSABLE.has(e.role)) {
+    if (PRESSABLE.has(e.role) && !noPress.has(e.path) && !clippedAway(e, e.rect[0] + e.rect[2] / 2, e.rect[1] + e.rect[3] / 2)) {
       const [x, y, w, h] = e.rect;
       if (w > 0 && h > 0 && (w < 24 || h < 24) && x >= 0 && y >= 0 && x < vw && y < vh) small.push({ kind: `${e.role}:${fold(e.key)}`, size: `${Math.round(w)}x${Math.round(h)}`, path: stable(e.path), label: e.label ?? e.help ?? "" });
     }

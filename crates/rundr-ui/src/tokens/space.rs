@@ -27,8 +27,11 @@ pub const H_CONTROL: f32 = 28.0;
 pub const H_LIST: f32 = 32.0;
 /// The search row of a list popover.
 pub const H_SEARCH: f32 = 36.0;
-/// A card header that holds controls: Settings, Changes, Files. Not a terminal pane's.
+/// The header of a page: Settings, Automations, Repositories. Not a terminal pane's.
 pub const H_BAR: f32 = 48.0;
+/// The side panel's two bars, its tabs and under them the controls of the tab in front: slimmer than a page's header, because what is read starts under both.
+pub const H_STRIP: f32 = 40.0;
+pub const H_TOOLS: f32 = 36.0;
 /// The sidebar's default width, and the bounds it is resized within.
 pub const W_SIDEBAR: f32 = 240.0;
 pub const W_SIDEBAR_MIN: f32 = 136.0;

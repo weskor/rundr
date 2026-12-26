@@ -18,7 +18,7 @@ use rundr_ui::tokens::ty;
 use super::kind::Mode;
 use super::tabs::{Body, Notice, Tab};
 use super::{FilesPane, TREE_DEFAULT, TREE_MAX, TREE_MIN};
-use opencode_ui::panel_chrome::BAR_H;
+use rundr_ui::layout::bar::BAR_H;
 use crate::*;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{INSTANT, UI, UI_MED};

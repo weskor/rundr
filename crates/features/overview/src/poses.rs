@@ -9,7 +9,7 @@ pub const POSES: &[Pose] = &[
     Pose::new("change-overview", "commit-row-hover", &[Hover("overview-commit-a1a1a1a")]),
     Pose::new("change-overview", "checks-summary-focus", &[Region("headers"), Focus("overview-checks-summary")]),
     // "Needs you" is one roving group (one Tab stop, ↑ and ↓ between its rows), and so is the discussion's list of threads: both from the side region beside the terminals.
-    Pose::new("change-overview-side", "needs-focus", &[Region("side"), Focus("needs-check-0")]),
+    Pose::new("change-overview-side", "needs-focus", &[Region("side"), Focus("needs-threads")]),
     Pose::new("change-overview-side", "threads-focus", &[Region("side"), Focus("overview-thread-0")]),
-    Pose::new("change-overview", "checks-list-focus", &[Region("headers"), Focus("overview-checks-summary"), Key("Tab"), Expect("overview-check-0")]),
+    Pose::new("change-overview", "checks-list-focus", &[Region("headers"), Focus("overview-checks-summary"), Key("shift+Tab"), Expect("overview-check-0")]),
 ];

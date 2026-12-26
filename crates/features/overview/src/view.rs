@@ -5,16 +5,16 @@
 //!   the person, the checks, the discussion, the description, what was sent to agents, the commits and the change by kind.
 //! - **Wide:** a main column (the title, the discussion, the description, the commits) of a comfortable measure and a right rail that holds its place while the main column scrolls: what needs
 //!   the person, the request's facts with its reviewers and labels, the checks, the person's own review, the change by kind and what was sent to agents.
-//! - **Sections in the settings pattern:** a title in 13/530 over one `layer1` card of 6 pt corners whose rows are 32 high (a thread's two lines, 48) with 0.5 pt rules between them.
-//!   *Checks* (a summary row, `1 failing · 2 running · 5 passing`, over the ones that are not passing; "Show all" lists the rest), *Discussion* (the threads that wait for an answer,
-//!   then plain comments; "N resolved" opens the rest), *Description* (the Markdown, in the card), *Commits*, *By kind*.
+//! - **Sections without boxes:** a title in 13/530 over rows 32 high (a thread's two lines, 48), with no card and no rules: the page is read, not operated, so the room between two sections
+//!   is what parts them. *Checks* (the ones that are not passing, failing first, then a row that opens the rest, `5 passing, 1 skipped`), *Discussion* (the threads that wait for an answer,
+//!   then plain comments; "N resolved" opens the rest), *Description* (the Markdown), *Commits*, *By kind*. Each thing is said once: the request's number is the bar's, a failed check its row's.
 //! - **A change with no request, and the uncommitted source,** get the same page with what applies: the first commit's subject and body, the branch it merges into, what the watcher said,
 //!   the commits and the uncommitted files.
 
-use crate::checks::{check_key, commit_key, group_of, is_quiet, summary, took, visible};
+use crate::checks::{check_key, commit_key, group_of, quiet_words, took, visible};
 use crate::keys::{press, toggle_checks, toggle_description, toggle_resolved};
 use crate::layout::{self, Layout};
-use crate::parts::{COMPACT_ESTIMATE, List, MONO, Part, ROOMY_ESTIMATE, disclosure, gone, muted, plain, pressable, section, shell, with_rule};
+use crate::parts::{HANG, List, MONO, Part, ROW_MIN, disclosure, gone, muted, plain, pressable, section, shell};
 use crate::rail;
 use crate::state::{Item, Section};
 use crate::{OverviewHost, Pages};
@@ -126,7 +126,7 @@ fn unread<H: OverviewHost>(p: &Pal, fetch: Option<&Fetch>) -> El {
 fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, group: Option<&str>, cursor: bool) -> El {
     let name = text(check.name.clone()).font(UI_MED).color(p.text).truncate_fade().key("title").shrink().min_w(0.0);
     let stage = group.map(|g| text(g.to_owned()).font(UI).color(p.muted).truncate().key("description").shrink().min_w(0.0));
-    let mut r = shell(p, check_key(i), cursor, H_LIST, 12.0).label(format!("{}, {}", check.name, check.status.word())).child(mark(p, check.status)).child(row().key("words").grow(1.0).min_w(0.0).gap(8.0).center_y().child(name).children(stage));
+    let mut r = shell(p, check_key(i), cursor, H_LIST).label(format!("{}, {}", check.name, check.status.word())).child(mark(p, check.status)).child(row().key("words").grow(1.0).min_w(0.0).gap(8.0).center_y().child(name).children(stage));
     // A mark has no legend: a row that is not passing or failing says its state in a word after the stage (`pending`, `skipped`).
     if !matches!(check.status, CheckStatus::Passing | CheckStatus::Failing) {
         r = r.child(text(check.status.word()).font(UI).color(p.muted).single_line().key("state"));
@@ -146,8 +146,8 @@ fn check_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, check: &Check, gro
     r
 }
 
-/// Checks: a summary row (`1 failing · 2 running · 5 passing`) over the checks that are not passing, one line each (the name, its stage muted, how long it took); "Show all" on the summary
-/// lists the passing and skipped ones too. A failing check keeps its arrow that opens its page.
+/// Checks: the ones that are not passing, one line each (the name, its stage muted, how long it took), failing first; then one row that says how many are fine (`5 passing, 1 skipped`) and
+/// lists those too. A failing check keeps its arrow that opens its page.
 fn checks<H: OverviewHost>(p: &'static Pal, space: &str, details: Option<&RequestDetails>, fetch: Option<&Fetch>, seen: &Seen) -> El {
     let more = details.filter(|d| d.checks_more).map(|d| rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_CHECKS, rundr_change::caveat::checks(d.checks.len())));
     let Some(d) = details else { return section::<H>(p, "overview-checks", "overview-checks-head", "Checks", None, None, vec![Part::Row(unread::<H>(p, fetch))]) };
@@ -156,43 +156,19 @@ fn checks<H: OverviewHost>(p: &'static Pal, space: &str, details: Option<&Reques
     }
     let counts = d.counts();
     let all = seen.checks_open;
-    // The summary's own mark is for what it says: the failing ones are the rows' and Needs you's.
-    let worst = if counts.running > 0 {
-        CheckStatus::Running
-    } else if counts.pending > 0 {
-        CheckStatus::Pending
-    } else if counts.cancelled + counts.unknown > 0 {
-        CheckStatus::Cancelled
-    } else {
-        CheckStatus::Passing
-    };
     // A few checks are listed whole, failing first, and have no summary over them: the rows are the summary.
     if crate::checks::whole(d, false) {
         return section::<H>(p, "overview-checks", "overview-checks-head", "Checks", None, more, vec![Part::List(check_list::<H>(p, space, d, true))]).help("The checks of the request's latest commit");
     }
-    // The pieces wrap between one another (a rail 280 wide holds two or three of them); each carries its dot but the last.
-    let mut pieces = row().key("pieces").grow(1.0).min_w(0.0).flex_wrap().gaps(0.0, 6.0).center_y();
-    // The worst states first and the rest behind "Show all" (a rail 280 wide holds two): `1 failing, 2 running`.
-    // What Needs you says (the failing ones) is not said again here: the summary leads with what is still going on.
-    let mut words = summary(&counts);
-    words.retain(|w| !w.ends_with("failing"));
-    if !all {
-        words.truncate(2);
-    }
-    let last = words.len().saturating_sub(1);
-    for (n, piece) in words.into_iter().enumerate() {
-        pieces = pieces.child(text(if n < last { format!("{piece},") } else { piece }).font(UI_MED).color(p.muted).single_line());
-    }
-    let hideable = d.checks.iter().any(|c| is_quiet(c.status));
-    let top = if hideable {
-        let what = if all { "Hide passing" } else { "Show all" };
+    // The ones that need somebody are the rows, the failing first; how many are fine is the row under them, which lists those too.
+    let mut parts = vec![Part::List(check_list::<H>(p, space, d, all))];
+    let quiet = quiet_words(&counts);
+    if !quiet.is_empty() {
         let target = space.to_owned();
-        let r = disclosure(p, "overview-checks-summary", Some(mark(p, worst)), pieces, what, all);
-        pressable(p, r, if all { "List only the checks that are not passing" } else { "List every check, the passing ones too" }).on_press(move |s: &mut H, _tx: &mut Tx| toggle_checks(s, &target))
-    } else {
-        shell(p, "overview-checks-summary".to_owned(), false, H_LIST, 12.0).child(mark(p, worst)).child(pieces)
-    };
-    let mut parts = vec![Part::Row(top), Part::List(check_list::<H>(p, space, d, all))];
+        let pieces = row().key("pieces").grow(1.0).min_w(0.0).child(text(quiet).font(UI).color(p.muted).single_line());
+        let r = disclosure(p, "overview-checks-summary", Some(mark(p, CheckStatus::Passing)), pieces, if all { "Hide" } else { "Show" }, all);
+        parts.push(Part::Row(pressable(p, r, if all { "List only the checks that are not passing" } else { "List every check, the passing ones too" }).on_press(move |s: &mut H, _tx: &mut Tx| toggle_checks(s, &target))));
+    }
     if d.checks_more {
         parts.push(Part::Row(plain(p, "overview-checks-more", "There are more checks than are listed here.")));
     }
@@ -205,12 +181,12 @@ fn check_list<H: OverviewHost>(p: &'static Pal, space: &str, d: &RequestDetails,
     let any_named = d.checks.iter().any(|c| c.group.is_some());
     let space = space.to_owned();
     let count = rows.len();
-    let build = move |s: &H, i: usize, rule: bool| {
+    let build = move |s: &H, i: usize| {
         let Some(check) = s.request(&space).details.and_then(|d| rows.get(i).and_then(|c| d.checks.get(*c))) else { return gone(check_key(i)) };
         let cursor = s.overview(&space).and_then(|o| o.cursor) == Some(Item::Check(i));
-        with_rule(p, check_row::<H>(p, &space, i, check, group_of(check, any_named), cursor), rule)
+        check_row::<H>(p, &space, i, check, group_of(check, any_named), cursor)
     };
-    List { count, estimate: COMPACT_ESTIMATE, key: Rc::new(check_key), keys: count as u64, build: Rc::new(build) }
+    List { count, estimate: H_LIST, key: Rc::new(check_key), keys: count as u64, build: Rc::new(build) }
 }
 
 /// Discussion: a row per thread of the request, the ones that wait for an answer first; the resolved ones are behind "N resolved".
@@ -228,9 +204,9 @@ fn discussion<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &st
     let more = d.truncated.then(|| rundr_ui::caveat::mark(kit(p), rundr_change::caveat::KEY_THREADS, rundr_change::caveat::threads(total)));
     let target = space.to_owned();
     let space = space.to_owned();
-    let build = move |s: &H, n: usize, rule: bool| thread_row::<H>(p, s, &space, n, rule);
+    let build = move |s: &H, n: usize| thread_row::<H>(p, s, &space, n);
     // The keys are the rows' places, so they are the same for as long as there are as many.
-    let mut parts = vec![Part::List(List { count: shown, estimate: ROOMY_ESTIMATE, key: Rc::new(rundr_change::ids::thread_key), keys: shown as u64, build: Rc::new(build) })];
+    let mut parts = vec![Part::List(List { count: shown, estimate: ROW_MIN, key: Rc::new(rundr_change::ids::thread_key), keys: shown as u64, build: Rc::new(build) })];
     if resolved > 0 {
         let pieces = row().key("pieces").grow(1.0).min_w(0.0).child(text(format!("{resolved} resolved")).font(UI).color(p.muted).single_line());
         let what = if all { "Hide" } else { "Show" };
@@ -242,7 +218,7 @@ fn discussion<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &st
 
 /// The n-th row of the discussion, as it stands now: built again only when something it shows changed (`memo`: the version is what it shows, the minutes since the first note
 /// among it, and where the cursor is), so the words of a note are read out of its Markdown once, not at every frame its row is in view.
-fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, rule: bool) -> El {
+fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize) -> El {
     let Some(v) = s.view(space) else { return gone(rundr_change::ids::thread_key(n)) };
     let d = &v.all_ref().discuss;
     let Some(e) = d.listed().get(n).and_then(|t| d.list.get(*t)) else { return gone(rundr_change::ids::thread_key(n)) };
@@ -251,7 +227,7 @@ fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, ru
     let first = e.thread.notes.first();
     let minutes = first.and_then(|n| n.created_at).map(|at| now_ms.saturating_sub(at.max(0) as u64 * 1000) / 60_000);
     let version = (
-        (n, cursor, rule, e.thread.id.as_str(), e.is_resolved(), e.is_unresolved(), e.at.is_some(), e.outdated().map(|why| why as u8), std::ptr::from_ref(p) as usize),
+        (n, cursor, e.thread.id.as_str(), e.is_resolved(), e.is_unresolved(), e.at.is_some(), e.outdated().map(|why| why as u8), std::ptr::from_ref(p) as usize),
         (e.thread.notes.len(), first.map(|n| (n.author.as_str(), n.body.as_str())), minutes),
         e.thread.position.as_ref().map(|at| (at.path.as_str(), at.line, at.start)),
     );
@@ -290,18 +266,18 @@ fn thread_row<H: OverviewHost>(p: &'static Pal, s: &H, space: &str, n: usize, ru
         // Line one: the author in the medium weight, the words after them in the plain one.
         let title = row().key("title").w_full().gap(6.0).center_y().child(text(who.to_owned()).font(UI_MED).color(p.text).single_line().key("author")).child(text(body).font(UI).color(p.muted).truncate_fade().key("body").shrink().min_w(0.0));
         let lines = col().key("words").grow(1.0).min_w(0.0).child(title).child(sub);
-        let r = shell(p, rundr_change::ids::thread_key(n), cursor, crate::parts::ROW_MIN, 16.0)
+        let r = shell(p, rundr_change::ids::thread_key(n), cursor, ROW_MIN)
             .label(format!("{who}, {state}{}", place.as_ref().map(|p| format!(", {p}")).unwrap_or_default()))
             .child(bubble)
             .child(lines);
         let help = if e.at.is_some() { "Show this thread in Review" } else { e.outdated().map_or("This thread is not on a line of this change", rundr_change::discuss::outdated_words) };
-        with_rule(p, pressable(p, r, help).on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx)), rule)
+        pressable(p, r, help).on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(n), tx))
     })
 }
 
 /// The description as the kit draws Markdown on OpenCode's type: headings, lists, code, tables, task lists (read-only), links that may be pressed (see
 /// `rundr_change::safe::sanitize`). A fenced ```` ```mermaid ```` block is a diagram (see `mermaid_view`): the text is cut at each one and the Markdown draws what is
-/// between; a description with none is one Markdown as it always was. Code and diagrams have the main column's width, less the card's padding.
+/// between; a description with none is one Markdown as it always was. Code and diagrams have the main column's width.
 fn description_body<H: OverviewHost>(p: &Pal, panes: &mermaid_view::Panes, space: &str, source: &str, host: &str, width: f32) -> El {
     // The page's own heads (13/530) outrank the description's: its headings are one step down, in the same size and weight.
     let style = markdown_style(p, p.text, width).heading_font(1, UI_MED).heading_font(2, UI_MED).heading_font(3, UI_MED).heading_font(4, UI_MED);
@@ -344,7 +320,7 @@ fn description<H: OverviewHost>(p: &'static Pal, space: &str, body: El, measured
     let capped = long && !open;
     let body = col().key(DESCRIPTION_BOX).w_full().min_w(0.0).child(body);
     let body = if capped { col().w_full().max_h(DESCRIPTION_CAP).clip_rounded(0.0).child(body) } else { body };
-    let mut rows = vec![Part::Row(row().key("overview-body").w_full().px(16.0).py(12.0).child(body))];
+    let mut rows = vec![Part::Row(row().key("overview-body").w_full().px(HANG).py(4.0).child(body))];
     if long {
         let target = space.to_owned();
         let r = disclosure(p, "overview-description-more", None, row().key("pieces").grow(1.0).min_w(0.0), if open { "Show less" } else { "Show all" }, open);
@@ -362,7 +338,7 @@ fn commit_row<H: OverviewHost>(p: &Pal, space: &str, i: usize, e: &Entry, slotte
     } else {
         slotted.then_some(slot)
     };
-    let mut r = shell(p, commit_key(&e.short), cursor, H_LIST, 16.0)
+    let mut r = shell(p, commit_key(&e.short), cursor, H_LIST)
         .label(format!("{} {}", e.short, e.subject))
         .children(tick)
         .child(text(e.subject.clone()).font(if e.current { UI_MED } else { UI }).color(p.text).truncate_fade().key("subject").grow(1.0).min_w(0.0))
@@ -379,7 +355,7 @@ fn uncommitted_row<H: OverviewHost>(v: &Change<H::Views>, p: &Pal, space: &str, 
     let dirty = v.all_ref().subject.worktree.dirty()?;
     let words_text = rundr_change::uncommitted::files_text(dirty.files);
     let space = space.to_owned();
-    let r = shell(p, "overview-uncommitted".to_owned(), false, H_LIST, 16.0)
+    let r = shell(p, "overview-uncommitted".to_owned(), false, H_LIST)
         .label(words_text.clone())
         .children(slotted.then(|| el().key("tick-slot").size(16.0, 16.0).a11y_hidden()))
         .child(text(words_text).font(if v.is_worktree() { UI_MED } else { UI }).color(p.text).truncate_fade().key("title").grow(1.0).min_w(0.0))
@@ -423,11 +399,11 @@ fn commits<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, space: &str, 
     let keys = listed.iter().fold(0u64, |h, e| e.short.bytes().fold(h.wrapping_mul(1_000_003).wrapping_add(1), |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b))));
     let space = space.to_owned();
     let key_of = listed.clone();
-    let build = move |s: &H, i: usize, rule: bool| {
+    let build = move |s: &H, i: usize| {
         let cursor = s.overview(&space).and_then(|o| o.cursor) == Some(Item::Commit(i));
-        with_rule(p, commit_row::<H>(p, &space, i, &listed[i], slot, cursor), rule)
+        commit_row::<H>(p, &space, i, &listed[i], slot, cursor)
     };
-    parts.push(Part::List(List { count: listed_count, estimate: COMPACT_ESTIMATE, key: Rc::new(move |i| commit_key(&key_of[i].short)), keys, build: Rc::new(build) }));
+    parts.push(Part::List(List { count: listed_count, estimate: H_LIST, key: Rc::new(move |i| commit_key(&key_of[i].short)), keys, build: Rc::new(build) }));
     if total > listed_count {
         parts.push(Part::Row(plain(p, "overview-commits-more", format!("The newest {listed_count} of {total} commits are listed."))));
     }
@@ -465,7 +441,8 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
 
     // The pieces, each once; the layout decides where they go.
     let head = head(s, v, p, space, found.as_ref(), details, &lay);
-    let needs = (found.is_none() || sections.is_some()).then(|| rail::needs_block::<H>(p, space, rail::needs::<H>(v, sections, seen.checks_open)));
+    let failed = sections.is_some_and(|d| d.counts().failing > 0);
+    let needs = (found.is_none() || sections.is_some()).then(|| rail::needs_block::<H>(p, space, rail::needs::<H>(v), failed)).flatten();
     let checks_el = found.as_ref().map(|_| checks::<H>(p, space, sections, fetch, &seen).drawn_rect_into(top(Section::Checks)));
     if checks_el.is_none() {
         top(Section::Checks).set([0.0; 4]);
@@ -481,24 +458,24 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
     let description_el = {
         let (body, note, long) = match (&found, sections) {
             (Some(_), Some(d)) if d.description.trim().is_empty() => (plain(p, "overview-no-description", "No description."), None, false),
-            (Some(_), Some(d)) => (description_body::<H>(p, panes, space, &d.description, host, lay.body()), d.description_cut.then(|| "cut at 200 KB".to_owned()), true),
+            (Some(_), Some(d)) => (description_body::<H>(p, panes, space, &d.description, host, lay.main), d.description_cut.then(|| "cut at 200 KB".to_owned()), true),
             (Some(_), None) => (unread::<H>(p, fetch), None, false),
             (None, _) => {
                 let (_, body) = v.first_commit().unwrap_or(("", ""));
-                if body.trim().is_empty() { (plain(p, "overview-no-description", "No description."), None, false) } else { (description_body::<H>(p, panes, space, body, "", lay.body()), Some("from the first commit".to_owned()), true) }
+                if body.trim().is_empty() { (plain(p, "overview-no-description", "No description."), None, false) } else { (description_body::<H>(p, panes, space, body, "", lay.main), Some("from the first commit".to_owned()), true) }
             }
         };
         description::<H>(p, space, body, long, seen.description_open, note).drawn_rect_into(top(Section::Description))
     };
     let commits_el = commits::<H>(p, v, space, &seen).drawn_rect_into(top(Section::Commits));
-    let px = if lay.wide() { 12.0 } else { 16.0 };
-    let sent = rail::sent::<H>(p, v, px);
-    let kinds = rail::kinds::<H>(p, v, px);
+    let sent = rail::sent::<H>(p, v);
+    let kinds = rail::kinds::<H>(p, v);
 
     let page = if lay.wide() {
-        let main = col().key("overview-main").grow(1.0).min_w(0.0).gap(SECTIONS).child(head).children(discussion_el).child(description_el).child(commits_el);
+        let main = col().key("overview-main").grow(1.0).min_w(0.0).mx(-HANG).px(HANG).gap(SECTIONS).child(head).children(discussion_el).child(description_el).child(commits_el);
         // What needs the person, then where the checks and their own review stand, then who and what the request is, then the change by kind and what was sent.
-        let mut rail_col = col().key("overview-rail").w_full().gap(RAIL_GAP).children(needs).children(checks_el).children(rail::progress::<H>(p, v));
+        // The rail scrolls in a box of its own, which cuts at its edges: it is `HANG` wider on each side, for the rows' washes.
+        let mut rail_col = col().key("overview-rail").w_full().px(HANG).gap(RAIL_GAP).children(needs).children(checks_el).children(rail::progress::<H>(p, v));
         if found.is_some() || v.all_ref().subject.change.as_ref().is_some_and(|c| c.branch.is_some()) {
             rail_col = rail_col.child(rail::request_block::<H>(p, rail::facts(s, v, p, space, found.as_ref(), details), details));
         }
@@ -507,8 +484,8 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
         let view_h = frame.view.get()[3];
         let rail_view = col().key("overview-rail-view").w_full().fill(p.bg_base).max_h(if view_h > 0.0 { (view_h - 2.0 * TOP).max(120.0) } else { f32::MAX });
         let rail_view = rundr_ui::scrolls::area(p, "overview-rail-scroll", rundr_ui::scrolls::Cue::Body, rail_view, rail_col);
-        let held = col().key("overview-rail-held").w_full().sticky_top(TOP).child(rail_view);
-        row().key("overview").w_full().max_w(lay.page() + 2.0 * lay.pad).px(lay.pad).pt(TOP).pb(TOP).gap(layout::GAP).items_stretch().child(main).child(col().key("overview-rail-slot").w(lay.rail).min_w(lay.rail).child(held))
+        let held = col().key("overview-rail-held").sticky_top(TOP).child(rail_view);
+        row().key("overview").w_full().max_w(lay.page() + 2.0 * lay.pad).px(lay.pad).pt(TOP).pb(TOP).gap(layout::GAP).items_stretch().child(main).child(col().key("overview-rail-slot").w(lay.rail + 2.0 * HANG).min_w(lay.rail + 2.0 * HANG).mx(-HANG).child(held))
     } else {
         let mut page = col().key("overview").w_full().max_w(lay.main + 2.0 * lay.pad).px(lay.pad).pt(TOP).pb(TOP).gap(SECTIONS).child(head).children(needs).children(checks_el).children(discussion_el).child(description_el);
         page = page.children(sent).child(commits_el).children(kinds);

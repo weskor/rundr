@@ -7,6 +7,10 @@ What changed for the people who use rundr, newest first. The text of a version i
 - **First start.** Without herdr-core, rundr offers to install it: one press, and your terminals open. When herdr-core is too old, one press updates it and your terminals keep running.
 - **First start.** "Try again" now finds a herdr-core that was installed while rundr was open.
 - **Loading marks** that come after a moment, such as the one in Changes, now really come. Some stayed invisible until something else in the window changed.
+- **Changes.** The code starts higher: the tabs and the controls above it are slimmer, and the bands for unchanged lines are softer.
+- **Changes.** The Overview says each thing once, and its sections are separated by space instead of boxes.
+- **Repositories** and **Automations.** The Review buttons and the switches in the lists are quieter until you need them, and Repositories has the same frame as the other pages.
+- **Selection** looks the same on tabs, spaces and automations, and the buttons for the sidebar and the side panel no longer stay lit.
 - **The guide** is shorter and written for the people who use rundr.
 
 ## 0.1.2

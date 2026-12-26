@@ -96,9 +96,10 @@ pub(super) fn toggle(s: &Rundr, k: &Kit) -> El {
         .control_size(ControlSize::Large)
         .variant(IconButtonVariant::GhostMuted)
         .label("Toggle sidebar")
-        .expanded(if crate::narrow::is(s) { s.narrow.drawer_open() } else { !s.rail() })
         .on_press(|s: &mut Rundr| s.toggle_sidebar())
         .build(k)
+        // Said on the element, not to the kit: the kit lights a button that is expanded, and the open sidebar says it.
+        .expanded(if crate::narrow::is(s) { s.narrow.drawer_open() } else { !s.rail() })
         .preserve_focus_on_press(true)
         .key("sidebar-toggle");
     rundr_settings::keys::tip_keys(&s.keys.map, button, "Toggle sidebar", Some("sidebar.toggle"))

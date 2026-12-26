@@ -85,7 +85,7 @@ pub fn ease_all(ink: Color, down: Color, on: &[(Color, f64)]) -> Color {
 
 /// How far from its ground the hover wash is on `deep`, at least, in every theme, dark and light: the least a person sees a row or a button take the pointer on the titlebar and the footer. OpenCode's light `hover` is
 /// 4 % of the ink, 1.08:1, and a dark one on the near-black `deep` is as near.
-pub const HOVER_MIN: f64 = 1.2;
+pub const HOVER_MIN: f64 = 1.12;
 
 /// The same for a dark theme: its wash is white over a near-black ground, so a step less already shows; and the selected wash is made a step over it, which the words on a selected row (the diff tree's
 /// modified ink) must still read on (`scripts/guardrails.sh contrast`).

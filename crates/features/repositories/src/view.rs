@@ -14,7 +14,8 @@ use rundr_settings::rows::card;
 use rundr_ui::agent_mark::{AgentState, MarkSize, agent_mark};
 use rundr_ui::page::{Header, Search, Status, StatusKind, back};
 use rundr_ui::tokens::{self, On, radius, space, ty};
-use rundr_ui::{scrolls, when};
+use rundr_ui::tokens::border::Borders as _;
+use rundr_ui::{card as frame, scrolls, when};
 
 /// The column the cards stand in.
 const COLUMN: f32 = 880.0;
@@ -81,7 +82,8 @@ pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
         let column = rundr_ui::roving::list(column, "Requests");
         scrolls::area(p, "repositories-scroll", scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), row().w_full().justify_center().child(column))
     };
-    col().key("repositories-page").w_full().h_full().min_h(0.0).fill(p.bg_base).child(header.build(k)).child(body)
+    let page = frame::clipped(col().key("repositories-page").fill(p.bg_base)).child(header.build(k)).child(body);
+    frame::area("main", p).child(frame::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
 }
 
 /// The header's button: there while a repository has something merged that no summary knows of, and while the model is asked.
@@ -275,7 +277,7 @@ fn request<H: RepositoriesHost>(look: &Look, item: &Item, named: bool) -> El {
         .child(text(q.info.title.clone()).font(ty::BODY_MED).color(c.text).truncate_fade())
         .child(text(about).font(ty::UI_SMALL_TNUM).color(dim).single_line())
         .on_press(move |s: &mut H, _: &mut Tx| browse(s, &link));
-    let mut line = row().key(format!("repositories-request-{id}")).w_full().h(ROW_H).px(space::S6).gap(space::S5).center_y().hover(c.hover).child(agent_mark(k, &format!("repositories-mark-{id}"), state, MarkSize::Glyph)).child(titles);
+    let mut line = row().key(format!("repositories-request-{id}")).w_full().h(ROW_H).px(space::S6).gap(space::S5).center_y().hover_group().hover(c.hover).child(agent_mark(k, &format!("repositories-mark-{id}"), state, MarkSize::Glyph)).child(titles);
     if look.width >= NO_SIZE && let Some((adds, dels)) = q.size {
         line = line.child(row().key("size").gap(space::S3).child(text(format!("+{adds}")).font(ty::SMALL).color(c.success_text)).child(text(format!("\u{2212}{dels}")).font(ty::SMALL).color(c.danger_text)));
     }
@@ -287,12 +289,21 @@ fn request<H: RepositoriesHost>(look: &Look, item: &Item, named: bool) -> El {
     let label = if this { "Opening\u{2026}" } else if item.space.is_some() { "Open" } else { "Review" };
     let (place, request, space) = (item.repo.clone(), q.clone(), item.space.map(str::to_owned));
     let help = if item.space.is_some() { "Go to its space and show Review" } else { "Make a worktree of its branch, open it as a space and show Review" };
-    let press = button(k, format!("repositories-review-{id}"), label, busy).w(BUTTON_W).label(format!("{label} {}", reference(&q.info))).help(help);
+    let press = quiet_button(k, format!("repositories-review-{id}"), label, busy).w(BUTTON_W).label(format!("{label} {}", reference(&q.info))).help(help);
     line.child(if busy { press } else { press.on_press(move |s: &mut H, tx: &mut Tx| review(s, &place, &request, space.as_deref(), tx)) })
 }
 
 fn button(k: &Kit, key: String, label: &str, disabled: bool) -> El {
     Button::new(label.to_owned()).variant(ButtonVariant::Neutral).control_size(ControlSize::Large).disabled(disabled).build(k).key(key)
+}
+
+/// The button of a request's row: words at rest, a button's edge while the pointer or the keyboard is in the row, and its fill under the pointer. Every row has one, so at rest the titles are what is read.
+fn quiet_button(k: &Kit, key: String, label: &str, disabled: bool) -> El {
+    let c = tokens::colors(k.dark);
+    let p = rundr_ui::theme::pal(k.dark);
+    let words = text(label.to_owned()).font(ty::UI_MED).color(c.dim(On::LAYER1)).single_line();
+    let b = row().key(key).role("button").h(space::H_CONTROL).center().radius(radius::CONTROL).child(if disabled { words } else { words.group_color(c.text) });
+    if disabled { b.opacity(0.5).inert() } else { rundr_ui::buttons::member(b.edge(rune::Color::TRANSPARENT).group_border(c.border_strong).hover(c.layer3).press(c.pressed), p) }
 }
 
 /// A repository in an element's key: a slash there would read as a step of the tree.

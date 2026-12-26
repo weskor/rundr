@@ -10,8 +10,8 @@ use rune_kit::Kit;
 use rundr_forge::{self as forge, RequestInfo};
 use serde_json::json;
 
-/// What the Overview's bar says of the request: its number (`!565`, `#12`), a link where the address may be opened (`https://` on the origin's own host) and plain text where it may not, then
-/// what fails in it as the chip the other views have, or how its checks stand. The link's tooltip names the request's state and adds the checks' figures.
+/// What the Overview's bar says of the request: its number (`!565`, `#12`), a link where the address may be opened (`https://` on the origin's own host) and plain text where it may not.
+/// How its checks stand is the page's own Checks. The link's tooltip names the request's state and adds the checks' figures.
 pub fn state(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
     let info = s.request_info(space)?;
     let c = &k.c;
@@ -37,9 +37,7 @@ pub fn state(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
             None => tip,
         })
     };
-    let quiet = |words: String| text(words).font(k.ty.small_medium).color(c.text_muted).single_line();
-    let after = failing(s, space, k).or_else(|| checks.map(|words| quiet(words).truncate_fade().shrink().min_w(0.0)));
-    Some(row().key("change-request-group").gap(space::XS).center_y().min_w(0.0).shrink().child(number).children(after))
+    Some(row().key("change-request-group").center_y().child(number))
 }
 
 /// The chip of what fails in the space's request, or none where no check does. Pressing it opens the Overview at the checks.

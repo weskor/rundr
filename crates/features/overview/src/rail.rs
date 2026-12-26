@@ -1,38 +1,28 @@
 //! What the page says about the request beside its text: what needs the person (first), the request's facts, the people reviewing it, where the person's own review stands, the change by
 //! kind and what was sent to agents. In the wide layout they are the right rail; in the narrow one the same pieces are laid in the column.
 
-use crate::checks::visible;
 use crate::keys::press;
 use crate::needs::{self, Need};
-use crate::parts::{MONO, Part, dot, pressable, section, shell};
+use crate::parts::{HANG, MONO, Part, dot, pressable, section, shell};
 use crate::state::Item;
 use crate::view::state_word;
 use crate::OverviewHost;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
-use rundr_ui::tokens::ty::{COUNT, SECTION};
+use rundr_ui::tokens::ty::COUNT;
 use rundr_change::Change;
-use rundr_forge::{self as forge, CheckStatus, RequestDetails, RequestInfo, RequestState, ReviewState};
+use rundr_forge::{self as forge, RequestDetails, RequestInfo, RequestState, ReviewState};
 use rundr_ui::progress_row::{self, Progress};
-use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::tokens::space::{H_LIST, H_SMALL};
 use rune::{Color, El, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 // ---- what needs the person -------------------------------------------------------------------------------------------------------------------
 
-/// What waits for the person, as the page lists it: the checks that failed (the ones the checks' list starts with), the threads that wait for an answer (the person's own review is the
-/// "Your review" card's, said once), and the agents that answered or need them. Nothing that is not true.
-pub fn needs<H: OverviewHost>(v: &Change<H::Views>, details: Option<&RequestDetails>, all_checks: bool) -> Vec<Need> {
+/// What waits for the person, as the page lists it: the threads that wait for an answer (the person's own review is the "Your review" section's, and a failed check is the first row of Checks: each said
+/// once), and the agents that answered or need them. Nothing that is not true.
+pub fn needs<H: OverviewHost>(v: &Change<H::Views>) -> Vec<Need> {
     let mut out = Vec::new();
-    if let Some(d) = details {
-        for (at, i) in visible(d, all_checks).into_iter().enumerate() {
-            let c = &d.checks[i];
-            if c.status == CheckStatus::Failing {
-                out.push(Need::Failing { at, name: c.name.clone(), stage: c.group.clone() });
-            }
-        }
-    }
     let waiting = v.all_ref().discuss.unresolved();
     if waiting > 0 {
         out.push(Need::Threads(waiting));
@@ -51,38 +41,31 @@ pub fn needs<H: OverviewHost>(v: &Change<H::Views>, details: Option<&RequestDeta
     out
 }
 
-/// The block at the top of the rail (or under the head): a card of one row for each thing that waits, or one quiet line that nothing does.
-pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need>) -> El {
+/// The block at the top of the rail (or under the head): one row for each thing that waits, or one quiet line that nothing does; no block at all where a check `failed`, which the section under it says.
+pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need>, failed: bool) -> Option<El> {
     if list.is_empty() {
-        return row().key("overview-needs").w_full().h(H_LIST).gap(8.0).center_y().child(icon(&ic::CHECK, 16.0).color(p.icon_muted).key("mark")).child(text("Nothing needs you").font(UI).color(p.muted).single_line().key("words"));
+        return (!failed).then(|| row().key("overview-needs").w_full().h(H_LIST).gap(8.0).center_y().child(icon(&ic::CHECK, 16.0).color(p.icon_muted).key("mark")).child(text("Nothing needs you").font(UI).color(p.muted).single_line().key("words")));
     }
     let rows = list
         .into_iter()
         .enumerate()
         .map(|(n, need)| {
             let space = space.to_owned();
-            let line = |key: &str, mark: El, words: String, stage: Option<String>| {
-                let mut body = row().key("words").grow(1.0).min_w(0.0).gap(6.0).center_y().child(text(words).font(UI_MED).color(p.text).truncate_fade().key("title").shrink().min_w(0.0));
-                if let Some(stage) = stage {
-                    body = body.child(text(stage).font(UI).color(p.muted).truncate().key("stage").shrink().min_w(0.0));
-                }
-                shell(p, format!("needs-{key}"), false, H_LIST, 12.0).child(mark).child(body)
+            let line = |key: &str, mark: El, words: String| {
+                let body = row().key("words").grow(1.0).min_w(0.0).gap(6.0).center_y().child(text(words).font(UI_MED).color(p.text).truncate_fade().key("title").shrink().min_w(0.0));
+                shell(p, format!("needs-{key}"), false, H_LIST).child(mark).child(body)
             };
             let glyph = |g: &'static rune::Icon, color: Color| el().key("mark").size(16.0, 16.0).center().child(icon(g, 16.0).color(color));
             match need {
-                Need::Failing { at, name, stage } => {
-                    let r = line(&format!("check-{n}"), glyph(&ic::XMARK_SMALL, p.danger), format!("{name} failed"), stage).label(format!("{name}, failed"));
-                    pressable(p, r, "Open this check").on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Check(at), tx))
-                }
                 Need::Threads(count) => {
-                    let r = line("threads", glyph(&ic::COMMENT, p.warning), needs::thread_words(count), None).label(needs::thread_words(count));
+                    let r = line("threads", glyph(&ic::COMMENT, p.warning), needs::thread_words(count)).label(needs::thread_words(count));
                     pressable(p, r, "Show the first one in Review").on_press(move |s: &mut H, tx: &mut Tx| press(s, &space, Item::Thread(0), tx))
                 }
                 Need::Agent { record, words, needs_you, changes } => {
                     // One mark per state wherever a send appears: the send line's (a triangle for needs you, the accent check for answered).
                     let state = if needs_you { rundr_ui::agent_mark::AgentState::NeedsYou } else { rundr_ui::agent_mark::AgentState::Done };
                     let lead = el().key("mark").size(16.0, 16.0).center().child(rundr_ui::agent_mark::agent_mark(rundr_ui::theme::kit(p.dark), &format!("needs-agent-{n}-lead"), state, rundr_ui::agent_mark::MarkSize::Glyph));
-                    let r = line(&format!("agent-{n}"), lead, words.clone(), None).label(words);
+                    let r = line(&format!("agent-{n}"), lead, words.clone()).label(words);
                     let (command, help) = if changes && !needs_you { ("sends.show_changes", "Show what changed since your note") } else { ("sends.show_terminal", "Show the agent's terminal") };
                     pressable(p, r, help).on_press(move |s: &mut H, tx: &mut Tx| s.run(command, serde_json::json!({ "record": record }), tx))
                 }
@@ -90,7 +73,7 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
         })
         .collect();
     // The rows that press are one roving group: one Tab stop, ↑ and ↓ between them.
-    section::<H>(p, "overview-needs", "overview-needs-head", "Needs you", None, None, vec![Part::Group(rows)])
+    Some(section::<H>(p, "overview-needs", "overview-needs-head", "Needs you", None, None, vec![Part::Group(rows)]))
 }
 
 /// How far the number link's box hangs left of the words it stands with (its padding), so that its figures line up with them. The line it is in (and what holds that line) reaches that far too, with that much padding.
@@ -98,9 +81,10 @@ pub(crate) const OPEN_HANG: f32 = 4.0;
 
 // ---- the request ------------------------------------------------------------------------------------------------------------------------------
 
-/// The request's facts: the number (a link where the address may be opened) and a row of each other fact (`key`, its label, its words, its ink). In the rail they are the rows of the "Request"
+/// The request's facts: the number (a link where the address may be opened; none where the bar over the page has it, which is wherever the watcher knows the request) and a row of each other fact (`key`, its label, its words, its ink). In the rail they are the rows of the "Request"
 /// section; the narrow column lays them in one wrapped line.
 pub struct Facts {
+    pub request: bool,
     pub number: Option<El>,
     pub parts: Vec<(&'static str, &'static str, String, Color)>,
 }
@@ -121,7 +105,7 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
         if let Some(against) = against {
             parts.push(("target-differs", "Compared with", against.to_owned(), p.muted));
         }
-        return Facts { number: None, parts };
+        return Facts { request: false, number: None, parts };
     };
     let reference = forge::reference(info);
     let openable = info.openable_url().is_some() || details.is_some_and(|d| d.openable_url().is_some());
@@ -175,7 +159,7 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
         let when = rundr_ui::when::ago(now - age.as_millis() as i64, now);
         parts.push(("event", "Last event", format!("{what} {when}"), p.muted));
     }
-    Facts { number: Some(number), parts }
+    Facts { request: true, number: s.request(space).info.is_none().then_some(number), parts }
 }
 
 /// The facts as one wrapped line of the narrow column: the number, then each fact after a dot.
@@ -194,21 +178,19 @@ pub fn facts_line(p: &Pal, f: Facts) -> El {
 
 /// One fact as a row of the "Request" section: its label (muted) and its words.
 fn fact_row(p: &Pal, key: &'static str, label: &'static str, value: El) -> El {
-    shell(p, format!("overview-fact-{key}"), false, H_LIST, 12.0).child(text(label).font(UI).color(p.muted).single_line().w(96.0).key("label")).child(value)
+    shell(p, format!("overview-fact-{key}"), false, H_LIST).child(text(label).font(UI).color(p.muted).single_line().w(96.0).key("label")).child(value)
 }
 
 /// The facts as the rail's "Request" section, in the settings pattern: the number, then a row of each fact. The branch and what the view compares with are said here and nowhere else.
 pub fn facts_block<H: OverviewHost>(p: &'static Pal, f: Facts) -> Option<El> {
     let mut rows: Vec<Part<H>> = Vec::new();
-    let has_number = f.number.is_some();
     if let Some(number) = f.number {
         rows.push(Part::Row(fact_row(p, "number", "Number", number)));
     }
     for (key, label, words, ink) in f.parts {
         rows.push(Part::Row(fact_row(p, key, label, text(words).font(UI).color(ink).truncate_fade().key(key).grow(1.0).min_w(0.0))));
     }
-    // With no request the section is the branch's: the number is what makes it a request's.
-    let head = if has_number { "Request" } else { "Branch" };
+    let head = if f.request { "Request" } else { "Branch" };
     (!rows.is_empty()).then(|| section::<H>(p, "overview-state", "overview-state-head", head, None, None, rows))
 }
 
@@ -233,7 +215,7 @@ pub fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState, words: bool)
     let avatar = el().key("avatar").size(16.0, 16.0).radius(rundr_ui::tokens::radius::SMALL).fill(bg).center().child(text(letter).font(COUNT).color(fg).single_line().a11y_hidden());
     let name = text(login.to_owned()).font(UI).color(p.text).truncate_fade().key("name").shrink().min_w(0.0);
     let said = reviewer_word(state);
-    let chip = row().key(format!("reviewer-{n}")).h(H_SMALL).gap(6.0).center_y().px(6.0).radius(rundr_ui::tokens::radius::SMALL).edge(p.border).label(format!("{login}, {said}")).help(format!("{login}: {said}")).child(avatar).child(name);
+    let chip = row().key(format!("reviewer-{n}")).h(H_SMALL).gap(6.0).center_y().label(format!("{login}, {said}")).help(format!("{login}: {said}")).child(avatar).child(name);
     if words {
         return chip.child(text(said).font(opencode_ui::style::UI_SMALL).color(p.muted).single_line().key("state"));
     }
@@ -255,23 +237,23 @@ pub fn labels(p: &Pal, d: &RequestDetails) -> El {
     labels
 }
 
-/// The reviewers as chips of a wrapped line: the avatar, the name and the state, in a word (`words`) or in a mark with the word as its tooltip.
+/// The reviewers in a wrapped line: the avatar, the name and the state, in a word (`words`) or in a mark with the word as its tooltip.
 pub fn people(p: &Pal, d: &RequestDetails, words: bool) -> El {
-    let mut people = row().key("overview-reviewers").w_full().flex_wrap().gaps(6.0, 6.0).center_y();
+    let mut people = row().key("overview-reviewers").w_full().flex_wrap().gaps(4.0, 16.0).center_y();
     for (n, r) in d.reviewers.iter().enumerate() {
         people = people.child(reviewer(p, n, &r.login, r.state, words));
     }
     people
 }
 
-/// A small heading over a block of the rail.
+/// The name of a block of the rail, as a fact beside it has its own ("Branch", "Author").
 fn label(p: &Pal, words: &'static str) -> El {
-    text(words).font(SECTION).color(p.muted).single_line()
+    text(words).font(UI).color(p.muted).single_line()
 }
 
 /// The request's block of the rail: its facts, its reviewers and its labels.
 pub fn request_block<H: OverviewHost>(p: &'static Pal, f: Facts, details: Option<&RequestDetails>) -> El {
-    let mut c = col().key("overview-request").w_full().gap(12.0).children(facts_block::<H>(p, f));
+    let mut c = col().key("overview-request").mx(-HANG).px(HANG).gap(12.0).children(facts_block::<H>(p, f));
     if let Some(d) = details {
         if !d.reviewers.is_empty() {
             c = c.child(col().key("overview-people").w_full().gap(4.0).child(label(p, "Reviewers")).child(people(p, d, true)));
@@ -292,7 +274,7 @@ pub fn progress<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>) -> Optio
         return None;
     }
     let share = |n: u32, of: u32| if of == 0 { 0.0 } else { (n as f32 / of as f32).clamp(0.0, 1.0) };
-    let row = |key: &str, label: &str, n: u32, of: u32, detail: Option<String>| Part::<H>::Row(progress_row::build(p, Progress::new(key, label, format!("{n} of {of}"), share(n, of)).detail(detail).value_key("figure", None)).px(12.0).py(8.0));
+    let row = |key: &str, label: &str, n: u32, of: u32, detail: Option<String>| Part::<H>::Row(progress_row::build(p, Progress::new(key, label, format!("{n} of {of}"), share(n, of)).detail(detail).value_key("figure", None)).px(HANG).py(8.0));
     let count = v.file_count();
     let rows = vec![row("overview-review-files", "Files viewed", count.viewed, count.counted, count.not_counted_words()), row("overview-review-lines", "Changed lines seen", t.lines_seen, t.lines_total, None)];
     Some(section::<H>(p, "overview-review", "overview-review-head", "Your review", None, None, rows))
@@ -312,7 +294,7 @@ pub fn counts(p: &Pal, added: impl Into<u64>, removed: impl Into<u64>) -> Vec<El
 }
 
 /// By kind: the files, the lines and the lines seen of each kind of file, and the total (the closing summary's table, moved here).
-pub fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) -> Option<El> {
+pub fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>) -> Option<El> {
     let b = v.all_ref().breakdown();
     if b.rows.is_empty() {
         return None;
@@ -328,7 +310,7 @@ pub fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) ->
         let share = if t.total == 0 { 0.0 } else { t.seen as f32 / t.total as f32 };
         let figures = std::iter::once(text(format!("{} {}", t.files, if t.files == 1 { "file" } else { "files" })).font(UI).color(p.muted).single_line().key("files")).chain(counts(p, t.additions, t.deletions)).collect();
         let progress = Progress::new(key, label, seen, share).extra(figures).value_key("seen", None);
-        progress_row::build(p, progress).min_h(H_LIST).px(px).py(8.0)
+        progress_row::build(p, progress).min_h(H_LIST).px(HANG).py(8.0)
     };
     let rows: Vec<Part<H>> = b.rows.iter().map(|(kind, t)| Part::Row(line(format!("overview-kinds-grid-{}", kind.word()), kind.label().to_owned(), t))).collect();
     Some(section::<H>(p, "overview-kinds", "overview-kinds-head", "By kind", Some((note, p.muted)), None, rows))
@@ -336,7 +318,7 @@ pub fn kinds<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) ->
 
 /// "Sent to agents": the notes and questions this space sent that are still going, need the person or were answered and not looked at yet, each with what became of it and the same two actions the notes
 /// carry (the Review source "Since your note" and the agent's terminal). None while there is nothing to say: the section is not an empty card.
-pub fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) -> Option<El> {
+pub fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>) -> Option<El> {
     let k = rundr_ui::theme::kit(p.dark);
     let now = rundr_core::model::now_ms() as i64;
     let open: Vec<&rundr_automations::sendrec::Record> = v.sends.records.iter().rev().filter(|r| r.state.is_open() || r.unseen_answer()).take(5).collect();
@@ -367,7 +349,7 @@ pub fn sent<H: OverviewHost>(p: &'static Pal, v: &Change<H::Views>, px: f32) -> 
                 rundr_change::sends::Tone::Needs => rundr_ui::send_line::Tone::Needs,
                 rundr_change::sends::Tone::Muted => rundr_ui::send_line::Tone::Muted,
             };
-            Part::Row(col().key(format!("sent-row-{}", r.id)).w_full().px(px).py(8.0).gap(2.0).child(text(what).font(MONO).color(p.muted).truncate_head().w_full().key("sent-place")).child(rundr_ui::send_line::line(k, &format!("sent-line-{}", r.id), tone, &l.text, l.why.as_deref(), acts, false)))
+            Part::Row(col().key(format!("sent-row-{}", r.id)).w_full().px(HANG).py(8.0).gap(2.0).child(text(what).font(MONO).color(p.muted).truncate_head().w_full().key("sent-place")).child(rundr_ui::send_line::line(k, &format!("sent-line-{}", r.id), tone, &l.text, l.why.as_deref(), acts, false)))
         })
         .collect();
     Some(section::<H>(p, "overview-sent", "overview-sent-head", "Sent to agents", Some((open.len().to_string(), p.muted)), None, rows))

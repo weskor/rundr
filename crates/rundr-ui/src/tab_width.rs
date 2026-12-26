@@ -1,6 +1,7 @@
 //! The title bar's tab strip, the parts that need no window. The kit sizes each tab to its title (`TabStrip::intrinsic_widths`), between a least and a most, and when the strip is full shrinks them in proportion down to the least;
 //! only at that width does it scroll. The window needs to know the moment it does, for the "All tabs" button, which takes room from the strip and so cannot be asked of the strip.
 
+use crate::tokens;
 use rune::{El, Tx};
 use rune_kit::Kit;
 
@@ -38,14 +39,12 @@ pub fn reached(pill: El, words: Option<&'static str>, strip: &'static str, near:
     pill.on_focus_change_any(move |on, tx| if on { near.iter().for_each(|key| tx.scroll_into_view_in(strip, key.clone())) })
 }
 
-/// The kit the tab strip is built with: `k`, but with what a tab is filled with while it is the selected one (`pressed`, a translucent white over the
-/// strip's ground in the kit) as OpenCode's panel tab has it: `layer_02`, opaque (`features/panels/src/view/strip.rs`, the tab at `side-tab-<id>`: h 28, r 6,
-/// `layer2` when active and clear otherwise, its close button on hover). The rest of the tab (the 28 pt pill, its 6 pt radius, the avatar and title, the 20 pt
-/// close slot that shows on hover, the middle-click close) is the kit's, which draws OpenCode's own title-bar tab; the pill's 6 pt inset and gap are the kit's
-/// and cannot be set from outside it.
+/// The kit the tab strip is built with: `k`, but with what the selected tab is filled with (`pressed`, a translucent white in the kit) as the selected row's wash laid flat on the titlebar's ground, so
+/// "selected" has one strength over the window; opaque, as the kit paints the close button's slot with it over the title. The rest of the tab (the 28 pt pill, its 6 pt radius, the avatar and title, the
+/// 20 pt close slot that shows on hover, the middle-click close) is the kit's; the pill's 6 pt inset and gap cannot be set from outside it.
 pub fn tab_kit(k: &Kit) -> Kit {
     let mut tk = k.clone();
-    tk.c.pressed = k.c.layer_02;
+    tk.c.pressed = tokens::colors(k.dark).surface(tokens::Surface::Pressed, tokens::Ground::Deep);
     tk
 }
 
