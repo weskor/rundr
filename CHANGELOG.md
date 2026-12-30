@@ -2,7 +2,7 @@
 
 What changed for the people who use rundr, newest first. The text of a version is also the text of its release.
 
-## Unreleased
+## 0.1.3
 
 - **First start.** Without herdr-core, rundr offers to install it: one press, and your terminals open. When herdr-core is too old, one press updates it and your terminals keep running.
 - **First start.** "Try again" now finds a herdr-core that was installed while rundr was open.
