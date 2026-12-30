@@ -68,7 +68,7 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
         .grow(1.0)
         .min_h(0.0)
         .on_layout_tx(move |s: &mut Rundr, r: [f32; 4], tx: &mut Tx| s.change_card_laid_out(&card_space, r[2], tx))
-        .child(super::header::build(s, v, &space, layer))
+        .children(super::header::build(s, v, &space, layer))
         .child(body);
     if let Some(v) = v.filter(|v| v.ready_to_read() && v.mode == Mode::Review) {
         rundr_feature_review::pop::panels(s, v, k, layer);
@@ -79,7 +79,7 @@ pub fn content(s: &Rundr, cx: &mut Cx<Rundr>, k: &Kit, layer: &mut Vec<El>) -> E
         layer.extend(rundr_feature_review::askview::agents(s, v, p));
         // The source control is Review's toolbar's; where there is none, "Compare against…" opens the same picker under the tabs.
         if v.mode != Mode::Review && s.changes.review.commits_pick.is_open() {
-            rundr_feature_review::commitpick::popover_under(s, v, k, layer, "change-header");
+            rundr_feature_review::commitpick::popover_under(s, v, k, layer, if v.mode == Mode::Overview { "side-strip" } else { "change-header" });
         }
         // The file jump (`space f`) is OpenCode's quick open, over whichever mode is in front.
         if s.changes.review.picker.is_open() {

@@ -1,6 +1,6 @@
-//! The page: a header, "Needs you" over every repository, then a card for each repository; and the count the sidebar shows.
+//! The page: a header, "Needs you" over every repository, then a card for each repository and one line for those with nothing to list; and the count the sidebar shows.
 
-use crate::model::{Item, Page, Problem, Section, Standing, page, standing};
+use crate::model::{Item, Page, Problem, Quiet, Section, Standing, page, quiet, standing};
 use crate::{RepositoriesHost, browse, close, making, refresh, review, summary, summing};
 use opencode_ui::focus::FocusExt;
 use rune::{Cx, El, Tx, col, icon, row, text};
@@ -17,8 +17,10 @@ use rundr_ui::tokens::{self, On, radius, space, ty};
 use rundr_ui::tokens::border::Borders as _;
 use rundr_ui::{card as frame, scrolls, when};
 
-/// The column the cards stand in.
-const COLUMN: f32 = 880.0;
+/// The widest a card is: a request's row still reads as one line.
+const CARD_MAX: f32 = 1120.0;
+/// Where the cards start: a section's name stands under the page's title, after the header's padding, its back button and the gap between them.
+const LEAD: f32 = space::S5 + space::H_CONTROL + space::S4 - space::S1;
 /// A request's row: its title over what it is.
 const ROW_H: f32 = 52.0;
 /// "Review", "Open" and "Opening\u{2026}" are one width, so the buttons are one column.
@@ -55,7 +57,7 @@ struct Look<'a> {
 /// The page.
 pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
     let p = rundr_ui::theme::pal(k.dark);
-    let width = cx.layout_size("repositories-page").map_or(COLUMN, |[w, _]| w);
+    let width = cx.layout_size("repositories-page").map_or(CARD_MAX, |[w, _]| w);
     let state = s.repositories();
     let places = s.repository_places();
     let query = state.query.text.trim();
@@ -78,9 +80,10 @@ pub fn build<H: RepositoriesHost>(s: &H, cx: &Cx<H>, k: &Kit) -> El {
     } else if !query.is_empty() && listed.count == 0 {
         rundr_ui::empty::state(p, "repositories-empty", "No request matches", "Search looks at titles, authors, repositories, branches and numbers.", false, None)
     } else {
-        let column = col().key("repositories-column").w_full().max_w(COLUMN).px(space::S7).pt(space::S7).pb(space::S8).gap(space::S7).children(cards::<H>(&look, &listed, state, !query.is_empty()));
+        let lead = if width < NO_SIZE { space::S7 } else { LEAD };
+        let column = col().key("repositories-column").w_full().max_w(lead + CARD_MAX + space::S7).pl(lead).pr(space::S7).pt(space::S7).pb(space::S8).gap(space::S7).children(cards::<H>(&look, &listed, state, !query.is_empty()));
         let column = rundr_ui::roving::list(column, "Requests");
-        scrolls::area(p, "repositories-scroll", scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), row().w_full().justify_center().child(column))
+        scrolls::area(p, "repositories-scroll", scrolls::Cue::Body, col().w_full().grow(1.0).shrink().min_h(0.0), row().w_full().child(column))
     };
     let page = frame::clipped(col().key("repositories-page").fill(p.bg_base)).child(header.build(k)).child(body);
     frame::area("main", p).child(frame::raised(p).w_full().grow(1.0).min_h(0.0).child(page))
@@ -106,10 +109,21 @@ fn cards<H: RepositoriesHost>(look: &Look, listed: &Page, state: &crate::Reposit
         out.push(section(look.k, "needs", "Needs you", Some(listed.needs.len()), card(look.k, "repositories-needs", rows)));
     }
     // A search shows what it found, folded or not, and no repository it found nothing in.
-    out.extend(listed.repos.iter().filter(|s| !searched || !s.open.is_empty() || !s.minor.is_empty()).map(|s| {
-        repository::<H>(look, s, searched || state.unfolded.contains(&s.repo.repo))
-    }));
+    let carded = |s: &&Section| if searched { !s.open.is_empty() || !s.minor.is_empty() } else { quiet(s).is_none() };
+    out.extend(listed.repos.iter().filter(carded).map(|s| repository::<H>(look, s, searched || state.unfolded.contains(&s.repo.repo))));
+    out.extend((!searched).then(|| rest(look.k, listed)).flatten());
     out
+}
+
+/// The repositories that have no card, by name: one line for each reason, under the cards.
+fn rest(k: &Kit, listed: &Page) -> Option<El> {
+    let c = tokens::colors(k.dark);
+    let of = |why: Quiet, said: &str| {
+        let names: Vec<&str> = listed.repos.iter().filter(|s| quiet(s) == Some(why)).map(|s| s.repo.name.as_str()).collect();
+        (!names.is_empty()).then(|| text(format!("{said} {}", names.join(", "))).font(ty::UI).color(c.dim(On::Card)).wrap())
+    };
+    let lines: Vec<El> = [of(Quiet::NothingOpen, "Nothing open in"), of(Quiet::NoForge, "Not on GitHub or GitLab:")].into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| col().key("repositories-rest").w_full().px(space::S1).gap(space::S2).children(lines))
 }
 
 fn section(k: &Kit, key: &str, title: &str, count: Option<usize>, card: El) -> El {
@@ -130,12 +144,12 @@ fn repository<H: RepositoriesHost>(look: &Look, s: &Section, unfolded: bool) -> 
     let (k, repo) = (look.k, &key_of(&s.repo.repo));
     let mut rows: Vec<El> = Vec::new();
     match s.read.and_then(|r| r.problem.as_ref()) {
-        Some(Problem::NoForge) => rows.push(line(k, slot(), "Not on GitHub or GitLab")),
         Some(Problem::Failed(why)) => {
             let again = button(k, format!("repositories-retry-{repo}"), "Try again", false).on_press(|s: &mut H, _: &mut Tx| refresh(s));
             rows.push(line(k, agent_mark(k, &format!("repositories-problem-{repo}"), AgentState::Failed, MarkSize::Glyph), &format!("Its requests could not be read: {why}")).child(again));
         }
-        None => {}
+        // One on no forge has no card (`quiet`).
+        Some(Problem::NoForge) | None => {}
     }
     rows.extend(s.open.iter().map(|item| request::<H>(look, item, false)));
     if s.read.is_none() {

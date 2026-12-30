@@ -71,6 +71,8 @@ pub struct Strip<'a, H> {
     pub agent: bool,
     /// Maximised, and by whom: a window too narrow to restore has no restore button.
     pub maximised: Option<By>,
+    /// What the panel in front puts at the strip's end, before the maximise button (the change's `⋯` menu), and how wide it is.
+    pub trail: Option<(El, f32)>,
     pub keymap: &'a Keymap,
 }
 
@@ -187,8 +189,10 @@ fn view<H: SideHost>(p: &'static Pal, s: &Strip<H>, v: &ViewTab, f: &Face) -> El
     if v.enabled { rundr_ui::buttons::member(tab.on_press(move |h: &mut H, tx: &mut Tx| press(h, mode, tx)), p) } else { tab.inert() }
 }
 
-/// The strip: `H_STRIP` high, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end the maximise or restore button.
-pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
+/// The strip: `H_STRIP` high, 12 in from each side, the tabs (for Changes its three views), `+`, and at the end what the front panel has there and the maximise or restore button.
+pub fn strip<H: SideHost>(p: &'static Pal, mut s: Strip<H>) -> El {
+    let trail = s.trail.take();
+    let s = &s;
     let open: Vec<&TabDesc> = s.tabs.iter().filter(|d| d.panel != Panel::Changes && (s.open.has(d.panel) || (s.agent && d.panel == Panel::Agent))).collect();
     let views: &[ViewTab] = if s.open.has(Panel::Changes) { &s.views.items } else { &[] };
     let in_front = s.open.front == Panel::Changes;
@@ -202,7 +206,7 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
     };
     // The insets, and the buttons after the tabs with the gap before each (the empty part between them has one too).
     let buttons = usize::from(s.add.is_some()) + usize::from(s.maximised != Some(By::Narrow));
-    let fixed = 2.0 * space::S5 + buttons as f32 * (space::H_CONTROL + space::S4) + space::S4;
+    let fixed = 2.0 * space::S5 + buttons as f32 * (space::H_CONTROL + space::S4) + space::S4 + trail.as_ref().map_or(0.0, |(_, w)| w + space::S4);
     let form = if s.width <= 0.0 {
         FORMS[0]
     } else {
@@ -222,6 +226,7 @@ pub fn strip<H: SideHost>(p: &'static Pal, s: &Strip<H>) -> El {
     }
     // A double press on the strip's empty part maximises or restores, as a double press on a header does in other apps; the tabs and buttons take their own presses.
     bar = bar.child(el().key("side-strip-space").grow(1.0).h_full().on_background_press(|h: &mut H, tx: &mut Tx| h.side_pressed(tx)).on_double_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx)));
+    bar = bar.children(trail.map(|(e, _)| e));
     if s.maximised != Some(By::Narrow) {
         let (glyph, label) = if s.maximised.is_some() { (&rundr_ui::icons::RESTORE, "Restore the terminals beside the panel") } else { (&rundr_ui::icons::MAXIMISE, "Maximize the panel") };
         let button = ghost(p, "side-maximise", glyph, label).on_press(|h: &mut H, tx: &mut Tx| h.side_maximise(tx));

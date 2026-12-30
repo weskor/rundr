@@ -231,7 +231,7 @@ In your own rules, a pattern without `/` matches a name in any folder, and one w
 
 ### The Overview
 
-One page about the change: what needs you, the checks, the request, its discussion and description, the commits, the files by kind, and what came of the notes you sent. It works without a request too.
+One page about the change: the request and who reviews it, what needs you, the checks, the discussion and description, the commits, the files by kind, and what came of the notes you sent. It works without a request too.
 
 - `o` opens the request in your browser, only at an `https` address of the repository's own host.
 - **Refresh request** in the `⋯` menu reads the request again.
@@ -327,7 +327,7 @@ Agents learn this from a skill that rundr carries. Settings › Terminal › "ru
 **Repositories** in the sidebar's footer lists the open requests of every repository you have a space for.
 
 - **Needs you** is first: reviews asked of you, and your own requests with failing checks, conflicts or requested changes.
-- Each repository has a card with the rest. Drafts and requests made by bots are folded, and so is what was merged in the last three days.
+- Each repository has a card with the rest. Drafts and requests made by bots are folded, and so is what was merged in the last three days. Repositories with nothing open are named in one line at the end.
 - **Review** makes a worktree of the request's branch, opens it as a space and shows the change. When you have a space for that branch already, the button says **Open**.
 - **Summarise merged** asks a small model for a sentence or two about what was merged. It runs only when you press it.
 

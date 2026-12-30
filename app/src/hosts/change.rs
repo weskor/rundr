@@ -78,6 +78,7 @@ impl RequestFacts for Rundr {
             event: Rundr::request_event(self, space),
             problem: self.requests.problem(space),
             watch: if self.requests.is_given_up(space) { Watch::GivenUp } else { Watch::Watching },
+            freshness: crate::change::request::freshness(self, space),
         }
     }
 }

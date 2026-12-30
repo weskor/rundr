@@ -10,7 +10,7 @@ rest of the window is in [window-features.md](window-features.md); what a person
 
 | Part | Sections |
 |---|---|
-| The whole view | [Where the code is](#where-the-code-is) · [What it compares](#what-it-compares) · [The bar, the menu and the notices](#the-bar-the-menu-and-the-notices) · [The request in the bar](#the-request-in-the-bar) · [Keys: one grammar](#keys-one-grammar) · [Buttons, menus and the keyboard](#buttons-menus-and-the-keyboard) · [Caveat marks](#caveat-marks) |
+| The whole view | [Where the code is](#where-the-code-is) · [What it compares](#what-it-compares) · [The bar, the menu and the notices](#the-bar-the-menu-and-the-notices) · [Where the request shows](#where-the-request-shows) · [Keys: one grammar](#keys-one-grammar) · [Buttons, menus and the keyboard](#buttons-menus-and-the-keyboard) · [Caveat marks](#caveat-marks) |
 | Review | [Reading the diff](#reading-the-diff) · [Diff options](#diff-options) · [Split layout](#split-layout) · [The file tree](#the-file-tree) · [One commit at a time](#one-commit-at-a-time) · [Uncommitted changes](#uncommitted-changes) · [Since the agent last stopped](#since-the-agent-last-stopped) · [Kinds of file](#kinds-of-file) |
 | Progress and saving | [What progress means](#what-progress-means-seen-viewed-done) · [Newer commits](#newer-commits) · [Saving](#saving) |
 | Overview | [The Overview](#the-overview) · [The request's discussion](#the-requests-discussion) · [Diagrams in prose](#diagrams-in-prose) |
@@ -59,20 +59,20 @@ region](window-features.md#the-side-region).
 
 ## The bar, the menu and the notices
 
-There are two rows. The side panel's strip has the three modes as tabs. Under it is **one 36 pt bar**, the same height in every mode, with only what acts on the
-view: the mode's own controls, the notices, a spinner while something is read or written, and `⋯`. The change's title is not in it.
+The side panel's strip has the three modes as tabs and, at its end, the `⋯` menu: in one place, whichever mode is shown. Under it is **one 36 pt bar** with only
+what acts on the view: the mode's own controls, the notices and a spinner while something is read or written. The Overview has no controls, so it has no bar
+unless there is a notice; its spinner is beside `⋯`.
 
 | Mode | Controls |
 |---|---|
 | Review | tree toggle, source picker, `+N −M`, previous and next file with `3/7 · 2 viewed`, caveats, hidden tests, threads waiting, notes, the way back to a step, the layout pair, the viewed toggle |
 | Walkthrough | the steps button, previous and next step, the speaker, caveats, "Open in Review", Read \| Play |
-| Overview | the request's number and how its checks stand |
 
 **Giving way** (`crates/rundr-change/src/bar.rs`, pure and table-tested). Where the panel is narrow, controls lose their words and then go, in one stated order.
 
 - Nothing is ever cut mid-word, and nothing overlaps.
 - What has gone is an item of the `⋯` menu or has its key, so nothing is out of reach.
-- The tree toggle, the steps button, the source and `⋯` never go. A caveat mark stays at any width.
+- The tree toggle, the steps button and the source never go, and `⋯` is in the strip at any width. A caveat mark stays at any width.
 - The bar is measured on the panel, never on the window.
 
 **The `⋯` menu** runs the same commands as the keys and the palette: Compare against…, Regenerate walkthrough…, Walkthrough instructions…, Walkthrough model…,
@@ -92,10 +92,10 @@ Without room for all, the chips become one "2 notices" chip, then a mark alone. 
 instead. The popover (`crates/rundr-change/src/notices/popover.rs`) closes itself when what it was opened for is gone. **No key starts a refresh, a generation
 or a send.**
 
-## The request in the bar
+## Where the request shows
 
-When the space has a request, the Overview's bar has its number, a link that opens it, and how its checks stand. In Review and the Walkthrough only a failure
-shows: a quiet "1 failing" chip that goes to the checks. Code: `app/src/change/request.rs`. The number is a plain label when its address may not be opened (see
+When the space has a request, the Overview has its number after the title, a link that opens it. In Review and the Walkthrough only a failure shows, in the
+bar: a quiet "1 failing" chip that goes to the checks. Code: `app/src/change/request.rs`. The number is a plain label when its address may not be opened (see
 [Requests, found by rundr](window-features.md#requests-found-by-rundr)).
 
 The request's target does not change what the view compares ([What it compares](#what-it-compares)). When the two differ, the "merges into" notice says so.
@@ -360,15 +360,16 @@ One page that says what the change is and where its request stands, for every ch
 
 **Layout** (`crates/features/overview/src/layout.rs`, pure, measured on the panel). Under 880 pt it is one column of at most 720. From 880 there is a main
 column of at most 760 and a rail beside it that stays in place while the page scrolls. 880 is where the rail still leaves the text about 65 characters a line.
+The rail has only what asks something of the person: Needs you, Checks, Your review, By kind and what was sent.
 
 | Section | What it has |
 |---|---|
+| The head | the title and the request's number; under it, in one line, the branch, what it is compared with, the author and the age; then the reviewers and the labels |
 | Needs you | what waits for the person: threads that wait for an answer, an agent that answered or needs them. When nothing does, one line: "Nothing needs you"; when only a check failed, no section, since Checks says it right below |
 | Checks | the checks that are not passing, then one row for the others ("3 passing, 1 skipped"); "Show" lists them |
 | Your review | the person's own progress (in the rail only) |
-| Request | branch, what it is compared with, author, state, reviewers, labels |
 | Discussion | the threads that wait first; resolved ones behind one row |
-| Description | the request's text; a long one is folded; with no request, the first commit's body |
+| Description | the request's text; a long one is folded, with "Show all" right under it; with no request, the first commit's body |
 | Commits | newest first, the uncommitted changes above them; a press shows one in Review |
 | By kind | files and lines for each kind |
 | Sent to agents | what came of each note and question |

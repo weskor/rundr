@@ -1,4 +1,4 @@
-//! The bar's `⋯` menu: everything the old header and sub-bar spread over their controls, one list of 28 pt rows, drawn by `opencode-ui`'s popup engine
+//! The change's `⋯` menu, at the end of the side panel's strip: everything the old header and sub-bar spread over their controls, one list of 28 pt rows, drawn by `opencode-ui`'s popup engine
 //! (`menu-v2`: a 6 pt surface on `layer1`, submenus beside their row, the keys that do the same as keycaps at the row's end, a check at the right). Each entry
 //! runs the command it always had (a key, the palette and a press are one path), none of them starts a generation by itself: "Regenerate
 //! walkthrough…" asks first (its own dialog). The request's own

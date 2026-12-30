@@ -40,6 +40,8 @@ pub struct Facts<'a> {
     pub problem: Option<&'a ForgeError>,
     /// How the watcher is doing with the space.
     pub watch: Watch,
+    /// How fresh the request shown is, while the automation engine is the one that polls for this window.
+    pub freshness: Option<String>,
 }
 
 /// The request watcher's facts about a space.

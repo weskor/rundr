@@ -1,5 +1,5 @@
-//! What the page says about the request beside its text: what needs the person (first), the request's facts, the people reviewing it, where the person's own review stands, the change by
-//! kind and what was sent to agents. In the wide layout they are the right rail; in the narrow one the same pieces are laid in the column.
+//! What the page says about the request beside its text: what needs the person (first), where the person's own review stands, the change by kind and what was sent to
+//! agents. In the wide layout they are the right rail; in the narrow one the same pieces are laid in the column. The request's facts and the people reviewing it are here too, for the page's head.
 
 use crate::keys::press;
 use crate::needs::{self, Need};
@@ -13,7 +13,7 @@ use rundr_ui::tokens::ty::COUNT;
 use rundr_change::Change;
 use rundr_forge::{self as forge, RequestDetails, RequestInfo, RequestState, ReviewState};
 use rundr_ui::progress_row::{self, Progress};
-use rundr_ui::tokens::space::{H_LIST, H_SMALL};
+use rundr_ui::tokens::space::{self, H_LIST, H_SMALL};
 use rune::{Color, El, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
@@ -76,15 +76,10 @@ pub fn needs_block<H: OverviewHost>(p: &'static Pal, space: &str, list: Vec<Need
     Some(section::<H>(p, "overview-needs", "overview-needs-head", "Needs you", None, None, vec![Part::Group(rows)]))
 }
 
-/// How far the number link's box hangs left of the words it stands with (its padding), so that its figures line up with them. The line it is in (and what holds that line) reaches that far too, with that much padding.
-pub(crate) const OPEN_HANG: f32 = 4.0;
-
 // ---- the request ------------------------------------------------------------------------------------------------------------------------------
 
-/// The request's facts: the number (a link where the address may be opened; none where the bar over the page has it, which is wherever the watcher knows the request) and a row of each other fact (`key`, its label, its words, its ink). In the rail they are the rows of the "Request"
-/// section; the narrow column lays them in one wrapped line.
+/// The request's facts: the number (a link where the address may be opened), which stands after the title, and each other fact (`key`, its label, its words, its ink), which the line under it has.
 pub struct Facts {
-    pub request: bool,
     pub number: Option<El>,
     pub parts: Vec<(&'static str, &'static str, String, Color)>,
 }
@@ -98,24 +93,24 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
     let mut parts: Vec<(&'static str, &'static str, String, Color)> = Vec::new();
     let Some(info) = found else {
         // No request: the branch and what it is compared with, quietly.
-        // The section is headed "Branch": its rows are the branch's name and what the change is compared with.
         if let Some(branch) = source {
             parts.push(("target", "Name", branch.to_owned(), p.muted));
         }
         if let Some(against) = against {
             parts.push(("target-differs", "Compared with", against.to_owned(), p.muted));
         }
-        return Facts { request: false, number: None, parts };
+        return Facts { number: None, parts };
     };
     let reference = forge::reference(info);
     let openable = info.openable_url().is_some() || details.is_some_and(|d| d.openable_url().is_some());
     let number = text(reference.clone()).font(UI_MED).color(p.muted).single_line().a11y_hidden();
     let number = if openable {
+        let tip = ["Open request in browser".to_owned()].into_iter().chain(s.request(space).freshness).collect::<Vec<_>>().join("\n");
         let space = space.to_owned();
-        let link = rundr_ui::widgets::hit_box(row().h(20.0).px(OPEN_HANG).center().child(number), None, 20.0, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").ml(-OPEN_HANG).role("link").label(format!("Open {reference} in the browser")).on_press(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
-        rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::leaves_keys(link), "Open request in browser", Some("change.walk:open"))
+        let link = rundr_ui::widgets::hit_box(row().h(space::HIT).px(space::S2).center().child(number), None, space::HIT, p.hover, p.pressed, rundr_ui::tokens::radius::SMALL).key("overview-open").role("link").label(format!("Open {reference} in the browser")).on_press(move |s: &mut H, tx: &mut Tx| s.run("request.open", serde_json::json!({ "space": space }), tx));
+        rundr_settings::keys::tip_keys(s.keymap(), rundr_ui::buttons::leaves_keys(link), &tip, Some("change.walk:open"))
     } else {
-        row().key("overview-open").h(20.0).center().child(number)
+        row().key("overview-open").h(space::HIT).px(space::S2).center().child(number)
     };
     let target = details.map_or(info.target_branch.as_str(), |d| d.target_branch.as_str());
     match (source, target.is_empty()) {
@@ -159,39 +154,17 @@ pub fn facts<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str,
         let when = rundr_ui::when::ago(now - age.as_millis() as i64, now);
         parts.push(("event", "Last event", format!("{what} {when}"), p.muted));
     }
-    Facts { request: true, number: s.request(space).info.is_none().then_some(number), parts }
+    Facts { number: Some(number), parts }
 }
 
-/// The facts as one wrapped line of the narrow column: the number, then each fact after a dot.
-pub fn facts_line(p: &Pal, f: Facts) -> El {
-    let mut first = f.number.is_none();
-    let mut line = row().key("overview-state").ml(-OPEN_HANG).pl(OPEN_HANG).gap(6.0).center_y().flex_wrap().gaps(2.0, 6.0).children(f.number);
-    for (key, label, words, ink) in f.parts {
-        if !first {
-            line = line.child(dot(p));
-        }
-        first = false;
+/// The facts as one wrapped line under the title, a dot between two.
+pub fn facts_line(p: &Pal, parts: Vec<(&'static str, &'static str, String, Color)>) -> El {
+    let mut line = row().key("overview-state").w_full().center_y().flex_wrap().gaps(space::S1, space::S3);
+    for (n, (key, label, words, ink)) in parts.into_iter().enumerate() {
+        line = line.children((n > 0).then(|| dot(p)));
         line = line.child(text(if key == "target-differs" { format!("{label} {words}") } else { words }).font(UI).color(ink).single_line().key(key));
     }
     line
-}
-
-/// One fact as a row of the "Request" section: its label (muted) and its words.
-fn fact_row(p: &Pal, key: &'static str, label: &'static str, value: El) -> El {
-    shell(p, format!("overview-fact-{key}"), false, H_LIST).child(text(label).font(UI).color(p.muted).single_line().w(96.0).key("label")).child(value)
-}
-
-/// The facts as the rail's "Request" section, in the settings pattern: the number, then a row of each fact. The branch and what the view compares with are said here and nowhere else.
-pub fn facts_block<H: OverviewHost>(p: &'static Pal, f: Facts) -> Option<El> {
-    let mut rows: Vec<Part<H>> = Vec::new();
-    if let Some(number) = f.number {
-        rows.push(Part::Row(fact_row(p, "number", "Number", number)));
-    }
-    for (key, label, words, ink) in f.parts {
-        rows.push(Part::Row(fact_row(p, key, label, text(words).font(UI).color(ink).truncate_fade().key(key).grow(1.0).min_w(0.0))));
-    }
-    let head = if f.request { "Request" } else { "Branch" };
-    (!rows.is_empty()).then(|| section::<H>(p, "overview-state", "overview-state-head", head, None, None, rows))
 }
 
 // ---- who ------------------------------------------------------------------------------------------------------------------------------------
@@ -228,41 +201,16 @@ pub fn reviewer(p: &Pal, n: usize, login: &str, state: ReviewState, words: bool)
     chip.children(mark.map(|mark| el().key("state-mark").size(14.0, 14.0).center().child(mark)))
 }
 
-/// The request's labels as badges (the kit's badge on the window's kit, so its label is a type role).
-pub fn labels(p: &Pal, d: &RequestDetails) -> El {
-    let mut labels = row().key("overview-labels").w_full().flex_wrap().gaps(6.0, 6.0);
-    for (n, label) in d.labels.iter().enumerate() {
-        labels = labels.child(row().key(format!("label-{n}")).child(rune_kit::Badge::new(label.clone()).build(rundr_ui::theme::kit(p.dark)).border_layout()));
+/// The reviewers and after them the request's labels, in one wrapped line: the avatar, the name and where the review stands, in a word (`words`) or in a mark with the word as its tooltip; a label is the kit's
+/// badge on the window's kit, so its words are a type role. None where the request has neither.
+pub fn people(p: &Pal, d: &RequestDetails, words: bool) -> Option<El> {
+    let reviewers = d.reviewers.iter().enumerate().map(|(n, r)| reviewer(p, n, &r.login, r.state, words));
+    let labels = d.labels.iter().enumerate().map(|(n, label)| row().key(format!("label-{n}")).child(rune_kit::Badge::new(label.clone()).build(rundr_ui::theme::kit(p.dark)).border_layout()));
+    let mut line = row().key("overview-people").w_full().flex_wrap().gaps(space::S2, space::S6).center_y().children(reviewers);
+    if !d.labels.is_empty() {
+        line = line.child(row().key("overview-labels").flex_wrap().gaps(space::S3, space::S3).children(labels));
     }
-    labels
-}
-
-/// The reviewers in a wrapped line: the avatar, the name and the state, in a word (`words`) or in a mark with the word as its tooltip.
-pub fn people(p: &Pal, d: &RequestDetails, words: bool) -> El {
-    let mut people = row().key("overview-reviewers").w_full().flex_wrap().gaps(4.0, 16.0).center_y();
-    for (n, r) in d.reviewers.iter().enumerate() {
-        people = people.child(reviewer(p, n, &r.login, r.state, words));
-    }
-    people
-}
-
-/// The name of a block of the rail, as a fact beside it has its own ("Branch", "Author").
-fn label(p: &Pal, words: &'static str) -> El {
-    text(words).font(UI).color(p.muted).single_line()
-}
-
-/// The request's block of the rail: its facts, its reviewers and its labels.
-pub fn request_block<H: OverviewHost>(p: &'static Pal, f: Facts, details: Option<&RequestDetails>) -> El {
-    let mut c = col().key("overview-request").mx(-HANG).px(HANG).gap(12.0).children(facts_block::<H>(p, f));
-    if let Some(d) = details {
-        if !d.reviewers.is_empty() {
-            c = c.child(col().key("overview-people").w_full().gap(4.0).child(label(p, "Reviewers")).child(people(p, d, true)));
-        }
-        if !d.labels.is_empty() {
-            c = c.child(col().key("overview-tags").w_full().gap(4.0).child(label(p, "Labels")).child(labels(p, d)));
-        }
-    }
-    c
+    (!d.reviewers.is_empty() || !d.labels.is_empty()).then_some(line)
 }
 
 // ---- the person's own review, the change by kind, what was sent ----------------------------------------------------------------------------

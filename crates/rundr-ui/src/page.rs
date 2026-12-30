@@ -1,8 +1,8 @@
 //! A page's frame (`docs/design-system.md`, "A page's frame"): the header every page of the window has, and the list beside its detail. Settings and Automations are pages in a card
 //! ([`crate::card`]); **both** build their header with [`Header`] and their body with [`split`], so a person moving from one to the next sees the same frame.
 //!
-//! The header is 48 pt (`H_BAR`) over a 0.5 pt rule: **back** (28 pt, "Back to app"), the **title**, an optional **count with its noun** ("3 automations", never a bare number), then at the end
-//! the **search** ([`Search`]: the page gives the value and where it is kept, the kit draws the field with its magnifier), at most one **status** ([`Status`]: a kind and its words, the kit draws the
+//! The header is 48 pt (`H_BAR`) over a 0.5 pt rule: **back** (28 pt, "Back to app"), the **title** or, on a page with tabs, the tabs in its place, an optional **count with its noun** ("3 automations", never a bare number), then at the end
+//! an optional **scope** (whose rows the page shows), the **search** ([`Search`]: the page gives the value and where it is kept, the kit draws the field with its magnifier), at most one **status** ([`Status`]: a kind and its words, the kit draws the
 //! mark; a status that is fine says nothing, so there is none to give), and the one **primary** button, 28 pt high ([`primary`]). Nothing else.
 //!
 //! The body is [`split`]: the list beside its detail (Automations) or a nav column beside the section (Settings).
@@ -120,6 +120,8 @@ impl Status {
 pub struct Header<H> {
     key: String,
     title: El,
+    tabs: Option<El>,
+    scope: Option<El>,
     back: Option<El>,
     count: Option<(usize, String, String)>,
     on: On,
@@ -131,12 +133,24 @@ pub struct Header<H> {
 impl<H: 'static> Header<H> {
     /// `key`: the page's (`automations`): the bar is `<key>-header`, its rule `<key>-rule`, its title `<key>-title`.
     pub fn new(key: &str, title: &str) -> Header<H> {
-        Header { key: key.to_owned(), title: text(title.to_owned()).key(format!("{key}-title")).font(LABEL), back: None, count: None, on: On::Card, search: None, status: None, primary: None }
+        Header { key: key.to_owned(), title: text(title.to_owned()).key(format!("{key}-title")).font(LABEL), tabs: None, scope: None, back: None, count: None, on: On::Card, search: None, status: None, primary: None }
     }
 
     /// The back button ([`back`], with the press added).
     pub fn back(mut self, button: El) -> Header<H> {
         self.back = Some(button);
+        self
+    }
+
+    /// The page's tabs, in the title's place: the one that is on says where the person is, so the title is not said beside it.
+    pub fn tabs(mut self, tabs: El) -> Header<H> {
+        self.tabs = Some(tabs);
+        self
+    }
+
+    /// What of it the page shows (a menu button), before the search.
+    pub fn scope(mut self, scope: El) -> Header<H> {
+        self.scope = Some(scope);
         self
     }
 
@@ -175,11 +189,11 @@ impl<H: 'static> Header<H> {
         let c = tokens::colors(k.dark);
         let dim = c.dim(self.on);
         let searched = self.search.as_ref().is_some_and(|s| !s.value.text.is_empty());
-        let mut title = row().key(format!("{}-titles", self.key)).gap(space::S4).center_y().min_w(0.0).shrink().child(self.title.color(c.text).single_line());
+        let mut title = row().key(format!("{}-titles", self.key)).gap(space::S4).center_y().min_w(0.0).shrink().child(self.tabs.unwrap_or_else(|| self.title.color(c.text).single_line()));
         if let Some((n, singular, plural)) = self.count.filter(|(n, ..)| *n > 0 || searched) {
             title = title.child(text(format!("{n} {}", if n == 1 { singular } else { plural })).key(format!("{}-count", self.key)).font(ty::UI_SMALL_TNUM).color(dim).single_line());
         }
-        let mut bar = row().key(format!("{}-header", self.key)).w_full().h(space::H_BAR).px(space::S5).gap(space::S4).center_y().window_drag().children(self.back).child(title).child(el().grow(1.0));
+        let mut bar = row().key(format!("{}-header", self.key)).w_full().h(space::H_BAR).px(space::S5).gap(space::S4).center_y().window_drag().children(self.back).child(title).child(el().grow(1.0)).children(self.scope);
         if let Some(search) = self.search {
             bar = bar.child(search.build(k));
         }

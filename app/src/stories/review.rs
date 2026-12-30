@@ -14,7 +14,6 @@ pub const STORIES: &[Story] = &[
     Story::new("diff-thread", "Review", "A thread of the request\u{2019}s discussion under its line", diff_rows).from("change-discussion"),
     Story::new("change-bar-review", "Review", "The Changes view\u{2019}s one bar over Review at each width: 320 to 1200 (ten steps, each plan break among them)", change_bar).from("change-review"),
     Story::new("change-bar-walk", "Review", "The same bar over the Walkthrough\u{2019}s player", change_bar).from("change-walk"),
-    Story::new("change-bar-overview", "Review", "The same bar over the Overview", change_bar).from("change-overview"),
     Story::new("step-row", "Review", "The Walkthrough\u{2019}s steps: the current one, the ones read, the rest", step_rows).from("change-read"),
     Story::new("tile", "Review", "The summary\u{2019}s tiles: Viewed, Seen not viewed, Not seen", summary).from("change-summary"),
     Story::new("tree-row", "Review", "The Files tree: a filter row, folders, files with git\u{2019}s letters, a selected row", tree).from("files-tree"),

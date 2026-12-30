@@ -14,7 +14,7 @@
 use crate::checks::{check_key, commit_key, group_of, quiet_words, took, visible};
 use crate::keys::{press, toggle_checks, toggle_description, toggle_resolved};
 use crate::layout::{self, Layout};
-use crate::parts::{HANG, List, MONO, Part, ROW_MIN, disclosure, gone, muted, plain, pressable, section, shell};
+use crate::parts::{HANG, List, MONO, Part, ROW_MIN, disclosure, gone, muted, plain, more, pressable, section, shell};
 use crate::rail;
 use crate::state::{Item, Section};
 use crate::{OverviewHost, Pages};
@@ -65,19 +65,19 @@ fn mark(p: &Pal, status: CheckStatus) -> El {
     }
 }
 
-/// The title, and under it what the page has to say of the request's state in the narrow column (the wide one has them in the rail): the line of facts, the labels and the reviewers.
+/// The title with the request's number after it, and under it who made the request, which branch goes where and how long ago, then the reviewers and the labels: what a person wants to know first, over both columns' tops.
 fn head<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, found: Option<&RequestInfo>, details: Option<&RequestDetails>, lay: &Layout) -> El {
-    // In the narrow column the line of facts reaches `OPEN_HANG` into the page's padding (see `rail::facts_line`), so the head does too.
-    let mut head = col().key("overview-head").gap(8.0);
-    head = if lay.wide() { head.w_full() } else { head.ml(-rail::OPEN_HANG).pl(rail::OPEN_HANG) };
+    let mut head = col().key("overview-head").w_full().gap(8.0);
+    let facts = rail::facts(s, v, p, space, found, details);
     let title = match found {
         Some(info) => details.map_or(info.title.as_str(), |d| d.title.as_str()),
         // No request: the change is named by its first commit, and the page says so quietly.
         None => v.first_commit().map_or_else(|| v.all_ref().subject.change.as_ref().map_or("", |ch| ch.title.as_str()), |(subject, _)| subject),
     };
-    head = head.child(row().key("overview-title").w_full().child(text(title.to_owned()).font(H1).color(p.text).wrap().grow(1.0).min_w(0.0).key("title")));
-    if !lay.wide() {
-        head = head.child(rail::facts_line(p, rail::facts(s, v, p, space, found, details)));
+    let words = text(title.to_owned()).font(H1).color(p.text).wrap().shrink().min_w(0.0).key("title");
+    head = head.child(row().key("overview-title").w_full().gap(4.0).items_start().child(words).children(facts.number));
+    if !facts.parts.is_empty() {
+        head = head.child(rail::facts_line(p, facts.parts));
     }
     if found.is_none() {
         let facts = s.request(space);
@@ -95,17 +95,7 @@ fn head<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &Pal, space: &str, foun
     {
         head = head.child(muted(p, "overview-problem", problem_words(s, space, error)));
     }
-    if !lay.wide()
-        && let Some(d) = details
-    {
-        if !d.labels.is_empty() {
-            head = head.child(rail::labels(p, d));
-        }
-        if !d.reviewers.is_empty() {
-            head = head.child(rail::people(p, d, false));
-        }
-    }
-    head
+    head.children(details.and_then(|d| rail::people(p, d, lay.wide())))
 }
 
 // ---- the sections ----------------------------------------------------------------------------------------------------------------------------
@@ -323,7 +313,7 @@ fn description<H: OverviewHost>(p: &'static Pal, space: &str, body: El, measured
     let mut rows = vec![Part::Row(row().key("overview-body").w_full().px(HANG).py(4.0).child(body))];
     if long {
         let target = space.to_owned();
-        let r = disclosure(p, "overview-description-more", None, row().key("pieces").grow(1.0).min_w(0.0), if open { "Show less" } else { "Show all" }, open);
+        let r = more(p, "overview-description-more", if open { "Show less" } else { "Show all" }, open);
         rows.push(Part::Row(pressable(p, r, if open { "Show the first lines of the description only" } else { "Show the whole description" }).on_press(move |s: &mut H, _tx: &mut Tx| toggle_description(s, &target))));
     }
     section::<H>(p, "overview-description", "overview-description-head", "Description", note.map(|n| (n, p.muted)), None, rows)
@@ -473,12 +463,9 @@ pub fn build<H: OverviewHost>(s: &H, v: &Change<H::Views>, p: &'static Pal, spac
 
     let page = if lay.wide() {
         let main = col().key("overview-main").grow(1.0).min_w(0.0).mx(-HANG).px(HANG).gap(SECTIONS).child(head).children(discussion_el).child(description_el).child(commits_el);
-        // What needs the person, then where the checks and their own review stand, then who and what the request is, then the change by kind and what was sent.
+        // What needs the person, then where the checks and their own review stand, then the change by kind and what was sent.
         // The rail scrolls in a box of its own, which cuts at its edges: it is `HANG` wider on each side, for the rows' washes.
         let mut rail_col = col().key("overview-rail").w_full().px(HANG).gap(RAIL_GAP).children(needs).children(checks_el).children(rail::progress::<H>(p, v));
-        if found.is_some() || v.all_ref().subject.change.as_ref().is_some_and(|c| c.branch.is_some()) {
-            rail_col = rail_col.child(rail::request_block::<H>(p, rail::facts(s, v, p, space, found.as_ref(), details), details));
-        }
         rail_col = rail_col.children(kinds).children(sent);
         // The rail holds its place at the top of the viewport while the main column scrolls; one taller than the viewport scrolls inside it.
         let view_h = frame.view.get()[3];
@@ -512,23 +499,5 @@ pub fn state_word(info: &RequestInfo, details: Option<&RequestDetails>) -> Strin
         Some(RequestState::Merged) => "merged".to_owned(),
         Some(RequestState::Closed) => "closed".to_owned(),
         _ => forge::word(info).to_owned(),
-    }
-}
-
-/// The checks as a sentence for a tooltip: the counts where they were read, else what the watcher knows of them.
-pub fn checks_tip(info: Option<&RequestInfo>, details: Option<&RequestDetails>) -> Option<String> {
-    match (details, info) {
-        (Some(d), _) => Some(d.counts().line()),
-        (None, Some(i)) => Some(
-            match i.checks {
-                forge::Checks::Passing => "Checks passing",
-                forge::Checks::Failing => "Checks failing",
-                forge::Checks::Running => "Checks running",
-                forge::Checks::None => "No checks",
-                forge::Checks::Unknown => "Checks unknown",
-            }
-            .to_owned(),
-        ),
-        (None, None) => None,
     }
 }

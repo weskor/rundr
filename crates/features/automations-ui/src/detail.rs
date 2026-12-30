@@ -1,5 +1,5 @@
-//! The inspector: the title with its status and its actions (turn it on or pause it, try it, edit it); the banner of what waits for you or stopped by itself; one sentence of what it does; its message and how
-//! it is delivered; what happened, once something did; and the rest (its event or schedule, the spaces, who made it) folded under Details.
+//! The inspector: the title with its status and its actions (turn it on or pause it, try it, edit it); the banner of what waits for you or stopped by itself; one sentence of what it does; what happened, once
+//! something did; its message and how it is delivered; and the rest (its event or schedule, the spaces, who made it) folded under Details.
 
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Align, Menu, MenuButton as _};
@@ -29,12 +29,13 @@ pub fn inspector<H: AutosView>(s: &H, p: &Pal, r: &Row, workspace_view: bool) ->
         article = article.child(b);
     }
     article = article.child(summary_block(p, r, now));
+    // What came of it comes before how it is set up: that is what a person opens an automation for.
+    article = article.children(happened_section(s, p, r, now));
     article = article.child(message_section(s, p, r));
     if let Action::Code { args: Some(args), .. } = &r.def.action {
         let pretty = serde_json::to_string_pretty(args).unwrap_or_else(|_| args.to_string());
         article = article.child(section("auto-section-args", p, "Arguments", Some(text("Passed to the script as input.args").font(BODY).color(p.muted).wrap()), code_card(s, p, &format!("{}/args", r.id), &pretty, CODE)));
     }
-    article = article.children(happened_section(s, p, r, now));
     article.child(details_section(s, p, r, workspace_view, now))
 }
 

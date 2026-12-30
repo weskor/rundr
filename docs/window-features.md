@@ -380,7 +380,7 @@ driver). To look: the `requests-*` scenes.
   for the state for ten minutes. A merged or closed request keeps its line that long, then it goes.
 - **When it rests.** Nothing is asked once the window has been inactive for ten minutes, nor in a scene. **Watch requests** (Settings › Requests,
   `watch_requests`) turns the watcher off, and what was found goes.
-- A press on the line opens the Overview. What the Changes view shows of a request is in [changes-view.md](changes-view.md#the-request-in-the-bar).
+- A press on the line opens the Overview. What the Changes view shows of a request is in [changes-view.md](changes-view.md#where-the-request-shows).
 
 ## The Repositories page
 
@@ -393,6 +393,8 @@ footer). Code: `crates/features/repositories/src/lib.rs`. To look: `scripts/look
    requested. The sidebar's number counts these.
 2. A card for each repository with what is left. Drafts, and what a program opened (Renovate, Dependabot, a project's token), are one row that unfolds.
 3. In the card, what was merged in the last three days, also one row that unfolds. **New** marks what landed since you last left the page.
+4. The repositories with nothing to list have no card. One quiet line at the end names them ("Nothing open in rundr"), and one names those on neither GitHub
+   nor GitLab. A repository that was not read yet, or could not be, keeps its card and says so.
 
 **Review** makes a worktree of the request's branch where New worktree would, opens it as a space and shows it in Review. When a space has the branch already,
 the button is **Open**. One checkout is made at a time.
@@ -451,7 +453,8 @@ read-only and labelled untrusted, and goes back unchanged.
 **A message that waits** says why, and offers one button: **Deliver now** only where trying again could work, **Show terminal** where a question or a blocked
 agent is in the way. Its menu has Skip this event and "Why isn't it sending?".
 
-**Activity** lists what the automations did in the open spaces, newest first.
+**Automations** and **Activity** are the page's two tabs, in its header. Activity lists what the automations did in the open spaces, newest first; the button
+beside the search says whose. An automation's own page has what happened first, then its message and how it is set up.
 
 **The line under a space** (`crates/features/automations-ui/src/trace.rs`): a run that did something or failed is the second line of its space's row until it
 was **listed** on Activity. Opening the page is not enough, because a run the window did not have yet must not count as seen. In a space with a request, only a

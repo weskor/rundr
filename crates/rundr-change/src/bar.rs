@@ -11,7 +11,7 @@
 //! |---|---|
 //! | Review | the words of the unified/split pair (they become their icons); the viewed toggle's words; what fails in the request; the faint counts ("5 waiting", "2 notes"); the hidden-tests chip's words; the way back to a step; the index's position ("1/4  2 of 4 viewed" becomes "2 of 4 viewed"); the totals `+N −M`; the unified/split pair; the source's name (it is its icon); the viewed toggle; previous/next file; the word of the viewed count ("2 of 4 viewed" becomes "2 of 4") |
 //! | Walkthrough | what fails in the request; "Open in Review" becomes its icon; the speaker; "Step 2 of 4" becomes "2/4"; previous/next step; "Open in Review" goes; Read | Play becomes one button |
-//! | Overview | none: it has the request and how its checks stand, and nothing beside them |
+//! | Overview | none: it has no controls, and a bar only while there is a notice |
 //!
 //! What never gives way: the tree toggle (Review), the steps button (Walkthrough: it shortens), the source (Review: it shortens to its icon) and `⋯`.
 

@@ -118,6 +118,33 @@ pub struct Page<'a> {
     pub count: usize,
 }
 
+/// Why a repository has no card: there is one thing to say of it, and the page says it once for all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quiet {
+    /// It was read, and it has no open request.
+    NothingOpen,
+    /// Every open request of it is under "Needs you".
+    AllAbove,
+    /// It is on neither GitHub nor GitLab.
+    NoForge,
+}
+
+/// Whether there is no more to say of a repository than a [`Quiet`]. One that was not read, or could not be, is never said to have nothing open.
+pub fn quiet(s: &Section) -> Option<Quiet> {
+    let read = s.read?;
+    match read.problem {
+        Some(Problem::NoForge) => return Some(Quiet::NoForge),
+        Some(Problem::Failed(_)) => return None,
+        None => {}
+    }
+    let listed = read.listed.as_ref()?;
+    let merged = read.merged_problem.is_some() || read.merged.as_ref().is_some_and(|m| !m.requests.is_empty());
+    if merged || listed.more || !s.open.is_empty() || !s.minor.is_empty() {
+        return None;
+    }
+    Some(if listed.requests.is_empty() { Quiet::NothingOpen } else { Quiet::AllAbove })
+}
+
 /// Whether `q` answers a search: every word of it is in the title, the author, the repository, the branch or the number.
 fn found(repo: &Place, q: &OpenRequest, query: &str) -> bool {
     let text = format!("{} {} {} {} {}", q.info.title, q.author, repo.name, q.branch, reference(&q.info)).to_lowercase();

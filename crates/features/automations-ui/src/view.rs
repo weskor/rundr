@@ -104,38 +104,35 @@ fn state(p: &Pal, key: &'static str, title: &str, detail: &str) -> El {
     rundr_ui::empty::state(p, key, title, detail, false, None)
 }
 
-/// The header, built from the page kit: where the person is ("Automations", "Automations · workspace", "New automation", "Edit name"), how many there are, the search, the one primary. A running engine says
-/// nothing here (a status that is fine has none); one that is not is the banner under it. A workspace's own view puts its tabs and "All workspaces" in a strip under the bar.
+/// The header, built from the page kit: the tabs (or, while one is edited, "New automation" or "Edit name"), how many there are, whose they are, the search, the one primary. A running engine says
+/// nothing here (a status that is fine has none); one that is not is the banner under it.
 fn header<H: AutosView>(s: &H, k: &Kit) -> El {
     let editing = matches!(s.autos().mode, State::Editing { .. } | State::Discarding { .. });
     let workspace = s.autos().workspace.as_ref().and_then(|key| autos_workspaces(s).into_iter().find(|(k, _)| k == key));
-    let title = match (&s.autos().draft, editing, &workspace) {
-        (Some(d), true, _) if d.id.is_none() => "New automation".to_owned(),
-        (Some(d), true, _) if !d.name.text.trim().is_empty() => format!("Edit {}", d.name.text.trim()),
-        (_, true, _) => "Edit automation".to_owned(),
-        (_, _, Some((_, name))) => format!("Automations \u{b7} {name}"),
+    let title = match (&s.autos().draft, editing) {
+        (Some(d), true) if d.id.is_none() => "New automation".to_owned(),
+        (Some(d), true) if !d.name.text.trim().is_empty() => format!("Edit {}", d.name.text.trim()),
+        (_, true) => "Edit automation".to_owned(),
         _ => "Automations".to_owned(),
     };
     let mut bar = page::Header::<H>::new("autos", &title).back(page::back(k, "autos-back").on_press(|s: &mut H| close_autos(s)));
-    if !editing {
-        bar = bar.count(autos_groups(s).iter().flat_map(|g| g.rows.iter()).filter(|r| !r.example).count(), "automation", "automations").search(page::Search::new("autos-search", "Search automations", &s.autos().query, |s: &mut H| &mut s.autos_mut().query));
-        bar = bar.primary(page::primary("New automation").on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Describe, tx)).build(k).key("automations-new"));
-    }
-    let head = col().w_full().child(bar.build(k));
     if editing {
-        return head;
+        return bar.build(k);
     }
-    let tab = match s.autos().tab {
-        Tab::Automations => 0,
-        Tab::Activity => 1,
-    };
-    let tabs = SegmentedControl::new(&["Automations", "Activity"], Some(tab)).label("What the page shows").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| {
+    let activity = s.autos().tab == Tab::Activity;
+    let tabs = SegmentedControl::new(&["Automations", "Activity"], Some(usize::from(activity))).label("What the page shows").fit().on_pick(|s: &mut H, i: usize, _tx: &mut Tx| {
         s.autos_mut().tab = if i == 0 { Tab::Automations } else { Tab::Activity };
         trace::saw(s);
     }).build(k).key("autos-tabs");
+    bar = bar.tabs(tabs).search(page::Search::new("autos-search", "Search automations", &s.autos().query, |s: &mut H| &mut s.autos_mut().query));
+    if !activity {
+        bar = bar.count(autos_groups(s).iter().flat_map(|g| g.rows.iter()).filter(|r| !r.example).count(), "automation", "automations");
+    }
     // Every space's automations need no choice of space (and the keyboard no stop on the way to them); what ran does.
-    let pick = (workspace.is_some() || s.autos().tab == Tab::Activity).then(|| scope::<H>(k, workspace.as_ref().map(|(_, name)| name.as_str())));
-    head.child(row().key("autos-strip").w_full().px(16.0).py(8.0).gap(8.0).center_y().child(tabs).child(el().grow(1.0)).children(pick))
+    if workspace.is_some() || activity {
+        bar = bar.scope(scope::<H>(k, workspace.as_ref().map(|(_, name)| name.as_str())));
+    }
+    bar.primary(page::primary("New automation").on_press(|s: &mut H, tx: &mut Tx| autos_event(s, mode::Event::Describe, tx)).build(k).key("automations-new")).build(k)
 }
 
 /// Whose automations and activity the page shows: every space's, or one's. The tab stays as it is.

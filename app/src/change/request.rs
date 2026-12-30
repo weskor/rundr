@@ -1,5 +1,4 @@
-//! What the Change view says of the space's request (found by `requests::Watcher`): its number in the Overview's bar as a quiet link that opens it
-//! in the browser, what fails in it, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
+//! What the Change view says of the space's request (found by `requests::Watcher`): what fails in it, and a neutral "merges into develop" chip in Review's sub-bar (see [`super::notices`]) when the request is aimed at another branch than the one the view compared the work with.
 //! The view itself still compares with what `rundr_git::change::for_space` says; this only tells.
 
 use rundr_change::request::targets_elsewhere;
@@ -9,36 +8,6 @@ use rune::{Cursor, El, Tx, el, row, text};
 use rune_kit::Kit;
 use rundr_forge::{self as forge, RequestInfo};
 use serde_json::json;
-
-/// What the Overview's bar says of the request: its number (`!565`, `#12`), a link where the address may be opened (`https://` on the origin's own host) and plain text where it may not.
-/// How its checks stand is the page's own Checks. The link's tooltip names the request's state and adds the checks' figures.
-pub fn state(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
-    let info = s.request_info(space)?;
-    let c = &k.c;
-    let words = forge::reference(info);
-    let checks = rundr_feature_overview::view::checks_tip(Some(info), s.request_details_of(space));
-    let label = text(words.clone()).font(k.ty.small_medium).color(c.text_muted).single_line().a11y_hidden();
-    let number = row().key("change-request").h(rundr_ui::tokens::space::HIT).px(space::XS).center();
-    let number = if info.openable_url().is_none() {
-        number.child(label)
-    } else {
-        let opening = space.to_owned();
-        let link = number
-            .radius(k.radius.sm)
-            .hover(c.hover)
-            .cursor(Cursor::Pointer)
-            .role("link")
-            .label(format!("Open {words} in the browser"))
-            .child(label)
-            .on_press(move |s: &mut Rundr, tx: &mut Tx| s.run("request.open", json!({ "space": opening }), tx));
-        let tip = request_tip(info, checks.as_deref());
-        rundr_ui::widgets::tip(link, &match freshness(s, space) {
-            Some(line) => format!("{tip}\n{line}"),
-            None => tip,
-        })
-    };
-    Some(row().key("change-request-group").center_y().child(number))
-}
 
 /// The chip of what fails in the space's request, or none where no check does. Pressing it opens the Overview at the checks.
 pub fn failing(s: &Rundr, space: &str, k: &Kit) -> Option<El> {
@@ -79,14 +48,6 @@ fn failing_words(s: &Rundr, space: &str, info: &RequestInfo) -> Option<String> {
 pub fn said(s: &Rundr, space: &str, name: &str) -> String {
     let Some(info) = s.request_info(space) else { return name.to_owned() };
     [name, &forge::reference(info), &info.title].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
-}
-
-fn request_tip(info: &RequestInfo, checks: Option<&str>) -> String {
-    let first = if info.title.is_empty() { forge::summary(info) } else { format!("{} \u{b7} {}", forge::summary(info), info.title) };
-    match checks {
-        Some(line) => format!("{first}\n{line}"),
-        None => first,
-    }
 }
 
 /// How fresh the request shown is, said while the automation engine is the one that polls for this window: "Checked 2 minutes ago by the automation engine. Refresh reads it again."

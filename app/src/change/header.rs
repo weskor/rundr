@@ -1,8 +1,7 @@
-//! The Changes view's one bar, 36 pt (`H_TOOLS`) under the side panel's strip, for all three modes. The strip above it says which view is shown ([`items`]: Review, Walkthrough, Overview); the bar holds
-//! only what acts on that view: the mode's own controls at its left (Review's, the Walkthrough's: their crates draw them; the Overview's are the request and its checks), then the notices'
-//! chips (the popover that lists them is `space r`), a spinner while something is read or written, and the `⋯` menu. The change's title is not in it: it is the Overview's page title and
-//! that view's tooltip. What gives way when the panel is narrow, in which order, is `rundr_change::bar`'s: this file measures what each piece takes, asks it what to draw, and draws that.
-//! The bar is the same height and in the same place in every mode, so switching modes does not move what is under it.
+//! The Changes view's bar, 36 pt (`H_TOOLS`) under the side panel's strip. The strip says which view is shown ([`items`]: Review, Walkthrough, Overview) and has the `⋯` menu ([`trail`]), in one place
+//! for all three; the bar holds only what acts on the view: the mode's own controls at its left (Review's, the Walkthrough's: their crates draw them), then what fails in the request, the notices'
+//! chips (the popover that lists them is `space r`) and a spinner while something is read or written. The Overview has no controls, so it has a bar only while there is a notice; its spinner is
+//! beside the menu. What gives way when the panel is narrow, in which order, is `rundr_change::bar`'s: this file measures what each piece takes, asks it what to draw, and draws that.
 
 use super::{ChangeView, request};
 use rundr_change::bar::{self as plan, GAP, Id, PAD, Part, Plan};
@@ -18,8 +17,8 @@ use rundr_ui::tokens::border::line_bottom;
 use rune::{El, col, el, row};
 use rune_theme_opencode::icons as ic;
 
-/// The `⋯` menu's button and its gap, with the gap before the space that the row has between the controls' run and the tail (every part and the menu carry the gap before them; nothing carries that one), the spinner, and the least the notices take (their warning mark alone, in its chip, with its gap).
-const MENU_W: f32 = 2.0 * GAP + 28.0;
+/// The gap before the space that the row has between the controls' run and the tail (every part carries the gap before it; nothing carries that one), the spinner, and the least the notices take (their warning mark alone, in its chip, with its gap).
+const SPACE_W: f32 = GAP;
 const BUSY_W: f32 = GAP + CONTROL_H;
 const CHIPS_MIN: f32 = GAP + 30.0;
 
@@ -53,7 +52,7 @@ pub fn plan_of(s: &Rundr, v: Option<&ChangeView>, space: &str) -> (Plan, f32) {
 fn plan_at(s: &Rundr, v: Option<&ChangeView>, space: &str, avail: f32) -> (Plan, f32) {
     let mode = v.map_or(Mode::Review, |v| v.mode);
     let mut parts = Vec::new();
-    let mut fixed = 2.0 * PAD + MENU_W;
+    let mut fixed = 2.0 * PAD + SPACE_W;
     if let Some(v) = v.filter(|v| v.ready_to_read()) {
         let (mine, kept) = match mode {
             Mode::Review => rundr_feature_review::review::parts(s, v),
@@ -69,7 +68,7 @@ fn plan_at(s: &Rundr, v: Option<&ChangeView>, space: &str, avail: f32) -> (Plan,
     }
     let notes = v.map(|v| super::notices::list(s, v, space)).unwrap_or_default();
     let notices = !notes.is_empty();
-    let kept = fixed + if notices { CHIPS_MIN } else { 0.0 } + if busy(v) && !s.change_is_remote(space) { BUSY_W } else { 0.0 };
+    let kept = fixed + if notices { CHIPS_MIN } else { 0.0 } + if mode != Mode::Overview && busy(v) && !s.change_is_remote(space) { BUSY_W } else { 0.0 };
     let mut plan = plan::fit(avail, kept, &parts, plan::order(mode));
     let room = |plan: &Plan| {
         let used: f32 = kept - if notices { CHIPS_MIN } else { 0.0 } + parts.iter().map(|p| p.widths.get(usize::from(plan.level(p.id))).or(p.widths.last()).copied().unwrap_or(0.0)).sum::<f32>();
@@ -98,9 +97,24 @@ fn notices(s: &Rundr, v: &ChangeView, p: &'static Pal, space: &str, layer: &mut 
     }
     Some(chips)
 }
-/// The bar: the mode's controls, and at the right the notices, the spinner and the menu. `layer` takes the popovers of all of them.
-pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> El {
-    build_at(s, v, space, layer, v.map_or(0.0, |v| v.browse.tree.card_w))
+/// The spinner's slot, `on` the strip or the bar.
+fn working(p: &Pal, key: &'static str) -> El {
+    row().key(key).size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(rundr_ui::motion::loading(rundr_ui::widgets::spinner(rundr_ui::theme::kit(p.dark), 16.0)))
+}
+
+/// What Changes has at the end of the strip, and how wide it is: the `⋯` menu, and before it, on the Overview (which has no bar), the ring that turns while something is read or written.
+pub(crate) fn trail(s: &Rundr, space: &str) -> (El, f32) {
+    let v = s.changes.get(space);
+    let reading = || (busy(v) && !s.change_is_remote(space)) || s.request_detail(space).is_some_and(|d| d.fetch == rundr_change::request::Fetch::Loading);
+    let turns = v.is_some_and(|v| v.mode == Mode::Overview) && reading();
+    let end = row().key("change-trail").gap(GAP).center_y().children(turns.then(|| working(rundr_feature_review::pal(s), "change-reading"))).child(super::menu::build(s));
+    (end, CONTROL_H + if turns { BUSY_W } else { 0.0 })
+}
+
+/// The bar: the mode's controls, and at the right the notices and the spinner; none on the Overview while it has no notice. `layer` takes the popovers of all of them.
+pub fn build(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<El>) -> Option<El> {
+    let bare = v.is_some_and(|v| v.mode == Mode::Overview && super::notices::list(s, v, space).is_empty());
+    (!bare).then(|| build_at(s, v, space, layer, v.map_or(0.0, |v| v.browse.tree.card_w)))
 }
 
 /// [`build`] for a bar `avail` points wide.
@@ -126,24 +140,20 @@ pub fn build_at(s: &Rundr, v: Option<&ChangeView>, space: &str, layer: &mut Vec<
             _ => {}
         }
     }
-    if mode == Mode::Overview {
-        bar = bar.children(request::state(s, space, k));
-    }
     bar = bar.child(el().key("space").grow(1.0).min_w(0.0).a11y_hidden());
-    // What stands after the space is one roving toolbar (one Tab stop, ← and → between its controls): the mode's right-hand controls, the request, the notices and the menu.
+    // What stands after the space is one roving toolbar (one Tab stop, ← and → between its controls): the mode's right-hand controls, the request and the notices.
     let mut tail = row().key("change-tail").gap(GAP).center_y().min_w(0.0).shrink().children(trail);
-    // What fails in the request (the Overview's own bar has its number): pressing it is the Overview at the checks.
+    // What fails in the request (the Overview's page says it): pressing it is the Overview at the checks.
     if mode != Mode::Overview && plan.shown(Id::Request) {
         tail = tail.children(request::failing(s, space, k));
     }
     if let Some(chips) = v.and_then(|v| notices(s, v, p, space, layer, room)) {
         tail = tail.child(chips);
     }
-    // The ring turns while the change is read, a walkthrough is written, or (on the Overview) the request is read.
-    let reading = v.is_some_and(|v| v.mode == Mode::Overview) && s.request_detail(space).is_some_and(|d| d.fetch == rundr_change::request::Fetch::Loading);
-    if (busy(v) && !s.change_is_remote(space)) || reading {
-        tail = tail.child(row().key("change-busy").size(CONTROL_H, CONTROL_H).center().role("status").label("Working").child(rundr_ui::motion::loading(rundr_ui::widgets::spinner(rundr_ui::theme::kit(p.dark), 16.0))));
+    // The ring turns while the change is read or a walkthrough is written; the Overview's is in the strip (`trail`).
+    if mode != Mode::Overview && busy(v) && !s.change_is_remote(space) {
+        tail = tail.child(working(p, "change-busy"));
     }
     // Closing the view is the side region's: its tab's cross and its close button.
-    bar.child(rundr_ui::roving::toolbar(tail.child(super::menu::build(s)), "Changes bar"))
+    bar.child(rundr_ui::roving::toolbar(tail, "Changes bar"))
 }

@@ -31,6 +31,8 @@ pub const POSES: &[Pose] = &[
     Pose::new("change-review", "funnel-hover", &[Hover("change-tree-funnel")]),
     Pose::new("change-review", "file-next-hover", &[Hover("file-next")]),
     Pose::new("change-review", "menu-button-hover", &[Hover("change-menu")]),
+    // The Overview has a bar only while there is a notice.
+    Pose::new("change-stale", "on-overview", &[Tap("tab-overview")]),
     Pose::new("change-notes", "count-tooltip", &[Hover("change-notes-trigger")]),
     Pose::new("change-notes", "note-card-hover", &[Hover("f0.h0.n0")]),
     Pose::new("change-notes", "note-menu-open", &[Tap("note-menu-0-trigger")]),

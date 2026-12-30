@@ -1,7 +1,7 @@
 //! How the Overview uses the room it has: a pure function of the panel's width, as `rundr_change::bar` is of the bar's.
 //!
 //! - **Narrow** (under [`WIDE_FROM`], the side panel and a window's half): one column, its sides [`PAD_NARROW`] points in (16 under [`ROOMY_FROM`], 24 from it) and at most [`COLUMN_MAX`] wide, centred.
-//! - **Wide** (from [`WIDE_FROM`]): a main column (the title, the discussion, the description, the commits) beside a right rail (what needs the person, the request's facts, the checks, the review's
+//! - **Wide** (from [`WIDE_FROM`]): a main column (the title, the discussion, the description, the commits) beside a right rail (what needs the person, the checks, the review's
 //!   progress, the change by kind, what was sent to agents) that holds its place while the main column scrolls. The rail is 30 % of the page's room between [`RAIL_MIN`] and [`RAIL_MAX`], the main
 //!   column the rest up to [`MAIN_MAX`] (the prose's comfortable measure), and the whole is centred with at most [`PAGE_MAX`] between the sides, so no line runs long on a big screen.
 //!

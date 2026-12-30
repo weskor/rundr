@@ -5,7 +5,7 @@ use rundr_ui::tokens::{radius, ty};
 use opencode_ui::palette::Pal;
 use opencode_ui::style::{UI, UI_MED};
 use rundr_ui::buttons::member;
-use rundr_ui::tokens::space::H_LIST;
+use rundr_ui::tokens::space::{H_CONTROL, H_LIST};
 use rune::{Color, El, GrowthSpec, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 use std::borrow::Cow;
@@ -133,4 +133,11 @@ pub fn disclosure(p: &Pal, key: &'static str, lead: Option<El>, pieces: El, what
         .child(pieces)
         .child(text(what.to_owned()).font(UI).color(p.muted).single_line().key("what"))
         .child(icon(glyph, 16.0).color(p.icon_muted).key("chevron").a11y_hidden())
+}
+
+/// What opens and closes the rest of a text, right under it where the reading stops: words and a chevron, as wide as they are.
+pub fn more(p: &Pal, key: &'static str, what: &str, open: bool) -> El {
+    let glyph = if open { &ic::CHEVRON_DOWN } else { &ic::CHEVRON_RIGHT };
+    let words = text(what.to_owned()).font(UI).color(p.muted).single_line().key("what");
+    row().key(key).self_start().h(H_CONTROL).px(HANG).gap(4.0).center_y().radius(radius::CONTROL).label(what.to_owned()).expanded(open).child(words).child(icon(glyph, 16.0).color(p.icon_muted).key("chevron").a11y_hidden())
 }
