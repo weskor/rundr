@@ -1,6 +1,6 @@
 //! What follows the scroll, and what scrolls. The kit reports the rows in view (`on_visible_rows`): they are told to the model as its own rows (what the dwell, the tree and the sticky header read, and so
-//! what counts a line as seen). The model's cursor and jumps scroll the kit's list: by the key of the line's row, which the kit tells (`cursor_key`), never one built by hand; a file's header row has no
-//! such key told, so its key is the front of its first line's ([`header_key`]).
+//! what counts a line as seen). The model's cursor and jumps scroll the kit's list: by the key of the line's row, which the kit tells (`cursor_key`), never one built by hand; only a file's header row has no
+//! such key told ([`header_key`]).
 
 use super::map::{Model, cursor_line, model_span};
 use crate::codeview::CodeviewExt;
@@ -53,8 +53,9 @@ impl Jump {
     }
 }
 
-/// Scrolls the kit's list to the model's row `at`, as little as it takes (a file's header goes to the top: it is the one row the kit scrolls to by itself). A card is scrolled to by the line it hangs
-/// under; a bar by the line next to it. `top`: hold the row at the top of the view.
+/// Scrolls the kit's list to the model's row `at`, as little as it takes. A card is scrolled to by the line it hangs under; a bar by the line next to it. `top`: hold the row at the top of the view (a jump
+/// to a file). Without it a file's header moves as little as a line does: it is often only the row that makes the cursor's margin (`ModExt::show`), and the kit's own way to a header takes it to the top,
+/// by way of the end of the list, from wherever it is: the header in view left its place, and the cursor above it went out of view.
 pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &mut Tx) {
     let mut at = at;
     while at > 0 && matches!(v.body.rows.get(at), Some(Row::Saved { .. } | Row::Thread { .. } | Row::Compose { .. })) {
@@ -68,6 +69,13 @@ pub fn scroll_to<V: ReviewViews>(v: &mut Change<V>, at: usize, top: bool, tx: &m
         _ => (at, false),
     };
     let moving = v.views.review().kit.jump != Jump::Reported;
+    if !top && let Row::File(f) = row {
+        let Some(key) = header_key(v, f as usize) else { return };
+        tx.scroll_into_view_in(DIFF_KEY.to_owned(), key);
+        let seen = v.nav.visible.clone();
+        v.views.review_mut().kit.jump.ask(at, false, false, &seen);
+        return;
+    }
     if !jump(v, at, row, top, moving, tx) {
         return;
     }
@@ -128,14 +136,11 @@ fn line_key(diff: &mut DiffState, line: DiffLine) -> Option<String> {
     key
 }
 
-/// The key of the row of the header of the model's file `f`. The kit tells the key of a line's row and none of a header's; the rows of one file are keyed by what comes first in the header's key and then
-/// what the row is (`df3` for the header, `df3.n14` for a line), so the header's is the front of the key of the file's first line. `None` where that line has no row: the file is folded, hidden or
-/// has no hunk.
-pub fn header_key<V: ReviewViews>(v: &mut Change<V>, f: usize) -> Option<String> {
-    let first = cursor_line(Row::Line { f: f as u32, h: 0, i: 0 }, super::model(v).files())?;
-    let line = super::quiet::kit_line(&v.views.review().kit, first)?;
-    let key = line_key(super::drawn_mut(v), line)?;
-    key.split_once('.').map(|(front, _)| front.to_owned())
+/// The key of the row of the header of the model's file `f`: `df` and the kit's number of the file, which is what comes first in the key of each of its lines (`df3` for the header, `df3.n14` for a line). The
+/// kit tells the key of a line's row and none of a header's, and a folded file has no line, so it is written here; `the_key_a_jump_to_a_file_s_header_reveals_names_the_row_the_kit_builds_for_it` holds it
+/// to the rows the kit builds, open and folded. `None` for a file the kit does not draw (a hidden one).
+pub fn header_key<V: ReviewViews>(v: &Change<V>, f: usize) -> Option<String> {
+    super::quiet::kit_file(&v.views.review().kit, f).map(|k| format!("df{k}"))
 }
 
 #[cfg(test)]

@@ -2,6 +2,11 @@
 
 What changed for the people who use rundr, newest first. The text of a version is also the text of its release.
 
+## Unreleased
+
+- **Changes.** Moving through a diff with the keys scrolls only as far as it has to. Before, a file's header near the cursor jumped to the top of the view, and with folded files the cursor could end up outside it.
+- **Changes.** Half a page down or up no longer stutters where a new file begins.
+
 ## 0.1.3
 
 - **First start.** Without herdr-core, rundr offers to install it: one press, and your terminals open. When herdr-core is too old, one press updates it and your terminals keep running.

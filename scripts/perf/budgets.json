@@ -20,20 +20,10 @@
       "max": 29.0,
       "reason": "the first frame after the cold one went from 7.5 to 7.9 ms with the Overview's sections closer together and no bar above them (edcb41a, e1fedee); its p95 is the target's, and lower than it was. The max is what was measured and 3 %; accepted by the owner on 30 Dec"
     },
-    "perf-review-split": {
-      "p95": 13.333,
-      "max": 33.9,
-      "reason": "the slowest frame of the scroll is one in which the kit moves its window of rows and builds the view again at a file's header at once (11.5 ms unified, 9.3 ms split). Whether the two meet depends on the height of the code: with the slimmer bars of edcb41a they meet at the scene's 800 pt, and before it they met at 810 and 820 (11.7 and 9.5 ms). Over 13 heights from 740 to 860 the median slowest frame is the same before and after (8.4 and 8.6 ms unified, 6.8 and 6.5 split). The max is what was measured and 3 %; accepted by the owner on 30 Dec"
-    },
-    "perf-review-threads": {
-      "p95": 9.904,
-      "max": 32.624,
-      "reason": "Rune d1bc8097a -> 6e57ad774: its commit, apply and paint cost more per frame (perf-sidebar 3.9 -> 4.5 ms at p95, perf-tree-filter 3.6 -> 4.0, perf-review-threads 7.6 -> 8.4 at its slowest frame) while rundr's own view got cheaper and the first frame went from 32 to 17 ms; accepted by the owner on 23 Dec"
-    },
     "perf-review-unified": {
       "p95": 12.712,
-      "max": 42.2,
-      "reason": "the scene now measures the kit's diff view (rune_kit::diff::DiffView), not the vendored viewer it measured before (that viewer's ceiling was p95 16.833, max 29.668: Rune b649516 -> bb9f0a3 had cost it about a quarter more CPU per frame, accepted by the owner on 10 Dec). A jump by key of more than a screen is committed at the old window and again at the new one (8.8 ms at frame 190 of the scroll), the kit builds the view again at each file the scroll crosses (its sticky header) and reveals a file's header down the page through the end of the list. The max: the slowest frame of the scroll is one in which the kit moves its window of rows and builds the view again at a file's header at once (11.5 ms unified, 9.3 ms split). Whether the two meet depends on the height of the code: with the slimmer bars of edcb41a they meet at the scene's 800 pt, and before it they met at 810 and 820 (11.7 and 9.5 ms). Over 13 heights from 740 to 860 the median slowest frame is the same before and after (8.4 and 8.6 ms unified, 6.8 and 6.5 split). The max is what was measured and 3 %; accepted by the owner on 30 Dec"
+      "max": 31.729,
+      "reason": "the scene now measures the kit's diff view (rune_kit::diff::DiffView), not the vendored viewer it measured before (that viewer's ceiling was p95 16.833, max 29.668: Rune b649516 -> bb9f0a3 had cost it about a quarter more CPU per frame, accepted by the owner on 10 Dec). The max: a jump by key of more than a screen (the cursor was left behind by the wheel, frame 100 of the scroll) is committed at the old window, at the new one, and once more for the file it lands in: 8.2 ms. It was 42.2 while the row that makes the cursor's margin, when it was a file's header, was revealed through the end of the list"
     },
     "perf-sidebar": {
       "p95": 17.375,

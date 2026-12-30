@@ -247,6 +247,8 @@ impl<V: ReviewViews> ModExt for Change<V> {
             return;
         }
         let (n, viewport) = (self.body.rows.len(), self.nav.scroll_box.get()[1]);
+        // A fold puts the cursor on its file's header before this is asked, so it did not move: with the header above the rows in view, the margin is the one above it.
+        let from = if from == self.nav.cursor && from < self.nav.visible.start { from + 1 } else { from };
         // Wrapped lines make tall rows: the margin gives way before the cursor's own row would scroll out of view.
         let at = if self.body.wrap && viewport > 0.0 { rows::margin_row_tall(n, from, self.nav.cursor, viewport, |i| self.row_height(i)) } else { rows::margin_row(n, from, self.nav.cursor) };
         // The scroll that follows is this view's own, not the wheel's (see `gate`).

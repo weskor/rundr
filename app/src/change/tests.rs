@@ -1186,29 +1186,35 @@ mod composer {
         assert_ne!(rt.state.changes["sp1"].nav.cursor, cursor, "and the diff's keys work again");
     }
 
-    /// A jump up to a file's header reveals its row by a key the kit does not tell: the front of its first line's. A key that names no row would make the jump do nothing, and say nothing: the key of the
-    /// first file is a row the kit builds, and each file that has one has a key of its own.
+    /// A scroll to a file's header reveals its row by a key the kit does not tell. A key that names no row would make it do nothing, and say nothing: the key of each header in view is a row the kit builds,
+    /// of an open file and of a folded one, and each file has a key of its own.
     #[test]
     fn the_key_a_jump_to_a_file_s_header_reveals_names_the_row_the_kit_builds_for_it() {
         let s = scene("header-key-kit", "change-review");
         let mut rt = runtime(s, (1000.0, 640.0));
         frames(&mut rt, 6);
-        let files = rt.state.changes["sp1"].body.diff.files().len();
-        assert!(files > 1, "the scene has files");
-        let mut keys = Vec::new();
-        for f in 0..files {
-            let mut key = None;
-            rt.update(|s, _| key = rundr_feature_review::kit::header_key(s.changes.get_mut("sp1").unwrap(), f));
-            // A file with no line shown (folded) has none: the jump then takes the kit's way.
-            keys.extend(key);
+        let keys = |rt: &Runtime<Rundr>| {
+            let v = &rt.state.changes["sp1"];
+            (0..v.body.diff.files().len()).map(|f| rundr_feature_review::kit::header_key(v, f).expect("the kit draws every file of the scene")).collect::<Vec<_>>()
+        };
+        let built = |rt: &Runtime<Rundr>, key: &str| rt.elements().iter().any(|e| e.path.ends_with(&format!("/rows/{key}")));
+        let open = keys(&rt);
+        assert!(open.len() > 1, "more than one file: {open:?}");
+        assert!(built(&rt, &open[0]), "no row of the kit's list is keyed {}", open[0]);
+        rt.update(|s, _| {
+            let v = s.changes.get_mut("sp1").unwrap();
+            for f in 0..v.body.diff.files().len() {
+                v.body.diff.set_collapsed(f, true);
+            }
+            v.rebuild_rows();
+        });
+        frames(&mut rt, 30);
+        let folded = keys(&rt);
+        for key in &folded {
+            assert!(built(&rt, key), "no row of the kit's list is keyed {key}, a folded file's");
         }
-        assert!(keys.len() > 1, "more than one file has a header key: {keys:?}");
-        let first = &keys[0];
-        assert!(rt.elements().iter().any(|e| e.path.ends_with(&format!("/{first}"))), "no row of the kit's list is keyed {first}");
-        let mut distinct = keys.clone();
-        distinct.sort();
-        distinct.dedup();
-        assert_eq!(distinct.len(), keys.len(), "a key of its own for each file: {keys:?}");
+        let distinct: std::collections::HashSet<&String> = folded.iter().collect();
+        assert_eq!(distinct.len(), folded.len(), "a key of its own for each file: {folded:?}");
     }
 
     /// A jump to a file's header puts the header at the top of the list. `kit::scroll_to` reveals a header above the rows in view by one reveal of its row, and decides by the rows the kit reported for the frame
@@ -1235,7 +1241,7 @@ mod composer {
                 for &f in files {
                     let v = s.changes.get_mut("sp1").unwrap();
                     let at = v.body.rows.iter().position(|r| *r == Row::File(f)).unwrap();
-                    rundr_feature_review::kit::scroll_to(v, at, false, tx);
+                    rundr_feature_review::kit::scroll_to(v, at, true, tx);
                 }
             });
             frames(rt, 120);
@@ -1254,7 +1260,7 @@ mod composer {
         rt.update(|s, tx| {
             let v = s.changes.get_mut("sp1").unwrap();
             let at = v.body.rows.iter().position(|r| *r == Row::File(9)).unwrap();
-            rundr_feature_review::kit::scroll_to(v, at, false, tx);
+            rundr_feature_review::kit::scroll_to(v, at, true, tx);
         });
         frames(&mut rt, 120);
         said.push(("after the wheel", 9, from_top(&rt, 9)));
@@ -1263,13 +1269,13 @@ mod composer {
         rt.update(|s, tx| {
             let v = s.changes.get_mut("sp1").unwrap();
             let at = v.body.rows.iter().position(|r| *r == Row::File(3)).unwrap();
-            rundr_feature_review::kit::scroll_to(v, at, false, tx);
+            rundr_feature_review::kit::scroll_to(v, at, true, tx);
         });
         rt.wheel(640.0, 400.0, 1500.0);
         rt.update(|s, tx| {
             let v = s.changes.get_mut("sp1").unwrap();
             let at = v.body.rows.iter().position(|r| *r == Row::File(5)).unwrap();
-            rundr_feature_review::kit::scroll_to(v, at, false, tx);
+            rundr_feature_review::kit::scroll_to(v, at, true, tx);
         });
         frames(&mut rt, 120);
         said.push(("the wheel between two jumps", 5, from_top(&rt, 5)));
