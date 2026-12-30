@@ -11,6 +11,8 @@
 #   APPLE_CERTIFICATE_PASSWORD  the password of that .p12
 #   APPLE_API_KEY               an App Store Connect API key (.p8, its text), role Developer
 #   APPLE_API_KEY_ID, APPLE_API_ISSUER
+#
+# Every action is named by its commit, with its version after it: a tag can be moved to other code, and this run holds the certificate. To update one, change both.
 name: release
 
 on:
@@ -35,7 +37,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The tag is the version
         if: github.ref_type == 'tag'
@@ -52,11 +54,11 @@ jobs:
             libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev \
             libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -103,7 +105,7 @@ jobs:
         if: always() && runner.os == 'macOS'
         run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rundr-${{ runner.os }}
           path: dist/rundr-*
@@ -116,8 +118,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true

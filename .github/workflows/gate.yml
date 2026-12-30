@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Cargo fetches ghostty-sys from herdr-app and rune from GitHub. If those repositories are private, add a repository secret GIT_DEPS_TOKEN (a token that reads them); with none, this does nothing.
       - name: Let git read private dependencies
@@ -56,12 +56,12 @@ jobs:
             libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1 libvulkan1 mesa-vulkan-drivers
 
       - name: Zig (the version in mise.toml)
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install: true
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -73,7 +73,7 @@ jobs:
           cargo --version
 
       - name: Cache cargo and target
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
